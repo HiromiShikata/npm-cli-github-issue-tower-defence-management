@@ -1,3 +1,10 @@
+## [2.220.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.1...v2.220.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **console:** use distinct token cookie names for HTTP and HTTPS ([#3809](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3809)) ([181ee91](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/181ee91af87b6dd28ce86b25e8288fab791c696a))
+
 ## [2.220.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.0...v2.220.1) (2026-11-28)
 
 
