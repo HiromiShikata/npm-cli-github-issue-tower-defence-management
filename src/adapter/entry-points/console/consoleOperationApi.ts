@@ -2315,22 +2315,17 @@ const handleCreateIssueImpl = async (
     }
     if (recreated) return { error: unconfirmedCreationMessage };
     const refreshedCreatedFrom = new Date().toISOString();
-    const retryIntentError = persistCreationIntent(
-      refreshedCreatedFrom,
-      assignee,
-      false,
-    );
-    if (retryIntentError !== null) return { error: retryIntentError };
-    const retried = await attemptCreate(assignee);
-    if (retried.kind === 'created') return retried.url;
-    if (retried.kind === 'rejected') return { error: retried.error };
-    const pendingIntentError = persistCreationIntent(
+    const recreateIntentError = persistCreationIntent(
       refreshedCreatedFrom,
       assignee,
       true,
     );
-    if (pendingIntentError !== null) {
-      return { error: `${retried.error}; ${pendingIntentError}` };
+    if (recreateIntentError !== null) return { error: recreateIntentError };
+    const retried = await attemptCreate(assignee);
+    if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'rejected') {
+      persistCreationIntent(refreshedCreatedFrom, assignee, false);
+      return { error: retried.error };
     }
     return { error: retried.error };
   };
