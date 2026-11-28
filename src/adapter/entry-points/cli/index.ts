@@ -306,7 +306,6 @@ const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
 
-// Persistent default for the console action record store when --consoleDataOutputDir is unset.
 const defaultConsoleActionsDir = (
   env: NodeJS.ProcessEnv = process.env,
 ): string =>
@@ -1539,9 +1538,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
 
   const uiDistDir = path.join(__dirname, '..', 'console', 'ui-dist');
   const consoleDataOutputDir =
-    options.consoleDataOutputDir ??
-    config.consoleDataOutputDir ??
-    defaultConsoleActionsDir();
+    options.consoleDataOutputDir ?? config.consoleDataOutputDir ?? null;
+  const consoleActionStoreDir =
+    consoleDataOutputDir ?? defaultConsoleActionsDir();
   const inTmuxDataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
   const dashboardDir = options.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
   const dashboardDataDir =
@@ -1564,6 +1563,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     accessToken,
     uiDistDir,
     consoleDataOutputDir,
+    consoleActionStoreDir,
     inTmuxDataDir,
     dashboardDir,
     dashboardDataDir,

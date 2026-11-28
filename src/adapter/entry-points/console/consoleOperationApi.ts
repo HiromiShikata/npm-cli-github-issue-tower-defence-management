@@ -83,6 +83,7 @@ export type ConsoleOperationContext = {
   isRepositoryConfigured:
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
+  consoleActionStoreDir?: string | null;
   issueAttachmentRepository: IssueAttachmentRepository | null;
   resolveProjectRepository: ConsoleProjectRepositoryResolver | null;
   invalidateProject: ((pjcode: string) => void) | null;
@@ -2033,7 +2034,11 @@ export const handleCreateIssue = async (
 ): Promise<ConsoleOperationResponse> =>
   requireOperationResponse(
     await runConsoleOperationOnce(
-      context,
+      {
+        ...context,
+        consoleDataOutputDir:
+          context.consoleActionStoreDir ?? context.consoleDataOutputDir,
+      },
       body.actionId,
       (attemptContext) => handleCreateIssueImpl(attemptContext, body),
       { markDuplicate: false },
@@ -2044,6 +2049,8 @@ const handleCreateIssueImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const actionStoreDir =
+    context.consoleActionStoreDir ?? context.consoleDataOutputDir;
   const title = body.title;
   const storyName = body.storyName;
   const nameWithOwner = body.nameWithOwner;
@@ -2231,14 +2238,14 @@ const handleCreateIssueImpl = async (
         recreated,
       },
     };
-    if (context.consoleDataOutputDir === null) {
+    if (actionStoreDir === null) {
       inMemoryActionRecords.set(actionId, intentRecord);
       return null;
     }
     try {
       if (
         writeConsoleActionRecord(
-          context.consoleDataOutputDir,
+          actionStoreDir,
           actionId,
           intentRecord,
           Date.now(),
@@ -2256,12 +2263,8 @@ const handleCreateIssueImpl = async (
   };
   const releaseCreationIntent = (): void => {
     inMemoryActionRecords.delete(actionId ?? '');
-    if (actionId !== null && context.consoleDataOutputDir !== null) {
-      deleteConsoleActionRecord(
-        context.consoleDataOutputDir,
-        actionId,
-        Date.now(),
-      );
+    if (actionId !== null && actionStoreDir !== null) {
+      deleteConsoleActionRecord(actionStoreDir, actionId, Date.now());
     }
   };
   const attemptCreate = async (
@@ -2406,16 +2409,11 @@ const handleCreateIssueImpl = async (
         completedSteps: [...completedSteps],
       },
     };
-    if (context.consoleDataOutputDir === null) {
+    if (actionStoreDir === null) {
       inMemoryActionRecords.set(actionId, record);
     } else {
       if (
-        !writeConsoleActionRecord(
-          context.consoleDataOutputDir,
-          actionId,
-          record,
-          Date.now(),
-        )
+        !writeConsoleActionRecord(actionStoreDir, actionId, record, Date.now())
       ) {
         inMemoryActionRecords.set(actionId, record);
       }

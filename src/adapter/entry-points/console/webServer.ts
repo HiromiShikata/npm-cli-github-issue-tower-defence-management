@@ -324,6 +324,7 @@ export type WebServerOptions = {
   accessToken: string;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
+  consoleActionStoreDir?: string | null;
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
   dashboardDataDir: string | null;
@@ -975,6 +976,7 @@ const handleOperationApi = async (
     isPjcodeConfigured,
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
+    consoleActionStoreDir: options.consoleActionStoreDir ?? null,
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
     resolveProjectRepository: options.resolveProjectRepository ?? null,
     invalidateProject: options.invalidateProject ?? null,
