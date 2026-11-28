@@ -141,6 +141,66 @@ describe('console action result store', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'incomplete placement record with issueUrl is retained',
+      entry: {
+        recordedAtMs: nowMs - 2 * ACTION_RESULT_RETENTION_MS,
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/example/repo/issues/1',
+          completedSteps: ['addIssueToProject'],
+          failedStep: 'updateStory',
+        },
+      },
+      retained: true,
+    },
+    {
+      name: 'complete success record is pruned',
+      entry: completedRecord(nowMs - 2 * ACTION_RESULT_RETENTION_MS),
+      retained: false,
+    },
+    {
+      name: 'pending intent without issueCreated or issueUrl is pruned',
+      entry: {
+        recordedAtMs: nowMs - 2 * ACTION_RESULT_RETENTION_MS,
+        statusCode: 500,
+        body: { ok: false, error: 'create failed' },
+      },
+      retained: false,
+    },
+  ])(
+    'retention after a later write: $name',
+    ({
+      entry,
+      retained,
+    }: {
+      entry: ConsoleActionRecord;
+      retained: boolean;
+    }) => {
+      fs.writeFileSync(
+        path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME),
+        JSON.stringify({ aged: entry }),
+      );
+
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'later',
+        record(nowMs),
+        nowMs,
+      );
+
+      const expected = retained
+        ? { aged: entry, later: record(nowMs) }
+        : { later: record(nowMs) };
+      expect(readConsoleActionRecords(consoleDataOutputDir, nowMs)).toEqual(
+        expected,
+      );
+    },
+  );
+
   it('drops expired entries when writing a record', () => {
     fs.writeFileSync(
       path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME),
