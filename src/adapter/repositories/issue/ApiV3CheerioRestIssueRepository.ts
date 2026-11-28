@@ -1750,11 +1750,13 @@ export class ApiV3CheerioRestIssueRepository
     creator: string;
     title: string;
     since: string;
+    actionId: string;
   }): Promise<
     {
       url: string;
       title: string;
       number: string;
+      body: string;
     }[]
   > => {
     return await this.apiV3IssueRepository.listIssuesCreatedSince(query);

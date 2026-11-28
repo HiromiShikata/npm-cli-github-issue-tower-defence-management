@@ -1,5 +1,6 @@
 import ky from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
+import { createActionMarkerLine } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 export class ApiV3IssueRepository extends BaseGitHubRepository {
   searchIssue = async (query: {
@@ -62,11 +63,13 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     creator: string;
     title: string;
     since: string;
+    actionId: string;
   }): Promise<
     {
       url: string;
       title: string;
       number: string;
+      body: string;
     }[]
   > => {
     const params = new URLSearchParams({
@@ -90,22 +93,23 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
           html_url: string;
           title: string;
           number: number;
-          created_at: string;
+          body: string | null;
           pull_request?: unknown;
         }[]
       >();
-    const createdFromMs = Math.floor(Date.parse(query.since) / 1000) * 1000;
+    const marker = createActionMarkerLine(query.actionId);
     return items
       .filter(
         (item) =>
           item.pull_request === undefined &&
           item.title === query.title &&
-          Date.parse(item.created_at) >= createdFromMs,
+          (item.body ?? '').includes(marker),
       )
       .map((item) => ({
         url: item.html_url,
         title: item.title,
         number: String(item.number),
+        body: item.body ?? '',
       }));
   };
   searchIssueByQuery = async (

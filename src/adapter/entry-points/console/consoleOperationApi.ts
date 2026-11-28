@@ -7,9 +7,10 @@ import {
 } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
-import type {
-  IssueRepository,
-  PullRequestReviewCommentSide,
+import {
+  createActionMarkerLine,
+  type IssueRepository,
+  type PullRequestReviewCommentSide,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import {
@@ -2025,6 +2026,7 @@ export const handleAttachmentUpload = async (
 
 const CREATED_ISSUE_LISTING_ATTEMPTS = 3;
 const CREATED_ISSUE_LISTING_DELAY_MS = 2000;
+const CREATED_ISSUE_LISTING_WINDOW_MS = 10 * 60 * 1000;
 
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
@@ -2139,6 +2141,12 @@ const handleCreateIssueImpl = async (
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
   const issueRepository = context.resolveIssueRepository(proxyUrl);
   const actionId = isNonEmptyString(body.actionId) ? body.actionId : null;
+  const createdBody =
+    actionId === null
+      ? effectiveBody
+      : effectiveBody.length > 0
+        ? `${effectiveBody}\n${createActionMarkerLine(actionId)}`
+        : createActionMarkerLine(actionId);
   const priorBody = context.priorAttempt?.body;
   const priorIssueUrl =
     priorBody !== undefined && typeof priorBody.issueUrl === 'string'
@@ -2165,6 +2173,10 @@ const handleCreateIssueImpl = async (
     | { kind: 'absent' }
     | { kind: 'unavailable' }
   > => {
+    if (actionId === null) return { kind: 'unavailable' };
+    const since = new Date(
+      Date.parse(createdFrom) - CREATED_ISSUE_LISTING_WINDOW_MS,
+    ).toISOString();
     for (
       let attempt = 0;
       attempt < CREATED_ISSUE_LISTING_ATTEMPTS;
@@ -2181,9 +2193,13 @@ const handleCreateIssueImpl = async (
           repositoryName: repo,
           creator: assignee,
           title: effectiveTitle,
-          since: createdFrom,
+          since,
+          actionId,
         });
-        const recovered = (matches ?? [])[0];
+        const marker = createActionMarkerLine(actionId);
+        const recovered = (matches ?? []).find((match) =>
+          match.body.includes(marker),
+        );
         if (recovered !== undefined) {
           return { kind: 'found', url: recovered.url };
         }
@@ -2235,7 +2251,7 @@ const handleCreateIssueImpl = async (
         org,
         repo,
         effectiveTitle,
-        effectiveBody,
+        createdBody,
         [assignee],
         [],
       );

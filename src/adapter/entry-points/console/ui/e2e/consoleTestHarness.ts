@@ -746,6 +746,7 @@ const createStubIssueRepository = (
     return 9001;
   },
   searchIssue: () => notImplemented('searchIssue'),
+  listIssuesCreatedSince: () => notImplemented('listIssuesCreatedSince'),
   updateIssue: async (issue): Promise<void> => {
     renameIssueCalls.push({ issueUrl: issue.url, newTitle: issue.title });
   },
