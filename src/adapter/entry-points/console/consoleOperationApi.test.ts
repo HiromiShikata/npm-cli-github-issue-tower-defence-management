@@ -6408,57 +6408,64 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the creation intent durable across a restart when consoleDataOutputDir is null', async () => {
-      const createdIssue: Issue = {
-        ...mock<Issue>(),
-        url: 'https://github.com/acme-labs/portal/issues/42',
-        itemId: 'PVTI_new',
-      };
-      const actionId = 'create-issue-restart-durable-1';
-      const marker = `<!-- tdpm-create-action-id: ${actionId} -->`;
-      issueRepository.createNewIssue.mockRejectedValueOnce(
-        new Error('socket hang up'),
+    it('keeps the creation intent durable across a restart in the console data directory', async () => {
+      const dataDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-restart-'),
       );
-      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
-        {
+      try {
+        const createdIssue: Issue = {
+          ...mock<Issue>(),
           url: 'https://github.com/acme-labs/portal/issues/42',
+          itemId: 'PVTI_new',
+        };
+        const actionId = 'create-issue-restart-durable-1';
+        const marker = `<!-- tdpm-create-action-id: ${actionId} -->`;
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          new Error('socket hang up'),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+          {
+            url: 'https://github.com/acme-labs/portal/issues/42',
+            title: 'New task title',
+            number: '42',
+            body: marker,
+          },
+        ]);
+        issueRepository.get.mockResolvedValue(createdIssue);
+        issueRepository.addIssueToProject.mockRejectedValueOnce(
+          new Error('addIssueToProject failed'),
+        );
+        const restartContext = {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          consoleDataOutputDir: dataDir,
+        };
+        const body = {
+          pjcode: 'acme',
           title: 'New task title',
-          number: '42',
-          body: marker,
-        },
-      ]);
-      issueRepository.get.mockResolvedValue(createdIssue);
-      issueRepository.addIssueToProject.mockRejectedValueOnce(
-        new Error('addIssueToProject failed'),
-      );
-      const nullStoreContext = {
-        ...contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
-        consoleDataOutputDir: null,
-      };
-      const body = {
-        pjcode: 'acme',
-        title: 'New task title',
-        storyName: 'Portal redesign',
-        nameWithOwner: 'acme-labs/portal',
-        actionId,
-      };
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+        };
 
-      const first = await handleCreateIssue(nullStoreContext, body);
-      await first.backgroundTask;
-      expect(first.statusCode).toBe(500);
+        const first = await handleCreateIssue(restartContext, body);
+        await first.backgroundTask;
+        expect(first.statusCode).toBe(500);
 
-      let handleAfterRestart: typeof handleCreateIssue = handleCreateIssue;
-      await jest.isolateModulesAsync(async () => {
-        const restartedModule = await import('./consoleOperationApi');
-        handleAfterRestart = restartedModule.handleCreateIssue;
-      });
-      const second = await handleAfterRestart(nullStoreContext, body);
-      await second.backgroundTask;
+        let handleAfterRestart: typeof handleCreateIssue = handleCreateIssue;
+        await jest.isolateModulesAsync(async () => {
+          const restartedModule = await import('./consoleOperationApi');
+          handleAfterRestart = restartedModule.handleCreateIssue;
+        });
+        const second = await handleAfterRestart(restartContext, body);
+        await second.backgroundTask;
 
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      } finally {
+        fs.rmSync(dataDir, { recursive: true, force: true });
+      }
     });
 
     it('rejects when title is missing', async () => {
