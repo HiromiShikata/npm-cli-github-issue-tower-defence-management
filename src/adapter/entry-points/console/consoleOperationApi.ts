@@ -2163,10 +2163,13 @@ const handleCreateIssueImpl = async (
           effectiveTitle: priorBody.effectiveTitle,
           createdFrom: priorBody.createdFrom,
           assignee: priorBody.assignee,
+          recreated: priorBody.recreated === true,
         }
       : null;
   const listingUnavailableMessage =
     'GitHub could not be reached to confirm the task creation.';
+  const unconfirmedCreationMessage =
+    'The task creation could not be confirmed; it may already exist on the board.';
   const listCreatedIssue = async (
     createdFrom: string,
     assignee: string,
@@ -2211,7 +2214,11 @@ const handleCreateIssueImpl = async (
     }
     return { kind: 'absent' };
   };
-  const persistCreationIntent = (createdFrom: string, assignee: string) => {
+  const persistCreationIntent = (
+    createdFrom: string,
+    assignee: string,
+    recreated: boolean,
+  ) => {
     if (actionId === null) return;
     const intentRecord: ConsoleActionRecord = {
       recordedAtMs: Date.now(),
@@ -2222,6 +2229,7 @@ const handleCreateIssueImpl = async (
         effectiveTitle,
         createdFrom,
         assignee,
+        recreated,
       },
     };
     if (context.consoleDataOutputDir === null) {
@@ -2235,6 +2243,16 @@ const handleCreateIssueImpl = async (
       )
     ) {
       inMemoryActionRecords.set(actionId, intentRecord);
+    }
+  };
+  const releaseCreationIntent = (): void => {
+    inMemoryActionRecords.delete(actionId ?? '');
+    if (actionId !== null && context.consoleDataOutputDir !== null) {
+      deleteConsoleActionRecord(
+        context.consoleDataOutputDir,
+        actionId,
+        Date.now(),
+      );
     }
   };
   const attemptCreate = async (
@@ -2266,14 +2284,6 @@ const handleCreateIssueImpl = async (
         error.status >= 400 &&
         error.status < 500
       ) {
-        inMemoryActionRecords.delete(actionId ?? '');
-        if (actionId !== null && context.consoleDataOutputDir !== null) {
-          deleteConsoleActionRecord(
-            context.consoleDataOutputDir,
-            actionId,
-            Date.now(),
-          );
-        }
         return { kind: 'rejected', error: errorMessage };
       }
       return { kind: 'ambiguous', error: errorMessage };
@@ -2282,6 +2292,7 @@ const handleCreateIssueImpl = async (
   const recoverUnconfirmedCreation = async (
     createdFrom: string,
     assignee: string,
+    recreated: boolean,
   ): Promise<
     | string
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
@@ -2291,13 +2302,11 @@ const handleCreateIssueImpl = async (
     if (listing.kind === 'unavailable') {
       return { error: listingUnavailableMessage, listingUnavailable: true };
     }
+    if (recreated) return { error: unconfirmedCreationMessage };
     const refreshedCreatedFrom = new Date().toISOString();
-    persistCreationIntent(refreshedCreatedFrom, assignee);
+    persistCreationIntent(refreshedCreatedFrom, assignee, true);
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
-    if (retried.kind === 'rejected') {
-      return { error: retried.error, issueCreated: false };
-    }
     return { error: retried.error };
   };
   const issueUrlResult =
@@ -2320,15 +2329,20 @@ const handleCreateIssueImpl = async (
         return { error: errorMessage, issueCreated: false };
       }
       if (pendingIntent !== null) {
-        return recoverUnconfirmedCreation(createdFrom, authenticatedUser);
+        return recoverUnconfirmedCreation(
+          createdFrom,
+          authenticatedUser,
+          pendingIntent.recreated,
+        );
       }
-      persistCreationIntent(createdFrom, authenticatedUser);
+      persistCreationIntent(createdFrom, authenticatedUser, false);
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
       if (created.kind === 'rejected') {
+        releaseCreationIntent();
         return { error: created.error, issueCreated: false };
       }
-      return recoverUnconfirmedCreation(createdFrom, authenticatedUser);
+      return recoverUnconfirmedCreation(createdFrom, authenticatedUser, false);
     })());
   if (typeof issueUrlResult !== 'string') {
     return {

@@ -718,6 +718,7 @@ export const ConsolePage = () => {
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
     reason: string;
+    unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
   const [storyListSubmitFailure, setStoryListSubmitFailure] = useState<{
@@ -1571,17 +1572,27 @@ export const ConsolePage = () => {
             capturedParams,
             progress,
             setCreateIssueNotice,
-          ).catch((cause: unknown) => {
-            if (pjcodeRef.current === capturedPjcode) {
-              setFleetDialogSubmitFailure({
-                params: capturedParams,
-                reason: cause instanceof Error ? cause.message : String(cause),
-                progress,
-              });
-              setIsFleetTaskCreateDialogOpen(true);
-            }
-            throw cause;
-          }),
+          )
+            .then(() => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setFleetDialogSubmitFailure((current) =>
+                  current?.progress === progress ? null : current,
+                );
+              }
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsFleetTaskCreateDialogOpen(true);
+              }
+              throw cause;
+            }),
         advance: () => {},
       });
       setFleetDialogDraft({
@@ -2183,7 +2194,9 @@ export const ConsolePage = () => {
           onSubmitWorkflow={handleCreateFleetTaskFromDialog}
           onClose={() => {
             setIsFleetTaskCreateDialogOpen(false);
-            setFleetDialogSubmitFailure(null);
+            setFleetDialogSubmitFailure((current) =>
+              current?.unresolved === true ? current : null,
+            );
           }}
           containerClassName="console-fleet-task-create-dialog-container"
         />
