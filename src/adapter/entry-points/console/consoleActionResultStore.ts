@@ -26,9 +26,10 @@ const isConsoleActionRecord = (value: unknown): value is ConsoleActionRecord =>
   isRecord(value.body);
 
 const isPendingIntent = (record: ConsoleActionRecord): boolean =>
-  !('issueUrl' in record.body) &&
-  (record.body.issueCreationPending === true ||
-    record.body.issueCreated === false);
+  (record.body.ok === false && record.body.issueCreated === true) ||
+  (!('issueUrl' in record.body) &&
+    (record.body.issueCreationPending === true ||
+      record.body.issueCreated === false));
 
 const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
   try {

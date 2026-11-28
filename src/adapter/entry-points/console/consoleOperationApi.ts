@@ -2171,7 +2171,6 @@ const handleCreateIssueImpl = async (
   const unconfirmedCreationMessage =
     'The task creation could not be confirmed; it may already exist on the board.';
   const listCreatedIssue = async (
-    createdFrom: string,
     assignee: string,
   ): Promise<
     | { kind: 'found'; url: string }
@@ -2290,14 +2289,13 @@ const handleCreateIssueImpl = async (
     }
   };
   const recoverUnconfirmedCreation = async (
-    createdFrom: string,
     assignee: string,
     recreated: boolean,
   ): Promise<
     | string
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
-    const listing = await listCreatedIssue(createdFrom, assignee);
+    const listing = await listCreatedIssue(assignee);
     if (listing.kind === 'found') return listing.url;
     if (listing.kind === 'unavailable') {
       return { error: listingUnavailableMessage, listingUnavailable: true };
@@ -2332,7 +2330,6 @@ const handleCreateIssueImpl = async (
       }
       if (pendingIntent !== null) {
         return recoverUnconfirmedCreation(
-          createdFrom,
           authenticatedUser,
           pendingIntent.recreated,
         );
@@ -2344,7 +2341,7 @@ const handleCreateIssueImpl = async (
         releaseCreationIntent();
         return { error: created.error, issueCreated: false };
       }
-      return recoverUnconfirmedCreation(createdFrom, authenticatedUser, false);
+      return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
   if (typeof issueUrlResult !== 'string') {
     return {
