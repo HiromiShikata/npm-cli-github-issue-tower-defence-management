@@ -2304,9 +2304,11 @@ const handleCreateIssueImpl = async (
     }
     if (recreated) return { error: unconfirmedCreationMessage };
     const refreshedCreatedFrom = new Date().toISOString();
-    persistCreationIntent(refreshedCreatedFrom, assignee, true);
+    persistCreationIntent(refreshedCreatedFrom, assignee, false);
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'rejected') return { error: retried.error };
+    persistCreationIntent(refreshedCreatedFrom, assignee, true);
     return { error: retried.error };
   };
   const issueUrlResult =
@@ -2429,6 +2431,21 @@ const handleCreateIssueImpl = async (
   let addedIssue: Issue | null = null;
   let effectiveProject = project;
   let effectiveStory = cachedProjectStory;
+  const applyAddedIssueProject = async (): Promise<void> => {
+    if (addedIssue === null) return;
+    const projectRepository =
+      context.resolveProjectRepository !== null
+        ? context.resolveProjectRepository(project.url)
+        : null;
+    const freshProject =
+      preloadedFreshProject ??
+      (projectRepository !== null
+        ? await projectRepository.getProject(project.id)
+        : null);
+    effectiveProject = freshProject ?? project;
+    effectiveStory = freshProject?.story ?? cachedProjectStory;
+  };
+  const addProjectAlreadyDone = completedSteps.has('addIssueToProject');
   const addProjectFailure = await runStep('addIssueToProject', async () => {
     await issueRepository.addIssueToProject(project, issueUrl);
     try {
@@ -2442,21 +2459,30 @@ const handleCreateIssueImpl = async (
       }
       throw error;
     }
-    if (addedIssue !== null) {
-      const projectRepository =
-        context.resolveProjectRepository !== null
-          ? context.resolveProjectRepository(project.url)
-          : null;
-      const freshProject =
-        preloadedFreshProject ??
-        (projectRepository !== null
-          ? await projectRepository.getProject(project.id)
-          : null);
-      effectiveProject = freshProject ?? project;
-      effectiveStory = freshProject?.story ?? cachedProjectStory;
-    }
+    await applyAddedIssueProject();
   });
   if (addProjectFailure !== null) return addProjectFailure;
+  if (addProjectAlreadyDone) {
+    try {
+      addedIssue = await issueRepository.get(issueUrl, project);
+      await applyAddedIssueProject();
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error('[handleCreateIssue] addIssueToProject failed:', error);
+      persistProgress();
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: 'addIssueToProject',
+          error: errorMessage,
+        },
+      };
+    }
+  }
   if (addedIssue !== null) {
     const issue = addedIssue;
     const storyOption =

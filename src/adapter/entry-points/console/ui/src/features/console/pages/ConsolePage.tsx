@@ -278,7 +278,7 @@ export const createIssueWithAttachments = async (
       );
       if (outcome.listingUnavailable === true) {
         throw new TaskCreationUnconfirmedError(
-          'GitHub could not be reached to confirm whether the task was created. Pressing Create again will not create a second issue.',
+          'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
         );
       }
       throw new TaskCreationUnconfirmedError(
@@ -711,13 +711,13 @@ export const ConsolePage = () => {
   });
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
-    reason: string;
+    reason: string | null;
     unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
-    reason: string;
+    reason: string | null;
     unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
@@ -1461,7 +1461,11 @@ export const ConsolePage = () => {
           progress,
           setCreateIssueNotice,
         );
-        setStoryListSubmitFailure(null);
+        setStoryListSubmitFailure(
+          progress.postCreationStepsIncomplete === true
+            ? { params: capturedParams, progress }
+            : null,
+        );
       } catch (cause: unknown) {
         setStoryListSubmitFailure({ params: capturedParams, progress });
         throw cause;
@@ -1504,11 +1508,19 @@ export const ConsolePage = () => {
             setCreateIssueNotice,
           )
             .then(() => {
-              if (pjcodeRef.current === capturedPjcode) {
-                setDialogSubmitFailure((current) =>
-                  current?.progress === progress ? null : current,
-                );
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
+                });
+                return;
               }
+              setDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
             })
             .catch((cause: unknown) => {
               if (pjcodeRef.current === capturedPjcode) {
@@ -1574,11 +1586,19 @@ export const ConsolePage = () => {
             setCreateIssueNotice,
           )
             .then(() => {
-              if (pjcodeRef.current === capturedPjcode) {
-                setFleetDialogSubmitFailure((current) =>
-                  current?.progress === progress ? null : current,
-                );
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
+                });
+                return;
               }
+              setFleetDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
             })
             .catch((cause: unknown) => {
               if (pjcodeRef.current === capturedPjcode) {
@@ -2126,7 +2146,10 @@ export const ConsolePage = () => {
                     onClose={() => {
                       setIsDialogOpen(false);
                       setDialogSubmitFailure((current) =>
-                        current?.unresolved === true ? current : null,
+                        current?.unresolved === true ||
+                        current?.progress.postCreationStepsIncomplete === true
+                          ? current
+                          : null,
                       );
                     }}
                     initialDraft={
@@ -2195,7 +2218,10 @@ export const ConsolePage = () => {
           onClose={() => {
             setIsFleetTaskCreateDialogOpen(false);
             setFleetDialogSubmitFailure((current) =>
-              current?.unresolved === true ? current : null,
+              current?.unresolved === true ||
+              current?.progress.postCreationStepsIncomplete === true
+                ? current
+                : null,
             );
           }}
           containerClassName="console-fleet-task-create-dialog-container"
