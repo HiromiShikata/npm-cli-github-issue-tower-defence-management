@@ -125,6 +125,19 @@ export interface IssueRepository {
       number: string;
     }[]
   >;
+  listIssuesCreatedSince: (query: {
+    owner: string;
+    repositoryName: string;
+    creator: string;
+    title: string;
+    since: string;
+  }) => Promise<
+    {
+      url: string;
+      title: string;
+      number: string;
+    }[]
+  >;
   updateIssue: (issue: Issue) => Promise<void>;
   updateIssueBody: (
     issue: Pick<Issue, 'org' | 'repo' | 'number'>,

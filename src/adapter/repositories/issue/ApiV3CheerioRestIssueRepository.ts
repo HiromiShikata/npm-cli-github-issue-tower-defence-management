@@ -995,7 +995,10 @@ export class ApiV3CheerioRestIssueRepository
   implements IssueRepository
 {
   constructor(
-    readonly apiV3IssueRepository: Pick<ApiV3IssueRepository, 'searchIssue'>,
+    readonly apiV3IssueRepository: Pick<
+      ApiV3IssueRepository,
+      'searchIssue' | 'listIssuesCreatedSince'
+    >,
     readonly restIssueRepository: Pick<
       RestIssueRepository,
       | 'createNewIssue'
@@ -1740,6 +1743,21 @@ export class ApiV3CheerioRestIssueRepository
     }[]
   > => {
     return await this.apiV3IssueRepository.searchIssue(query);
+  };
+  listIssuesCreatedSince = async (query: {
+    owner: string;
+    repositoryName: string;
+    creator: string;
+    title: string;
+    since: string;
+  }): Promise<
+    {
+      url: string;
+      title: string;
+      number: string;
+    }[]
+  > => {
+    return await this.apiV3IssueRepository.listIssuesCreatedSince(query);
   };
   updateIssue = async (issue: Issue): Promise<void> => {
     await this.restIssueRepository.updateIssue(issue);

@@ -186,6 +186,9 @@ export const createReadOnlyTokenRotatingIssueRepository = (
       rotate(url, (r) => r.getIssueBodyByUrl(url)),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
       rotate(JSON.stringify(query), (r) => r.searchIssue(query)),
+    listIssuesCreatedSince: (
+      query: Parameters<IssueRepository['listIssuesCreatedSince']>[0],
+    ) => rotate(JSON.stringify(query), (r) => r.listIssuesCreatedSince(query)),
     searchIssues: (query: string) =>
       rotate(query, (r) => r.searchIssues(query)),
     isRepositoryArchived: (org: string, repo: string) =>

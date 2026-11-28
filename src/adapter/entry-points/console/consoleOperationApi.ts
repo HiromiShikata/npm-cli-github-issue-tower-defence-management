@@ -2023,6 +2023,9 @@ export const handleAttachmentUpload = async (
   };
 };
 
+const CREATED_ISSUE_LISTING_ATTEMPTS = 3;
+const CREATED_ISSUE_LISTING_DELAY_MS = 2000;
+
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -2152,42 +2155,133 @@ const handleCreateIssueImpl = async (
           assignee: priorBody.assignee,
         }
       : null;
-  const searchCreatedIssue = async (
-    searchTitle: string,
+  const listingUnavailableMessage =
+    'GitHub could not be reached to confirm the task creation.';
+  const listCreatedIssue = async (
     createdFrom: string,
     assignee: string,
-    errorMessage: string,
-  ): Promise<string | { error: string; issueCreated?: boolean }> => {
-    try {
-      const matches = await issueRepository.searchIssue({
-        owner: org,
-        repositoryName: repo,
-        type: 'issue',
-        title: searchTitle,
+  ): Promise<
+    | { kind: 'found'; url: string }
+    | { kind: 'absent' }
+    | { kind: 'unavailable' }
+  > => {
+    for (
+      let attempt = 0;
+      attempt < CREATED_ISSUE_LISTING_ATTEMPTS;
+      attempt += 1
+    ) {
+      if (attempt > 0) {
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, CREATED_ISSUE_LISTING_DELAY_MS),
+        );
+      }
+      try {
+        const matches = await issueRepository.listIssuesCreatedSince({
+          owner: org,
+          repositoryName: repo,
+          creator: assignee,
+          title: effectiveTitle,
+          since: createdFrom,
+        });
+        const recovered = (matches ?? [])[0];
+        if (recovered !== undefined) {
+          return { kind: 'found', url: recovered.url };
+        }
+      } catch (listingError) {
+        console.error(
+          '[handleCreateIssue] issue creation listing failed:',
+          listingError,
+        );
+        return { kind: 'unavailable' };
+      }
+    }
+    return { kind: 'absent' };
+  };
+  const persistCreationIntent = (createdFrom: string, assignee: string) => {
+    if (actionId === null) return;
+    const intentRecord: ConsoleActionRecord = {
+      recordedAtMs: Date.now(),
+      statusCode: 500,
+      body: {
+        ok: false,
+        issueCreationPending: true,
+        effectiveTitle,
         createdFrom,
         assignee,
-      });
-      const recovered = (matches ?? []).find((match) => {
-        if (match.title !== searchTitle) return false;
-        try {
-          const parsedUrl = new URL(match.url);
-          return (
-            parsedUrl.hostname === 'github.com' &&
-            parsedUrl.pathname.split('/')[1] === org
-          );
-        } catch {
-          return false;
-        }
-      });
-      if (recovered !== undefined) return recovered.url;
-      return { error: errorMessage };
-    } catch (searchError) {
-      console.error(
-        '[handleCreateIssue] issue recovery search failed:',
-        searchError,
-      );
-      return { error: errorMessage };
+      },
+    };
+    if (context.consoleDataOutputDir === null) {
+      inMemoryActionRecords.set(actionId, intentRecord);
+    } else if (
+      !writeConsoleActionRecord(
+        context.consoleDataOutputDir,
+        actionId,
+        intentRecord,
+        Date.now(),
+      )
+    ) {
+      inMemoryActionRecords.set(actionId, intentRecord);
     }
+  };
+  const attemptCreate = async (
+    assignee: string,
+  ): Promise<
+    | { kind: 'created'; url: string }
+    | { kind: 'rejected'; error: string }
+    | { kind: 'ambiguous'; error: string }
+  > => {
+    try {
+      const issueNumber = await issueRepository.createNewIssue(
+        org,
+        repo,
+        effectiveTitle,
+        effectiveBody,
+        [assignee],
+        [],
+      );
+      return {
+        kind: 'created',
+        url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error('[handleCreateIssue] issue creation failed:', error);
+      if (
+        isHttpStatusError(error) &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        inMemoryActionRecords.delete(actionId ?? '');
+        if (actionId !== null && context.consoleDataOutputDir !== null) {
+          deleteConsoleActionRecord(
+            context.consoleDataOutputDir,
+            actionId,
+            Date.now(),
+          );
+        }
+        return { kind: 'rejected', error: errorMessage };
+      }
+      return { kind: 'ambiguous', error: errorMessage };
+    }
+  };
+  const recoverUnconfirmedCreation = async (
+    createdFrom: string,
+    assignee: string,
+  ): Promise<string | { error: string; issueCreated?: boolean }> => {
+    const listing = await listCreatedIssue(createdFrom, assignee);
+    if (listing.kind === 'found') return listing.url;
+    if (listing.kind === 'unavailable') {
+      return { error: listingUnavailableMessage };
+    }
+    const refreshedCreatedFrom = new Date().toISOString();
+    persistCreationIntent(refreshedCreatedFrom, assignee);
+    const retried = await attemptCreate(assignee);
+    if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'rejected') {
+      return { error: retried.error, issueCreated: false };
+    }
+    return { error: retried.error };
   };
   const issueUrlResult =
     priorIssueUrl ??
@@ -2209,74 +2303,15 @@ const handleCreateIssueImpl = async (
         return { error: errorMessage, issueCreated: false };
       }
       if (pendingIntent !== null) {
-        return searchCreatedIssue(
-          pendingIntent.effectiveTitle,
-          createdFrom,
-          authenticatedUser,
-          'The issue creation state could not be confirmed.',
-        );
+        return recoverUnconfirmedCreation(createdFrom, authenticatedUser);
       }
-      if (actionId !== null) {
-        const intentRecord: ConsoleActionRecord = {
-          recordedAtMs: Date.now(),
-          statusCode: 500,
-          body: {
-            ok: false,
-            issueCreationPending: true,
-            effectiveTitle,
-            createdFrom,
-            assignee: authenticatedUser,
-          },
-        };
-        if (context.consoleDataOutputDir === null) {
-          inMemoryActionRecords.set(actionId, intentRecord);
-        } else if (
-          !writeConsoleActionRecord(
-            context.consoleDataOutputDir,
-            actionId,
-            intentRecord,
-            Date.now(),
-          )
-        ) {
-          inMemoryActionRecords.set(actionId, intentRecord);
-        }
+      persistCreationIntent(createdFrom, authenticatedUser);
+      const created = await attemptCreate(authenticatedUser);
+      if (created.kind === 'created') return created.url;
+      if (created.kind === 'rejected') {
+        return { error: created.error, issueCreated: false };
       }
-      try {
-        const issueNumber = await issueRepository.createNewIssue(
-          org,
-          repo,
-          effectiveTitle,
-          effectiveBody,
-          [authenticatedUser],
-          [],
-        );
-        return `https://github.com/${nameWithOwner}/issues/${issueNumber}`;
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        console.error('[handleCreateIssue] issue creation failed:', error);
-        if (
-          isHttpStatusError(error) &&
-          error.status >= 400 &&
-          error.status < 500
-        ) {
-          inMemoryActionRecords.delete(actionId ?? '');
-          if (actionId !== null && context.consoleDataOutputDir !== null) {
-            deleteConsoleActionRecord(
-              context.consoleDataOutputDir,
-              actionId,
-              Date.now(),
-            );
-          }
-          return { error: errorMessage, issueCreated: false };
-        }
-        return searchCreatedIssue(
-          effectiveTitle,
-          createdFrom,
-          authenticatedUser,
-          errorMessage,
-        );
-      }
+      return recoverUnconfirmedCreation(createdFrom, authenticatedUser);
     })());
   if (typeof issueUrlResult !== 'string') {
     return {

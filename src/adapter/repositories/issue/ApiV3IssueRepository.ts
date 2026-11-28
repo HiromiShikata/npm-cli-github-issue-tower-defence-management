@@ -56,6 +56,58 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       number: item.number,
     }));
   };
+  listIssuesCreatedSince = async (query: {
+    owner: string;
+    repositoryName: string;
+    creator: string;
+    title: string;
+    since: string;
+  }): Promise<
+    {
+      url: string;
+      title: string;
+      number: string;
+    }[]
+  > => {
+    const params = new URLSearchParams({
+      creator: query.creator,
+      since: query.since,
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+      per_page: '100',
+    });
+    const url = `https://api.github.com/repos/${query.owner}/${query.repositoryName}/issues?${params.toString()}`;
+    const items = await ky
+      .get(url, {
+        headers: {
+          Authorization: `token ${this.ghToken}`,
+          Accept: 'application/vnd.github.v3+json',
+        },
+      })
+      .json<
+        {
+          html_url: string;
+          title: string;
+          number: number;
+          created_at: string;
+          pull_request?: unknown;
+        }[]
+      >();
+    const createdFromMs = Date.parse(query.since);
+    return items
+      .filter(
+        (item) =>
+          item.pull_request === undefined &&
+          item.title === query.title &&
+          Date.parse(item.created_at) >= createdFromMs,
+      )
+      .map((item) => ({
+        url: item.html_url,
+        title: item.title,
+        number: String(item.number),
+      }));
+  };
   searchIssueByQuery = async (
     query: string,
   ): Promise<

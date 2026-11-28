@@ -244,13 +244,21 @@ export const createIssueWithAttachments = async (
   progress.actionId = actionId;
   let issueUrl = progress.issueUrl;
   if (issueUrl === null || progress.postCreationStepsIncomplete === true) {
+    let lastAttemptHttpStatus: number | null = null;
     const outcome = await createIssueWithRetry(
       async (request) => {
+        lastAttemptHttpStatus = null;
         const response: unknown = await postConsoleCreateIssue(request);
         if (typeof response === 'string') {
+          lastAttemptHttpStatus = 200;
           return { httpStatus: 200, body: { ok: true, issueUrl: response } };
         }
-        return response as { httpStatus: number; body: unknown };
+        const httpResponse = response as {
+          httpStatus: number;
+          body: unknown;
+        };
+        lastAttemptHttpStatus = httpResponse.httpStatus;
+        return httpResponse;
       },
       {
         pjcode,
@@ -274,6 +282,11 @@ export const createIssueWithAttachments = async (
         'createIssueWithAttachments: creation state was unconfirmed',
         outcome.reason,
       );
+      if (lastAttemptHttpStatus !== null && lastAttemptHttpStatus >= 500) {
+        throw new Error(
+          'GitHub could not be reached to confirm whether the task was created. Pressing Create again will not create a second issue.',
+        );
+      }
       throw new Error(
         'The task creation could not be confirmed; it may already exist on the board.',
       );
