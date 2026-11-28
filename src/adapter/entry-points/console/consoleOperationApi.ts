@@ -2026,7 +2026,6 @@ export const handleAttachmentUpload = async (
 
 const CREATED_ISSUE_LISTING_ATTEMPTS = 3;
 const CREATED_ISSUE_LISTING_DELAY_MS = 2000;
-const CREATED_ISSUE_LISTING_WINDOW_MS = 10 * 60 * 1000;
 
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
@@ -2070,6 +2069,9 @@ const handleCreateIssueImpl = async (
   );
   if (repositoryFailure !== null) {
     return repositoryFailure;
+  }
+  if (!isNonEmptyString(body.actionId)) {
+    return badRequest('actionId is required');
   }
 
   const binding = await resolveBinding(context, body);
@@ -2174,9 +2176,6 @@ const handleCreateIssueImpl = async (
     | { kind: 'unavailable' }
   > => {
     if (actionId === null) return { kind: 'unavailable' };
-    const since = new Date(
-      Date.parse(createdFrom) - CREATED_ISSUE_LISTING_WINDOW_MS,
-    ).toISOString();
     for (
       let attempt = 0;
       attempt < CREATED_ISSUE_LISTING_ATTEMPTS;
@@ -2193,7 +2192,6 @@ const handleCreateIssueImpl = async (
           repositoryName: repo,
           creator: assignee,
           title: effectiveTitle,
-          since,
           actionId,
         });
         const marker = createActionMarkerLine(actionId);

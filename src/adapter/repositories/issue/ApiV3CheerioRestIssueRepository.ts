@@ -1749,7 +1749,6 @@ export class ApiV3CheerioRestIssueRepository
     repositoryName: string;
     creator: string;
     title: string;
-    since: string;
     actionId: string;
   }): Promise<
     {

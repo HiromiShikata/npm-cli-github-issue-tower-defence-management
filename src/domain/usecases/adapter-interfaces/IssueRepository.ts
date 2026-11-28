@@ -133,7 +133,6 @@ export interface IssueRepository {
     repositoryName: string;
     creator: string;
     title: string;
-    since: string;
     actionId: string;
   }) => Promise<
     {

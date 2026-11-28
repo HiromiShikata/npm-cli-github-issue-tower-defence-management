@@ -62,7 +62,6 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     repositoryName: string;
     creator: string;
     title: string;
-    since: string;
     actionId: string;
   }): Promise<
     {
@@ -74,7 +73,6 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
   > => {
     const params = new URLSearchParams({
       creator: query.creator,
-      since: query.since,
       state: 'all',
       sort: 'created',
       direction: 'desc',

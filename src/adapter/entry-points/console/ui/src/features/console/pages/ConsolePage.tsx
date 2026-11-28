@@ -200,21 +200,23 @@ export const createEmptyAttachmentSubmissionProgress =
     commentedFileNames: new Set(),
   });
 
-export const buildAttachmentSubmissionFailureMessage = (
+export class TaskCreationUnconfirmedError extends Error {}
+
+export const buildCreatedWithAttachmentFailureMessage = (
   issueUrl: string,
   failedFileNames: string[],
   commentPostError: string | null,
 ): string => {
-  const parts: string[] = [];
+  const sentences: string[] = [];
   if (failedFileNames.length > 0) {
-    parts.push(
-      `${failedFileNames.length} file(s) failed to upload: ${failedFileNames.join(', ')}`,
+    sentences.push(
+      `${failedFileNames.length} file(s) failed to upload and must be attached again: ${failedFileNames.join(', ')}.`,
     );
   }
   if (commentPostError !== null) {
-    parts.push(`the summary comment failed to post: ${commentPostError}`);
+    sentences.push(`The summary comment failed to post: ${commentPostError}.`);
   }
-  return `Task ${issueUrl} was created, but ${parts.join('; and ')}.`;
+  return `Task ${issueUrl} was created. ${sentences.join(' ')}`;
 };
 
 export const buildCreatedWithIncompleteStepMessage = (
@@ -238,7 +240,7 @@ export const createIssueWithAttachments = async (
   nameWithOwner: string,
   { title, storyName, agentOptionId, body, files }: IssueCreateParams,
   progress: AttachmentSubmissionProgress,
-  onIncompleteStep?: (message: string) => void,
+  onNotice?: (message: string) => void,
 ): Promise<void> => {
   const actionId = progress.actionId ?? generateActionId();
   progress.actionId = actionId;
@@ -275,11 +277,11 @@ export const createIssueWithAttachments = async (
         outcome.reason,
       );
       if (outcome.listingUnavailable === true) {
-        throw new Error(
+        throw new TaskCreationUnconfirmedError(
           'GitHub could not be reached to confirm whether the task was created. Pressing Create again will not create a second issue.',
         );
       }
-      throw new Error(
+      throw new TaskCreationUnconfirmedError(
         'The task creation could not be confirmed; it may already exist on the board.',
       );
     }
@@ -291,7 +293,7 @@ export const createIssueWithAttachments = async (
         outcome.reason,
       );
       console.error(message);
-      onIncompleteStep?.(
+      onNotice?.(
         `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`,
       );
       progress.postCreationStepsIncomplete = true;
@@ -359,13 +361,13 @@ export const createIssueWithAttachments = async (
   }
 
   if (failedFileNames.length > 0 || commentPostError !== null) {
-    throw new Error(
-      buildAttachmentSubmissionFailureMessage(
-        issueUrl,
-        failedFileNames,
-        commentPostError,
-      ),
+    const message = buildCreatedWithAttachmentFailureMessage(
+      issueUrl,
+      failedFileNames,
+      commentPostError,
     );
+    console.error(message);
+    onNotice?.(message);
   }
 };
 
@@ -710,6 +712,7 @@ export const ConsolePage = () => {
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
     reason: string;
+    unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
@@ -1498,17 +1501,27 @@ export const ConsolePage = () => {
             capturedParams,
             progress,
             setCreateIssueNotice,
-          ).catch((cause: unknown) => {
-            if (pjcodeRef.current === capturedPjcode) {
-              setDialogSubmitFailure({
-                params: capturedParams,
-                reason: cause instanceof Error ? cause.message : String(cause),
-                progress,
-              });
-              setIsDialogOpen(true);
-            }
-            throw cause;
-          }),
+          )
+            .then(() => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setDialogSubmitFailure((current) =>
+                  current?.progress === progress ? null : current,
+                );
+              }
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsDialogOpen(true);
+              }
+              throw cause;
+            }),
         advance: () => {},
       });
       setDialogDraft({
@@ -2101,7 +2114,9 @@ export const ConsolePage = () => {
                     }
                     onClose={() => {
                       setIsDialogOpen(false);
-                      setDialogSubmitFailure(null);
+                      setDialogSubmitFailure((current) =>
+                        current?.unresolved === true ? current : null,
+                      );
                     }}
                     initialDraft={
                       dialogSubmitFailure !== null
