@@ -2462,6 +2462,11 @@ const handleCreateIssueImpl = async (
   if (addProjectAlreadyDone) {
     try {
       addedIssue = await issueRepository.get(issueUrl, project);
+      if (addedIssue === null) {
+        throw new Error(
+          `issue ${issueUrl} was not found when re-reading it on resume`,
+        );
+      }
       await applyAddedIssueProject();
     } catch (error) {
       const errorMessage =

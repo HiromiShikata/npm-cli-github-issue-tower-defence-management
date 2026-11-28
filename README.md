@@ -88,7 +88,7 @@ Options for serveWeb (and its deprecated alias serveConsole):
   --acmeIpAddress <ipv4>                           IPv4 address for the Let's Encrypt certificate (must be used with --httpsPort)
   --acmeDataDirectory <dir>                        Directory for ACME certificate data (default: `${XDG_CACHE_HOME:-~/.cache}/tdpm/acme`)
   --acmeServerUrl <url>                             ACME directory URL (default: Let's Encrypt staging; pass production explicitly)
-  --consoleDataOutputDir <path>                    Directory where console data files are written and served from
+  --consoleDataOutputDir <path>                    Directory where console data files are written and served from (default: ${XDG_STATE_HOME:-$HOME/.local/state}/github-issue-tower-defence-management/console-actions, created on demand)
   --inTmuxDataDir <path>                           Directory containing the flat in-tmux-by-human static JSON files served at /in-tmux-by-human/*.json
   --dashboardDir <path>                            Directory containing the static dashboard HTML fragment tdpm.txt served at /tdpm.txt when compose mode is not active (default: the jsonpub directory)
   --dashboardDataDir <path>                        Directory containing the dashboard data files (projects/<projectName>.json, machine-status.json, token-status.json, codex-seven-day-window/<projectName>.json); when set and at least one listed project has its own data file present the server composes the /tdpm.txt fragment live from whatever data is available, showing -- for any project without a file, otherwise it falls back to serving the static tdpm.txt from --dashboardDir (unset when not configured)
