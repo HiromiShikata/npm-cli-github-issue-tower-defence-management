@@ -7439,13 +7439,13 @@ describe('consoleOperationApi', () => {
         const body = createBody('Rejected recreate', 'rejected-recreate');
 
         const first = await runCreate(body);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
         const listingCallsAfterFirst =
           issueRepository.listIssuesCreatedSince.mock.calls.length;
         const second = await runCreate(body);
 
         expect(first.statusCode).toBe(500);
         expect(first.body).not.toHaveProperty('issueCreated');
-        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
