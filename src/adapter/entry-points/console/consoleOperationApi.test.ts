@@ -7389,6 +7389,57 @@ describe('consoleOperationApi', () => {
         ).toBe(1);
       });
 
+      it('keeps the pending intent when the recreate is rejected with a definite 4xx, so a later request under the same action does not create again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Validation Failed'), { status: 422 }),
+          );
+        const body = createBody('Rejected recreate', 'rejected-recreate');
+
+        const first = await runCreate(body);
+        const listingCallsAfterFirst =
+          issueRepository.listIssuesCreatedSince.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).not.toHaveProperty('issueCreated');
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(second.statusCode).toBe(500);
+        expect(second.body).not.toHaveProperty('issueCreated');
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.length -
+            listingCallsAfterFirst,
+        ).toBe(3);
+      });
+
+      it('issues at most one recreate per action across requests, so a later request whose listing finds nothing does not create again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Internal Server Error'), { status: 500 }),
+          );
+        const body = createBody(
+          'Recreate once task',
+          'recreate-once-per-action',
+        );
+
+        const first = await runCreate(body);
+        const listingCallsAfterFirst =
+          issueRepository.listIssuesCreatedSince.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).not.toHaveProperty('issueCreated');
+        expect(second.statusCode).toBe(500);
+        expect(second.body).not.toHaveProperty('issueCreated');
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.length -
+            listingCallsAfterFirst,
+        ).toBe(3);
+      });
+
       test.each(listingFailures)(
         'returns a retryable server error without issueCreated false when the listing fails with %s',
         async (_label, listingError) => {

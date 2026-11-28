@@ -9937,6 +9937,97 @@ describe('ConsolePage workflow issue creation', () => {
     }
   });
 
+  it('reuses the actionId for the fleet dialog after the listing-unavailable notice when the owner closes and reopens it', async () => {
+    jest.useFakeTimers();
+    try {
+      installFetchWithFleetUrl(
+        'https://github.com/HiromiShikata/secretary/issues/new',
+      );
+      const baseFetch = global.fetch as unknown as jest.Mock;
+      const requestBodies: Array<{ actionId?: string }> = [];
+      global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+        if (url === '/api/createissue') {
+          requestBodies.push(
+            JSON.parse(options?.body as string) as { actionId?: string },
+          );
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({
+              ok: false,
+              listingUnavailable: true,
+              error: 'Failed to create the task. Please try again.',
+            }),
+          };
+        }
+        return baseFetch(url, options);
+      }) as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(
+          getByRole('button', { name: 'Create fleet task' }),
+        ).toBeInTheDocument();
+      });
+
+      const fleetDialog = (): HTMLElement =>
+        within(
+          document.body.querySelector(
+            '.console-fleet-task-create-dialog-container',
+          ) as HTMLElement,
+        ).getByRole('dialog');
+      const openFleetDialog = async (): Promise<void> => {
+        fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
+        await waitFor(() => {
+          expect(fleetDialog()).toBeInTheDocument();
+        });
+      };
+      const submitWithTitle = async (title: string): Promise<void> => {
+        fireEvent.change(within(fleetDialog()).getByLabelText('Title'), {
+          target: { value: title },
+        });
+        fireEvent.click(
+          within(fleetDialog()).getByRole('button', { name: /^create$/i }),
+        );
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30000);
+        });
+      };
+      const closeFleetDialog = (): void => {
+        fireEvent.click(
+          within(fleetDialog()).getByRole('button', { name: 'Cancel' }),
+        );
+      };
+
+      await openFleetDialog();
+      await submitWithTitle('Reopened fleet task');
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      closeFleetDialog();
+      await openFleetDialog();
+      await submitWithTitle('Reopened fleet task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      closeFleetDialog();
+      await openFleetDialog();
+      await submitWithTitle('Changed reopened fleet task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('strips query string from fleetTaskCreateUrl when extracting nameWithOwner for fleet task dialog', async () => {
     jest.useFakeTimers();
     try {
