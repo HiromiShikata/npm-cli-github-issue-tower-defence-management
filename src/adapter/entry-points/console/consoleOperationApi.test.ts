@@ -6186,6 +6186,9 @@ describe('consoleOperationApi', () => {
         secondStatus: 200,
         secondBody: first.body,
       });
+      expect(issueRepository.createNewIssue.mock.calls[0][3]).toMatch(
+        /<!-- tdpm-create-action-id: create-issue-once-1 -->$/,
+      );
     });
 
     it('uses the fresh story fieldId when the cached fieldId is stale', async () => {
@@ -7124,8 +7127,15 @@ describe('consoleOperationApi', () => {
         url: recoveredUrl,
         itemId: 'PVTI_recovered',
       };
-      const listedMatch = (title: string) => [
-        { url: recoveredUrl, title, number: '77' },
+      const markerLine = (actionId: string) =>
+        `<!-- tdpm-create-action-id: ${actionId} -->`;
+      const listedMatch = (title: string, actionId: string) => [
+        {
+          url: recoveredUrl,
+          title,
+          number: '77',
+          body: `Task body\n\n${markerLine(actionId)}`,
+        },
       ];
       const listingContext = (): ConsoleOperationContext =>
         contextWithCreateIssueProjectRepository(() => ({
@@ -7153,7 +7163,11 @@ describe('consoleOperationApi', () => {
             Object.assign(new Error('Service Unavailable'), { status: 503 }),
         ],
       ];
-      const applyListingSteps = (steps: ListingStep[], title: string): void => {
+      const applyListingSteps = (
+        steps: ListingStep[],
+        title: string,
+        actionId: string,
+      ): void => {
         for (const step of steps) {
           if (step === 'fail') {
             issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
@@ -7161,7 +7175,7 @@ describe('consoleOperationApi', () => {
             );
           } else {
             issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
-              step === 'found' ? listedMatch(title) : [],
+              step === 'found' ? listedMatch(title, actionId) : [],
             );
           }
         }
@@ -7182,7 +7196,7 @@ describe('consoleOperationApi', () => {
           ambiguousFailure(),
         );
         issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
-          listedMatch('Listed task'),
+          listedMatch('Listed task', 'listing-first-attempt'),
         );
 
         const response = await runCreate(
@@ -7199,6 +7213,7 @@ describe('consoleOperationApi', () => {
           expect.objectContaining({
             creator: 'authenticated-user',
             title: 'Listed task',
+            actionId: 'listing-first-attempt',
           }),
         );
         expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
@@ -7212,17 +7227,17 @@ describe('consoleOperationApi', () => {
         );
       });
 
-      it('adopts the issue created in the same wall-clock second as a sub-second intent time', async () => {
+      it('lists from ten minutes before the intent creation time', async () => {
         jest.setSystemTime(new Date('2026-01-10T12:00:05.700Z'));
         issueRepository.createNewIssue.mockRejectedValueOnce(
           ambiguousFailure(),
         );
         issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
-          listedMatch('Sub-second task'),
+          listedMatch('Sub-second task', 'listing-since-margin'),
         );
 
         const response = await runCreate(
-          createBody('Sub-second task', 'listing-sub-second-same-second'),
+          createBody('Sub-second task', 'listing-since-margin'),
         );
 
         expect(response).toEqual({
@@ -7230,13 +7245,40 @@ describe('consoleOperationApi', () => {
           body: { ok: true, issueUrl: recoveredUrl },
         });
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
         expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
           expect.objectContaining({
             creator: 'authenticated-user',
             title: 'Sub-second task',
-            since: '2026-01-10T12:00:05.700Z',
+            since: '2026-01-10T11:50:05.700Z',
           }),
+        );
+      });
+
+      it('does not adopt a same-title issue without the marker and recreates once under the same actionId', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        const unmarkedItem = {
+          url: 'https://github.com/acme-labs/portal/issues/5',
+          title: 'Unmarked task',
+          number: '5',
+          body: 'Written by a person, no marker',
+        };
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+          unmarkedItem,
+        ]);
+
+        const response = await runCreate(
+          createBody('Unmarked task', 'unmarked-same-title'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(issueRepository.createNewIssue.mock.calls[1][3]).toMatch(
+          /<!-- tdpm-create-action-id: unmarked-same-title -->$/,
         );
       });
 
@@ -7246,7 +7288,9 @@ describe('consoleOperationApi', () => {
         );
         issueRepository.listIssuesCreatedSince
           .mockResolvedValueOnce([])
-          .mockResolvedValueOnce(listedMatch('Lagged task'));
+          .mockResolvedValueOnce(
+            listedMatch('Lagged task', 'listing-second-attempt'),
+          );
 
         const response = await runCreate(
           createBody('Lagged task', 'listing-second-attempt'),
@@ -7344,7 +7388,9 @@ describe('consoleOperationApi', () => {
           );
           issueRepository.listIssuesCreatedSince
             .mockRejectedValueOnce(listingError())
-            .mockResolvedValueOnce(listedMatch('Unreachable listing'));
+            .mockResolvedValueOnce(
+              listedMatch('Unreachable listing', 'listing-unavailable-found'),
+            );
           const body = createBody(
             'Unreachable listing',
             'listing-unavailable-found',
@@ -7413,7 +7459,7 @@ describe('consoleOperationApi', () => {
               ambiguousFailure(),
             );
           }
-          applyListingSteps(steps, title);
+          applyListingSteps(steps, title, 'single-creation-action');
           const body = createBody(title, 'single-creation-action');
 
           for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -13253,11 +13299,15 @@ describe('consoleOperationApi', () => {
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
+      const markedItem = {
+        url: issueUrl,
+        title: body.title,
+        number: '81',
+        body: `Task body\n\n<!-- tdpm-create-action-id: ${body.actionId} -->`,
+      };
       issueRepository.listIssuesCreatedSince
         .mockRejectedValueOnce(new Error('network unreachable'))
-        .mockResolvedValueOnce([
-          { url: issueUrl, title: body.title, number: '81' },
-        ]);
+        .mockResolvedValueOnce([markedItem]);
       issueRepository.get.mockResolvedValue(createdIssue);
 
       const first = await runCreate(body);
@@ -13304,11 +13354,15 @@ describe('consoleOperationApi', () => {
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
+      const markedItem = {
+        url: issueUrl,
+        title: body.title,
+        number: '82',
+        body: `Task body\n\n<!-- tdpm-create-action-id: ${body.actionId} -->`,
+      };
       issueRepository.listIssuesCreatedSince
         .mockRejectedValueOnce(new Error('network unreachable'))
-        .mockResolvedValueOnce([
-          { url: issueUrl, title: body.title, number: '82' },
-        ]);
+        .mockResolvedValueOnce([markedItem]);
       issueRepository.get.mockResolvedValue(createdIssue);
 
       await runCreate(body);

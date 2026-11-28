@@ -499,6 +499,75 @@ describe('ConsolePage story-list create recovery', () => {
     }
   });
 
+  it('reuses the actionId when the owner closes and reopens the dialog after the listing-unavailable notice, and uses a new actionId once the title changes', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({
+          ok: false,
+          error: 'Failed to create the task. Please try again.',
+          listingUnavailable: true,
+        }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Reopened listing task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Reopened listing task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Changed reopened task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('uploads attachments to an incompletely created issue and names the failed project step', async () => {
     jest.useFakeTimers();
     try {
