@@ -10,6 +10,11 @@ import {
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
 
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return { ...actual, readFileSync: jest.fn(actual.readFileSync) };
+});
+
 const nowMs = Date.parse('2026-01-02T00:00:00.000Z');
 
 const record = (recordedAtMs: number): ConsoleActionRecord => ({
@@ -277,5 +282,57 @@ describe('console action result store', () => {
       ),
     ).not.toThrow();
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  it('surfaces a non-missing read error instead of dropping pending intents', () => {
+    const filePath = path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME);
+    const pendingIntent: ConsoleActionRecord = {
+      recordedAtMs: nowMs,
+      statusCode: 500,
+      body: {
+        ok: false,
+        issueCreationPending: true,
+        effectiveTitle: 'Task',
+        createdFrom: '2026-01-02T00:00:00.000Z',
+        assignee: 'octocat',
+      },
+    };
+    const original = JSON.stringify({ 'intent-1': pendingIntent });
+    fs.writeFileSync(filePath, original);
+    const accessDenied = Object.assign(new Error('EACCES: permission denied'), {
+      code: 'EACCES',
+    });
+    const readFileSyncMock = jest.mocked(fs.readFileSync);
+    const denyRead = () => {
+      throw accessDenied;
+    };
+    readFileSyncMock
+      .mockImplementationOnce(denyRead)
+      .mockImplementationOnce(denyRead);
+
+    expect(() => readConsoleActionRecords(consoleDataOutputDir, nowMs)).toThrow(
+      accessDenied,
+    );
+    expect(() =>
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'action-2',
+        record(nowMs),
+        nowMs,
+      ),
+    ).toThrow(accessDenied);
+
+    expect(fs.readFileSync(filePath, 'utf-8')).toBe(original);
+    expect(
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'action-2',
+        record(nowMs),
+        nowMs,
+      ),
+    ).toBe(true);
+    expect(
+      Object.keys(readConsoleActionRecords(consoleDataOutputDir, nowMs)).sort(),
+    ).toEqual(['action-2', 'intent-1']);
   });
 });

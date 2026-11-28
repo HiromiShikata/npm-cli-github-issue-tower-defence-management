@@ -12,6 +12,7 @@ import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/aut
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import * as projectConfig from '../cli/projectConfig';
+import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { countCloseEvents } from './consoleCloseEventStore';
 import {
@@ -6406,6 +6407,57 @@ describe('consoleOperationApi', () => {
       expect(second.body).not.toHaveProperty('ok', true);
       expect(second.body).toMatchObject({ failedStep: 'addIssueToProject' });
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not create when the creation intent cannot be written durably', async () => {
+      const writeSpy = jest
+        .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+        .mockImplementation(() => {
+          throw new Error('EIO: intent store write failed');
+        });
+      try {
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          {
+            pjcode: 'acme',
+            title: 'New task title',
+            storyName: 'Portal redesign',
+            nameWithOwner: 'acme-labs/portal',
+            actionId: 'create-issue-intent-write-fails-1',
+          },
+        );
+
+        expect(response.statusCode).toBe(500);
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      } finally {
+        writeSpy.mockRestore();
+      }
+    });
+
+    it('does not report success when the fresh issue re-read is empty', async () => {
+      issueRepository.get.mockResolvedValue(null);
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+
+      const response = await handleCreateIssue(operationContext, {
+        pjcode: 'acme',
+        title: 'New task title',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId: 'create-issue-fresh-empty-reread-1',
+      });
+
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toMatchObject({
+        failedStep: 'addIssueToProject',
+      });
+      expect(response.body).not.toMatchObject({ ok: true });
+      expect(issueRepository.updateStory).not.toHaveBeenCalled();
     });
 
     it('keeps the creation intent durable across a restart in the console data directory', async () => {

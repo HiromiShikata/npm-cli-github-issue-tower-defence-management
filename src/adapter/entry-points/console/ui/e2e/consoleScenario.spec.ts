@@ -524,7 +524,9 @@ test('create-task dialog submits agent, body, and file attachment correctly', as
     .toBe(initialCreateCount + 1);
   const created = harness.createIssueCalls.at(-1);
   expect(created?.title).toBe('Task with all fields');
-  expect(created?.body).toBe('My task body');
+  expect(created?.body).toMatch(
+    /^My task body\n<!-- tdpm-create-action-id: [^ ]+ -->$/,
+  );
 
   await expect
     .poll(() => harness.setAgentCalls.length, { timeout: 10000 })
