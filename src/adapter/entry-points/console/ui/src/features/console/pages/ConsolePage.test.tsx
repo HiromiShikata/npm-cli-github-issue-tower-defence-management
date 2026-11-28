@@ -303,6 +303,7 @@ describe('ConsolePage story-list create recovery', () => {
       expect(text).toMatch(/GitHub/);
       expect(text).toMatch(/could not be reached/i);
       expect(text).toMatch(/second issue/i);
+      expect(text).toMatch(/same title and settings/i);
       expect(text).not.toMatch(/may already exist/i);
     } finally {
       jest.useRealTimers();
@@ -414,6 +415,54 @@ describe('ConsolePage story-list create recovery', () => {
       );
     } finally {
       setTimeoutSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('resumes an incomplete placement with the same actionId after the created notice', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/example/repo/issues/77',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Incomplete placement task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(document.body.textContent ?? '').toContain('updateStory');
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Incomplete placement task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+    } finally {
       jest.useRealTimers();
     }
   });

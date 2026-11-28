@@ -6994,6 +6994,45 @@ describe('consoleOperationApi', () => {
       expect(response.body).toHaveProperty('issueUrl', expect.any(String));
     });
 
+    it('resumes the remaining updateStory step under the same actionId without creating or adding again', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/77';
+      issueRepository.createNewIssue.mockResolvedValue(77);
+      issueRepository.updateStory.mockRejectedValueOnce(
+        new Error('story update failed'),
+      );
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+      const body = {
+        actionId: 'action-resume-update-story',
+        pjcode: 'acme',
+        title: 'Resume story task',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+      };
+
+      const first = await handleCreateIssue(operationContext, body);
+      const second = await handleCreateIssue(operationContext, body);
+
+      expect(first.statusCode).toBe(500);
+      expect(first.body).toEqual(
+        expect.objectContaining({
+          ok: false,
+          issueCreated: true,
+          failedStep: 'updateStory',
+          issueUrl,
+        }),
+      );
+      expect(second).toEqual({
+        statusCode: 200,
+        body: { ok: true, issueUrl },
+      });
+      expect(issueRepository.updateStory).toHaveBeenCalledTimes(2);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+    });
+
     describe('workflow-destination project binding', () => {
       const viewedProject: Project = {
         ...projectWithStory(),
@@ -7389,12 +7428,14 @@ describe('consoleOperationApi', () => {
         ).toBe(1);
       });
 
-      it('keeps the pending intent when the recreate is rejected with a definite 4xx, so a later request under the same action does not create again', async () => {
+      it('recreates again under the same actionId in a later request after a recreate rejected with a definite 422, because GitHub did not create the issue', async () => {
+        const recreatedUrl = 'https://github.com/acme-labs/portal/issues/78';
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockRejectedValueOnce(
             Object.assign(new Error('Validation Failed'), { status: 422 }),
-          );
+          )
+          .mockResolvedValueOnce(78);
         const body = createBody('Rejected recreate', 'rejected-recreate');
 
         const first = await runCreate(body);
@@ -7405,20 +7446,24 @@ describe('consoleOperationApi', () => {
         expect(first.statusCode).toBe(500);
         expect(first.body).not.toHaveProperty('issueCreated');
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
-        expect(second.statusCode).toBe(500);
-        expect(second.body).not.toHaveProperty('issueCreated');
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
         ).toBe(3);
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recreatedUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(3);
+        expect(issueRepository.createNewIssue.mock.calls[2][3]).toMatch(
+          /<!-- tdpm-create-action-id: rejected-recreate -->/,
+        );
       });
 
-      it('issues at most one recreate per action across requests, so a later request whose listing finds nothing does not create again', async () => {
+      it('never repeats a recreate after an ambiguous recreate, so a later request whose listing finds nothing does not create again', async () => {
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
-          .mockRejectedValueOnce(
-            Object.assign(new Error('Internal Server Error'), { status: 500 }),
-          );
+          .mockRejectedValueOnce(ambiguousFailure());
         const body = createBody(
           'Recreate once task',
           'recreate-once-per-action',
