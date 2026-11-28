@@ -16,7 +16,7 @@ export type CreateIssueOutcome =
       reason: string;
     }
   | { kind: 'notCreated'; reason: string }
-  | { kind: 'unconfirmed'; reason: string };
+  | { kind: 'unconfirmed'; reason: string; listingUnavailable?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -51,7 +51,11 @@ const outcomeFromResponse = (
     return { kind: 'notCreated', reason: reasonFromBody(body) };
   }
   if (httpStatus >= 500 && typeof body.issueCreated !== 'boolean') {
-    return { kind: 'unconfirmed', reason: reasonFromBody(body) };
+    return {
+      kind: 'unconfirmed',
+      reason: reasonFromBody(body),
+      ...(body.listingUnavailable === true ? { listingUnavailable: true } : {}),
+    };
   }
   if (httpStatus === 500 && body.issueCreated === true && issueUrl) {
     const failedStep = bodyString(body, 'failedStep');
@@ -82,12 +86,16 @@ export const createIssueWithRetry = async (
   let latestOutcome: CreateIssueOutcome | null = null;
   let latestTransportError: string | null = null;
   let transportFailureAfterResponse = false;
+  let latestAttemptListingUnavailable = false;
   for (let attempt = 0; attempt < CREATE_ISSUE_MAX_ATTEMPTS; attempt += 1) {
+    latestAttemptListingUnavailable = false;
     try {
       const response = await send(request);
       const outcome = outcomeFromResponse(response.httpStatus, response.body);
       if (outcome !== null) {
         latestOutcome = outcome;
+        latestAttemptListingUnavailable =
+          outcome.kind === 'unconfirmed' && outcome.listingUnavailable === true;
         if (response.httpStatus >= 200 && response.httpStatus < 300)
           return outcome;
         if (response.httpStatus >= 400 && response.httpStatus < 500)
@@ -111,7 +119,15 @@ export const createIssueWithRetry = async (
         latestTransportError ?? 'The creation state could not be confirmed.',
     };
   }
-  if (latestOutcome !== null) return latestOutcome;
+  if (latestOutcome !== null) {
+    if (
+      latestOutcome.kind === 'unconfirmed' &&
+      !latestAttemptListingUnavailable
+    ) {
+      return { kind: 'unconfirmed', reason: latestOutcome.reason };
+    }
+    return latestOutcome;
+  }
   return {
     kind: 'unconfirmed',
     reason:

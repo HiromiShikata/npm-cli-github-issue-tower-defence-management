@@ -2268,11 +2268,14 @@ const handleCreateIssueImpl = async (
   const recoverUnconfirmedCreation = async (
     createdFrom: string,
     assignee: string,
-  ): Promise<string | { error: string; issueCreated?: boolean }> => {
+  ): Promise<
+    | string
+    | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
+  > => {
     const listing = await listCreatedIssue(createdFrom, assignee);
     if (listing.kind === 'found') return listing.url;
     if (listing.kind === 'unavailable') {
-      return { error: listingUnavailableMessage };
+      return { error: listingUnavailableMessage, listingUnavailable: true };
     }
     const refreshedCreatedFrom = new Date().toISOString();
     persistCreationIntent(refreshedCreatedFrom, assignee);
@@ -2320,6 +2323,9 @@ const handleCreateIssueImpl = async (
         ok: false,
         ...(issueUrlResult.issueCreated === false
           ? { issueCreated: false }
+          : {}),
+        ...(issueUrlResult.listingUnavailable === true
+          ? { listingUnavailable: true }
           : {}),
         error: issueUrlResult.error,
       },
