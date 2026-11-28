@@ -61,11 +61,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const hasBooleanIssueCreated = (value: unknown): boolean =>
   isRecord(value) && typeof value.issueCreated === 'boolean';
 
-const hasNonNullIssueCreated = (value: unknown): boolean =>
-  isRecord(value) &&
-  value.issueCreated !== null &&
-  value.issueCreated !== undefined;
-
 const storySetAtMsOf = (body: unknown): number | null => {
   if (
     typeof body !== 'object' ||
@@ -7121,193 +7116,297 @@ describe('consoleOperationApi', () => {
         );
       });
     });
-    it('recovers a lost create response by searching for the requested issue and completes setup', async () => {
-      const issueUrl = 'https://github.com/acme-labs/portal/issues/77';
-      const createdIssue: Issue = {
+    describe('listing-based recovery after an ambiguous create', () => {
+      type ListingStep = 'found' | 'empty' | 'fail';
+      const recoveredUrl = 'https://github.com/acme-labs/portal/issues/77';
+      const recoveredIssue: Issue = {
         ...mock<Issue>(),
-        url: issueUrl,
+        url: recoveredUrl,
         itemId: 'PVTI_recovered',
       };
-      issueRepository.createNewIssue.mockRejectedValue(
-        new Error('response lost'),
-      );
-      issueRepository.searchIssue.mockResolvedValue([
-        { url: issueUrl, title: 'Recovered task', number: '77' },
-      ]);
-      issueRepository.get.mockResolvedValue(createdIssue);
-      const response = await handleCreateIssue(
+      const listedMatch = (title: string) => [
+        { url: recoveredUrl, title, number: '77' },
+      ];
+      const listingContext = (): ConsoleOperationContext =>
         contextWithCreateIssueProjectRepository(() => ({
           getProject: jest.fn().mockResolvedValue(projectWithStory()),
           updateStoryList: jest.fn(),
-        })),
-        {
-          pjcode: 'acme',
-          title: 'Recovered task',
-          storyName: 'Portal redesign',
-          nameWithOwner: 'acme-labs/portal',
-          actionId: 'lost-response-recovery',
-        },
-      );
-
-      expect(response).toEqual({
-        statusCode: 200,
-        body: { ok: true, issueUrl },
-      });
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-      expect(issueRepository.searchIssue).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Recovered task',
-          type: 'issue',
-          assignee: 'authenticated-user',
-        }),
-      );
-      expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
-        expect.anything(),
-        issueUrl,
-      );
-      expect(issueRepository.updateStory).toHaveBeenCalledWith(
-        expect.anything(),
-        createdIssue,
-        'opt_blue',
-      );
-    });
-
-    it('keeps the same action pending when create failed and the search found nothing', async () => {
-      issueRepository.createNewIssue.mockRejectedValue(
-        new Error('create failed'),
-      );
-      issueRepository.searchIssue.mockResolvedValue([]);
-      const operationContext = contextWithCreateIssueProjectRepository(() => ({
-        getProject: jest.fn().mockResolvedValue(projectWithStory()),
-        updateStoryList: jest.fn(),
-      }));
-      const body = {
+        }));
+      const createBody = (title: string, actionId: string) => ({
         pjcode: 'acme',
-        title: 'Retry after no match',
+        title,
         storyName: 'Portal redesign',
         nameWithOwner: 'acme-labs/portal',
-        actionId: 'retry-after-no-match',
+        actionId,
+      });
+      const runCreate = async (body: ReturnType<typeof createBody>) => {
+        const pending = handleCreateIssue(listingContext(), body);
+        await jest.runAllTimersAsync();
+        return pending;
+      };
+      const ambiguousFailure = (): Error => new Error('response lost');
+      const listingFailures: Array<[string, () => Error]> = [
+        ['a network error', () => new Error('network unreachable')],
+        [
+          'a 503 response',
+          () =>
+            Object.assign(new Error('Service Unavailable'), { status: 503 }),
+        ],
+      ];
+      const applyListingSteps = (steps: ListingStep[], title: string): void => {
+        for (const step of steps) {
+          if (step === 'fail') {
+            issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+              new Error('network unreachable'),
+            );
+          } else {
+            issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+              step === 'found' ? listedMatch(title) : [],
+            );
+          }
+        }
       };
 
-      const first = await handleCreateIssue(operationContext, body);
-      const second = await handleCreateIssue(operationContext, body);
-
-      expect(first.statusCode).toBe(500);
-      expect(hasBooleanIssueCreated(first.body)).toBe(false);
-      expect(second.statusCode).toBe(500);
-      expect(hasBooleanIssueCreated(second.body)).toBe(false);
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-    });
-
-    it('releases a definitively rejected create so the same action can retry', async () => {
-      const rejectedCreateError = Object.assign(
-        new Error('validation failed'),
-        { status: 422 },
-      );
-      issueRepository.createNewIssue
-        .mockRejectedValueOnce(rejectedCreateError)
-        .mockResolvedValueOnce(42);
-      const createdIssue: Issue = {
-        ...mock<Issue>(),
-        url: 'https://github.com/acme-labs/portal/issues/42',
-        itemId: 'PVTI_definitive_rejection',
-      };
-      issueRepository.get.mockResolvedValue(createdIssue);
-      const operationContext = contextWithCreateIssueProjectRepository(() => ({
-        getProject: jest.fn().mockResolvedValue(projectWithStory()),
-        updateStoryList: jest.fn(),
-      }));
-
-      const first = await handleCreateIssue(operationContext, {
-        pjcode: 'acme',
-        title: 'Definitively rejected task',
-        storyName: 'Portal redesign',
-        nameWithOwner: 'acme-labs/portal',
-        actionId: 'definitive-rejection-retry',
-      });
-      const second = await handleCreateIssue(operationContext, {
-        pjcode: 'acme',
-        title: 'Definitively rejected task',
-        storyName: 'Portal redesign',
-        nameWithOwner: 'acme-labs/portal',
-        actionId: 'definitive-rejection-retry',
+      beforeEach(() => {
+        jest.useFakeTimers();
+        issueRepository.get.mockResolvedValue(recoveredIssue);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
       });
 
-      expect(first).toEqual({
-        statusCode: 500,
-        body: {
-          ok: false,
-          issueCreated: false,
-          error: 'validation failed',
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('adopts the issue found by the first listing attempt and creates nothing again', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+          listedMatch('Listed task'),
+        );
+
+        const response = await runCreate(
+          createBody('Listed task', 'listing-first-attempt'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({
+            creator: 'authenticated-user',
+            title: 'Listed task',
+          }),
+        );
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          recoveredUrl,
+        );
+        expect(issueRepository.updateStory).toHaveBeenCalledWith(
+          expect.anything(),
+          recoveredIssue,
+          'opt_blue',
+        );
+      });
+
+      it('adopts the issue found by the second listing attempt after a listing without it', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce(listedMatch('Lagged task'));
+
+        const response = await runCreate(
+          createBody('Lagged task', 'listing-second-attempt'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(2);
+      });
+
+      it('creates the issue once more under the same action when three listing attempts find nothing', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+
+        const response = await runCreate(
+          createBody('Unlisted task', 'listing-not-found'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.every(
+            ([query]) => query.title === 'Unlisted task',
+          ),
+        ).toBe(true);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.every(([query]) =>
+            Number.isFinite(Date.parse(query.since)),
+          ),
+        ).toBe(true);
+      });
+
+      it('creates the issue once under the same action when a same-key retry with a pending intent finds nothing', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+          new Error('network unreachable'),
+        );
+        const body = createBody('Pending intent task', 'pending-intent-retry');
+
+        const first = await runCreate(body);
+        const createCallsAfterFirst =
+          issueRepository.createNewIssue.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBeGreaterThanOrEqual(500);
+        expect(createCallsAfterFirst).toBe(1);
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(
+          issueRepository.createNewIssue.mock.calls.length -
+            createCallsAfterFirst,
+        ).toBe(1);
+      });
+
+      test.each(listingFailures)(
+        'returns a retryable server error without issueCreated false when the listing fails with %s',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue.mockRejectedValueOnce(
+            ambiguousFailure(),
+          );
+          issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+            listingError(),
+          );
+
+          const response = await runCreate(
+            createBody('Unreachable listing', 'listing-unavailable'),
+          );
+
+          expect(response.statusCode).toBeGreaterThanOrEqual(500);
+          expect(response.statusCode).toBeLessThan(600);
+          expect(
+            isRecord(response.body) && response.body.issueCreated === false,
+          ).toBe(false);
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
         },
-      });
-      expect(second).toEqual({
-        statusCode: 200,
-        body: { ok: true, issueUrl: createdIssue.url },
-      });
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
-    });
-
-    it('does not recover a same-title issue owned by another login', async () => {
-      const retryBody = {
-        pjcode: 'acme',
-        title: 'Same title, different owner',
-        storyName: 'Portal redesign',
-        nameWithOwner: 'acme-labs/portal',
-        actionId: 'different-owner-recovery',
-      };
-      issueRepository.createNewIssue.mockRejectedValue(
-        new Error('response lost'),
-      );
-      issueRepository.searchIssue.mockResolvedValue([
-        {
-          url: 'https://github.com/other-login/portal/issues/83',
-          title: retryBody.title,
-          number: '83',
-        },
-      ]);
-
-      const response = await handleCreateIssue(
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
-        retryBody,
       );
 
-      expect(response.statusCode).toBe(500);
-      expect(hasBooleanIssueCreated(response.body)).toBe(false);
-      expect(issueRepository.searchIssue).toHaveBeenCalledWith(
-        expect.objectContaining({ assignee: 'authenticated-user' }),
-      );
-      expect(issueRepository.get).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: 'https://github.com/other-login/portal/issues/83',
-        }),
-      );
-    });
+      test.each(listingFailures)(
+        'adopts the issue on a same-key retry after the listing failed with %s',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue.mockRejectedValueOnce(
+            ambiguousFailure(),
+          );
+          issueRepository.listIssuesCreatedSince
+            .mockRejectedValueOnce(listingError())
+            .mockResolvedValueOnce(listedMatch('Unreachable listing'));
+          const body = createBody(
+            'Unreachable listing',
+            'listing-unavailable-found',
+          );
 
-    it('reports an unknown creation state when both create and recovery search fail', async () => {
-      issueRepository.createNewIssue.mockRejectedValue(
-        new Error('response lost'),
-      );
-      issueRepository.searchIssue.mockRejectedValue(new Error('search failed'));
+          await runCreate(body);
+          const retry = await runCreate(body);
 
-      const response = await handleCreateIssue(
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
-        {
-          pjcode: 'acme',
-          title: 'Unknown creation state',
-          storyName: 'Portal redesign',
-          nameWithOwner: 'acme-labs/portal',
+          expect(retry).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
         },
       );
 
-      expect(response.statusCode).toBe(500);
-      expect(hasNonNullIssueCreated(response.body)).toBe(false);
+      test.each(listingFailures)(
+        'creates the issue once on a same-key retry when the listing failed with %s and then finds nothing',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue
+            .mockRejectedValueOnce(ambiguousFailure())
+            .mockResolvedValueOnce(77);
+          issueRepository.listIssuesCreatedSince
+            .mockRejectedValueOnce(listingError())
+            .mockResolvedValueOnce([]);
+          const body = createBody(
+            'Unreachable then empty',
+            'listing-unavailable-empty',
+          );
+
+          const first = await runCreate(body);
+          const createCallsAfterFirst =
+            issueRepository.createNewIssue.mock.calls.length;
+          const retry = await runCreate(body);
+
+          expect(first.statusCode).toBeGreaterThanOrEqual(500);
+          expect(createCallsAfterFirst).toBe(1);
+          expect(retry).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      test.each<[string, 'resolve' | 'ambiguous', ListingStep[]]>([
+        ['the first creation succeeded', 'resolve', []],
+        [
+          'the listing finds the issue on the first attempt',
+          'ambiguous',
+          ['found'],
+        ],
+        [
+          'the listing fails once and then finds the issue',
+          'ambiguous',
+          ['fail', 'found'],
+        ],
+      ])(
+        'never calls createNewIssue twice for one action when %s',
+        async (_label, firstCreate, steps) => {
+          const title = 'Single creation task';
+          if (firstCreate === 'resolve') {
+            issueRepository.createNewIssue.mockResolvedValueOnce(77);
+          } else {
+            issueRepository.createNewIssue.mockRejectedValueOnce(
+              ambiguousFailure(),
+            );
+          }
+          applyListingSteps(steps, title);
+          const body = createBody(title, 'single-creation-action');
+
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            await runCreate(body);
+          }
+
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('lists only issues created by the authenticated user', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+
+        await runCreate(createBody('Owned by me', 'creator-scoped'));
+
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({ creator: 'authenticated-user' }),
+        );
+      });
     });
 
     it('resumes after the post-add read-back fails without creating a duplicate', async () => {

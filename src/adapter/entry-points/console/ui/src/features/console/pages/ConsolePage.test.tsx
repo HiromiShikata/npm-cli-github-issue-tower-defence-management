@@ -276,6 +276,35 @@ describe('ConsolePage story-list create recovery', () => {
     }
   });
 
+  it('tells the owner GitHub could not be reached and that creating again will not make a second issue after automatic retries are exhausted', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = createStoryListFetch(() => ({
+        ok: false,
+        error: 'Failed to create the task. Please try again.',
+      }));
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Listing unavailable task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([callUrl]: [string]) => callUrl === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(CREATE_ISSUE_MAX_ATTEMPTS);
+      const text = document.body.textContent ?? '';
+      expect(text).toMatch(/GitHub/);
+      expect(text).toMatch(/could not be reached/i);
+      expect(text).toMatch(/second issue/i);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shows the issue URL and incomplete step without reporting task creation failure', async () => {
     jest.useFakeTimers();
     try {
