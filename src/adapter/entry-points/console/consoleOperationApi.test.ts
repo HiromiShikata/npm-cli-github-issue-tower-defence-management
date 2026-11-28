@@ -7662,9 +7662,11 @@ describe('consoleOperationApi', () => {
           const first = await runCreate(body);
           const second = await runCreate(body);
 
-          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
           expect(first.statusCode).toBe(500);
+          expect(first.body).not.toHaveProperty('issueCreated');
           expect(second.statusCode).toBe(500);
+          expect(second.body).not.toHaveProperty('issueCreated');
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
         } finally {
           writeSpy.mockRestore();
         }
