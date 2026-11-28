@@ -52,23 +52,20 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     mockGet.mockReturnValue(mockJsonResponse([]));
   });
 
-  test('lists issues of the repository created by the user since the given time', async () => {
+  test('lists issues of the repository created by the user with no since bound', async () => {
     await repository.listIssuesCreatedSince(listingQuery());
 
     const requestUrl = mockGet.mock.calls[0][0];
     const url = new URL(requestUrl, 'https://api.github.com');
     expect(url.pathname).toMatch(/\/repos\/some-owner\/some-repo\/issues$/);
-    expect(url.searchParams.get('since')).toBe('2026-01-10T11:50:00.000Z');
-    expect(Object.fromEntries(url.searchParams)).toEqual(
-      expect.objectContaining({
-        creator: 'some-user',
-        since: SINCE,
-        state: 'all',
-        sort: 'created',
-        direction: 'desc',
-        per_page: '100',
-      }),
-    );
+    expect(url.searchParams.has('since')).toBe(false);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      creator: 'some-user',
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+      per_page: '100',
+    });
   });
 
   test.each([

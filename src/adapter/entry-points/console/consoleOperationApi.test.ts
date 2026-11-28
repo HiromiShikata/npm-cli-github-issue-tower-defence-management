@@ -7227,8 +7227,7 @@ describe('consoleOperationApi', () => {
         );
       });
 
-      it('lists from ten minutes before the intent creation time', async () => {
-        jest.setSystemTime(new Date('2026-01-10T12:00:05.700Z'));
+      it('lists the creator issues with no since bound', async () => {
         issueRepository.createNewIssue.mockRejectedValueOnce(
           ambiguousFailure(),
         );
@@ -7249,9 +7248,11 @@ describe('consoleOperationApi', () => {
           expect.objectContaining({
             creator: 'authenticated-user',
             title: 'Sub-second task',
-            since: '2026-01-10T11:50:05.700Z',
           }),
         );
+        const [listingQuery] =
+          issueRepository.listIssuesCreatedSince.mock.calls[0];
+        expect(listingQuery).not.toHaveProperty('since');
       });
 
       it('does not adopt a same-title issue without the marker and recreates once under the same actionId', async () => {
@@ -7325,8 +7326,8 @@ describe('consoleOperationApi', () => {
           ),
         ).toBe(true);
         expect(
-          issueRepository.listIssuesCreatedSince.mock.calls.every(([query]) =>
-            Number.isFinite(Date.parse(query.since)),
+          issueRepository.listIssuesCreatedSince.mock.calls.every(
+            ([query]) => !('since' in query),
           ),
         ).toBe(true);
       });
@@ -13397,22 +13398,26 @@ describe('consoleOperationApi', () => {
         }),
       );
       expect(
-        issueRepository.listIssuesCreatedSince.mock.calls.every(([query]) =>
-          Number.isFinite(Date.parse(query.since)),
+        issueRepository.listIssuesCreatedSince.mock.calls.every(
+          ([query]) => !('since' in query),
         ),
       ).toBe(true);
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
     });
 
-    it('creates independently for requests without an actionId', async () => {
+    it('rejects a request without an actionId with 400 before creating or listing', async () => {
       const bodyWithoutActionId = Object.fromEntries(
         Object.entries(body).filter(([key]) => key !== 'actionId'),
       );
 
-      await handleCreateIssue(createContext(), bodyWithoutActionId);
-      await handleCreateIssue(createContext(), bodyWithoutActionId);
+      const response = await handleCreateIssue(
+        createContext(),
+        bodyWithoutActionId,
+      );
 
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+      expect(response.statusCode).toBe(400);
+      expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
     });
   });
 });

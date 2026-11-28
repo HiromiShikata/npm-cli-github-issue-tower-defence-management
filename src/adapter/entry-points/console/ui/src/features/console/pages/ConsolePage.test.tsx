@@ -20,7 +20,6 @@ import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
 import {
   type AttachmentSubmissionProgress,
   attachmentSubmissionParamsChanged,
-  buildAttachmentSubmissionFailureMessage,
   ConsolePage,
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
@@ -8672,6 +8671,227 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
+  it('reuses the actionId when the owner closes and reopens the create-task dialog after the listing-unavailable notice, and uses a new actionId once the title changes', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Array<{ actionId?: string }> = [];
+      const fetchMock = jest.fn(
+        async (url: string, options?: { body?: string }) => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            const tab = listMatch[1];
+            return {
+              ok: true,
+              status: 200,
+              json: async () =>
+                tab === 'stories' ? storiesTabPayload() : listPayload(tab),
+            };
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            };
+          }
+          if (url === '/api/createissue') {
+            requestBodies.push(
+              JSON.parse(options?.body ?? '{}') as { actionId?: string },
+            );
+            return {
+              ok: false,
+              status: 500,
+              json: async () => ({
+                ok: false,
+                listingUnavailable: true,
+                error: 'Failed to create the task. Please try again.',
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ body: '# body' }),
+          };
+        },
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+
+      const openCreateDialog = async (): Promise<void> => {
+        fireEvent.click(getByRole('button', { name: 'Create new task' }));
+        await waitFor(() => {
+          expect(
+            getByRole('dialog', { name: 'Create new task' }),
+          ).toBeInTheDocument();
+        });
+      };
+
+      const submitWithTitle = async (title: string): Promise<void> => {
+        const dialog = getByRole('dialog', { name: 'Create new task' });
+        fireEvent.change(within(dialog).getByLabelText('Title'), {
+          target: { value: title },
+        });
+        fireEvent.change(within(dialog).getByLabelText('Body'), {
+          target: { value: 'Reopened body' },
+        });
+        for (const name of [/TDPM Console port/, /^developer$/i]) {
+          const option = within(dialog).getByRole('button', { name });
+          if (option.getAttribute('aria-pressed') !== 'true') {
+            fireEvent.click(option);
+          }
+        }
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30000);
+        });
+      };
+
+      const closeCreateDialog = (): void => {
+        const dialog = getByRole('dialog', { name: 'Create new task' });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      };
+
+      await openCreateDialog();
+      await submitWithTitle('Reopened listing task');
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      closeCreateDialog();
+      await openCreateDialog();
+      await submitWithTitle('Reopened listing task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      closeCreateDialog();
+      await openCreateDialog();
+      await submitWithTitle('Changed reopened task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows a created notice naming the issue URL and the failed attachment, and no failure dialog, when an upload fails after the issue was created', async () => {
+    jest.useFakeTimers();
+    try {
+      const issueUrl = 'https://github.com/example/repo/issues/77';
+      const fetchMock = jest.fn(async (url: string) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () =>
+              tab === 'stories' ? storiesTabPayload() : listPayload(tab),
+          };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        if (url === '/api/createissue') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, issueUrl }),
+          };
+        }
+        if (url === '/api/upload') {
+          return {
+            ok: false,
+            status: 500,
+            text: async () => 'upload failed',
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+
+      const openDialog = getByRole('dialog', { name: 'Create new task' });
+      fireEvent.change(within(openDialog).getByLabelText('Title'), {
+        target: { value: 'Created with failing attachment' },
+      });
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: /TDPM Console port/ }),
+      );
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: /^developer$/i }),
+      );
+
+      const testFile = new File(['x'], 'attachment.png', {
+        type: 'image/png',
+      });
+      (
+        testFile as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }
+      ).arrayBuffer = async () => new Uint8Array([120]).buffer;
+      const fileInput = document.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+      Object.defineProperty(fileInput, 'files', {
+        value: [testFile],
+        configurable: true,
+      });
+      await act(async () => {
+        fireEvent.change(fileInput);
+      });
+      await waitFor(() => {
+        expect(
+          document.querySelector('.console-task-create-dialog-file-name'),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: 'Create' }),
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
+
+      expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      const createdNotice = document.querySelector(
+        '.console-create-issue-notice',
+      );
+      expect(createdNotice?.textContent ?? '').toContain(issueUrl);
+      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('does not claim a task was created in the error banner when postConsoleCreateIssue itself fails', async () => {
     jest.useFakeTimers();
     try {
@@ -8723,10 +8943,9 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('reruns the incomplete create step with the same actionId before retrying a failed attachment upload', async () => {
+  it('shows the created notice naming the failed attachment, and no failure dialog, when the upload fails after an incomplete create step', async () => {
     jest.useFakeTimers();
     try {
-      let uploadAttemptCount = 0;
       const fetchMock = jest.fn(async (url: string) => {
         const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
@@ -8759,34 +8978,10 @@ describe('ConsolePage task creation action queue', () => {
           };
         }
         if (url === '/api/upload') {
-          uploadAttemptCount += 1;
-          if (uploadAttemptCount === 1) {
-            return {
-              ok: false,
-              status: 500,
-              text: async () => 'upload failed',
-            };
-          }
           return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              markdown: '![attachment.png](https://example.com/attachment.png)',
-            }),
-          };
-        }
-        if (url === '/api/comment') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              comment: {
-                id: 1,
-                author: 'bot',
-                body: '![attachment.png](https://example.com/attachment.png)',
-                createdAt: '2026-06-19T00:00:00.000Z',
-              },
-            }),
+            ok: false,
+            status: 500,
+            text: async () => 'upload failed',
           };
         }
         return {
@@ -8852,53 +9047,26 @@ describe('ConsolePage task creation action queue', () => {
       );
 
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(10000);
+        await jest.advanceTimersByTimeAsync(30000);
       });
 
-      await waitFor(() => {
-        expect(
-          getByRole('dialog', { name: 'Create new task' }),
-        ).toBeInTheDocument();
-      });
-      const reopenedDialog = getByRole('dialog', { name: 'Create new task' });
-      expect(within(reopenedDialog).getByLabelText('Title')).toHaveValue(
-        'Task with a failing attachment',
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
+      const createdNotice = document.querySelector(
+        '.console-create-issue-notice',
       );
-      expect(within(reopenedDialog).getByLabelText('Body')).toHaveValue(
-        'Body text for the retried task',
+      expect(createdNotice?.textContent ?? '').toContain(
+        'https://github.com/example/repo/issues/77',
       );
-      expect(
-        within(reopenedDialog)
-          .getByRole('button', { name: /TDPM Console port/ })
-          .getAttribute('aria-pressed'),
-      ).toBe('true');
-      expect(
-        within(reopenedDialog)
-          .getByRole('button', { name: /^developer$/i })
-          .getAttribute('aria-pressed'),
-      ).toBe('true');
-      expect(within(reopenedDialog).getByRole('alert').textContent).toContain(
-        'attachment.png',
-      );
-
-      fireEvent.click(
-        within(reopenedDialog).getByRole('button', { name: 'Create' }),
-      );
-
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(10000);
-      });
+      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
 
       const createIssueCalls = fetchMock.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
       ) as unknown as Array<[string, RequestInit]>;
-      expect(createIssueCalls.length).toBe(CREATE_ISSUE_MAX_ATTEMPTS * 2);
+      expect(createIssueCalls.length).toBeGreaterThan(0);
       const createRequestBodies = createIssueCalls.map(
         ([, options]: [string, RequestInit]) =>
           JSON.parse(options.body as string) as { actionId?: string },
-      );
-      expect(createRequestBodies[1].actionId).toBe(
-        createRequestBodies[0].actionId,
       );
       expect(
         createRequestBodies.every(
@@ -8909,17 +9077,7 @@ describe('ConsolePage task creation action queue', () => {
       const uploadCalls = fetchMock.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/upload',
       );
-      expect(uploadCalls).toHaveLength(2);
-      expect(
-        JSON.parse(
-          (uploadCalls[1] as unknown as [string, RequestInit])[1]
-            .body as string,
-        ),
-      ).toEqual(
-        expect.objectContaining({
-          url: 'https://github.com/example/repo/issues/77',
-        }),
-      );
+      expect(uploadCalls).toHaveLength(1);
     } finally {
       jest.useRealTimers();
     }
@@ -12150,7 +12308,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
     | { kind: 'resolves' }
     | { kind: 'rejectsPropagated'; message: string }
     | {
-        kind: 'rejectsWrapped';
+        kind: 'createdWithNotice';
         failedFileNames: string[];
         commentPostError: string | null;
       };
@@ -12205,7 +12363,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('A.png')],
     },
     {
-      name: 'row 3: fresh, [A,B], A succeeds/B fails -> comment with A only, rejects naming B',
+      name: 'row 3: fresh, [A,B], A succeeds/B fails -> comment with A only, created notice naming B',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -12219,7 +12377,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['B.png'],
         commentPostError: null,
       },
@@ -12228,7 +12386,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('A.png')],
     },
     {
-      name: 'row 4: fresh, [A,B], A fails but B still succeeds independently -> comment with B only, rejects naming A',
+      name: 'row 4: fresh, [A,B], A fails but B still succeeds independently -> comment with B only, created notice naming A',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -12242,7 +12400,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['A.png'],
         commentPostError: null,
       },
@@ -12251,7 +12409,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('B.png')],
     },
     {
-      name: 'row 5: fresh, [A,B] both fail -> no comment, rejects naming both',
+      name: 'row 5: fresh, [A,B] both fail -> no comment, created notice naming both',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -12265,7 +12423,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 0,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['A.png', 'B.png'],
         commentPostError: null,
       },
@@ -12273,7 +12431,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectFinalCommented: [],
     },
     {
-      name: 'row 6: fresh, [A,B] both succeed but the comment-post call itself fails -> rejects distinctly, keeps both uploads',
+      name: 'row 6: fresh, [A,B] both succeed but the comment-post call itself fails -> created notice naming the comment failure, keeps both uploads',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -12287,7 +12445,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: [],
         commentPostError: 'comment post failed',
       },
@@ -12312,7 +12470,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('B.png')],
     },
     {
-      name: 'row 8: existing issue, B still pending, B fails again -> no duplicate issue, rejects naming B with the same issue url',
+      name: 'row 8: existing issue, B still pending, B fails again -> no duplicate issue, created notice naming B with the same issue url',
       priorIssueUrl: ISSUE_URL,
       priorUploaded: [],
       priorCommented: [],
@@ -12323,7 +12481,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 1,
       expectCommentCalls: 0,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['B.png'],
         commentPostError: null,
       },
@@ -12430,8 +12588,15 @@ describe('createIssueWithAttachments attachment submission progress', () => {
 
     let thrown: unknown = null;
     let resolved = false;
+    const notices: string[] = [];
     try {
-      await createIssueWithAttachments(pjcode, nameWithOwner, params, progress);
+      await createIssueWithAttachments(
+        pjcode,
+        nameWithOwner,
+        params,
+        progress,
+        (message) => notices.push(message),
+      );
       resolved = true;
     } catch (error) {
       thrown = error;
@@ -12439,21 +12604,21 @@ describe('createIssueWithAttachments attachment submission progress', () => {
 
     if (row.expectOutcome.kind === 'resolves') {
       expect(resolved).toBe(true);
+      expect(notices).toEqual([]);
     } else if (row.expectOutcome.kind === 'rejectsPropagated') {
       expect(resolved).toBe(false);
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).toBe(row.expectOutcome.message);
+      expect(notices).toEqual([]);
     } else {
-      expect(resolved).toBe(false);
-      expect(thrown).toBeInstanceOf(Error);
+      expect(resolved).toBe(true);
+      expect(thrown).toBeNull();
       expect(progress.issueUrl).not.toBeNull();
-      expect((thrown as Error).message).toBe(
-        buildAttachmentSubmissionFailureMessage(
-          progress.issueUrl as string,
-          row.expectOutcome.failedFileNames,
-          row.expectOutcome.commentPostError,
-        ),
-      );
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain(progress.issueUrl as string);
+      for (const fileName of row.expectOutcome.failedFileNames) {
+        expect(notices[0]).toContain(fileName);
+      }
     }
 
     expect(createIssueSpy).toHaveBeenCalledTimes(row.expectCreateIssueCalls);
@@ -12522,21 +12687,17 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let firstError: unknown = null;
-    try {
-      await createIssueWithAttachments(
-        pjcode,
-        nameWithOwner,
-        firstParams,
-        progress,
-      );
-    } catch (error) {
-      firstError = error;
-    }
-    expect(firstError).toBeInstanceOf(Error);
-    expect((firstError as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(ISSUE_URL, ['B.png'], null),
+    const firstNotices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      firstParams,
+      progress,
+      (message) => firstNotices.push(message),
     );
+    expect(firstNotices).toHaveLength(1);
+    expect(firstNotices[0]).toContain(ISSUE_URL);
+    expect(firstNotices[0]).toContain('B.png');
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(progress.issueUrl).toBe(ISSUE_URL);
     expect(Array.from(progress.uploadedMarkdownByFileName.keys())).toEqual([
@@ -12622,28 +12783,16 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let firstError: unknown = null;
-    try {
-      await createIssueWithAttachments(
-        pjcode,
-        nameWithOwner,
-        firstParams,
-        progress,
-      );
-    } catch (error) {
-      firstError = error;
-    }
-    expect(firstError).toBeInstanceOf(Error);
-    expect((firstError as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(
-        ISSUE_URL,
-        [],
-        'comment post failed',
-      ),
+    const firstNotices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      firstParams,
+      progress,
+      (message) => firstNotices.push(message),
     );
-    expect((firstError as Error).message).not.toMatch(
-      /file\(s\) failed to upload/,
-    );
+    expect(firstNotices).toHaveLength(1);
+    expect(firstNotices[0]).toContain(ISSUE_URL);
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(attachmentSpy).toHaveBeenCalledTimes(2);
     expect(
@@ -12704,22 +12853,18 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let thrown: unknown = null;
-    try {
-      await createIssueWithAttachments(pjcode, nameWithOwner, params, progress);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(
-        ISSUE_URL,
-        [],
-        'posting the summary comment failed unexpectedly',
-      ),
+    const notices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      params,
+      progress,
+      (message) => notices.push(message),
     );
-    expect((thrown as Error).message).not.toContain('network exploded');
+
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain(ISSUE_URL);
+    expect(notices[0]).not.toContain('network exploded');
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(attachmentSpy).toHaveBeenCalledTimes(2);
     expect(commentSpy).toHaveBeenCalledTimes(1);
