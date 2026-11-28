@@ -6135,6 +6135,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-1',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6242,6 +6243,7 @@ describe('consoleOperationApi', () => {
           cachedProject,
         ),
         {
+          actionId: 'action-2',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6286,6 +6288,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-3',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6302,7 +6305,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-3 -->',
         ['authenticated-user'],
         [],
       );
@@ -6333,6 +6336,7 @@ describe('consoleOperationApi', () => {
       issueRepository.get.mockResolvedValue(null);
 
       const response = await handleCreateIssue(recordingContext, {
+        actionId: 'action-4',
         pjcode: 'acme',
         title: 'Task',
         storyName: 'Portal redesign',
@@ -6354,6 +6358,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-5',
           pjcode: 'acme',
           title: 'Task without project item',
           storyName: 'Move to Okinawa',
@@ -6417,6 +6422,7 @@ describe('consoleOperationApi', () => {
 
     it('rejects when pjcode is not configured', async () => {
       const response = await handleCreateIssue(context, {
+        actionId: 'action-6',
         pjcode: 'unknown',
         title: 'Task',
         storyName: 'Portal redesign',
@@ -6434,6 +6440,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateIssue(
         contextForProject(projectWithoutStory),
         {
+          actionId: 'action-7',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Portal redesign',
@@ -6455,6 +6462,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-8',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6483,6 +6491,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateIssue(
         contextForProject(storyProject),
         {
+          actionId: 'action-9',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Portal redesign',
@@ -6510,6 +6519,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-10',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Nonexistent story',
@@ -6581,6 +6591,7 @@ describe('consoleOperationApi', () => {
           cachedProjectWithoutStory,
         ),
         {
+          actionId: 'action-11',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6605,6 +6616,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-12',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6617,7 +6629,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Task body content here',
+        'Task body content here\n<!-- tdpm-create-action-id: action-12 -->',
         ['authenticated-user'],
         [],
       );
@@ -6631,6 +6643,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-13',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6644,7 +6657,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Task body content here\n\nRelated: https://github.com/owner/repo/issues/99',
+        'Task body content here\n\nRelated: https://github.com/owner/repo/issues/99\n<!-- tdpm-create-action-id: action-13 -->',
         ['authenticated-user'],
         [],
       );
@@ -6658,6 +6671,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-14',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6670,7 +6684,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-14 -->',
         ['authenticated-user'],
         [],
       );
@@ -6684,6 +6698,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-15',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6696,7 +6711,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Related: https://github.com/owner/repo/issues/99',
+        'Related: https://github.com/owner/repo/issues/99\n<!-- tdpm-create-action-id: action-15 -->',
         ['authenticated-user'],
         [],
       );
@@ -6710,6 +6725,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-16',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6721,7 +6737,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-16 -->',
         ['authenticated-user'],
         [],
       );
@@ -6759,6 +6775,7 @@ describe('consoleOperationApi', () => {
           projectWithStoryAndAgent(),
         ),
         {
+          actionId: 'action-17',
           pjcode: 'acme',
           title: 'Task with agent',
           storyName: 'Portal redesign',
@@ -6830,6 +6847,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-18',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6842,7 +6860,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-18 -->',
         ['authenticated-user'],
         [],
       );
@@ -6857,6 +6875,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-19',
           pjcode: 'acme',
           title: longTitle,
           storyName: 'Portal redesign',
@@ -6868,7 +6887,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'A'.repeat(256),
-        longTitle,
+        `${longTitle}\n<!-- tdpm-create-action-id: action-19 -->`,
         ['authenticated-user'],
         [],
       );
@@ -6883,6 +6902,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-20',
           pjcode: 'acme',
           title: longTitle,
           storyName: 'Portal redesign',
@@ -6895,7 +6915,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'B'.repeat(256),
-        `${'B'.repeat(257)}\n\nexisting body`,
+        `${'B'.repeat(257)}\n\nexisting body\n<!-- tdpm-create-action-id: action-20 -->`,
         ['authenticated-user'],
         [],
       );
@@ -6910,6 +6930,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-21',
           pjcode: 'acme',
           title: exactTitle,
           storyName: 'Portal redesign',
@@ -6921,7 +6942,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         exactTitle,
-        '',
+        '<!-- tdpm-create-action-id: action-21 -->',
         ['authenticated-user'],
         [],
       );
@@ -6935,6 +6956,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-22',
           pjcode: 'acme',
           title: 'Sync task',
           storyName: 'Portal redesign',
@@ -6946,23 +6968,30 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.addIssueToProject).toHaveBeenCalled();
     });
 
-    it('propagates background task errors so they surface as HTTP 502 via handleOperationApi', async () => {
+    it('reports a failed post-creation step as HTTP 500 with the failed step when actionId is present', async () => {
       const setupError = new Error('project field update failed');
       issueRepository.addIssueToProject.mockRejectedValue(setupError);
-      await expect(
-        handleCreateIssue(
-          contextWithCreateIssueProjectRepository(() => ({
-            getProject: jest.fn().mockResolvedValue(projectWithStory()),
-            updateStoryList: jest.fn(),
-          })),
-          {
-            pjcode: 'acme',
-            title: 'Failing task',
-            storyName: 'Portal redesign',
-            nameWithOwner: 'acme-labs/portal',
-          },
-        ),
-      ).rejects.toThrow('project field update failed');
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          actionId: 'action-23',
+          pjcode: 'acme',
+          title: 'Failing task',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+        },
+      );
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toMatchObject({
+        ok: false,
+        issueCreated: true,
+        failedStep: 'addIssueToProject',
+        error: 'project field update failed',
+      });
+      expect(response.body).toHaveProperty('issueUrl', expect.any(String));
     });
 
     describe('workflow-destination project binding', () => {
@@ -7048,6 +7077,7 @@ describe('consoleOperationApi', () => {
         };
 
         const response = await handleCreateIssue(workflowContext, {
+          actionId: 'action-24',
           pjcode: 'acme',
           title: 'Fleet task title',
           storyName: 'Fleet task',
@@ -7099,6 +7129,7 @@ describe('consoleOperationApi', () => {
         const response = await handleCreateIssue(
           contextWithUnconfiguredWorkflowResolver,
           {
+            actionId: 'action-25',
             pjcode: 'acme',
             title: 'New task title',
             storyName: 'Portal redesign',
@@ -12609,6 +12640,7 @@ describe('consoleOperationApi', () => {
       },
     };
     const createIssueBody = {
+      actionId: 'action-26',
       pjcode: 'acme',
       title: 'Task',
       body: 'Task body',

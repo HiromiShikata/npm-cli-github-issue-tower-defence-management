@@ -12520,7 +12520,8 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentCalls: 0,
       expectOutcome: {
         kind: 'rejectsPropagated',
-        message: 'Failed to create the task. Please try again.',
+        message:
+          'The task creation could not be confirmed; it may already exist on the board.',
       },
       expectFinalUploaded: [],
       expectFinalCommented: [],
