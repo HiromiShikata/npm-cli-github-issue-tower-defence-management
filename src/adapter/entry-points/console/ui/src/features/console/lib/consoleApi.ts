@@ -664,17 +664,18 @@ export const postConsoleCreateIssue = async (
     body: JSON.stringify(request),
   });
   const httpStatus = response.status || (response.ok ? 200 : 500);
+  const raw = await readOperationRawBody(response);
   try {
     return {
       httpStatus,
-      body: await response.json(),
+      body: JSON.parse(raw) as unknown,
     };
   } catch {
     return {
       httpStatus,
       body: {
         ok: false,
-        error: await readOperationErrorReason(response),
+        error: raw.trim().length === 0 ? `HTTP ${httpStatus}` : raw.trim(),
       },
     };
   }

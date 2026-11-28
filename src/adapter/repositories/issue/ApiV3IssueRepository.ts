@@ -94,7 +94,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
           pull_request?: unknown;
         }[]
       >();
-    const createdFromMs = Date.parse(query.since);
+    const createdFromMs = Math.floor(Date.parse(query.since) / 1000) * 1000;
     return items
       .filter(
         (item) =>
