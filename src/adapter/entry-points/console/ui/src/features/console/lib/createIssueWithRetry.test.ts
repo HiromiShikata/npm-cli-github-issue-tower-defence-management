@@ -256,4 +256,81 @@ describe('createIssueWithRetry', () => {
     expect(send.mock.calls[0][0]).toEqual(request);
     expect(send.mock.calls[1][0]).toEqual(request);
   });
+
+  // An incomplete post-creation step is resumed by re-sending the same actionId,
+  // so the server finishes the remaining steps without creating a second issue.
+  it.each([
+    {
+      name: 'a retry that completes the remaining steps',
+      responses: [
+        response(500, {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+        response(200, {
+          ok: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+        }),
+      ],
+      expected: {
+        kind: 'created',
+        issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+      },
+      expectedCalls: 2,
+    },
+    {
+      name: 'every automatic attempt still reporting an incomplete step',
+      responses: [
+        response(500, {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+        response(500, {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+        response(500, {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+      ],
+      expected: {
+        kind: 'createdWithIncompleteStep',
+        issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+        failedStep: 'updateStory',
+        reason: expect.stringContaining('story update failed'),
+      },
+      expectedCalls: CREATE_ISSUE_MAX_ATTEMPTS,
+    },
+  ])(
+    'resumes an incomplete step with the same actionId: $name',
+    async (testCase) => {
+      const send = jest.fn();
+      for (const entry of testCase.responses) {
+        send.mockResolvedValueOnce(entry);
+      }
+      const wait = jest.fn().mockResolvedValue(undefined);
+
+      await expect(
+        createIssueWithRetry(send, request, { wait }),
+      ).resolves.toEqual(testCase.expected);
+      expect(send).toHaveBeenCalledTimes(testCase.expectedCalls);
+      for (const [sentRequest] of send.mock.calls) {
+        expect(sentRequest).toEqual(request);
+        expect(sentRequest.actionId).toBe('action-123');
+      }
+    },
+  );
 });

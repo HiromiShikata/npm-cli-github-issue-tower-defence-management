@@ -1,6 +1,7 @@
 import { buildTriageRequest } from '../hooks/useConsoleOperations';
 import type { ConsoleListItem } from '../logic/types';
 import { consoleListItemsFixture } from '../testing/fixtures';
+import type { ConsoleCreateIssueRequest } from './consoleApi';
 import {
   ADD_STORY_OPERATION_PATH,
   ConsoleNetworkError,
@@ -11,6 +12,7 @@ import {
   ISSUE_RENAME_OPERATION_PATH,
   postConsoleAddStory,
   postConsoleComment,
+  postConsoleCreateIssue,
   postConsoleDeleteStory,
   postConsoleIssueBodyUpdate,
   postConsoleIssueCommentBodyUpdate,
@@ -21,6 +23,7 @@ import {
   postProjectMaxPreparingUpdate,
   STORY_RENAME_OPERATION_PATH,
 } from './consoleApi';
+import { createIssueWithRetry } from './createIssueWithRetry';
 
 const mockFetchOnce = (body: unknown, ok = true): jest.Mock => {
   const fetchMock = jest.fn().mockResolvedValue({
@@ -1335,5 +1338,80 @@ describe('createConsoleApiClient request failure classification', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(ConsoleNetworkError);
     expect((error as Error).message).toBe('HTTP 502');
+  });
+});
+
+describe('postConsoleCreateIssue error body', () => {
+  const createRequest = {
+    pjcode: 'acme',
+    title: 'Gateway task',
+    storyName: 'TDPM Console port',
+    nameWithOwner: 'acme-labs/portal',
+    actionId: 'action-gateway-1',
+  };
+
+  // A response whose body can be read only once, as a real fetch Response is:
+  // a second read of the same body (text() after json(), or the reverse) throws.
+  const singleReadResponse = (
+    status: number,
+    contentType: string,
+    raw: string,
+  ) => {
+    let bodyUsed = false;
+    const consume = async (): Promise<string> => {
+      if (bodyUsed) {
+        throw new TypeError('Body is unusable: Body has already been read');
+      }
+      bodyUsed = true;
+      return raw;
+    };
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'content-type' ? contentType : null,
+      },
+      json: async () => JSON.parse(await consume()),
+      text: consume,
+    };
+  };
+
+  afterEach(() => {
+    global.fetch = undefined as unknown as typeof fetch;
+  });
+
+  it('reports a readable reason from a non-JSON text/plain 500 body without reading the body twice', async () => {
+    global.fetch = jest.fn(async () =>
+      singleReadResponse(500, 'text/plain', 'upstream gateway down'),
+    ) as unknown as typeof fetch;
+
+    const result = await postConsoleCreateIssue(createRequest);
+
+    expect(result).toEqual({
+      httpStatus: 500,
+      body: {
+        ok: false,
+        error: expect.stringContaining('upstream gateway down'),
+      },
+    });
+  });
+
+  it('classifies a non-JSON text/plain 500 create response as unconfirmed', async () => {
+    global.fetch = jest.fn(async () =>
+      singleReadResponse(500, 'text/plain', 'upstream gateway down'),
+    ) as unknown as typeof fetch;
+    const send = async (request: ConsoleCreateIssueRequest) => {
+      const result = await postConsoleCreateIssue(request);
+      if (typeof result === 'string') {
+        throw new Error(result);
+      }
+      return result;
+    };
+    const wait = jest.fn().mockResolvedValue(undefined);
+
+    const outcome = await createIssueWithRetry(send, createRequest, { wait });
+
+    expect(outcome.kind).toBe('unconfirmed');
   });
 });

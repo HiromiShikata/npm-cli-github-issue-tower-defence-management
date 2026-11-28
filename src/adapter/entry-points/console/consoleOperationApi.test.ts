@@ -7212,6 +7212,34 @@ describe('consoleOperationApi', () => {
         );
       });
 
+      it('adopts the issue created in the same wall-clock second as a sub-second intent time', async () => {
+        jest.setSystemTime(new Date('2026-01-10T12:00:05.700Z'));
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+          listedMatch('Sub-second task'),
+        );
+
+        const response = await runCreate(
+          createBody('Sub-second task', 'listing-sub-second-same-second'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({
+            creator: 'authenticated-user',
+            title: 'Sub-second task',
+            since: '2026-01-10T12:00:05.700Z',
+          }),
+        );
+      });
+
       it('adopts the issue found by the second listing attempt after a listing without it', async () => {
         issueRepository.createNewIssue.mockRejectedValueOnce(
           ambiguousFailure(),

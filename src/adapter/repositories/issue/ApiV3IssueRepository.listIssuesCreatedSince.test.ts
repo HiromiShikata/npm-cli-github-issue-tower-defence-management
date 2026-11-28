@@ -103,4 +103,39 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
 
     expect(result).toEqual([]);
   });
+
+  // GitHub's created_at has whole-second precision and is the floor of the true
+  // creation instant, so the comparison against a millisecond intent time must
+  // be made at whole-second precision.
+  test.each([
+    [
+      'an issue created in the same wall-clock second as a millisecond intent time',
+      '2026-01-10T12:00:05.700Z',
+      '2026-01-10T12:00:05Z',
+      ['https://github.com/some-owner/some-repo/issues/12'],
+    ],
+    [
+      'an issue created in the second before a millisecond intent time',
+      '2026-01-10T12:00:05.700Z',
+      '2026-01-10T12:00:04Z',
+      [],
+    ],
+    [
+      'an issue created in the same second as a whole-second intent time',
+      '2026-01-10T12:00:05.000Z',
+      '2026-01-10T12:00:05Z',
+      ['https://github.com/some-owner/some-repo/issues/12'],
+    ],
+  ])('handles %s', async (_label, since, createdAt, expectedUrls) => {
+    mockGet.mockReturnValue(
+      mockJsonResponse([listedItem({ created_at: createdAt })]),
+    );
+
+    const result = await repository.listIssuesCreatedSince({
+      ...listingQuery(),
+      since,
+    });
+
+    expect(result.map((issue) => issue.url)).toEqual(expectedUrls);
+  });
 });

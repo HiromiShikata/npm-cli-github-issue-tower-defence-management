@@ -10,7 +10,10 @@ import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
-import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
+import {
+  CREATE_ISSUE_MAX_ATTEMPTS,
+  CREATE_ISSUE_RETRY_DELAYS_MS,
+} from '../lib/createIssueWithRetry';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
@@ -366,6 +369,52 @@ describe('ConsolePage story-list create recovery', () => {
         queryByText('Failed to create the task. Please try again.'),
       ).toBeNull();
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('resumes an incomplete post-creation step with the same actionId and shows no failure when the resume completes', async () => {
+    jest.useFakeTimers();
+    const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        (attempt) =>
+          attempt === 1
+            ? {
+                ok: false,
+                issueCreated: true,
+                issueUrl: 'https://github.com/example/repo/issues/77',
+                failedStep: 'updateStory',
+                error: 'story update failed',
+              }
+            : {
+                ok: true,
+                issueUrl: 'https://github.com/example/repo/issues/77',
+              },
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText, queryByText } =
+        await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Resumed story-list task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2500);
+      });
+      expect(requestBodies).toHaveLength(2);
+      expect(requestBodies[0].actionId).toEqual(expect.any(String));
+      expect(requestBodies[1].actionId).toBe(requestBodies[0].actionId);
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain('updateStory');
+      expect(setTimeoutSpy.mock.calls.map(([, delay]) => delay)).toContain(
+        CREATE_ISSUE_RETRY_DELAYS_MS[0],
+      );
+    } finally {
+      setTimeoutSpy.mockRestore();
       jest.useRealTimers();
     }
   });
