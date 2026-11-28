@@ -117,6 +117,13 @@ export const CONSOLE_TOKEN_HEADER = 'x-pv-token';
 
 export const CONSOLE_TOKEN_COOKIE = 'pv_token';
 
+export const CONSOLE_TOKEN_COOKIE_PLAIN_HTTP = 'pv_token_http';
+
+export const resolveTokenCookieNames = (secure: boolean): string[] =>
+  secure
+    ? [CONSOLE_TOKEN_COOKIE, CONSOLE_TOKEN_COOKIE_PLAIN_HTTP]
+    : [CONSOLE_TOKEN_COOKIE_PLAIN_HTTP, CONSOLE_TOKEN_COOKIE];
+
 const PLACEHOLDER_INDEX_HTML = `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -203,22 +210,26 @@ export const isTokenValid = (
 
 export const extractCookieToken = (
   cookieHeader: string | undefined,
+  secure = false,
 ): string | null => {
   if (typeof cookieHeader !== 'string' || cookieHeader.length === 0) {
     return null;
   }
+  const valuesByName = new Map<string, string>();
   for (const segment of cookieHeader.split(';')) {
     const separatorIndex = segment.indexOf('=');
     if (separatorIndex === -1) {
       continue;
     }
     const name = segment.slice(0, separatorIndex).trim();
-    if (name !== CONSOLE_TOKEN_COOKIE) {
-      continue;
+    if (!valuesByName.has(name)) {
+      valuesByName.set(name, segment.slice(separatorIndex + 1).trim());
     }
-    const value = segment.slice(separatorIndex + 1).trim();
-    if (value.length === 0) {
-      return null;
+  }
+  for (const name of resolveTokenCookieNames(secure)) {
+    const value = valuesByName.get(name);
+    if (value === undefined || value.length === 0) {
+      continue;
     }
     try {
       return decodeURIComponent(value);
@@ -249,7 +260,7 @@ export const extractProvidedToken = (
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
-  `${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+  `${secure ? CONSOLE_TOKEN_COOKIE : CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
 
 export const buildKeylessLocation = (requestUrl: URL): string => {
   const params = new URLSearchParams(requestUrl.searchParams);
@@ -1484,7 +1495,7 @@ export const handleWebRequest = async (
     const providedToken = extractProvidedToken(
       requestUrl.searchParams.get('k'),
       request.headers[CONSOLE_TOKEN_HEADER],
-      extractCookieToken(request.headers.cookie),
+      extractCookieToken(request.headers.cookie, secure),
     );
     if (!isTokenValid(options.accessToken, providedToken)) {
       sendUnauthorized(response);
@@ -1508,7 +1519,7 @@ export const handleWebRequest = async (
     const providedToken = extractProvidedToken(
       requestUrl.searchParams.get('k'),
       request.headers[CONSOLE_TOKEN_HEADER],
-      extractCookieToken(request.headers.cookie),
+      extractCookieToken(request.headers.cookie, secure),
     );
     if (!isTokenValid(options.accessToken, providedToken)) {
       sendUnauthorized(response);
