@@ -2217,8 +2217,8 @@ const handleCreateIssueImpl = async (
     createdFrom: string,
     assignee: string,
     recreated: boolean,
-  ) => {
-    if (actionId === null) return;
+  ): string | null => {
+    if (actionId === null) return null;
     const intentRecord: ConsoleActionRecord = {
       recordedAtMs: Date.now(),
       statusCode: 500,
@@ -2233,16 +2233,26 @@ const handleCreateIssueImpl = async (
     };
     if (context.consoleDataOutputDir === null) {
       inMemoryActionRecords.set(actionId, intentRecord);
-    } else if (
-      !writeConsoleActionRecord(
-        context.consoleDataOutputDir,
-        actionId,
-        intentRecord,
-        Date.now(),
-      )
-    ) {
-      inMemoryActionRecords.set(actionId, intentRecord);
+      return null;
     }
+    try {
+      if (
+        writeConsoleActionRecord(
+          context.consoleDataOutputDir,
+          actionId,
+          intentRecord,
+          Date.now(),
+        )
+      ) {
+        return null;
+      }
+    } catch (error) {
+      console.error('[handleCreateIssue] creation intent write failed:', error);
+      return error instanceof Error ? error.message : String(error);
+    }
+    const message = `creation intent for action ${actionId} could not be written to the console action store`;
+    console.error(`[handleCreateIssue] ${message}`);
+    return message;
   };
   const releaseCreationIntent = (): void => {
     inMemoryActionRecords.delete(actionId ?? '');
@@ -2302,11 +2312,23 @@ const handleCreateIssueImpl = async (
     }
     if (recreated) return { error: unconfirmedCreationMessage };
     const refreshedCreatedFrom = new Date().toISOString();
-    persistCreationIntent(refreshedCreatedFrom, assignee, false);
+    const retryIntentError = persistCreationIntent(
+      refreshedCreatedFrom,
+      assignee,
+      false,
+    );
+    if (retryIntentError !== null) return { error: retryIntentError };
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
     if (retried.kind === 'rejected') return { error: retried.error };
-    persistCreationIntent(refreshedCreatedFrom, assignee, true);
+    const pendingIntentError = persistCreationIntent(
+      refreshedCreatedFrom,
+      assignee,
+      true,
+    );
+    if (pendingIntentError !== null) {
+      return { error: `${retried.error}; ${pendingIntentError}` };
+    }
     return { error: retried.error };
   };
   const issueUrlResult =
@@ -2334,7 +2356,12 @@ const handleCreateIssueImpl = async (
           pendingIntent.recreated,
         );
       }
-      persistCreationIntent(createdFrom, authenticatedUser, false);
+      const intentError = persistCreationIntent(
+        createdFrom,
+        authenticatedUser,
+        false,
+      );
+      if (intentError !== null) return { error: intentError };
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
       if (created.kind === 'rejected') {
@@ -2455,6 +2482,11 @@ const handleCreateIssueImpl = async (
         throw error;
       }
       throw error;
+    }
+    if (addedIssue === null) {
+      throw new Error(
+        `issue ${issueUrl} was not found when re-reading it after adding it to the project`,
+      );
     }
     await applyAddedIssueProject();
   });

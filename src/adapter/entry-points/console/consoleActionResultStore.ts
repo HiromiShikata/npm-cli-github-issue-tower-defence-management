@@ -32,19 +32,26 @@ const isPendingIntent = (record: ConsoleActionRecord): boolean =>
       record.body.issueCreated === false));
 
 const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
+  let contents: string;
   try {
-    const parsed: unknown = JSON.parse(
-      fs.readFileSync(actionResultsFilePath(consoleDataOutputDir), 'utf-8'),
+    contents = fs.readFileSync(
+      actionResultsFilePath(consoleDataOutputDir),
+      'utf-8',
     );
-    return parsed;
   } catch (error) {
     const errorCode =
       error !== null && typeof error === 'object' && 'code' in error
         ? error.code
         : null;
-    if (errorCode === 'ENOENT') return null;
+    if (errorCode === 'ENOENT' || errorCode === 'ENOTDIR') return null;
+    throw error;
+  }
+  try {
+    const parsed: unknown = JSON.parse(contents);
+    return parsed;
+  } catch (error) {
     console.error(
-      '[consoleActionResultStore] failed to read action results',
+      '[consoleActionResultStore] failed to parse action results',
       error,
     );
     return null;
