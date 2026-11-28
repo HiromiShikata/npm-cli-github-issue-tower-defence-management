@@ -282,6 +282,7 @@ describe('ConsolePage story-list create recovery', () => {
       const fetchMock = createStoryListFetch(() => ({
         ok: false,
         error: 'Failed to create the task. Please try again.',
+        listingUnavailable: true,
       }));
       const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
       fireEvent.change(getByPlaceholderText('Issue title'), {
@@ -300,6 +301,35 @@ describe('ConsolePage story-list create recovery', () => {
       expect(text).toMatch(/GitHub/);
       expect(text).toMatch(/could not be reached/i);
       expect(text).toMatch(/second issue/i);
+      expect(text).not.toMatch(/may already exist/i);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the may-already-exist wording for a plain HTTP 500 without the listing-unavailable marker', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = createStoryListFetch(() => ({
+        ok: false,
+        error: 'Failed to create the task. Please try again.',
+      }));
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Plain server error task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([callUrl]: [string]) => callUrl === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(CREATE_ISSUE_MAX_ATTEMPTS);
+      const text = document.body.textContent ?? '';
+      expect(text).toMatch(/may already exist/i);
+      expect(text).not.toMatch(/could not be reached/i);
     } finally {
       jest.useRealTimers();
     }

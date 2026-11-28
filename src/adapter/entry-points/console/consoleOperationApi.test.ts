@@ -13121,6 +13121,7 @@ describe('consoleOperationApi', () => {
       });
       issueRepository.addIssueToProject.mockResolvedValue('');
       issueRepository.updateStory.mockResolvedValue(undefined);
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
     });
 
     it('persists the issue URL before a failed post-creation step and resumes that step on retry', async () => {
@@ -13184,23 +13185,37 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
+    const runCreate = async (
+      requestBody: typeof body,
+      context: ConsoleOperationContext = createContext(),
+    ) => {
+      jest.useFakeTimers();
+      const pending = handleCreateIssue(context, requestBody);
+      await jest.runAllTimersAsync();
+      return pending;
+    };
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
     it('keeps a failed creation unknown and pending across retries', async () => {
       issueRepository.createNewIssue.mockRejectedValue(
         new Error('GitHub rejected create'),
       );
-      issueRepository.searchIssue.mockResolvedValue([]);
 
-      const first = await handleCreateIssue(createContext(), body);
-      const second = await handleCreateIssue(createContext(), body);
+      const first = await runCreate(body);
+      const second = await runCreate(body);
 
       expect(first.statusCode).toBe(500);
       expect(hasBooleanIssueCreated(first.body)).toBe(false);
       expect(second.statusCode).toBe(500);
       expect(hasBooleanIssueCreated(second.body)).toBe(false);
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalled();
+      expect(issueRepository.searchIssue).not.toHaveBeenCalled();
     });
 
-    it('keeps an ambiguous failed creation pending until a later search finds the issue', async () => {
+    it('keeps an ambiguous failed creation pending until a later listing finds the issue', async () => {
       const issueUrl = 'https://github.com/acme-labs/portal/issues/81';
       const createdIssue: Issue = {
         ...mock<Issue>(),
@@ -13210,15 +13225,15 @@ describe('consoleOperationApi', () => {
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
-      issueRepository.searchIssue
-        .mockResolvedValueOnce([])
+      issueRepository.listIssuesCreatedSince
+        .mockRejectedValueOnce(new Error('network unreachable'))
         .mockResolvedValueOnce([
           { url: issueUrl, title: body.title, number: '81' },
         ]);
       issueRepository.get.mockResolvedValue(createdIssue);
 
-      const first = await handleCreateIssue(createContext(), body);
-      const second = await handleCreateIssue(createContext(), body);
+      const first = await runCreate(body);
+      const second = await runCreate(body);
 
       expect(first.statusCode).toBe(500);
       expect(hasBooleanIssueCreated(first.body)).toBe(false);
@@ -13233,14 +13248,22 @@ describe('consoleOperationApi', () => {
       issueRepository.createNewIssue.mockRejectedValue(
         new Error('response lost'),
       );
-      issueRepository.searchIssue.mockResolvedValue([]);
+      issueRepository.listIssuesCreatedSince.mockRejectedValue(
+        new Error('network unreachable'),
+      );
 
-      await handleCreateIssue(createContext(), body);
-      await handleCreateIssue(createContext(), body);
-      await handleCreateIssue(createContext(), body);
+      const responses = [
+        await runCreate(body),
+        await runCreate(body),
+        await runCreate(body),
+      ];
 
+      for (const response of responses) {
+        expect(response.statusCode).toBe(500);
+        expect(hasBooleanIssueCreated(response.body)).toBe(false);
+      }
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-      expect(issueRepository.searchIssue).toHaveBeenCalledTimes(3);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
     });
 
     it('recovers an ambiguous action after recreating the server context', async () => {
@@ -13253,19 +13276,19 @@ describe('consoleOperationApi', () => {
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
-      issueRepository.searchIssue
-        .mockResolvedValueOnce([])
+      issueRepository.listIssuesCreatedSince
+        .mockRejectedValueOnce(new Error('network unreachable'))
         .mockResolvedValueOnce([
           { url: issueUrl, title: body.title, number: '82' },
         ]);
       issueRepository.get.mockResolvedValue(createdIssue);
 
-      await handleCreateIssue(createContext(), body);
+      await runCreate(body);
       const restartedContext = {
         ...createContext(),
         consoleDataOutputDir: baseDir,
       };
-      const response = await handleCreateIssue(restartedContext, body);
+      const response = await runCreate(body, restartedContext);
 
       expect(response).toEqual({
         statusCode: 200,
@@ -13274,21 +13297,29 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
-    it('searches an ambiguous creation with the requested title and authenticated assignee', async () => {
+    it('lists an ambiguous creation by the requested title and authenticated creator', async () => {
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
-      issueRepository.searchIssue.mockResolvedValueOnce([]);
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
 
-      await handleCreateIssue(createContext(), body);
+      const response = await runCreate(body);
 
-      expect(issueRepository.searchIssue).toHaveBeenCalledWith(
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.searchIssue).not.toHaveBeenCalled();
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
         expect.objectContaining({
+          creator: 'authenticated-user',
           title: body.title,
-          assignee: 'authenticated-user',
-          type: 'issue',
         }),
       );
+      expect(
+        issueRepository.listIssuesCreatedSince.mock.calls.every(([query]) =>
+          Number.isFinite(Date.parse(query.since)),
+        ),
+      ).toBe(true);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
     });
 
     it('creates independently for requests without an actionId', async () => {
