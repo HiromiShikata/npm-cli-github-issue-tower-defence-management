@@ -31,6 +31,8 @@ import {
   DEFAULT_WEB_PORT,
   CONSOLE_TOKEN_HEADER,
   CONSOLE_TOKEN_COOKIE,
+  CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+  buildTokenCookie,
   hasDotSegment,
   requiresToken,
   isTokenValid,
@@ -235,6 +237,80 @@ describe('webServer pure helpers', () => {
       expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=`)).toBeNull();
       expect(extractCookieToken(undefined)).toBeNull();
       expect(extractCookieToken('')).toBeNull();
+    });
+  });
+
+  describe('token cookie naming per scheme', () => {
+    it('uses distinct cookie names for plain HTTP and HTTPS', () => {
+      expect(CONSOLE_TOKEN_COOKIE).toBe('pv_token');
+      expect(CONSOLE_TOKEN_COOKIE_PLAIN_HTTP).not.toBe(CONSOLE_TOKEN_COOKIE);
+    });
+
+    it.each([
+      {
+        secure: false,
+        name: CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+        hasSecure: false,
+      },
+      { secure: true, name: CONSOLE_TOKEN_COOKIE, hasSecure: true },
+    ])(
+      'builds the cookie with the scheme-specific name (secure=$secure)',
+      ({ secure, name, hasSecure }) => {
+        const cookie = buildTokenCookie('tok', secure);
+        expect(cookie.startsWith(`${name}=tok;`)).toBe(true);
+        expect(cookie).toContain('HttpOnly');
+        expect(cookie).toContain('SameSite=Strict');
+        expect(cookie).toContain('Path=/');
+        expect(cookie).toContain('Max-Age=31536000');
+        expect(cookie.includes('; Secure')).toBe(hasSecure);
+      },
+    );
+
+    it.each([
+      {
+        label: 'http reads its own cookie',
+        header: 'pv_token_http=own',
+        secure: false,
+        expected: 'own',
+      },
+      {
+        label: 'http reads the legacy pv_token cookie',
+        header: 'pv_token=legacy',
+        secure: false,
+        expected: 'legacy',
+      },
+      {
+        label: 'http prefers its own cookie over the legacy cookie',
+        header: 'pv_token=legacy; pv_token_http=own',
+        secure: false,
+        expected: 'own',
+      },
+      {
+        label: 'https reads its own cookie',
+        header: 'pv_token=own',
+        secure: true,
+        expected: 'own',
+      },
+      {
+        label: 'https reads the plain http cookie',
+        header: 'pv_token_http=other',
+        secure: true,
+        expected: 'other',
+      },
+      {
+        label: 'https prefers its own cookie over the plain http cookie',
+        header: 'pv_token_http=other; pv_token=own',
+        secure: true,
+        expected: 'own',
+      },
+      {
+        label: 'neither cookie present',
+        header: 'a=b',
+        secure: true,
+        expected: null,
+      },
+    ])('$label', ({ header, secure, expected }) => {
+      expect(extractCookieToken(header, secure)).toBe(expected);
     });
   });
 });
@@ -3433,7 +3509,9 @@ describe('webServer token cookie redirect', () => {
       expect(response.location).toBe('/projects/acme');
       expect(response.body).not.toContain(testToken);
       const cookie = firstSetCookie(response.setCookie);
-      expect(cookie).toContain(`${CONSOLE_TOKEN_COOKIE}=${testToken}`);
+      expect(cookie).toContain(
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
+      );
       expect(cookie).toContain('HttpOnly');
       expect(cookie).toContain('SameSite=Strict');
       expect(cookie).toContain('Path=/');
@@ -3473,7 +3551,9 @@ describe('webServer token cookie redirect', () => {
       expect(response.statusCode).toBe(302);
       expect(response.location).toBe('/projects/globex/prs?foo=bar');
       const cookie = firstSetCookie(response.setCookie);
-      expect(cookie).toContain(`${CONSOLE_TOKEN_COOKIE}=${testToken}`);
+      expect(cookie).toContain(
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
+      );
     } finally {
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -3487,7 +3567,7 @@ describe('webServer token cookie redirect', () => {
       expect(root.statusCode).toBe(302);
       expect(root.location).toBe('/');
       expect(firstSetCookie(root.setCookie)).toContain(
-        `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
       );
 
       const indexHtml = await requestServer(
