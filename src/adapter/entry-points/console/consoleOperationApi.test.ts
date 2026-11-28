@@ -7640,6 +7640,36 @@ describe('consoleOperationApi', () => {
         ).toBe(3);
       });
 
+      it('does not create again when the recreated flag cannot be recorded after an ambiguous recreate', async () => {
+        const writeRecord = consoleActionResultStore.writeConsoleActionRecord;
+        const writeSpy = jest
+          .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+          .mockImplementation((dir, actionId, record, nowMs) => {
+            if (record.body.recreated === true) {
+              throw new Error('EIO: recreated flag write failed');
+            }
+            return writeRecord(dir, actionId, record, nowMs);
+          });
+        try {
+          issueRepository.createNewIssue
+            .mockRejectedValueOnce(ambiguousFailure())
+            .mockRejectedValueOnce(ambiguousFailure());
+          const body = createBody(
+            'Recreated flag write fails',
+            'recreated-flag-write-fails',
+          );
+
+          const first = await runCreate(body);
+          const second = await runCreate(body);
+
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+          expect(first.statusCode).toBe(500);
+          expect(second.statusCode).toBe(500);
+        } finally {
+          writeSpy.mockRestore();
+        }
+      });
+
       test.each(listingFailures)(
         'returns a retryable server error without issueCreated false when the listing fails with %s',
         async (_label, listingError) => {

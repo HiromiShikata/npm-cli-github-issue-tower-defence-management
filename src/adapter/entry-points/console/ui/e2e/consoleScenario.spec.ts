@@ -2240,6 +2240,15 @@ test.describe('story task create with server failure', () => {
     await addTaskDialog.locator('.console-modal-input').fill('My draft task');
     await addTaskDialog.getByRole('button', { name: 'Create' }).click();
 
+    // A 500 without a created issue is unconfirmed: the console lists the board,
+    // finds nothing, recreates once, the second create also fails, and the dialog
+    // shows the unconfirmed notice (or the listing-unavailable notice).
+    const unconfirmedNotice = addTaskDialog.getByRole('alert');
+    await expect(unconfirmedNotice).toHaveText(
+      /may already exist on the board|could not be reached to confirm the task creation/,
+      { timeout: 10000 },
+    );
+
     const editButton = addTaskDialog.getByRole('button', { name: 'Edit' });
     await expect(editButton).toBeVisible({ timeout: 10000 });
     await editButton.click();
