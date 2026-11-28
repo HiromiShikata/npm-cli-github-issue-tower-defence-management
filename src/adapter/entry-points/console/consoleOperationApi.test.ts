@@ -6350,7 +6350,7 @@ describe('consoleOperationApi', () => {
       );
     });
 
-    it('skips updateStory when get returns null after addIssueToProject', async () => {
+    it('fails the step when the issue re-read is empty after addIssueToProject, without updating the story', async () => {
       issueRepository.get.mockResolvedValue(null);
 
       const response = await handleCreateIssue(
@@ -6367,8 +6367,10 @@ describe('consoleOperationApi', () => {
         },
       );
 
-      expect(response.statusCode).toBe(200);
       await response.backgroundTask;
+      expect(response.statusCode).toBe(500);
+      expect(response.body).not.toHaveProperty('ok', true);
+      expect(response.body).toMatchObject({ failedStep: 'addIssueToProject' });
       expect(issueRepository.updateStory).not.toHaveBeenCalled();
     });
 
@@ -7098,7 +7100,11 @@ describe('consoleOperationApi', () => {
     });
 
     it('completes project setup synchronously before returning 200 and does not expose backgroundTask', async () => {
-      issueRepository.get.mockResolvedValue(null);
+      issueRepository.get.mockResolvedValue({
+        ...mock<Issue>(),
+        url: 'https://github.com/acme-labs/portal/issues/21',
+        itemId: 'PVTI_sync',
+      });
       const response = await handleCreateIssue(
         contextWithCreateIssueProjectRepository(() => ({
           getProject: jest.fn().mockResolvedValue(projectWithStory()),
@@ -7798,7 +7804,7 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the created issue recoverable when the action record directory is a regular file', async () => {
+    it('fails closed when the action record directory is a regular file, without creating the issue', async () => {
       const issueUrl = 'https://github.com/acme-labs/portal/issues/79';
       const createdIssue: Issue = {
         ...mock<Issue>(),
@@ -7828,10 +7834,11 @@ describe('consoleOperationApi', () => {
       const first = await handleCreateIssue(fileContext, body);
       const second = await handleCreateIssue(fileContext, body);
 
-      expect(first.statusCode === 200 || first.statusCode === 500).toBe(true);
-      expect(first.body).toEqual(expect.objectContaining({ issueUrl }));
-      expect(second.body).toEqual(expect.objectContaining({ issueUrl }));
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(first.statusCode).toBe(500);
+      expect(first.body).not.toHaveProperty('ok', true);
+      expect(second.statusCode).toBe(500);
+      expect(second.body).not.toHaveProperty('ok', true);
+      expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
     });
   });
 
