@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
@@ -6,18 +8,20 @@ import { handleCreateIssue } from '../consoleOperationApi';
 import { CONSOLE_LIST_TAB_NAMES } from '../consoleTabNames';
 import { createConsoleDevIssueRepository } from './consoleDevBoard';
 import {
-  resolveConsoleDevServeOptions,
+  createConsoleDevAccessToken,
+  formatConsoleDevStartupLines,
+  resolveConsoleDevPort,
+  runConsoleDevEnvironment,
   startConsoleDevEnvironment,
 } from './serveConsoleDevEnvironment';
 
 declare module './serveConsoleDevEnvironment' {
-  export function resolveConsoleDevServeOptions(input: {
-    port: string;
-    dataDir: string | undefined;
-  }): { port: number; dataDir: string };
+  export function resolveConsoleDevPort(port: string): number;
+  export function formatConsoleDevStartupLines(url: string): string[];
 }
 
 const temporaryDirectories: string[] = [];
+const realFetch = globalThis.fetch;
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -34,6 +38,48 @@ const createTemporaryDirectory = (): string => {
   return directory;
 };
 
+const createFreePort = async (): Promise<number> => {
+  const server = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    server.close();
+    throw new Error('free port server is not listening on a TCP port');
+  }
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error === undefined ? resolve() : reject(error)));
+  });
+  return port;
+};
+
+const requestWithNodeHttp = async (
+  url: string,
+  options: { method?: string; body?: string } = {},
+): Promise<{ status: number; body: string }> =>
+  new Promise((resolve, reject) => {
+    const request = http.request(
+      url,
+      { method: options.method ?? 'GET' },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    request.once('error', reject);
+    if (options.body !== undefined) request.write(options.body);
+    request.end();
+  });
+
 describe('served console development environment', () => {
   test('resolves console development server ports', () => {
     const cases = [
@@ -48,51 +94,70 @@ describe('served console development environment', () => {
     ];
 
     for (const testCase of cases) {
-      const resolve = () =>
-        resolveConsoleDevServeOptions({
-          port: testCase.input,
-          dataDir: '/provided/data',
-        });
+      const resolve = () => resolveConsoleDevPort(testCase.input);
 
       if (testCase.expectedErrorText === null) {
-        expect(resolve().port).toBe(testCase.expectedPort);
+        expect(resolve()).toBe(testCase.expectedPort);
       } else {
-        expect(resolve).toThrow(testCase.expectedErrorText);
+        expect(resolve).toThrow(
+          testCase.input === '9980'
+            ? '9980'
+            : 'Invalid console development port',
+        );
       }
     }
   });
 
-  test('keeps a provided data directory unchanged without creating it', () => {
-    const parentDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'console-dev-options-'),
-    );
-    const dataDir = path.join(parentDirectory, 'provided');
+  test('creates unique console development access tokens', () => {
+    const firstToken = createConsoleDevAccessToken();
+    const secondToken = createConsoleDevAccessToken();
 
-    try {
-      const options = resolveConsoleDevServeOptions({
-        port: '9981',
-        dataDir,
-      });
-
-      expect(options.dataDir).toBe(dataDir);
-      expect(fs.existsSync(dataDir)).toBe(false);
-    } finally {
-      fs.rmSync(parentDirectory, { recursive: true, force: true });
-    }
+    expect(firstToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(secondToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(secondToken).not.toBe(firstToken);
   });
 
-  test('creates a temporary data directory when none is provided', () => {
-    const options = resolveConsoleDevServeOptions({
-      port: '9981',
-      dataDir: undefined,
-    });
+  test('formats console development startup lines', () => {
+    expect(formatConsoleDevStartupLines('http://127.0.0.1:1/x')).toEqual([
+      'Console development environment: http://127.0.0.1:1/x',
+      'Mock stand-ins only: no GitHub access, no production data.',
+    ]);
+  });
 
-    try {
-      expect(path.dirname(options.dataDir)).toBe(os.tmpdir());
-      expect(fs.existsSync(options.dataDir)).toBe(true);
-    } finally {
-      fs.rmSync(options.dataDir, { recursive: true, force: true });
-    }
+  test('runs the console development environment through shutdown', async () => {
+    const dataDirectory = createTemporaryDirectory();
+    const uiDistDirectory = createTemporaryDirectory();
+    fs.writeFileSync(path.join(uiDistDirectory, 'index.html'), '<html></html>');
+    const port = await createFreePort();
+    const loggedLines: string[] = [];
+    const exit = jest.fn<(code: number) => void>();
+    let statusCode = 0;
+    let environmentUrl = '';
+
+    await Reflect.apply(runConsoleDevEnvironment, undefined, [
+      { port, uiDistDir: uiDistDirectory },
+      {
+        makeDataDir: () => dataDirectory,
+        waitForShutdown: async () => {
+          environmentUrl = loggedLines[0].replace(
+            'Console development environment: ',
+            '',
+          );
+          statusCode = (await requestWithNodeHttp(environmentUrl)).status;
+        },
+        log: (line: string) => loggedLines.push(line),
+        exit,
+      },
+    ]);
+
+    expect(statusCode).toBe(200);
+    expect(loggedLines[0]).toMatch(
+      /Console development environment: http:\/\/127\.0\.0\.1:\d+\/projects\/dev\?k=[0-9a-f]{48}$/,
+    );
+    expect(loggedLines).toHaveLength(2);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(0);
+    await expect(requestWithNodeHttp(environmentUrl)).rejects.toBeDefined();
   });
 
   test('serves the board without GH_TOKEN and stops on request', async () => {
@@ -175,6 +240,60 @@ describe('served console development environment', () => {
       await environment.stop();
       if (previousToken === undefined) delete process.env.GH_TOKEN;
       else process.env.GH_TOKEN = previousToken;
+    }
+  });
+
+  test('creates a task over HTTP without calling GitHub', async () => {
+    const uiDistDirectory = createTemporaryDirectory();
+    fs.writeFileSync(path.join(uiDistDirectory, 'index.html'), '<html></html>');
+    const environment = await startConsoleDevEnvironment({
+      port: 0,
+      uiDistDir: uiDistDirectory,
+      dataDir: createTemporaryDirectory(),
+      accessToken: 'console-dev-fixture-token',
+    });
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      throw new Error('fetch must not be called');
+    });
+    const title = 'HTTP offline development task';
+
+    try {
+      const boardResponse = await realFetch(environment.url);
+      const createResponse = await realFetch(
+        `${new URL(environment.url).origin}/api/createissue?k=console-dev-fixture-token`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            actionId: 'http-offline-create',
+            pjcode: 'dev',
+            title,
+            body: 'Created through the HTTP handler.',
+            nameWithOwner: 'acme/tasks',
+            destination: 'Project',
+            storyName: '',
+            agentOptionId: '',
+          }),
+        },
+      );
+      const content = CONSOLE_LIST_TAB_NAMES.map((tab) =>
+        fs.readFileSync(
+          path.join(
+            environment.board.consoleDataOutputDir,
+            'dev',
+            tab,
+            'list.json',
+          ),
+          'utf8',
+        ),
+      ).join('\n');
+
+      expect(boardResponse.status).toBe(200);
+      expect(createResponse.ok).toBe(true);
+      expect(content).toContain(title);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await environment.stop();
     }
   });
 });
