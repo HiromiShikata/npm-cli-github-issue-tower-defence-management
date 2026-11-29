@@ -422,3 +422,86 @@ describe('sw.js activate listener cache preservation', () => {
     expect(harness.mockCacheStorage.delete).not.toHaveBeenCalled();
   });
 });
+
+describe('sw.js install precaches the console app shell for a first visit', () => {
+  const SHELL_DOCUMENT_HTML = `<!doctype html><html><head><link rel="stylesheet" href="/assets/index-test.css"><script type="module" src="/assets/index-test.js"></script></head><body><div id="root"></div></body></html>`;
+
+  it('caches the root document and every same-origin /assets/ script and stylesheet it references during install', async () => {
+    const harness = createSwHarness();
+    harness.mockFetch.mockImplementation(() =>
+      Promise.resolve(
+        new UndiciResponse(SHELL_DOCUMENT_HTML, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      ),
+    );
+    const handler = harness.listeners.install;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register an install listener');
+    }
+    const event = createActivateEvent();
+
+    handler(event);
+    await event.waitUntil.mock.calls[0][0];
+
+    const shellCacheKeys = Array.from(
+      harness.getCacheEntry(SHELL_CACHE_NAME).store.keys(),
+    );
+    expect(shellCacheKeys).toEqual(
+      expect.arrayContaining([
+        '/',
+        '/assets/index-test.js',
+        '/assets/index-test.css',
+      ]),
+    );
+  });
+});
+
+describe('sw.js fetch listener does not answer bundle requests with the HTML shell', () => {
+  const ORIGIN_ASSET_CASES: {
+    name: string;
+    request: FakeFetchRequest & { destination: string };
+  }[] = [
+    {
+      name: 'a script request that fails with nothing cached',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/assets/index-test.js`,
+        mode: 'no-cors',
+        destination: 'script',
+      },
+    },
+    {
+      name: 'a stylesheet request that fails with nothing cached',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/assets/index-test.css`,
+        mode: 'no-cors',
+        destination: 'style',
+      },
+    },
+  ];
+
+  it.each(ORIGIN_ASSET_CASES)(
+    'resolves to a network error for $name instead of the cached root document',
+    async ({ request }) => {
+      const harness = createSwHarness();
+      harness.mockFetch.mockImplementation(() =>
+        Promise.reject(new Error('offline')),
+      );
+      const rootHtmlResponse = new UndiciResponse(
+        '<!doctype html><html><body></body></html>',
+        { headers: { 'content-type': 'text/html; charset=utf-8' } },
+      );
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', rootHtmlResponse);
+
+      const event = dispatchFetchEvent(harness, request);
+
+      expect(event.respondWith).toHaveBeenCalledTimes(1);
+      const resolvedResponse = (await event.respondWith.mock
+        .calls[0][0]) as UndiciResponse;
+      expect(resolvedResponse.type).toBe('error');
+    },
+  );
+});
