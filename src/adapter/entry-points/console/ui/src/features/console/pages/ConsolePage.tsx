@@ -489,7 +489,13 @@ export const ConsolePage = () => {
   const airplaneMode = useAirplaneMode();
   const airplaneSnapshot =
     airplaneMode.status === 'on' ? airplaneMode.snapshot : null;
-  const { snapshots, isLoading, error, refreshSingleTab } = useConsoleTabData(
+  const {
+    snapshots,
+    settledTabs,
+    isAllTabsSettled,
+    error,
+    refreshSingleTab,
+  } = useConsoleTabData(
     pjcode,
     airplaneSnapshot,
   );
@@ -517,7 +523,10 @@ export const ConsolePage = () => {
     isLoading: isLoadingPjcodes,
     error: projectListError,
     refetch: refetchProjectList,
-  } = useConsoleProjectList(timerMode && airplaneSnapshot === null, isLoading);
+  } = useConsoleProjectList(
+    timerMode && airplaneSnapshot === null,
+    !isAllTabsSettled,
+  );
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -624,7 +633,7 @@ export const ConsolePage = () => {
     pjcode,
     activeTab,
     pjcodes,
-    isLoading,
+    !isAllTabsSettled,
     timerMode && airplaneSnapshot === null,
   );
 
@@ -977,8 +986,7 @@ export const ConsolePage = () => {
 
   const activeSnapshot = snapshots[activeTab];
   const isActiveTabLoading = isConsoleActiveTabLoading(
-    isLoading,
-    error,
+    settledTabs[activeTab],
     activeSnapshot,
   );
   const pendingItems = useMemo(() => {

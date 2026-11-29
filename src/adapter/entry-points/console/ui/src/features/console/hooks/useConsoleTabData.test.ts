@@ -67,9 +67,9 @@ describe('useConsoleTabData', () => {
     removeMockCaches();
   });
 
-  it('keeps the active tab loading before its snapshot arrives after another tab arrives', () => {
-    expect(isConsoleActiveTabLoading(false, null, null)).toBe(true);
-    expect(isConsoleActiveTabLoading(false, 'HTTP 500', null)).toBe(false);
+  it('keeps the active tab loading until that tab has settled', () => {
+    expect(isConsoleActiveTabLoading(false, null)).toBe(true);
+    expect(isConsoleActiveTabLoading(true, null)).toBe(false);
   });
 
   it('fetches every tab once at startup and parses snapshots', async () => {
@@ -118,11 +118,103 @@ describe('useConsoleTabData', () => {
     ]);
     expect(
       isConsoleActiveTabLoading(
-        false,
-        null,
+        result.current.settledTabs['todo-by-human'],
         result.current.snapshots['todo-by-human'],
       ),
     ).toBe(true);
+    expect(result.current.isAllTabsSettled).toBe(false);
+  });
+
+  it('marks only the tabs whose own request has finished as settled', async () => {
+    global.fetch = jest.fn((url: string) => {
+      if (url.includes('/prs/')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => makeTabPayload(),
+        });
+      }
+      return new Promise(() => undefined);
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+
+    await waitFor(() => expect(result.current.settledTabs.prs).toBe(true));
+    expect(result.current.settledTabs['todo-by-human']).toBe(false);
+    expect(result.current.isAllTabsSettled).toBe(false);
+  });
+
+  it('settles every tab when the airplane snapshot has no entry for the active tab, so the active tab is not left loading', async () => {
+    global.fetch = jest.fn(async () => {
+      throw new Error('network must not be used in airplane mode');
+    }) as unknown as typeof fetch;
+    const airplaneWithoutPrsTab = {
+      capturedAt: '2026-08-01T10:00:00Z',
+      failures: [],
+      items: {},
+      tabs: { acme: {} },
+    } as unknown as AirplaneSnapshot;
+
+    const { result } = renderHook(() =>
+      useConsoleTabData('acme', airplaneWithoutPrsTab),
+    );
+
+    await waitFor(() => expect(result.current.isAllTabsSettled).toBe(true));
+    expect(result.current.snapshots.prs).toBeNull();
+    expect(
+      isConsoleActiveTabLoading(
+        result.current.settledTabs.prs,
+        result.current.snapshots.prs,
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps the cache-first display for every tab when one tab is served from cache after a network error', async () => {
+    const cachedPayload = makeTabPayload({
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      items: [{ number: 1, itemId: 'CACHED_ITEM', projectItemId: 'CACHED_ITEM' }],
+    });
+    const cacheEntry = { json: jest.fn(async () => cachedPayload) };
+    let releaseOtherTabsCache: () => void = () => undefined;
+    const otherTabsCacheGate = new Promise<void>((resolve) => {
+      releaseOtherTabsCache = resolve;
+    });
+    Object.defineProperty(global, 'caches', {
+      value: {
+        open: jest.fn(async () => ({
+          match: jest.fn(async (url: string) => {
+            if (url.includes('/prs/')) {
+              return cacheEntry;
+            }
+            await otherTabsCacheGate;
+            return cacheEntry;
+          }),
+          put: jest.fn(async () => undefined),
+        })),
+      },
+      writable: true,
+      configurable: true,
+    });
+    global.fetch = jest.fn((url: string) => {
+      if (url.includes('/prs/')) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return new Promise(() => undefined);
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.fromCache).toBe(true),
+    );
+    await act(async () => {
+      releaseOtherTabsCache();
+    });
+
+    await waitFor(() =>
+      expect(result.current.snapshots['todo-by-human']).not.toBeNull(),
+    );
+    expect(result.current.snapshots['todo-by-human']?.fromCache).toBe(true);
   });
 
   it('sets fromCache false when data is loaded from the network', async () => {
