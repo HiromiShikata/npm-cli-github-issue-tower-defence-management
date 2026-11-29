@@ -1,3 +1,10 @@
+## [2.225.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.225.0...v2.225.1) (2026-11-29)
+
+
+### Reverts
+
+* restore the Airplane mode console ([#3847](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3847)) ([d1ff99c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d1ff99c6e8e59c860062ec4b0a1ecfaefa093e1f))
+
 # [2.225.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.224.1...v2.225.0) (2026-11-29)
 
 
