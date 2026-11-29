@@ -1,3 +1,10 @@
+## [2.221.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.2...v2.221.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** complete adoption and settle duplicates after failed creation ([#3814](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3814)) ([e75d142](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e75d142560091aae8354036967b02dccf0f49ad0))
+
 ## [2.221.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.1...v2.221.2) (2026-11-29)
 
 
