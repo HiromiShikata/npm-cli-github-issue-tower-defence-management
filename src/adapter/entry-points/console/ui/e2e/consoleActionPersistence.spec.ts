@@ -6,7 +6,7 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
-const QUEUE_KEY = 'console-offline-action-queue';
+const QUEUE_KEY = 'console-action-delivery-queue';
 
 const tabByLabel = (page: Page, label: string) =>
   page.locator('.console-tab', { hasText: label });
@@ -18,6 +18,11 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.goto(harness.appRootUrl);
   await tabByLabel(page, 'Workflow Blocker').click();
   await itemRowByText(page, ITEM_TITLE).click();
+};
+
+const pressComment = async (page: Page, body: string): Promise<void> => {
+  await page.locator('.console-composer-input').fill(body);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
 };
 
 const pressCommentAndAwaitingWorkspace = async (page: Page): Promise<void> => {
@@ -144,5 +149,44 @@ test.describe('console action persistence acceptance scenarios', () => {
         ),
       )
       .toEqual([]);
+  });
+  test('two actions pressed offline are kept in the bar across a reload and sent once each in press order when back online', async ({
+    page,
+    context,
+  }) => {
+    await openFixtureItem(page, harness);
+    await context.setOffline(true);
+
+    await pressComment(page, 'first handoff');
+    await pressComment(page, 'second handoff');
+
+    const bar = page.locator('.console-offline-bar[data-state="offline"]');
+    await expect(bar).toContainText('2 queued');
+
+    await page.reload();
+    await expect(
+      page.locator('.console-offline-bar[data-state="offline"]'),
+    ).toContainText('2 queued');
+
+    await context.setOffline(false);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls
+            .map((c) => c.body)
+            .filter(
+              (body) =>
+                body.startsWith('first handoff') ||
+                body.startsWith('second handoff'),
+            )
+            .map((body) =>
+              body.startsWith('first handoff')
+                ? 'first handoff'
+                : 'second handoff',
+            ),
+        { timeout: 15000 },
+      )
+      .toEqual(['first handoff', 'second handoff']);
+    await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   });
 });

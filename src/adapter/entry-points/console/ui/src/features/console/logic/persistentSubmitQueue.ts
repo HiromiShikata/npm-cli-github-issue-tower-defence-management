@@ -1,0 +1,113 @@
+export type PersistentSubmitEntry = {
+  id: string;
+  failedReason?: string;
+};
+
+export type PersistentSubmitQueueStore<T extends PersistentSubmitEntry> = {
+  load: () => T[];
+  save: (entries: T[]) => void;
+};
+
+export type PersistentSubmitQueueOptions<T extends PersistentSubmitEntry> = {
+  store: PersistentSubmitQueueStore<T>;
+  deliver: (entry: T) => Promise<void>;
+  isNetworkFailure: (cause: unknown) => boolean;
+  describeFailure: (cause: unknown) => string;
+};
+
+export type PersistentSubmitFlushOutcome = 'drained' | 'offline';
+
+export type PersistentSubmitFailureKind = 'rejected' | 'network';
+
+export type PersistentSubmitFlushOptions<T extends PersistentSubmitEntry> = {
+  onDelivered?: (entry: T) => void;
+  onFailed?: (
+    entry: T,
+    cause: unknown,
+    kind: PersistentSubmitFailureKind,
+  ) => void;
+};
+
+export type PersistentSubmitQueue<T extends PersistentSubmitEntry> = {
+  enqueue: (entry: T) => void;
+  flush: (
+    options?: PersistentSubmitFlushOptions<T>,
+  ) => Promise<PersistentSubmitFlushOutcome>;
+  snapshot: () => T[];
+};
+
+const isPending = (entry: PersistentSubmitEntry): boolean =>
+  entry.failedReason === undefined;
+
+const updateEntry = <T extends PersistentSubmitEntry>(
+  store: PersistentSubmitQueueStore<T>,
+  id: string,
+  change: (entry: T) => T | null,
+): void => {
+  const next: T[] = [];
+  for (const entry of store.load()) {
+    if (entry.id !== id) {
+      next.push(entry);
+      continue;
+    }
+    const changed = change(entry);
+    if (changed !== null) next.push(changed);
+  }
+  store.save(next);
+};
+
+export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
+  options: PersistentSubmitQueueOptions<T>,
+): PersistentSubmitQueue<T> => {
+  const { store, deliver, isNetworkFailure, describeFailure } = options;
+  let activeFlush: Promise<PersistentSubmitFlushOutcome> | null = null;
+
+  const runFlush = async (
+    listeners: PersistentSubmitFlushOptions<T>,
+  ): Promise<PersistentSubmitFlushOutcome> => {
+    for (;;) {
+      const next = store.load().find(isPending);
+      if (next === undefined) return 'drained';
+      try {
+        await deliver(next);
+      } catch (cause: unknown) {
+        if (isNetworkFailure(cause)) {
+          listeners.onFailed?.(next, cause, 'network');
+          return 'offline';
+        }
+        const reason = describeFailure(cause);
+        updateEntry(store, next.id, (entry) => ({
+          ...entry,
+          failedReason: reason,
+        }));
+        listeners.onFailed?.(next, cause, 'rejected');
+        continue;
+      }
+      updateEntry(store, next.id, () => null);
+      listeners.onDelivered?.(next);
+    }
+  };
+
+  return {
+    enqueue: (entry: T): void => {
+      store.save([...store.load(), entry]);
+    },
+    flush: (
+      flushOptions: PersistentSubmitFlushOptions<T> = {},
+    ): Promise<PersistentSubmitFlushOutcome> => {
+      const previous = activeFlush;
+      const run =
+        previous === null
+          ? runFlush(flushOptions)
+          : previous
+              .catch(() => 'drained' as const)
+              .then(() => runFlush(flushOptions));
+      const tracked: Promise<PersistentSubmitFlushOutcome> = run.finally(() => {
+        if (activeFlush === tracked) activeFlush = null;
+      });
+      activeFlush = tracked;
+      return tracked;
+    },
+    snapshot: (): T[] => store.load(),
+  };
+};

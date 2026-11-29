@@ -1,0 +1,174 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  ConsoleOfflineSubmitBar,
+  type ConsoleOfflineSubmitBarProps,
+  type ConsoleOfflineSubmitBarState,
+  formatLocalClock,
+  resolveConsoleOfflineSubmitBarState,
+} from './ConsoleOfflineSubmitBar';
+
+const queuedItems = [
+  { id: 'a', label: '#35360 Status → Done', reason: null },
+  { id: 'b', label: '#35356 comment "ok"', reason: null },
+];
+const failedItems = [
+  {
+    id: 'c',
+    label: '#35356 comment "ok"',
+    reason: '422 Validation Failed',
+  },
+];
+
+const baseProps = (
+  overrides: Partial<ConsoleOfflineSubmitBarProps> = {},
+): ConsoleOfflineSubmitBarProps => ({
+  isOnline: true,
+  lastOnlineAt: null,
+  nextCheckAt: null,
+  queued: [],
+  failed: [],
+  flush: null,
+  onRetry: () => undefined,
+  onDiscard: () => undefined,
+  ...overrides,
+});
+
+describe('resolveConsoleOfflineSubmitBarState', () => {
+  it.each<
+    [
+      string,
+      Parameters<typeof resolveConsoleOfflineSubmitBarState>[0],
+      ConsoleOfflineSubmitBarState,
+    ]
+  >([
+    [
+      'online with nothing queued or failed',
+      { isOnline: true, queued: [], failed: [], flush: null },
+      'hidden',
+    ],
+    [
+      'offline',
+      { isOnline: false, queued: queuedItems, failed: [], flush: null },
+      'offline',
+    ],
+    [
+      'offline with zero queued',
+      { isOnline: false, queued: [], failed: [], flush: null },
+      'offline',
+    ],
+    [
+      'online while sending the queue',
+      {
+        isOnline: true,
+        queued: queuedItems,
+        failed: [],
+        flush: { sent: 1, total: 3 },
+      },
+      'flushing',
+    ],
+    [
+      'online after the last item was sent',
+      { isOnline: true, queued: [], failed: [], flush: { sent: 3, total: 3 } },
+      'hidden',
+    ],
+    [
+      'online with items the server rejected',
+      { isOnline: true, queued: [], failed: failedItems, flush: null },
+      'failed',
+    ],
+  ])('%s resolves to %s', (_name, props, expected) => {
+    expect(resolveConsoleOfflineSubmitBarState(props)).toBe(expected);
+  });
+});
+
+describe('formatLocalClock', () => {
+  it('formats an ISO time as zero-padded local HH:MM and shows a placeholder when absent', () => {
+    const local = new Date(2026, 10, 29, 9, 5, 0);
+    expect({
+      present: formatLocalClock(local.toISOString()),
+      absent: formatLocalClock(null),
+    }).toEqual({ present: '09:05', absent: '--:--' });
+  });
+});
+
+describe('ConsoleOfflineSubmitBar', () => {
+  it('renders nothing when online with nothing queued or failed', () => {
+    const { container } = render(<ConsoleOfflineSubmitBar {...baseProps()} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('shows the offline line with the data and next check times and no queued count when empty', () => {
+    const { container } = render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({
+          isOnline: false,
+          lastOnlineAt: new Date(2026, 10, 29, 13, 42).toISOString(),
+          nextCheckAt: new Date(2026, 10, 29, 13, 51).toISOString(),
+        })}
+      />,
+    );
+    expect(container.textContent).toBe(
+      '⚡ Offline · data 13:42 · next check 13:51',
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows the queued count as an expandable control and lists the queue in send order when expanded', () => {
+    const onDiscard = jest.fn();
+    render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({
+          isOnline: false,
+          lastOnlineAt: new Date(2026, 10, 29, 13, 42).toISOString(),
+          nextCheckAt: new Date(2026, 10, 29, 13, 51).toISOString(),
+          queued: queuedItems,
+          onDiscard,
+        })}
+      />,
+    );
+    const toggle = screen.getByRole('button', { name: /queued/ });
+    expect(toggle.textContent).toContain('2 queued');
+    expect(screen.queryByText('#35360 Status → Done')).toBeNull();
+
+    fireEvent.click(toggle);
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows).toEqual(['#35360 Status → Done✕', '#35356 comment "ok"✕']);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Discard #35356 comment "ok"' }),
+    );
+    expect(onDiscard).toHaveBeenCalledWith('b');
+  });
+
+  it('shows the back-online progress line while sending and the count of sent items', () => {
+    const { container } = render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ queued: queuedItems, flush: { sent: 1, total: 3 } })}
+      />,
+    );
+    expect(container.textContent).toBe('↻ Back online · sending 2 / 3');
+  });
+
+  it('shows the failed count, and when expanded each failed item with its reason, retry, and discard', () => {
+    const onRetry = jest.fn();
+    const onDiscard = jest.fn();
+    render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ failed: failedItems, onRetry, onDiscard })}
+      />,
+    );
+    const toggle = screen.getByRole('button', { name: /not sent/ });
+    expect(toggle.textContent).toContain('⚠ 1 not sent');
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('422 Validation Failed')).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry #35356 comment "ok"' }),
+    );
+    expect(onRetry).toHaveBeenCalledWith('c');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Discard #35356 comment "ok"' }),
+    );
+    expect(onDiscard).toHaveBeenCalledWith('c');
+  });
+});

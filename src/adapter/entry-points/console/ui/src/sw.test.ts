@@ -713,6 +713,7 @@ it('clones the network response synchronously, before caches.open(SHELL_CACHE) h
 describe('sw.js activate listener cache preservation', () => {
   const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
   const AIRPLANE_CACHE_NAME = 'tdpm-airplane-v1';
+  const ITEM_DETAIL_CACHE_NAME = 'console-api-v1';
   const STALE_CACHE_NAME = 'console-shell-v0';
 
   function dispatchActivateEvent(harness: SwHarness): {
@@ -727,33 +728,37 @@ describe('sw.js activate listener cache preservation', () => {
     return event;
   }
 
-  it('preserves the shell, board-data, and airplane snapshot caches while deleting a genuinely stale cache name', async () => {
+  it('preserves the shell, board-data, and item-detail caches while deleting a stale cache name and the retired airplane cache', async () => {
     const harness = createSwHarness();
     harness.seedCacheEntry(SHELL_CACHE_NAME, 'k1', 'v1');
     harness.seedCacheEntry(CONSOLE_LIST_CACHE_NAME, 'k2', 'v2');
-    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k3', 'v3');
-    harness.seedCacheEntry(STALE_CACHE_NAME, 'k4', 'v4');
+    harness.seedCacheEntry(ITEM_DETAIL_CACHE_NAME, 'k3', 'v3');
+    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k4', 'v4');
+    harness.seedCacheEntry(STALE_CACHE_NAME, 'k5', 'v5');
+
+    const event = dispatchActivateEvent(harness);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
+    await event.waitUntil.mock.calls[0][0];
+
+    expect(harness.mockCacheStorage.delete.mock.calls.flat().sort()).toEqual(
+      [AIRPLANE_CACHE_NAME, STALE_CACHE_NAME].sort(),
+    );
+  });
+
+  it('deletes the retired airplane cache even when no other stale cache exists', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(SHELL_CACHE_NAME, 'k1', 'v1');
+    harness.seedCacheEntry(CONSOLE_LIST_CACHE_NAME, 'k2', 'v2');
+    harness.seedCacheEntry(ITEM_DETAIL_CACHE_NAME, 'k3', 'v3');
+    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k4', 'v4');
 
     const event = dispatchActivateEvent(harness);
     expect(event.waitUntil).toHaveBeenCalledTimes(1);
     await event.waitUntil.mock.calls[0][0];
 
     expect(harness.mockCacheStorage.delete.mock.calls.flat()).toEqual([
-      STALE_CACHE_NAME,
+      AIRPLANE_CACHE_NAME,
     ]);
-  });
-
-  it('never calls caches.delete when only the shell, board-data, and airplane snapshot caches exist', async () => {
-    const harness = createSwHarness();
-    harness.seedCacheEntry(SHELL_CACHE_NAME, 'k1', 'v1');
-    harness.seedCacheEntry(CONSOLE_LIST_CACHE_NAME, 'k2', 'v2');
-    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k3', 'v3');
-
-    const event = dispatchActivateEvent(harness);
-    expect(event.waitUntil).toHaveBeenCalledTimes(1);
-    await event.waitUntil.mock.calls[0][0];
-
-    expect(harness.mockCacheStorage.delete).not.toHaveBeenCalled();
   });
 });
 

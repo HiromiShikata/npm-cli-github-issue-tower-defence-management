@@ -1234,6 +1234,8 @@ export class NotifyFinishedIssuePreparationUseCase {
       dependedIssueUrls: issue.dependedIssueUrls,
       labels: issue.labels,
       createdAt: issue.createdAt.toISOString(),
+      updatedAt:
+        issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
       relatedOpenPullRequestUrls,
     };
     this.consoleTabsRepository.patchIssueTabTransition({
