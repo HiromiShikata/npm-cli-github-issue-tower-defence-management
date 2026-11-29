@@ -6,8 +6,6 @@ export type ConsoleElapsedTimeRecord = {
   value?: string;
 };
 
-// One compact JSON object followed by the marker, e.g.
-// {"openedToActionMs":79123,"action":"set_status","value":"In Tmux by human"}<!-- tdpm-console-elapsed-time -->
 export const formatConsoleElapsedTimeLine = (
   record: ConsoleElapsedTimeRecord,
 ): string => {

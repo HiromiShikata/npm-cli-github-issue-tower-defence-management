@@ -301,8 +301,6 @@ describe('ConsoleItemDetailContainer', () => {
     now.mockRestore();
   });
 
-  // now = 2026-06-19T12:00:00Z; hour snoozes record the target UTC hour,
-  // date snoozes record the target Next Action Date.
   it.each([
     ['+1h', 'snooze_1hour', '13'],
     ['+3h', 'snooze_3hours', '15'],

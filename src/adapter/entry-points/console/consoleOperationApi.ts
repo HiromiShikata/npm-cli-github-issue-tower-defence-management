@@ -165,10 +165,6 @@ const isNonEmptyString = (value: unknown): value is string =>
 
 type ConsoleElapsedTimeAction = ConsoleElapsedTimeRecord;
 
-// Request keys are elapsedAction / elapsedValue, not action / value: triage,
-// review and intmux bodies already carry `action` as the operation id.
-// A request with a valid openedToActionMs but no valid elapsedAction records
-// nothing and still performs the operation, so a still-open older page never fails.
 const readConsoleElapsedTimeAction = (
   body: Record<string, unknown>,
 ): ConsoleElapsedTimeAction | ConsoleOperationResponse | null => {
