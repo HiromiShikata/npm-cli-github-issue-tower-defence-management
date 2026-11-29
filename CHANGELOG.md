@@ -1,3 +1,10 @@
+## [2.221.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.4...v2.221.5) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ci:** pass PR base branch to jest through env ([#3819](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3819)) ([25d5034](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/25d5034e2decb81f3e2bbef580405d068d0c0b61))
+
 ## [2.221.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.3...v2.221.4) (2026-11-29)
 
 
