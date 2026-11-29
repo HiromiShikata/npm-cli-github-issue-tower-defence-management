@@ -68,18 +68,14 @@ export const IssueCreateModalDialog = ({
   const [selectedStoryOptionId, setSelectedStoryOptionId] = useState<
     string | null
   >(() => {
-    if (initialDraft !== undefined && initialDraft.storyName === null) {
-      return null;
-    }
     if (initialDraft?.storyName) {
       const match = activeStoryEntries.find(
         (e) => e.storyName === initialDraft.storyName,
       );
       if (match) return match.storyOptionId;
     }
-    return activeStoryEntries[0]?.storyOptionId ?? null;
+    return null;
   });
-  const storyChosenExplicitlyRef = useRef(initialDraft?.storyName === null);
   const [selectedAgentOptionId, setSelectedAgentOptionId] = useState<
     string | null
   >(initialDraft?.agentOptionId ?? null);
@@ -112,23 +108,16 @@ export const IssueCreateModalDialog = ({
     }
   });
 
-  const previousStoryEntriesForResetRef = useRef(storyEntries);
   useEffect(() => {
-    const storyEntriesChanged =
-      previousStoryEntriesForResetRef.current !== storyEntries;
-    previousStoryEntriesForResetRef.current = storyEntries;
-    if (!storyEntriesChanged || destination !== 'project') {
-      return;
-    }
     if (selectedStoryOptionId === null) {
-      if (storyChosenExplicitlyRef.current) return;
-      setSelectedStoryOptionId(storyEntries[0]?.storyOptionId ?? null);
       return;
     }
-    if (!storyEntries.some((e) => e.storyOptionId === selectedStoryOptionId)) {
-      setSelectedStoryOptionId(storyEntries[0]?.storyOptionId ?? null);
+    if (
+      !activeStoryEntries.some((e) => e.storyOptionId === selectedStoryOptionId)
+    ) {
+      setSelectedStoryOptionId(null);
     }
-  }, [storyEntries, selectedStoryOptionId, destination]);
+  }, [activeStoryEntries, selectedStoryOptionId]);
 
   const previousDestinationForClearRef = useRef(destination);
   useEffect(() => {
@@ -517,7 +506,6 @@ export const IssueCreateModalDialog = ({
                   className={`console-task-create-dialog-option-button${selectedStoryOptionId === null ? ' console-task-create-dialog-option-button--selected' : ''}`}
                   aria-pressed={selectedStoryOptionId === null}
                   onClick={() => {
-                    storyChosenExplicitlyRef.current = true;
                     setSelectedStoryOptionId(null);
                     onDraftChange?.({
                       title: titleValue,

@@ -81,12 +81,36 @@ describe('IssueCreateModalDialog', () => {
     expect(getByRole('button', { name: /chore/i })).not.toBeNull();
   });
 
-  it('selects the first story by default', () => {
+  it('selects No story by default and does not pre-select the first story', () => {
     const { getByRole } = render(<IssueCreateModalDialog {...baseProps} />);
-    const firstStoryButton = getByRole('button', {
-      name: /regular \/ workflow improvement/i,
-    });
-    expect(firstStoryButton.getAttribute('aria-pressed')).toBe('true');
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      getByRole('button', {
+        name: /regular \/ workflow improvement/i,
+      }).getAttribute('aria-pressed'),
+    ).toBe('false');
+  });
+
+  it('selects No story by default for the workflow destination', () => {
+    const { getByRole } = render(
+      <IssueCreateModalDialog
+        {...baseProps}
+        initialDestination="workflow"
+        workflowStoryEntries={storyEntries}
+      />,
+    );
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      getByRole('button', {
+        name: /regular \/ workflow improvement/i,
+      }).getAttribute('aria-pressed'),
+    ).toBe('false');
   });
 
   it('has no agent selected by default', () => {
@@ -180,7 +204,7 @@ describe('IssueCreateModalDialog', () => {
     fireEvent.click(getByRole('button', { name: /^create$/i }));
     await waitFor(() =>
       expect(onSubmitProject).toHaveBeenCalledWith<[IssueCreateParams]>({
-        storyName: 'regular / workflow improvement',
+        storyName: null,
         agentOptionId: null,
         title: 'My new task',
         body: null,
@@ -369,6 +393,44 @@ describe('IssueCreateModalDialog', () => {
     );
   });
 
+  it('falls back to No story when the selected workflow story disappears from workflowStoryEntries', () => {
+    const { rerender, getByRole } = render(
+      <IssueCreateModalDialog
+        {...baseProps}
+        initialDestination="workflow"
+        workflowStoryEntries={storyEntries}
+      />,
+    );
+    fireEvent.click(
+      getByRole('button', { name: /regular \/ workflow improvement/i }),
+    );
+    rerender(
+      <IssueCreateModalDialog
+        {...baseProps}
+        initialDestination="workflow"
+        workflowStoryEntries={[
+          {
+            storyName: 'new workflow story',
+            storyOptionId: 'new-workflow-opt',
+            color: 'GREEN',
+            description: '',
+            openItemCount: 0,
+            storyViewUrl: null,
+            items: [],
+          },
+        ]}
+      />,
+    );
+
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      getByRole('button', { name: /new workflow story/i }),
+    ).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('calls onClose when Cancel is clicked', () => {
     const onClose = jest.fn();
     const { getByRole } = render(
@@ -504,9 +566,12 @@ describe('IssueCreateModalDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('resets selectedStoryOptionId to the first entry when storyEntries changes to a different set', () => {
+  it('falls back to No story when the selected story disappears from storyEntries', () => {
     const { rerender, getByRole } = render(
       <IssueCreateModalDialog {...baseProps} storyEntries={storyEntries} />,
+    );
+    fireEvent.click(
+      getByRole('button', { name: /regular \/ workflow improvement/i }),
     );
     expect(
       getByRole('button', {
@@ -529,11 +594,15 @@ describe('IssueCreateModalDialog', () => {
       <IssueCreateModalDialog {...baseProps} storyEntries={newStoryEntries} />,
     );
 
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(
       getByRole('button', { name: /new story entry/i }).getAttribute(
         'aria-pressed',
       ),
-    ).toBe('true');
+    ).toBe('false');
   });
 
   it('preserves selectedStoryOptionId when storyEntries re-renders with same storyOptionIds in a new array reference', () => {

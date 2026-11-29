@@ -789,7 +789,7 @@ describe('ConsoleCommentList', () => {
     ).toBe('false');
   });
 
-  it('pre-selects the first workflow story and submits it from the comment-triggered dialog', async () => {
+  it('starts with No story and submits the story chosen explicitly from the comment-triggered dialog', async () => {
     const comment = {
       id: 1,
       author: 'HiromiShikata',
@@ -824,10 +824,9 @@ describe('ConsoleCommentList', () => {
     if (!btn) throw new Error('button not found');
     fireEvent.click(btn);
     expect(
-      getByRole('button', { name: 'TDPM Console port' }).getAttribute(
-        'aria-pressed',
-      ),
+      getByRole('button', { name: 'No story' }).getAttribute('aria-pressed'),
     ).toBe('true');
+    fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
     fireEvent.change(getByLabelText('Title'), {
       target: { value: 'Workflow task from comment' },
     });

@@ -8438,6 +8438,7 @@ describe('ConsolePage task creation action queue', () => {
         target: { value: 'My new task' },
       });
 
+      fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       act(() => {
@@ -8529,6 +8530,7 @@ describe('ConsolePage task creation action queue', () => {
         target: { value: 'This is the task body' },
       });
 
+      fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       await act(async () => {
@@ -9312,7 +9314,7 @@ describe('ConsolePage story selection auto-reset', () => {
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
   });
 
-  it('resets the story selection in the create-task dialog to the first story when the story list changes', async () => {
+  it('falls back to No story in the create-task dialog when the selected story disappears from the list', async () => {
     jest.useFakeTimers();
     try {
       let currentStoryOptionId = 'st1';
@@ -9373,6 +9375,12 @@ describe('ConsolePage story selection auto-reset', () => {
 
       const dialog = getByRole('dialog', { name: 'Create new task' });
       expect(
+        within(dialog).getByRole('button', { name: 'No story' }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'TDPM Console port' }),
+      );
+      expect(
         within(dialog)
           .getByText('TDPM Console port')
           .closest('button')
@@ -9389,11 +9397,16 @@ describe('ConsolePage story selection auto-reset', () => {
       await waitFor(() => {
         expect(
           within(getByRole('dialog', { name: 'Create new task' }))
-            .getByText('New project story')
-            .closest('button')
-            ?.getAttribute('aria-pressed'),
+            .getByRole('button', { name: 'No story' })
+            .getAttribute('aria-pressed'),
         ).toBe('true');
       });
+      expect(
+        within(getByRole('dialog', { name: 'Create new task' }))
+          .getByText('New project story')
+          .closest('button')
+          ?.getAttribute('aria-pressed'),
+      ).toBe('false');
     } finally {
       jest.useRealTimers();
     }
@@ -9469,6 +9482,12 @@ describe('ConsolePage story selection auto-reset', () => {
         ).toBeInTheDocument();
       });
       const dialog = getByRole('dialog', { name: 'Create new task' });
+      expect(
+        within(dialog).getByRole('button', { name: 'No story' }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'TDPM Console port' }),
+      );
       expect(
         within(dialog)
           .getByText('TDPM Console port')
@@ -9856,6 +9875,7 @@ describe('ConsolePage workflow issue creation', () => {
       });
       const dialog = getByRole('dialog');
       fireEvent.click(within(dialog).getByText('developer'));
+      fireEvent.click(within(dialog).getByText('TDPM Console port'));
       fireEvent.change(getByLabelText('Title'), {
         target: { value: 'Story agent task' },
       });
@@ -9942,7 +9962,7 @@ describe('ConsolePage workflow issue creation', () => {
       ) as Record<string, unknown>;
       expect(requestBody.nameWithOwner).toBe('HiromiShikata/secretary');
       expect(requestBody.title).toBe('My fleet task');
-      expect(requestBody.storyName).toBe('TDPM Console port');
+      expect(requestBody.storyName).toBe('');
     } finally {
       jest.useRealTimers();
     }
