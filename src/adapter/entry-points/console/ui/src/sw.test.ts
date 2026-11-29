@@ -790,6 +790,60 @@ describe('sw.js install precaches the console app shell for a first visit', () =
       ]),
     );
   });
+
+  it('caches a modulepreload library bundle during install', async () => {
+    const libraryPath = '/assets/library-TESTHASH.js';
+    const html = `<!doctype html><html><head><script type="module" src="/assets/index-TESTHASH.js"></script><link rel="modulepreload" href="${libraryPath}"></head></html>`;
+    const harness = createSwHarness();
+    harness.mockFetch.mockImplementation(() =>
+      Promise.resolve(new UndiciResponse(html, { status: 200 })),
+    );
+    const handler = harness.listeners.install;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register an install listener');
+    }
+    const event = createActivateEvent();
+    handler(event);
+    await event.waitUntil.mock.calls[0][0];
+
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    expect(shellCache.store.has('/assets/index-TESTHASH.js')).toBe(true);
+    expect(shellCache.store.has(libraryPath)).toBe(true);
+  });
+});
+
+it('keeps both referenced bundles when a later navigation references the same bundles', async () => {
+  const html =
+    '<!doctype html><html><head><script type="module" src="/assets/index-TESTHASH.js"></script><link rel="modulepreload" href="/assets/library-TESTHASH.js"></head></html>';
+  const harness = createSwHarness();
+  harness.mockFetch.mockImplementation(() =>
+    Promise.resolve(new UndiciResponse(html, { status: 200 })),
+  );
+  const installHandler = harness.listeners.install;
+  if (installHandler === undefined) {
+    throw new Error('sw.js did not register an install listener');
+  }
+  const installEvent = createActivateEvent();
+  installHandler(installEvent);
+  await installEvent.waitUntil.mock.calls[0][0];
+
+  const navigationEvent = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  await navigationEvent.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
+
+  const shellKeys = Array.from(
+    harness.getCacheEntry(SHELL_CACHE_NAME).store.keys(),
+  );
+  expect(shellKeys).toEqual(
+    expect.arrayContaining([
+      '/assets/index-TESTHASH.js',
+      '/assets/library-TESTHASH.js',
+    ]),
+  );
 });
 
 describe('sw.js fetch listener does not answer bundle requests with the HTML shell', () => {
