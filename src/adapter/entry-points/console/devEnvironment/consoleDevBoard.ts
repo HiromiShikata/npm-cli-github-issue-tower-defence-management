@@ -156,6 +156,7 @@ export const writeConsoleDevBoardLists = (board: ConsoleDevBoard): void => {
     assigneeLogin: board.devLogin,
     project: board.project,
     issues: board.issues,
+    defaultTaskNameWithOwner: `${CONSOLE_DEV_REPOSITORY_OWNER}/${CONSOLE_DEV_REPOSITORY_NAME}`,
   });
 };
 
