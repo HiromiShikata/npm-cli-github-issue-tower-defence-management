@@ -1,0 +1,108 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { createAttachmentBlobStore } from './attachmentBlobStore';
+
+if (typeof globalThis.structuredClone === 'undefined') {
+  Object.defineProperty(globalThis, 'structuredClone', {
+    value: <T>(value: T): T => value,
+    configurable: true,
+  });
+}
+
+const makeFile = (name: string, content: string): File =>
+  new File([content], name, { type: 'text/plain' });
+
+const readText = (file: File): Promise<string> =>
+  new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(file);
+  });
+
+describe('attachmentBlobStore', () => {
+  it('stores attachments for an action and loads them back in index order with their names and types', async () => {
+    const store = createAttachmentBlobStore(() => new IDBFactory());
+    await store.putAttachments('action-1', [
+      makeFile('a.txt', 'first'),
+      makeFile('b.txt', 'second'),
+    ]);
+
+    const loaded = await store.loadAttachments('action-1', 2);
+
+    expect({
+      names: loaded.map((file) => file.name),
+      types: loaded.map((file) => file.type),
+      contents: await Promise.all(loaded.map(readText)),
+    }).toEqual({
+      names: ['a.txt', 'b.txt'],
+      types: ['text/plain', 'text/plain'],
+      contents: ['first', 'second'],
+    });
+  });
+
+  it('fails visibly when a stored attachment is missing instead of returning a partial list', async () => {
+    const store = createAttachmentBlobStore(() => new IDBFactory());
+    await store.putAttachments('action-2', [makeFile('a.txt', 'only')]);
+
+    await expect(store.loadAttachments('action-2', 2)).rejects.toThrow(
+      'no longer stored',
+    );
+  });
+
+  it('deletes only the attachments of the given action', async () => {
+    const store = createAttachmentBlobStore(() => new IDBFactory());
+    await store.putAttachments('action-3', [makeFile('x.txt', 'x')]);
+    await store.putAttachments('action-30', [makeFile('y.txt', 'y')]);
+
+    await store.deleteAttachments('action-3');
+
+    await expect(store.loadAttachments('action-3', 1)).rejects.toThrow(
+      'no longer stored',
+    );
+    expect(
+      (await store.loadAttachments('action-30', 1)).map((file) => file.name),
+    ).toEqual(['y.txt']);
+  });
+
+  it('rejects with the browser reason when the write is refused, and stores nothing', async () => {
+    const quotaError = new DOMException('quota', 'QuotaExceededError');
+    const transaction = {
+      error: quotaError,
+      oncomplete: null as null | (() => void),
+      onerror: null as null | (() => void),
+      onabort: null as null | (() => void),
+      objectStore: () => ({ put: () => undefined }),
+    };
+    const database = { transaction: () => transaction };
+    const factory = {
+      open: () => {
+        const request: {
+          result?: unknown;
+          onsuccess?: () => void;
+          onerror?: () => void;
+          onupgradeneeded?: () => void;
+        } = {};
+        queueMicrotask(() => {
+          request.result = database;
+          request.onsuccess?.();
+          queueMicrotask(() => transaction.onabort?.());
+        });
+        return request;
+      },
+    };
+    const store = createAttachmentBlobStore(
+      () => factory as unknown as IDBFactory,
+    );
+
+    await expect(
+      store.putAttachments('action-4', [makeFile('z.txt', 'z')]),
+    ).rejects.toBe(quotaError);
+  });
+
+  it('rejects clearly when the browser has no IndexedDB', async () => {
+    const store = createAttachmentBlobStore(() => null);
+    await expect(
+      store.putAttachments('action-5', [makeFile('q.txt', 'q')]),
+    ).rejects.toThrow('IndexedDB');
+  });
+});

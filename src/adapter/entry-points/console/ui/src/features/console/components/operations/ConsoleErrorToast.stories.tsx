@@ -24,28 +24,11 @@ export const NetworkFailure: Story = {
   },
 };
 
-export const AirplaneModeGuard: Story = {
-  args: {
-    title: 'Airplane mode',
-    message:
-      'Operation failed: This action requires a network connection. Turn off airplane mode and try again.',
-  },
-};
-
 export const WithRetry: Story = {
   args: {
     title: 'Approved — PR #851',
     message: 'Operation failed: HTTP 422 Review cannot be requested',
     onRetry: () => {},
-  },
-};
-
-export const DismissOnly: Story = {
-  args: {
-    title: 'Airplane mode',
-    message:
-      'Operation failed: This action requires a network connection. Turn off airplane mode and try again.',
-    onRetry: undefined,
   },
 };
 

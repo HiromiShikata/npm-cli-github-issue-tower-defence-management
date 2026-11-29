@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AirplaneSnapshot } from '../lib/airplaneSnapshot';
 import {
   ConsoleNetworkError,
   fetchResponseOrNetworkError,
 } from '../lib/consoleApi';
+import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import type {
   ConsoleFieldOption,
   ConsoleListItem,
@@ -258,6 +258,7 @@ const fetchSingleSnapshot = async (
     }
     const payload: unknown = await response.json();
     persistListSnapshot(url, payload);
+    enqueueConsoleItemDetailPrefetch(payload);
     return {
       snapshot: { ...parseSnapshotData(payload), fromCache: false },
       error: null,
@@ -290,7 +291,10 @@ export const refreshProjectTabsToCache = async (
         }
         const payload: unknown = await response.json();
         persistListSnapshot(url, payload);
-      } catch {}
+        enqueueConsoleItemDetailPrefetch(payload);
+      } catch (cause: unknown) {
+        console.error(`Background refresh of ${tab.name} failed`, cause);
+      }
     }),
   );
 };
@@ -359,7 +363,6 @@ const fetchSnapshots = async (
 
 export const useConsoleTabData = (
   pjcode: string | null,
-  airplaneSnapshot: AirplaneSnapshot | null = null,
 ): ConsoleTabDataState => {
   const snapshotRegistry = useRef<
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
@@ -388,24 +391,6 @@ export const useConsoleTabData = (
   }
 
   useEffect(() => {
-    if (airplaneSnapshot !== null && pjcode !== null) {
-      const pjTabs = airplaneSnapshot.tabs[pjcode];
-      if (pjTabs !== undefined) {
-        const next = emptySnapshots();
-        for (const tab of CONSOLE_TABS) {
-          const stored = pjTabs[tab.name];
-          if (stored !== undefined) {
-            next[tab.name] = { ...stored };
-          }
-        }
-        setVisible({ pjcode, snapshots: next });
-        setIsLoading(false);
-        setSettledTabs(emptySettledTabs(true));
-        setError(null);
-        return;
-      }
-    }
-
     let cancelled = false;
     let freshDataReceived = false;
     setError(null);
@@ -509,7 +494,7 @@ export const useConsoleTabData = (
       clearInterval(timer);
       retrying.stop();
     };
-  }, [pjcode, airplaneSnapshot]);
+  }, [pjcode]);
 
   const refreshSingleTab = useCallback(
     async (tabName: ConsoleTabName): Promise<void> => {
