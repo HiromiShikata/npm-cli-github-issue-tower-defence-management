@@ -7,7 +7,7 @@ import { startConsoleDevEnvironment } from '../../devEnvironment/serveConsoleDev
 const dataDirectory = fs.mkdtempSync(
   path.join(os.tmpdir(), 'console-dev-e2e-'),
 );
-const uiDistDirectory = path.resolve(__dirname, '..', 'ui-dist');
+const uiDistDirectory = path.resolve(__dirname, '..', '..', 'ui-dist');
 let environment: Awaited<ReturnType<typeof startConsoleDevEnvironment>>;
 
 test.beforeAll(async () => {
