@@ -269,14 +269,24 @@ export const replayCreateTaskWithAttachments = async (
     },
   );
   if (notices.length > 0) {
-    const message = notices.join(' ');
-    throw progress.networkFailed === true
-      ? new ConsoleNetworkError(message)
-      : new Error(message);
+    throw attachmentSubmissionError(notices, progress);
   }
 };
 
 setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
+
+const attachmentSubmissionError = (
+  notices: string[],
+  progress: AttachmentSubmissionProgress,
+): Error => {
+  const message =
+    notices.length > 0
+      ? notices.join(' ')
+      : 'The task was created, but some attachments were not added. Retry to add them.';
+  return progress.networkFailed === true
+    ? new ConsoleNetworkError(message)
+    : new Error(message);
+};
 
 export const createTaskOfflinePayloads = (
   pjcode: string,
@@ -1709,15 +1719,26 @@ export const ConsolePage = () => {
             color: 'blue',
             staysOnCurrentProject: true,
             offline,
-            commit: () =>
-              createIssueWithAttachments(
+            commit: () => {
+              const notices: string[] = [];
+              return createIssueWithAttachments(
                 capturedPjcode,
                 capturedNameWithOwner,
                 capturedParams,
                 progress,
-                setCreateIssueNotice,
+                (message) => {
+                  notices.push(message);
+                  setCreateIssueNotice(message);
+                },
               )
                 .then(() => {
+                  if (
+                    capturedParams.files.length > 0 &&
+                    (notices.length > 0 ||
+                      progress.postCreationStepsIncomplete === true)
+                  ) {
+                    throw attachmentSubmissionError(notices, progress);
+                  }
                   if (pjcodeRef.current !== capturedPjcode) return;
                   if (progress.postCreationStepsIncomplete === true) {
                     setDialogSubmitFailure({
@@ -1744,7 +1765,8 @@ export const ConsolePage = () => {
                     setIsDialogOpen(true);
                   }
                   throw cause;
-                }),
+                });
+            },
             advance: () => {},
           }),
       );
@@ -1803,15 +1825,26 @@ export const ConsolePage = () => {
             color: 'blue',
             staysOnCurrentProject: true,
             offline,
-            commit: () =>
-              createIssueWithAttachments(
+            commit: () => {
+              const notices: string[] = [];
+              return createIssueWithAttachments(
                 capturedPjcode,
                 nameWithOwner,
                 capturedParams,
                 progress,
-                setCreateIssueNotice,
+                (message) => {
+                  notices.push(message);
+                  setCreateIssueNotice(message);
+                },
               )
                 .then(() => {
+                  if (
+                    capturedParams.files.length > 0 &&
+                    (notices.length > 0 ||
+                      progress.postCreationStepsIncomplete === true)
+                  ) {
+                    throw attachmentSubmissionError(notices, progress);
+                  }
                   if (pjcodeRef.current !== capturedPjcode) return;
                   if (progress.postCreationStepsIncomplete === true) {
                     setFleetDialogSubmitFailure({
@@ -1838,7 +1871,8 @@ export const ConsolePage = () => {
                     setIsFleetTaskCreateDialogOpen(true);
                   }
                   throw cause;
-                }),
+                });
+            },
             advance: () => {},
           }),
       );

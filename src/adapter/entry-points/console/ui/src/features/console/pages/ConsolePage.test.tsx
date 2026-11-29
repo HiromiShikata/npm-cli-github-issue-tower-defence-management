@@ -8638,7 +8638,9 @@ describe('ConsolePage task creation action queue', () => {
       });
 
       expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
-      expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(
+        document.querySelector('.console-error-toast-retry'),
+      ).not.toBeNull();
       const createdNotice = document.querySelector(
         '.console-create-issue-notice',
       );
@@ -8807,7 +8809,9 @@ describe('ConsolePage task creation action queue', () => {
         await jest.advanceTimersByTimeAsync(30000);
       });
 
-      expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(
+        document.querySelector('.console-error-toast-retry'),
+      ).not.toBeNull();
       expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
       const createdNotice = document.querySelector(
         '.console-create-issue-notice',

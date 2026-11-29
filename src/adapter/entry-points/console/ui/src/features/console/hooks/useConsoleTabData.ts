@@ -275,7 +275,9 @@ export const refreshProjectTabsToCache = async (
         const payload: unknown = await response.json();
         persistListSnapshot(url, payload);
         enqueueConsoleItemDetailPrefetch(payload);
-      } catch {}
+      } catch (cause: unknown) {
+        console.error(`Background refresh of ${tab.name} failed`, cause);
+      }
     }),
   );
 };

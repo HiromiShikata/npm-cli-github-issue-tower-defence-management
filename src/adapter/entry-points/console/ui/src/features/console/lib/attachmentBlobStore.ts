@@ -87,7 +87,7 @@ export const createAttachmentBlobStore = (
         )) as StoredAttachment | undefined;
         if (stored === undefined) {
           throw new Error(
-            'The attachment files for this task are no longer stored in this browser.',
+            'The attachment files for this task are no longer stored in this browser. Discard this entry and create the task again.',
           );
         }
         loaded.push(
