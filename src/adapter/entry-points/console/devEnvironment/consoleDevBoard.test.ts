@@ -11,6 +11,35 @@ import {
 
 const temporaryDirectories: string[] = [];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+type GeneratedList =
+  | { items: { title: string }[] }
+  | { stories: { items: { title: string }[] }[] };
+
+const hasGeneratedListItems = (
+  value: unknown,
+): value is GeneratedList => {
+  if (!isRecord(value)) return false;
+  if (Array.isArray(value.items)) {
+    return value.items.every(
+      (item) => isRecord(item) && typeof item.title === 'string',
+    );
+  }
+  return (
+    Array.isArray(value.stories) &&
+    value.stories.every(
+      (story) =>
+        isRecord(story) &&
+        Array.isArray(story.items) &&
+        story.items.every(
+          (item) => isRecord(item) && typeof item.title === 'string',
+        ),
+    )
+  );
+};
+
 const createTemporaryDirectory = (): string => {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'console-dev-board-'),
@@ -92,15 +121,18 @@ describe('console development board', () => {
         path.join(consoleDataOutputDir, 'dev', entry.name, 'list.json'),
       );
     const generatedItems = listFiles.flatMap((file) => {
-      const list = JSON.parse(fs.readFileSync(file, 'utf8')) as {
-        items: { title: string }[];
-      };
-      return list.items;
+      const list: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!hasGeneratedListItems(list)) {
+        throw new Error(`Generated list has invalid items: ${file}`);
+      }
+      return 'items' in list
+        ? list.items.map((item) => item.title)
+        : list.stories.flatMap((story) =>
+            story.items.map((item) => item.title),
+          );
     });
 
-    expect(generatedItems).toEqual(
-      expect.arrayContaining([expect.objectContaining({ title })]),
-    );
+    expect(generatedItems).toEqual(expect.arrayContaining([title]));
   });
 
   test('creates one issue when the real create issue handler receives the same action twice', async () => {
