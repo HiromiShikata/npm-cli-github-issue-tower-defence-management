@@ -853,31 +853,34 @@ describe('consoleDuplicateSweep', () => {
       },
     );
 
-    it('names the open duplicate URLs and the kept URL in the expiry log, and closes none of them', async () => {
-      const SECOND_DUPLICATE_URL =
-        'https://github.com/acme-labs/portal/issues/78';
-      issueRepository.listIssuesCreatedSince.mockResolvedValue([
-        listedItem(ORIGINAL_URL, ACTION_ID),
-        listedItem(KEPT_URL, ACTION_ID),
-        listedItem(SECOND_DUPLICATE_URL, ACTION_ID),
-      ]);
-      createSweeper().schedule({ ...registration, creator: 'alice' });
+    it.each<[string, string | null, string]>([
+      ['a kept URL', KEPT_URL, KEPT_URL],
+      ['a null kept URL', null, 'null'],
+    ])(
+      'logs one error at expiry naming the action id and %s, lists no issues and closes none',
+      async (_name, keptIssueUrl, expectedKeptToken) => {
+        createSweeper().schedule({
+          ...registration,
+          creator: 'alice',
+          keptIssueUrl,
+        });
 
-      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
-      await fireArmedTimer();
+        nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+        await fireArmedTimer();
 
-      expect(storedSweep(ACTION_ID)).toBeUndefined();
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
-        String(args[0]),
-      );
-      expect(messages).toHaveLength(1);
-      expect(messages[0]).toContain(ACTION_ID);
-      expect(messages[0]).toContain(KEPT_URL);
-      expect(messages[0]).toContain(ORIGINAL_URL);
-      expect(messages[0]).toContain(SECOND_DUPLICATE_URL);
-    });
+        expect(storedSweep(ACTION_ID)).toBeUndefined();
+        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
+          String(args[0]),
+        );
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatch(/^\[duplicateSweep\]/);
+        expect(messages[0]).toContain(ACTION_ID);
+        expect(messages[0]).toContain(expectedKeptToken);
+      },
+    );
   });
 
   describe('adoption of a legacy record without a creation request', () => {
