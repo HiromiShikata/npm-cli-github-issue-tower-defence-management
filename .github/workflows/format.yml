@@ -23,16 +23,23 @@ jobs:
       - run: git pull
       - run: npm ci
       - run: npm run fmt && git --no-pager diff
+      - name: Stage formatting changes
+        run: |
+          git add -A
+          git diff --cached --binary HEAD > "$RUNNER_TEMP/format.patch"
       - name: Commit and push formatting changes
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          git add -A
-          if git diff --cached --quiet; then
+          if [ ! -s "$RUNNER_TEMP/format.patch" ]; then
             echo "No changes to commit"
             exit 0
           fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'style: `npm run fmt`'
-          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "HEAD:refs/heads/$BRANCH"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          WORK="$RUNNER_TEMP/push-clone"
+          git -c http.extraheader="$AUTH" clone -q --depth 1 --branch "$BRANCH" "https://github.com/$GITHUB_REPOSITORY.git" "$WORK"
+          git -C "$WORK" apply --index "$RUNNER_TEMP/format.patch"
+          git -C "$WORK" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m 'style: `npm run fmt`'
+          git -C "$WORK" -c http.extraheader="$AUTH" push -q origin "HEAD:refs/heads/$BRANCH"
