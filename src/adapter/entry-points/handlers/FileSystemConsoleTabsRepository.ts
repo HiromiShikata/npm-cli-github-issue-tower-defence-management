@@ -1,213 +1,213 @@
-import fs from 'fs';
-import path from 'path';
-import type { ConsoleTabsRepository } from '../../../domain/usecases/adapter-interfaces/ConsoleTabsRepository';
+import fs from "fs";
+import path from "path";
+import type { ConsoleTabsRepository } from "../../../domain/usecases/adapter-interfaces/ConsoleTabsRepository";
 import type {
-  ConsoleListItem,
-  ConsoleTabName,
-} from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
+	ConsoleListItem,
+	ConsoleTabName,
+} from "../../../domain/usecases/console/GenerateConsoleListsUseCase";
 import {
-  CONSOLE_LIST_TAB_NAMES,
-  sortByStoryOrder,
-} from '../console/consoleTabNames';
+	CONSOLE_LIST_TAB_NAMES,
+	sortByStoryOrder,
+} from "../console/consoleTabNames";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+	value !== null && typeof value === "object" && !Array.isArray(value);
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data));
-  fs.renameSync(tmpPath, filePath);
+	fs.mkdirSync(path.dirname(filePath), { recursive: true });
+	const tmpPath = `${filePath}.tmp.${process.pid}`;
+	fs.writeFileSync(tmpPath, JSON.stringify(data));
+	fs.renameSync(tmpPath, filePath);
 };
 
 const readTabListJson = (filePath: string): Record<string, unknown> | null => {
-  try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+	try {
+		const raw = fs.readFileSync(filePath, "utf-8");
+		const parsed: unknown = JSON.parse(raw);
+		if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+			return null;
+		}
+		return parsed;
+	} catch {
+		return null;
+	}
 };
 
 const clearProjectItemIdFromDoneJson = (
-  doneFilePath: string,
-  projectItemId: string,
+	doneFilePath: string,
+	projectItemId: string,
 ): void => {
-  let existingIds: string[] = [];
-  try {
-    const raw = fs.readFileSync(doneFilePath, 'utf-8');
-    const parsed: unknown = JSON.parse(raw);
-    if (isRecord(parsed)) {
-      const rawIds = parsed.projectItemIds;
-      if (Array.isArray(rawIds)) {
-        existingIds = rawIds.filter(
-          (id): id is string => typeof id === 'string',
-        );
-      }
-    }
-  } catch {
-    // File does not exist; start with empty list
-  }
-  writeJsonAtomic(doneFilePath, {
-    projectItemIds: existingIds.filter((id) => id !== projectItemId),
-  });
+	let existingIds: string[] = [];
+	try {
+		const raw = fs.readFileSync(doneFilePath, "utf-8");
+		const parsed: unknown = JSON.parse(raw);
+		if (isRecord(parsed)) {
+			const rawIds = parsed.projectItemIds;
+			if (Array.isArray(rawIds)) {
+				existingIds = rawIds.filter(
+					(id): id is string => typeof id === "string",
+				);
+			}
+		}
+	} catch {
+		// File does not exist; start with empty list
+	}
+	writeJsonAtomic(doneFilePath, {
+		projectItemIds: existingIds.filter((id) => id !== projectItemId),
+	});
 };
 
 export const removeItemFromConsoleLists = (
-  consoleDataOutputDir: string,
-  pjcode: string,
-  projectItemId: string,
+	consoleDataOutputDir: string,
+	pjcode: string,
+	projectItemId: string,
 ): void => {
-  for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-    const filePath = path.join(
-      consoleDataOutputDir,
-      pjcode,
-      tabName,
-      'list.json',
-    );
-    const existing = readTabListJson(filePath);
-    if (existing === null) {
-      continue;
-    }
-    const rawItems = existing.items;
-    const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-    const withoutThisItem = items.filter(
-      (i) => !(isRecord(i) && i.projectItemId === projectItemId),
-    );
-    if (withoutThisItem.length !== items.length) {
-      writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
-    }
-  }
+	for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+		const filePath = path.join(
+			consoleDataOutputDir,
+			pjcode,
+			tabName,
+			"list.json",
+		);
+		const existing = readTabListJson(filePath);
+		if (existing === null) {
+			continue;
+		}
+		const rawItems = existing.items;
+		const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+		const withoutThisItem = items.filter(
+			(i) => !(isRecord(i) && i.projectItemId === projectItemId),
+		);
+		if (withoutThisItem.length !== items.length) {
+			writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
+		}
+	}
 };
 
 export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
-  constructor(
-    private readonly consoleDataOutputDir: string,
-    private readonly pjcode: string,
-  ) {}
+	constructor(
+		private readonly consoleDataOutputDir: string,
+		private readonly pjcode: string,
+	) {}
 
-  moveItemToQueuedTab(
-    projectItemId: string,
-    canonicalStatusName: string,
-  ): void {
-    let foundRawItem: Record<string, unknown> | null = null;
+	moveItemToQueuedTab(
+		projectItemId: string,
+		canonicalStatusName: string,
+	): void {
+		let foundRawItem: Record<string, unknown> | null = null;
 
-    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-      if (tabName === 'queued') {
-        continue;
-      }
-      const filePath = path.join(
-        this.consoleDataOutputDir,
-        this.pjcode,
-        tabName,
-        'list.json',
-      );
-      const existing = readTabListJson(filePath);
-      if (existing === null) {
-        continue;
-      }
+		for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+			if (tabName === "queued") {
+				continue;
+			}
+			const filePath = path.join(
+				this.consoleDataOutputDir,
+				this.pjcode,
+				tabName,
+				"list.json",
+			);
+			const existing = readTabListJson(filePath);
+			if (existing === null) {
+				continue;
+			}
 
-      const rawItems = existing.items;
-      const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-      for (const item of items) {
-        if (isRecord(item) && item.projectItemId === projectItemId) {
-          foundRawItem = { ...item, status: canonicalStatusName };
-          break;
-        }
-      }
-      if (foundRawItem !== null) {
-        break;
-      }
-    }
+			const rawItems = existing.items;
+			const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+			for (const item of items) {
+				if (isRecord(item) && item.projectItemId === projectItemId) {
+					foundRawItem = { ...item, status: canonicalStatusName };
+					break;
+				}
+			}
+			if (foundRawItem !== null) {
+				break;
+			}
+		}
 
-    if (foundRawItem === null) {
-      return;
-    }
+		if (foundRawItem === null) {
+			return;
+		}
 
-    const queuedFilePath = path.join(
-      this.consoleDataOutputDir,
-      this.pjcode,
-      'queued',
-      'list.json',
-    );
-    const queuedExisting = readTabListJson(queuedFilePath);
-    if (queuedExisting === null) {
-      return;
-    }
+		const queuedFilePath = path.join(
+			this.consoleDataOutputDir,
+			this.pjcode,
+			"queued",
+			"list.json",
+		);
+		const queuedExisting = readTabListJson(queuedFilePath);
+		if (queuedExisting === null) {
+			return;
+		}
 
-    const rawItems = queuedExisting.items;
-    const queuedItems: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-    const withoutThisItem = queuedItems.filter(
-      (i) => !(isRecord(i) && i.projectItemId === projectItemId),
-    );
-    const rawStoryOrder = queuedExisting.storyOrder;
-    const storyOrder = Array.isArray(rawStoryOrder)
-      ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
-      : [];
-    const newItems = sortByStoryOrder(
-      [...withoutThisItem, foundRawItem],
-      storyOrder,
-    );
-    writeJsonAtomic(queuedFilePath, { ...queuedExisting, items: newItems });
+		const rawItems = queuedExisting.items;
+		const queuedItems: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+		const withoutThisItem = queuedItems.filter(
+			(i) => !(isRecord(i) && i.projectItemId === projectItemId),
+		);
+		const rawStoryOrder = queuedExisting.storyOrder;
+		const storyOrder = Array.isArray(rawStoryOrder)
+			? rawStoryOrder.filter((s): s is string => typeof s === "string")
+			: [];
+		const newItems = sortByStoryOrder(
+			[...withoutThisItem, foundRawItem],
+			storyOrder,
+		);
+		writeJsonAtomic(queuedFilePath, { ...queuedExisting, items: newItems });
 
-    const doneFilePath = path.join(
-      this.consoleDataOutputDir,
-      this.pjcode,
-      'queued',
-      '.done.json',
-    );
-    clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
-  }
+		const doneFilePath = path.join(
+			this.consoleDataOutputDir,
+			this.pjcode,
+			"queued",
+			".done.json",
+		);
+		clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
+	}
 
-  patchIssueTabTransition(params: {
-    projectItemId: string;
-    item: ConsoleListItem;
-    targetTabName: ConsoleTabName | null;
-  }): void {
-    const { projectItemId, item, targetTabName } = params;
+	patchIssueTabTransition(params: {
+		projectItemId: string;
+		item: ConsoleListItem;
+		targetTabName: ConsoleTabName | null;
+	}): void {
+		const { projectItemId, item, targetTabName } = params;
 
-    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-      const filePath = path.join(
-        this.consoleDataOutputDir,
-        this.pjcode,
-        tabName,
-        'list.json',
-      );
-      const existing = readTabListJson(filePath);
-      if (existing === null) {
-        continue;
-      }
+		for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+			const filePath = path.join(
+				this.consoleDataOutputDir,
+				this.pjcode,
+				tabName,
+				"list.json",
+			);
+			const existing = readTabListJson(filePath);
+			if (existing === null) {
+				continue;
+			}
 
-      const rawItems = existing.items;
-      const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-      const withoutThisItem = items.filter(
-        (i) => !(isRecord(i) && i.projectItemId === projectItemId),
-      );
+			const rawItems = existing.items;
+			const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+			const withoutThisItem = items.filter(
+				(i) => !(isRecord(i) && i.projectItemId === projectItemId),
+			);
 
-      if (tabName === targetTabName) {
-        const rawStoryOrder = existing.storyOrder;
-        const storyOrder = Array.isArray(rawStoryOrder)
-          ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
-          : [];
-        const newItems = sortByStoryOrder(
-          [...withoutThisItem, item],
-          storyOrder,
-        );
-        writeJsonAtomic(filePath, { ...existing, items: newItems });
-        const doneFilePath = path.join(
-          this.consoleDataOutputDir,
-          this.pjcode,
-          tabName,
-          '.done.json',
-        );
-        clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
-      } else if (withoutThisItem.length !== items.length) {
-        writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
-      }
-    }
-  }
+			if (tabName === targetTabName) {
+				const rawStoryOrder = existing.storyOrder;
+				const storyOrder = Array.isArray(rawStoryOrder)
+					? rawStoryOrder.filter((s): s is string => typeof s === "string")
+					: [];
+				const newItems = sortByStoryOrder(
+					[...withoutThisItem, item],
+					storyOrder,
+				);
+				writeJsonAtomic(filePath, { ...existing, items: newItems });
+				const doneFilePath = path.join(
+					this.consoleDataOutputDir,
+					this.pjcode,
+					tabName,
+					".done.json",
+				);
+				clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
+			} else if (withoutThisItem.length !== items.length) {
+				writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
+			}
+		}
+	}
 }

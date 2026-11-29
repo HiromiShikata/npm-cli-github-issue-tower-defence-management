@@ -1,1046 +1,1054 @@
-import fs from 'fs';
-import os from 'os';
-import YAML from 'yaml';
-import type { Issue } from '../../../domain/entities/Issue';
-import type { Project } from '../../../domain/entities/Project';
+import fs from "fs";
+import os from "os";
+import YAML from "yaml";
+import type { Issue } from "../../../domain/entities/Issue";
+import type { Project } from "../../../domain/entities/Project";
 import {
-  AWAITING_OWNER_STATUS_NAME,
-  AWAITING_WORKSPACE_STATUS_NAME,
-  FAILED_PREPARATION_STATUS_NAME,
-  PREPARATION_STATUS_NAME,
-} from '../../../domain/entities/WorkflowStatus';
-import type { ProjectRepositoryScope } from '../../../domain/services/projectRepositoryScope';
-import { ActionAnnouncementUseCase } from '../../../domain/usecases/ActionAnnouncementUseCase';
-import { AgentDesignationLabelAdoptUseCase } from '../../../domain/usecases/AgentDesignationLabelAdoptUseCase';
-import { AssignNoAssigneeIssueToManagerUseCase } from '../../../domain/usecases/AssignNoAssigneeIssueToManagerUseCase';
-import { ChangeStatusByStoryColorUseCase } from '../../../domain/usecases/ChangeStatusByStoryColorUseCase';
-import { ClearDependedIssueURLUseCase } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
-import { ClearPastNextActionDateHourUseCase } from '../../../domain/usecases/ClearPastNextActionDateHourUseCase';
-import { ClosedAwaitingOwnerIssueRevertUseCase } from '../../../domain/usecases/ClosedAwaitingOwnerIssueRevertUseCase';
-import { ClosedStoryIssueReopenUseCase } from '../../../domain/usecases/ClosedStoryIssueReopenUseCase';
-import { ConflictedIssueRevertUseCase } from '../../../domain/usecases/ConflictedIssueRevertUseCase';
-import { CreateEstimationIssueUseCase } from '../../../domain/usecases/CreateEstimationIssueUseCase';
-import { CreateNewStoryByLabelUseCase } from '../../../domain/usecases/CreateNewStoryByLabelUseCase';
-import { DailySecurityScanUseCase } from '../../../domain/usecases/DailySecurityScanUseCase';
-import { DependedIssueURLRestoreUseCase } from '../../../domain/usecases/DependedIssueURLRestoreUseCase';
-import { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
-import { IssueNoStatusUpdateUseCase } from '../../../domain/usecases/IssueNoStatusUpdateUseCase';
-import { NonPreparationWorkerScopeStopUseCase } from '../../../domain/usecases/NonPreparationWorkerScopeStopUseCase';
-import { OwnerRepliedIssueRevertUseCase } from '../../../domain/usecases/OwnerRepliedIssueRevertUseCase';
-import { ProjectRequiredFieldCreateUseCase } from '../../../domain/usecases/ProjectRequiredFieldCreateUseCase';
-import { QualityCheckAdvanceUseCase } from '../../../domain/usecases/QualityCheckAdvanceUseCase';
-import { ReopenedDoneIssueRevertUseCase } from '../../../domain/usecases/ReopenedDoneIssueRevertUseCase';
-import { RevertNotReadyReviewQueueIssueUseCase } from '../../../domain/usecases/RevertNotReadyReviewQueueIssueUseCase';
-import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
-import { SetDependedIssueUrlForOpenTaskPRsUseCase } from '../../../domain/usecases/SetDependedIssueUrlForOpenTaskPRsUseCase';
-import { SetNoStoryIssueToStoryUseCase } from '../../../domain/usecases/SetNoStoryIssueToStoryUseCase';
-import { SetupTowerDefenceProjectUseCase } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
-import { SetWorkflowManagementIssueToStoryUseCase } from '../../../domain/usecases/SetWorkflowManagementIssueToStoryUseCase';
-import { StaleTaskPullRequestCloseUseCase } from '../../../domain/usecases/StaleTaskPullRequestCloseUseCase';
-import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
-import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/UpdateIssueStatusByLabelUseCase';
-import { UpdateRateLimitCacheUseCase } from '../../../domain/usecases/UpdateRateLimitCacheUseCase';
-import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
-import { BrowserGitHubProjectRepository } from '../../repositories/BrowserGitHubProjectRepository';
-import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
+	AWAITING_OWNER_STATUS_NAME,
+	AWAITING_WORKSPACE_STATUS_NAME,
+	FAILED_PREPARATION_STATUS_NAME,
+	PREPARATION_STATUS_NAME,
+} from "../../../domain/entities/WorkflowStatus";
+import type { ProjectRepositoryScope } from "../../../domain/services/projectRepositoryScope";
+import { ActionAnnouncementUseCase } from "../../../domain/usecases/ActionAnnouncementUseCase";
+import { AgentDesignationLabelAdoptUseCase } from "../../../domain/usecases/AgentDesignationLabelAdoptUseCase";
+import { AssignNoAssigneeIssueToManagerUseCase } from "../../../domain/usecases/AssignNoAssigneeIssueToManagerUseCase";
+import { ChangeStatusByStoryColorUseCase } from "../../../domain/usecases/ChangeStatusByStoryColorUseCase";
+import { ClearDependedIssueURLUseCase } from "../../../domain/usecases/ClearDependedIssueURLUseCase";
+import { ClearPastNextActionDateHourUseCase } from "../../../domain/usecases/ClearPastNextActionDateHourUseCase";
+import { ClosedAwaitingOwnerIssueRevertUseCase } from "../../../domain/usecases/ClosedAwaitingOwnerIssueRevertUseCase";
+import { ClosedStoryIssueReopenUseCase } from "../../../domain/usecases/ClosedStoryIssueReopenUseCase";
+import { ConflictedIssueRevertUseCase } from "../../../domain/usecases/ConflictedIssueRevertUseCase";
+import { CreateEstimationIssueUseCase } from "../../../domain/usecases/CreateEstimationIssueUseCase";
+import { CreateNewStoryByLabelUseCase } from "../../../domain/usecases/CreateNewStoryByLabelUseCase";
+import { DailySecurityScanUseCase } from "../../../domain/usecases/DailySecurityScanUseCase";
+import { DependedIssueURLRestoreUseCase } from "../../../domain/usecases/DependedIssueURLRestoreUseCase";
+import { HandleScheduledEventUseCase } from "../../../domain/usecases/HandleScheduledEventUseCase";
+import { IssueNoStatusUpdateUseCase } from "../../../domain/usecases/IssueNoStatusUpdateUseCase";
+import { NonPreparationWorkerScopeStopUseCase } from "../../../domain/usecases/NonPreparationWorkerScopeStopUseCase";
+import { OwnerRepliedIssueRevertUseCase } from "../../../domain/usecases/OwnerRepliedIssueRevertUseCase";
+import { ProjectRequiredFieldCreateUseCase } from "../../../domain/usecases/ProjectRequiredFieldCreateUseCase";
+import { QualityCheckAdvanceUseCase } from "../../../domain/usecases/QualityCheckAdvanceUseCase";
+import { ReopenedDoneIssueRevertUseCase } from "../../../domain/usecases/ReopenedDoneIssueRevertUseCase";
+import { RevertNotReadyReviewQueueIssueUseCase } from "../../../domain/usecases/RevertNotReadyReviewQueueIssueUseCase";
+import { RevertOrphanedPreparationUseCase } from "../../../domain/usecases/RevertOrphanedPreparationUseCase";
+import { SetDependedIssueUrlForOpenTaskPRsUseCase } from "../../../domain/usecases/SetDependedIssueUrlForOpenTaskPRsUseCase";
+import { SetNoStoryIssueToStoryUseCase } from "../../../domain/usecases/SetNoStoryIssueToStoryUseCase";
+import { SetupTowerDefenceProjectUseCase } from "../../../domain/usecases/SetupTowerDefenceProjectUseCase";
+import { SetWorkflowManagementIssueToStoryUseCase } from "../../../domain/usecases/SetWorkflowManagementIssueToStoryUseCase";
+import { StaleTaskPullRequestCloseUseCase } from "../../../domain/usecases/StaleTaskPullRequestCloseUseCase";
+import { StartPreparationUseCase } from "../../../domain/usecases/StartPreparationUseCase";
+import { UpdateIssueStatusByLabelUseCase } from "../../../domain/usecases/UpdateIssueStatusByLabelUseCase";
+import { UpdateRateLimitCacheUseCase } from "../../../domain/usecases/UpdateRateLimitCacheUseCase";
+import { AwLogIssueLatestSessionBranchRepository } from "../../repositories/AwLogIssueLatestSessionBranchRepository";
+import { BrowserGitHubProjectRepository } from "../../repositories/BrowserGitHubProjectRepository";
+import { CliGitHubGraphqlRateLimitRepository } from "../../repositories/CliGitHubGraphqlRateLimitRepository";
 import {
-  FileSystemAgentDefinitionRepository,
-  resolveAgentDefinitionsDirectoryPath,
-} from '../../repositories/FileSystemAgentDefinitionRepository';
-import { FileSystemCodexRolloutRateLimitRepository } from '../../repositories/FileSystemCodexRolloutRateLimitRepository';
-import { FileSystemDailySecurityScanRunLogRepository } from '../../repositories/FileSystemDailySecurityScanRunLogRepository';
-import { FileSystemKevReportWatermarkRepository } from '../../repositories/FileSystemKevReportWatermarkRepository';
-import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
-import { GoogleSpreadsheetRepository } from '../../repositories/GoogleSpreadsheetRepository';
-import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
-import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
-import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
-import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
-import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
-import { KyHttpRepository } from '../../repositories/KyHttpRepository';
-import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
-import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
-import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
-import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
-import { NodeTmuxSessionRepository } from '../../repositories/NodeTmuxSessionRepository';
-import { ProcCodexRunningWorkerRepository } from '../../repositories/ProcCodexRunningWorkerRepository';
-import { ProcTakeOwnershipSpawnRepository } from '../../repositories/ProcTakeOwnershipSpawnRepository';
-import { ProxyClaudeTokenUsageRepository } from '../../repositories/ProxyClaudeTokenUsageRepository';
-import { ProxyRateLimitCacheRepository } from '../../repositories/ProxyRateLimitCacheRepository';
-import { SystemDateRepository } from '../../repositories/SystemDateRepository';
+	FileSystemAgentDefinitionRepository,
+	resolveAgentDefinitionsDirectoryPath,
+} from "../../repositories/FileSystemAgentDefinitionRepository";
+import { FileSystemCodexRolloutRateLimitRepository } from "../../repositories/FileSystemCodexRolloutRateLimitRepository";
+import { FileSystemDailySecurityScanRunLogRepository } from "../../repositories/FileSystemDailySecurityScanRunLogRepository";
+import { FileSystemKevReportWatermarkRepository } from "../../repositories/FileSystemKevReportWatermarkRepository";
+import { GitHubIssueCommentRepository } from "../../repositories/GitHubIssueCommentRepository";
+import { GoogleSpreadsheetRepository } from "../../repositories/GoogleSpreadsheetRepository";
+import { GraphqlProjectRepository } from "../../repositories/GraphqlProjectRepository";
+import { ApiV3CheerioRestIssueRepository } from "../../repositories/issue/ApiV3CheerioRestIssueRepository";
+import { ApiV3IssueRepository } from "../../repositories/issue/ApiV3IssueRepository";
+import { GraphqlProjectItemRepository } from "../../repositories/issue/GraphqlProjectItemRepository";
+import { RestIssueRepository } from "../../repositories/issue/RestIssueRepository";
+import { KyHttpRepository } from "../../repositories/KyHttpRepository";
+import { LocalStorageCacheRepository } from "../../repositories/LocalStorageCacheRepository";
+import { LocalStorageRepository } from "../../repositories/LocalStorageRepository";
+import { projectCacheDirectory } from "../../repositories/localStorageCacheDirectory";
+import { NodeLocalCommandRunner } from "../../repositories/NodeLocalCommandRunner";
+import { NodeTmuxSessionRepository } from "../../repositories/NodeTmuxSessionRepository";
+import { ProcCodexRunningWorkerRepository } from "../../repositories/ProcCodexRunningWorkerRepository";
+import { ProcTakeOwnershipSpawnRepository } from "../../repositories/ProcTakeOwnershipSpawnRepository";
+import { ProxyClaudeTokenUsageRepository } from "../../repositories/ProxyClaudeTokenUsageRepository";
+import { ProxyRateLimitCacheRepository } from "../../repositories/ProxyRateLimitCacheRepository";
+import { SystemDateRepository } from "../../repositories/SystemDateRepository";
 import {
-  loadSilentNotificationEnabled,
-  loadStartPreparationFleetSettings,
-  loadWorkflowImprovementIssueUrl,
-  resolveFleetConfigFilePath,
-} from '../cli/fleetConfig';
+	loadSilentNotificationEnabled,
+	loadStartPreparationFleetSettings,
+	loadWorkflowImprovementIssueUrl,
+	resolveFleetConfigFilePath,
+} from "../cli/fleetConfig";
 import {
-  fetchProjectReadmeWithCache,
-  loadConfigFile,
-  type ProjectReadmeConfig,
-  parseProjectReadmeConfig,
-} from '../cli/projectConfig';
-import { writeCodexSevenDayWindowStatus } from './codexSevenDayWindowWriter';
-import { writeCodexWorkerCountStatus } from './codexWorkerCountWriter';
+	fetchProjectReadmeWithCache,
+	loadConfigFile,
+	type ProjectReadmeConfig,
+	parseProjectReadmeConfig,
+} from "../cli/projectConfig";
+import { writeCodexSevenDayWindowStatus } from "./codexSevenDayWindowWriter";
+import { writeCodexWorkerCountStatus } from "./codexWorkerCountWriter";
 import {
-  formatConsoleGeneratedAt,
-  writeConsoleLists,
-} from './consoleListsWriter';
-import { writeDashboardRow } from './dashboardRowWriter';
-import { writeInTmuxByHumanData } from './inTmuxByHumanDataWriter';
-import { reconcileInTmuxByHumanSessions } from './inTmuxByHumanSessionReconciler';
-import { writeMachineStatus } from './machineStatusWriter';
-import { notifySilentTmuxSessions } from './notifySilentTmuxSessions';
-import { cleanClosedIssueOwnerCallFiles } from './ownerCallFileCleaner';
-import { writeRemoteMachineStatus } from './remoteMachineStatusWriter';
+	formatConsoleGeneratedAt,
+	writeConsoleLists,
+} from "./consoleListsWriter";
+import { writeDashboardRow } from "./dashboardRowWriter";
+import { writeInTmuxByHumanData } from "./inTmuxByHumanDataWriter";
+import { reconcileInTmuxByHumanSessions } from "./inTmuxByHumanSessionReconciler";
+import { writeMachineStatus } from "./machineStatusWriter";
+import { notifySilentTmuxSessions } from "./notifySilentTmuxSessions";
+import { cleanClosedIssueOwnerCallFiles } from "./ownerCallFileCleaner";
+import { writeRemoteMachineStatus } from "./remoteMachineStatusWriter";
 import {
-  DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS,
-  resetDegeneratedTmuxSessions,
-} from './resetDegeneratedTmuxSessions';
-import { writeRotationOrderFile } from './rotationOrderFileWriter';
-import { writeSituationFile } from './situationFileWriter';
-import { cleanStaleTmuxSessions } from './staleTmuxSessionCleaner';
-import { handleSubscriptionDisabledTokens } from './subscriptionDisabledTokenHandler';
-import { handleTokenExhaustionHandover } from './tokenExhaustionHandover';
-import { writeTokenStatus } from './tokenStatusWriter';
+	DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS,
+	resetDegeneratedTmuxSessions,
+} from "./resetDegeneratedTmuxSessions";
+import { writeRotationOrderFile } from "./rotationOrderFileWriter";
+import { writeSituationFile } from "./situationFileWriter";
+import { cleanStaleTmuxSessions } from "./staleTmuxSessionCleaner";
+import { handleSubscriptionDisabledTokens } from "./subscriptionDisabledTokenHandler";
+import { handleTokenExhaustionHandover } from "./tokenExhaustionHandover";
+import { writeTokenStatus } from "./tokenStatusWriter";
 
 export class ScheduledEventHandlerInputValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ScheduledEventHandlerInputValidationError';
-  }
+	constructor(message: string) {
+		super(message);
+		this.name = "ScheduledEventHandlerInputValidationError";
+	}
 }
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
 
 const readSilentSeconds = (
-  configValue: number | undefined,
-  envValue: string | undefined,
-  defaultValue: number,
+	configValue: number | undefined,
+	envValue: string | undefined,
+	defaultValue: number,
 ): number => {
-  if (configValue !== undefined) {
-    return configValue;
-  }
-  if (envValue !== undefined) {
-    const parsed = Number(envValue);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return defaultValue;
+	if (configValue !== undefined) {
+		return configValue;
+	}
+	if (envValue !== undefined) {
+		const parsed = Number(envValue);
+		if (Number.isFinite(parsed)) {
+			return parsed;
+		}
+	}
+	return defaultValue;
 };
 
 export class HandleScheduledEventUseCaseHandler {
-  constructor(
-    private readonly projectScopeOf: (
-      configFilePath: string,
-    ) => ProjectRepositoryScope | null = () => null,
-  ) {}
+	constructor(
+		private readonly projectScopeOf: (
+			configFilePath: string,
+		) => ProjectRepositoryScope | null = () => null,
+	) {}
 
-  handle = async (
-    configFilePath: string,
-    _verbose: boolean,
-    inTmuxProjectOrderOverride: string[] | null = null,
-  ): Promise<{
-    project: Project;
-    issues: Issue[];
-    cacheUsed: boolean;
-    targetDateTimes: Date[];
-  } | null> => {
-    const configFileContent = fs.readFileSync(configFilePath, 'utf8');
-    const input: unknown = YAML.parse(configFileContent);
-    if (
-      typeof input === 'object' &&
-      input !== null &&
-      'disabled' in input &&
-      input.disabled
-    ) {
-      return null;
-    }
-    type inputType = Omit<
-      Parameters<HandleScheduledEventUseCase['run']>[0],
-      'allowedIssueAuthors' | 'autoAssignManagerAuthors'
-    > & {
-      allowedIssueAuthors?: string | string[] | null;
-      autoAssignManagerAuthors?: string | string[] | null;
-      claudeCodeOauthTokenListJsonPath?: string;
-      consoleDataOutputDir?: string;
-      dashboardDataDir?: string;
-      disks?: { title: string; mountpoint: string }[];
-      workerHostsPath?: string;
-      workflowBlockerStoryName?: string;
-      defaultTaskNameWithOwner?: string;
-      inTmuxDataOutputDir?: string;
-      newIssueRepo?: string;
-      inTmuxConsoleBaseUrl?: string;
-      inTmuxConsoleToken?: string;
-      inTmuxProjectOrder?: string[];
-      inTmuxLauncherCommand?: string;
-      tokenExhaustionHandoverEnabled?: boolean;
-      tokenExhaustionHandoverMessage?: string;
-      tokenExhaustionHandoverBareNameLeaderMessage?: string;
-      tokenRateLimitSnapshotBaseDir?: string;
-      tokenExhaustionHandoverActionCooldownSeconds?: number;
-      tokenExhaustionHandoverStateFilePath?: string;
-      silentNotificationEnabled?: boolean;
-      outputDegenerationResetEnabled?: boolean;
-      outputDegenerationWarningMessage?: string;
-      outputDegenerationGraceSeconds?: number;
-      outputDegenerationCooldownSeconds?: number;
-      outputDegenerationCooldownStateFilePath?: string;
-      credentials: {
-        manager: {
-          github: {
-            token: string;
-          };
-          slack: {
-            userToken: string;
-          };
-          googleServiceAccount: {
-            serviceAccountKey: string;
-          };
-        };
-        bot: {
-          github: {
-            token: string;
-          };
-        };
-      };
-    };
+	handle = async (
+		configFilePath: string,
+		_verbose: boolean,
+		inTmuxProjectOrderOverride: string[] | null = null,
+	): Promise<{
+		project: Project;
+		issues: Issue[];
+		cacheUsed: boolean;
+		targetDateTimes: Date[];
+	} | null> => {
+		const configFileContent = fs.readFileSync(configFilePath, "utf8");
+		const input: unknown = YAML.parse(configFileContent);
+		if (
+			typeof input === "object" &&
+			input !== null &&
+			"disabled" in input &&
+			input.disabled
+		) {
+			return null;
+		}
+		type inputType = Omit<
+			Parameters<HandleScheduledEventUseCase["run"]>[0],
+			"allowedIssueAuthors" | "autoAssignManagerAuthors"
+		> & {
+			allowedIssueAuthors?: string | string[] | null;
+			autoAssignManagerAuthors?: string | string[] | null;
+			claudeCodeOauthTokenListJsonPath?: string;
+			consoleDataOutputDir?: string;
+			dashboardDataDir?: string;
+			disks?: { title: string; mountpoint: string }[];
+			workerHostsPath?: string;
+			workflowBlockerStoryName?: string;
+			defaultTaskNameWithOwner?: string;
+			inTmuxDataOutputDir?: string;
+			newIssueRepo?: string;
+			inTmuxConsoleBaseUrl?: string;
+			inTmuxConsoleToken?: string;
+			inTmuxProjectOrder?: string[];
+			inTmuxLauncherCommand?: string;
+			tokenExhaustionHandoverEnabled?: boolean;
+			tokenExhaustionHandoverMessage?: string;
+			tokenExhaustionHandoverBareNameLeaderMessage?: string;
+			tokenRateLimitSnapshotBaseDir?: string;
+			tokenExhaustionHandoverActionCooldownSeconds?: number;
+			tokenExhaustionHandoverStateFilePath?: string;
+			silentNotificationEnabled?: boolean;
+			outputDegenerationResetEnabled?: boolean;
+			outputDegenerationWarningMessage?: string;
+			outputDegenerationGraceSeconds?: number;
+			outputDegenerationCooldownSeconds?: number;
+			outputDegenerationCooldownStateFilePath?: string;
+			credentials: {
+				manager: {
+					github: {
+						token: string;
+					};
+					slack: {
+						userToken: string;
+					};
+					googleServiceAccount: {
+						serviceAccountKey: string;
+					};
+				};
+				bot: {
+					github: {
+						token: string;
+					};
+				};
+			};
+		};
 
-    const isInputType = (v: unknown): v is inputType => {
-      if (typeof v !== 'object' || v === null) return false;
-      if (
-        !('credentials' in v) ||
-        typeof v.credentials !== 'object' ||
-        v.credentials === null
-      )
-        return false;
-      const credentials = v.credentials;
-      if (
-        !('manager' in credentials) ||
-        typeof credentials.manager !== 'object' ||
-        credentials.manager === null
-      )
-        return false;
-      const manager = credentials.manager;
-      if (
-        !('github' in manager) ||
-        typeof manager.github !== 'object' ||
-        manager.github === null
-      )
-        return false;
-      if (
-        !('token' in manager.github) ||
-        typeof manager.github.token !== 'string'
-      )
-        return false;
-      if (
-        !('slack' in manager) ||
-        typeof manager.slack !== 'object' ||
-        manager.slack === null
-      )
-        return false;
-      if (
-        !('userToken' in manager.slack) ||
-        typeof manager.slack.userToken !== 'string'
-      )
-        return false;
-      if (
-        !('googleServiceAccount' in manager) ||
-        typeof manager.googleServiceAccount !== 'object' ||
-        manager.googleServiceAccount === null
-      )
-        return false;
-      if (
-        !('serviceAccountKey' in manager.googleServiceAccount) ||
-        typeof manager.googleServiceAccount.serviceAccountKey !== 'string'
-      )
-        return false;
-      if (
-        !('bot' in credentials) ||
-        typeof credentials.bot !== 'object' ||
-        credentials.bot === null
-      )
-        return false;
-      const bot = credentials.bot;
-      if (
-        !('github' in bot) ||
-        typeof bot.github !== 'object' ||
-        bot.github === null
-      )
-        return false;
-      if (!('token' in bot.github) || typeof bot.github.token !== 'string')
-        return false;
-      return true;
-    };
+		const isInputType = (v: unknown): v is inputType => {
+			if (typeof v !== "object" || v === null) return false;
+			if (
+				!("credentials" in v) ||
+				typeof v.credentials !== "object" ||
+				v.credentials === null
+			)
+				return false;
+			const credentials = v.credentials;
+			if (
+				!("manager" in credentials) ||
+				typeof credentials.manager !== "object" ||
+				credentials.manager === null
+			)
+				return false;
+			const manager = credentials.manager;
+			if (
+				!("github" in manager) ||
+				typeof manager.github !== "object" ||
+				manager.github === null
+			)
+				return false;
+			if (
+				!("token" in manager.github) ||
+				typeof manager.github.token !== "string"
+			)
+				return false;
+			if (
+				!("slack" in manager) ||
+				typeof manager.slack !== "object" ||
+				manager.slack === null
+			)
+				return false;
+			if (
+				!("userToken" in manager.slack) ||
+				typeof manager.slack.userToken !== "string"
+			)
+				return false;
+			if (
+				!("googleServiceAccount" in manager) ||
+				typeof manager.googleServiceAccount !== "object" ||
+				manager.googleServiceAccount === null
+			)
+				return false;
+			if (
+				!("serviceAccountKey" in manager.googleServiceAccount) ||
+				typeof manager.googleServiceAccount.serviceAccountKey !== "string"
+			)
+				return false;
+			if (
+				!("bot" in credentials) ||
+				typeof credentials.bot !== "object" ||
+				credentials.bot === null
+			)
+				return false;
+			const bot = credentials.bot;
+			if (
+				!("github" in bot) ||
+				typeof bot.github !== "object" ||
+				bot.github === null
+			)
+				return false;
+			if (!("token" in bot.github) || typeof bot.github.token !== "string")
+				return false;
+			return true;
+		};
 
-    const missingOrInvalidCredentialFieldPaths = (v: unknown): string[] => {
-      const paths: string[] = [];
-      const credentials =
-        typeof v === 'object' && v !== null && 'credentials' in v
-          ? v.credentials
-          : null;
-      const manager =
-        typeof credentials === 'object' &&
-        credentials !== null &&
-        'manager' in credentials
-          ? credentials.manager
-          : null;
-      const managerGithub =
-        typeof manager === 'object' && manager !== null && 'github' in manager
-          ? manager.github
-          : null;
-      if (!(
-        typeof managerGithub === 'object' &&
-        managerGithub !== null &&
-        'token' in managerGithub &&
-        typeof managerGithub.token === 'string'
-      )) {
-        paths.push('credentials.manager.github.token');
-      }
-      const managerSlack =
-        typeof manager === 'object' && manager !== null && 'slack' in manager
-          ? manager.slack
-          : null;
-      if (!(
-        typeof managerSlack === 'object' &&
-        managerSlack !== null &&
-        'userToken' in managerSlack &&
-        typeof managerSlack.userToken === 'string'
-      )) {
-        paths.push('credentials.manager.slack.userToken');
-      }
-      const managerGoogleServiceAccount =
-        typeof manager === 'object' &&
-        manager !== null &&
-        'googleServiceAccount' in manager
-          ? manager.googleServiceAccount
-          : null;
-      if (!(
-        typeof managerGoogleServiceAccount === 'object' &&
-        managerGoogleServiceAccount !== null &&
-        'serviceAccountKey' in managerGoogleServiceAccount &&
-        typeof managerGoogleServiceAccount.serviceAccountKey === 'string'
-      )) {
-        paths.push(
-          'credentials.manager.googleServiceAccount.serviceAccountKey',
-        );
-      }
-      const bot =
-        typeof credentials === 'object' &&
-        credentials !== null &&
-        'bot' in credentials
-          ? credentials.bot
-          : null;
-      const botGithub =
-        typeof bot === 'object' && bot !== null && 'github' in bot
-          ? bot.github
-          : null;
-      if (!(
-        typeof botGithub === 'object' &&
-        botGithub !== null &&
-        'token' in botGithub &&
-        typeof botGithub.token === 'string'
-      )) {
-        paths.push('credentials.bot.github.token');
-      }
-      return paths;
-    };
+		const missingOrInvalidCredentialFieldPaths = (v: unknown): string[] => {
+			const paths: string[] = [];
+			const credentials =
+				typeof v === "object" && v !== null && "credentials" in v
+					? v.credentials
+					: null;
+			const manager =
+				typeof credentials === "object" &&
+				credentials !== null &&
+				"manager" in credentials
+					? credentials.manager
+					: null;
+			const managerGithub =
+				typeof manager === "object" && manager !== null && "github" in manager
+					? manager.github
+					: null;
+			if (
+				!(
+					typeof managerGithub === "object" &&
+					managerGithub !== null &&
+					"token" in managerGithub &&
+					typeof managerGithub.token === "string"
+				)
+			) {
+				paths.push("credentials.manager.github.token");
+			}
+			const managerSlack =
+				typeof manager === "object" && manager !== null && "slack" in manager
+					? manager.slack
+					: null;
+			if (
+				!(
+					typeof managerSlack === "object" &&
+					managerSlack !== null &&
+					"userToken" in managerSlack &&
+					typeof managerSlack.userToken === "string"
+				)
+			) {
+				paths.push("credentials.manager.slack.userToken");
+			}
+			const managerGoogleServiceAccount =
+				typeof manager === "object" &&
+				manager !== null &&
+				"googleServiceAccount" in manager
+					? manager.googleServiceAccount
+					: null;
+			if (
+				!(
+					typeof managerGoogleServiceAccount === "object" &&
+					managerGoogleServiceAccount !== null &&
+					"serviceAccountKey" in managerGoogleServiceAccount &&
+					typeof managerGoogleServiceAccount.serviceAccountKey === "string"
+				)
+			) {
+				paths.push(
+					"credentials.manager.googleServiceAccount.serviceAccountKey",
+				);
+			}
+			const bot =
+				typeof credentials === "object" &&
+				credentials !== null &&
+				"bot" in credentials
+					? credentials.bot
+					: null;
+			const botGithub =
+				typeof bot === "object" && bot !== null && "github" in bot
+					? bot.github
+					: null;
+			if (
+				!(
+					typeof botGithub === "object" &&
+					botGithub !== null &&
+					"token" in botGithub &&
+					typeof botGithub.token === "string"
+				)
+			) {
+				paths.push("credentials.bot.github.token");
+			}
+			return paths;
+		};
 
-    if (!isInputType(input)) {
-      throw new ScheduledEventHandlerInputValidationError(
-        `Invalid input: required credential fields are missing or invalid: ${missingOrInvalidCredentialFieldPaths(input).join(', ')}`,
-      );
-    }
+		if (!isInputType(input)) {
+			throw new ScheduledEventHandlerInputValidationError(
+				`Invalid input: required credential fields are missing or invalid: ${missingOrInvalidCredentialFieldPaths(input).join(", ")}`,
+			);
+		}
 
-    const localStorageRepository = new LocalStorageRepository();
-    const cachePath = projectCacheDirectory(input.projectName);
-    const localStorageCacheRepository = new LocalStorageCacheRepository(
-      localStorageRepository,
-      cachePath,
-    );
+		const localStorageRepository = new LocalStorageRepository();
+		const cachePath = projectCacheDirectory(input.projectName);
+		const localStorageCacheRepository = new LocalStorageCacheRepository(
+			localStorageRepository,
+			cachePath,
+		);
 
-    const managerToken = input.credentials.manager.github.token;
-    const readme = await fetchProjectReadmeWithCache(
-      input.projectUrl,
-      managerToken,
-      localStorageCacheRepository,
-    );
-    const readmeConfig: ProjectReadmeConfig = readme
-      ? parseProjectReadmeConfig(readme, input.projectUrl)
-      : {};
+		const managerToken = input.credentials.manager.github.token;
+		const readme = await fetchProjectReadmeWithCache(
+			input.projectUrl,
+			managerToken,
+			localStorageCacheRepository,
+		);
+		const readmeConfig: ProjectReadmeConfig = readme
+			? parseProjectReadmeConfig(readme, input.projectUrl)
+			: {};
 
-    const fleetConfigFilePath = resolveFleetConfigFilePath(null);
-    const startPreparationFleetSettings =
-      loadStartPreparationFleetSettings(fleetConfigFilePath);
-    const workflowImprovementIssueUrl =
-      loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
-    const allowedDependencyRepoNameWithOwner = (() => {
-      if (!workflowImprovementIssueUrl) return null;
-      const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(
-        workflowImprovementIssueUrl,
-      );
-      return match ? match[1] : null;
-    })();
+		const fleetConfigFilePath = resolveFleetConfigFilePath(null);
+		const startPreparationFleetSettings =
+			loadStartPreparationFleetSettings(fleetConfigFilePath);
+		const workflowImprovementIssueUrl =
+			loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
+		const allowedDependencyRepoNameWithOwner = (() => {
+			if (!workflowImprovementIssueUrl) return null;
+			const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(
+				workflowImprovementIssueUrl,
+			);
+			return match ? match[1] : null;
+		})();
 
-    const normalizeAllowedIssueAuthors = (
-      value: string | string[] | null | undefined,
-    ): string[] | null => {
-      if (value === null || value === undefined) {
-        return null;
-      }
-      if (Array.isArray(value)) {
-        return value;
-      }
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    };
+		const normalizeAllowedIssueAuthors = (
+			value: string | string[] | null | undefined,
+		): string[] | null => {
+			if (value === null || value === undefined) {
+				return null;
+			}
+			if (Array.isArray(value)) {
+				return value;
+			}
+			return value
+				.split(",")
+				.map((s) => s.trim())
+				.filter(Boolean);
+		};
 
-    const mergedInput = {
-      ...input,
-      allowedIssueAuthors: normalizeAllowedIssueAuthors(
-        input.allowedIssueAuthors,
-      ),
-      autoAssignManagerAuthors: normalizeAllowedIssueAuthors(
-        input.autoAssignManagerAuthors ?? input.allowedIssueAuthors,
-      ),
-      claudeCodeOauthTokenListJsonPath: input.claudeCodeOauthTokenListJsonPath,
-      thresholdForAutoReject:
-        readmeConfig.thresholdForAutoReject ?? input.thresholdForAutoReject,
-      thresholdForDispatchLoop:
-        readmeConfig.thresholdForDispatchLoop ?? input.thresholdForDispatchLoop,
-      developerAgentNames:
-        readmeConfig.developerAgentNames ?? input.developerAgentNames ?? null,
-      startPreparation: input.startPreparation
-        ? {
-            ...input.startPreparation,
-            defaultAgentName: input.startPreparation.defaultAgentName,
-            defaultLlmModelName: input.startPreparation.defaultLlmModelName,
-            defaultLlmAgentName:
-              readmeConfig.defaultLlmAgentName ??
-              input.startPreparation.defaultLlmAgentName,
-            maximumPreparingIssuesCount:
-              readmeConfig.maximumPreparingIssuesCount ??
-              input.startPreparation.maximumPreparingIssuesCount ??
-              startPreparationFleetSettings.maximumPreparingIssuesCount,
-            utilizationPercentageThreshold:
-              readmeConfig.utilizationPercentageThreshold ??
-              input.startPreparation.utilizationPercentageThreshold,
-            allowedIssueAuthors: input.startPreparation.allowedIssueAuthors,
-            preparationProcessCheckCommand:
-              input.startPreparation.preparationProcessCheckCommand,
-            codexHomeCandidates: input.startPreparation.codexHomeCandidates,
-          }
-        : input.startPreparation,
-    };
+		const mergedInput = {
+			...input,
+			allowedIssueAuthors: normalizeAllowedIssueAuthors(
+				input.allowedIssueAuthors,
+			),
+			autoAssignManagerAuthors: normalizeAllowedIssueAuthors(
+				input.autoAssignManagerAuthors ?? input.allowedIssueAuthors,
+			),
+			claudeCodeOauthTokenListJsonPath: input.claudeCodeOauthTokenListJsonPath,
+			thresholdForAutoReject:
+				readmeConfig.thresholdForAutoReject ?? input.thresholdForAutoReject,
+			thresholdForDispatchLoop:
+				readmeConfig.thresholdForDispatchLoop ?? input.thresholdForDispatchLoop,
+			developerAgentNames:
+				readmeConfig.developerAgentNames ?? input.developerAgentNames ?? null,
+			startPreparation: input.startPreparation
+				? {
+						...input.startPreparation,
+						defaultAgentName: input.startPreparation.defaultAgentName,
+						defaultLlmModelName: input.startPreparation.defaultLlmModelName,
+						defaultLlmAgentName:
+							readmeConfig.defaultLlmAgentName ??
+							input.startPreparation.defaultLlmAgentName,
+						maximumPreparingIssuesCount:
+							readmeConfig.maximumPreparingIssuesCount ??
+							input.startPreparation.maximumPreparingIssuesCount ??
+							startPreparationFleetSettings.maximumPreparingIssuesCount,
+						utilizationPercentageThreshold:
+							readmeConfig.utilizationPercentageThreshold ??
+							input.startPreparation.utilizationPercentageThreshold,
+						allowedIssueAuthors: input.startPreparation.allowedIssueAuthors,
+						preparationProcessCheckCommand:
+							input.startPreparation.preparationProcessCheckCommand,
+						codexHomeCandidates: input.startPreparation.codexHomeCandidates,
+					}
+				: input.startPreparation,
+		};
 
-    type EffectiveConfigValue = string | number | null | undefined;
+		type EffectiveConfigValue = string | number | null | undefined;
 
-    const resolveConfigSource = (
-      readmeValue: EffectiveConfigValue,
-      configFileValue: EffectiveConfigValue,
-    ): 'readmeOverride' | 'configFile' | 'unset (default)' => {
-      if (readmeValue !== undefined && readmeValue !== null) {
-        return 'readmeOverride';
-      }
-      if (configFileValue !== undefined && configFileValue !== null) {
-        return 'configFile';
-      }
-      return 'unset (default)';
-    };
+		const resolveConfigSource = (
+			readmeValue: EffectiveConfigValue,
+			configFileValue: EffectiveConfigValue,
+		): "readmeOverride" | "configFile" | "unset (default)" => {
+			if (readmeValue !== undefined && readmeValue !== null) {
+				return "readmeOverride";
+			}
+			if (configFileValue !== undefined && configFileValue !== null) {
+				return "configFile";
+			}
+			return "unset (default)";
+		};
 
-    const formatEffectiveConfig = (
-      value: EffectiveConfigValue,
-      readmeValue: EffectiveConfigValue,
-      configFileValue: EffectiveConfigValue,
-    ): string =>
-      `${value ?? 'null'} (source: ${resolveConfigSource(readmeValue, configFileValue)})`;
+		const formatEffectiveConfig = (
+			value: EffectiveConfigValue,
+			readmeValue: EffectiveConfigValue,
+			configFileValue: EffectiveConfigValue,
+		): string =>
+			`${value ?? "null"} (source: ${resolveConfigSource(readmeValue, configFileValue)})`;
 
-    console.log(
-      `Effective maximumPreparingIssuesCount: ${formatEffectiveConfig(
-        mergedInput.startPreparation?.maximumPreparingIssuesCount,
-        readmeConfig.maximumPreparingIssuesCount,
-        input.startPreparation?.maximumPreparingIssuesCount,
-      )}`,
-    );
-    console.log(
-      `Effective defaultLlmModelName: ${formatEffectiveConfig(
-        mergedInput.startPreparation?.defaultLlmModelName,
-        undefined,
-        input.startPreparation?.defaultLlmModelName,
-      )}`,
-    );
-    console.log(
-      `Effective defaultAgentName: ${formatEffectiveConfig(
-        mergedInput.startPreparation?.defaultAgentName,
-        undefined,
-        input.startPreparation?.defaultAgentName,
-      )}`,
-    );
-    const llmModelNameByAgentNameText =
-      startPreparationFleetSettings.llmModelNameByAgentName === null
-        ? 'null'
-        : JSON.stringify(startPreparationFleetSettings.llmModelNameByAgentName);
-    console.log(
-      `Effective llmModelNameByAgentName: ${llmModelNameByAgentNameText} (source: ${fleetConfigFilePath === null ? 'built-in default' : 'fleetConfig'})`,
-    );
+		console.log(
+			`Effective maximumPreparingIssuesCount: ${formatEffectiveConfig(
+				mergedInput.startPreparation?.maximumPreparingIssuesCount,
+				readmeConfig.maximumPreparingIssuesCount,
+				input.startPreparation?.maximumPreparingIssuesCount,
+			)}`,
+		);
+		console.log(
+			`Effective defaultLlmModelName: ${formatEffectiveConfig(
+				mergedInput.startPreparation?.defaultLlmModelName,
+				undefined,
+				input.startPreparation?.defaultLlmModelName,
+			)}`,
+		);
+		console.log(
+			`Effective defaultAgentName: ${formatEffectiveConfig(
+				mergedInput.startPreparation?.defaultAgentName,
+				undefined,
+				input.startPreparation?.defaultAgentName,
+			)}`,
+		);
+		const llmModelNameByAgentNameText =
+			startPreparationFleetSettings.llmModelNameByAgentName === null
+				? "null"
+				: JSON.stringify(startPreparationFleetSettings.llmModelNameByAgentName);
+		console.log(
+			`Effective llmModelNameByAgentName: ${llmModelNameByAgentNameText} (source: ${fleetConfigFilePath === null ? "built-in default" : "fleetConfig"})`,
+		);
 
-    const systemDateRepository = new SystemDateRepository();
-    const googleSpreadsheetRepository = new GoogleSpreadsheetRepository(
-      localStorageRepository,
-      input.credentials.manager.googleServiceAccount.serviceAccountKey,
-    );
-    const githubRepositoryParams: readonly [LocalStorageRepository, string] = [
-      localStorageRepository,
-      input.credentials.bot.github.token,
-    ];
-    const projectRepository = new GraphqlProjectRepository(
-      ...githubRepositoryParams,
-      localStorageCacheRepository,
-    );
-    const apiV3IssueRepository = new ApiV3IssueRepository(
-      ...githubRepositoryParams,
-    );
-    const restIssueRepository = new RestIssueRepository(
-      ...githubRepositoryParams,
-    );
-    const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-      ...githubRepositoryParams,
-    );
-    const issueRepository = new ApiV3CheerioRestIssueRepository(
-      apiV3IssueRepository,
-      restIssueRepository,
-      graphqlProjectItemRepository,
-      localStorageCacheRepository,
-      projectRepository,
-      systemDateRepository,
-      ...githubRepositoryParams,
-    );
-    const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(
-      process.env.GITHUB_USERNAME,
-      process.env.GITHUB_PASSWORD,
-      process.env.GITHUB_TOTP_SECRET,
-    );
-    const projectRequiredFieldCreateUseCase =
-      new ProjectRequiredFieldCreateUseCase(
-        projectRepository,
-        browserGitHubProjectRepository,
-      );
-    const issueCommentRepository = new GitHubIssueCommentRepository(
-      input.credentials.bot.github.token,
-      localStorageCacheRepository,
-    );
-    const setupTowerDefenceProjectUseCase = new SetupTowerDefenceProjectUseCase(
-      projectRepository,
-      issueRepository,
-      browserGitHubProjectRepository,
-    );
-    const actionAnnouncement = new ActionAnnouncementUseCase(issueRepository);
-    const setWorkflowManagementIssueToStoryUseCase =
-      new SetWorkflowManagementIssueToStoryUseCase(issueRepository);
-    const clearPastNextActionUseCase = new ClearPastNextActionDateHourUseCase(
-      issueRepository,
-    );
-    const clearDependedIssueURLUseCase = new ClearDependedIssueURLUseCase(
-      issueRepository,
-    );
-    const setDependedIssueUrlForOpenTaskPRsUseCase =
-      new SetDependedIssueUrlForOpenTaskPRsUseCase(issueRepository);
-    const staleTaskPullRequestCloseUseCase =
-      new StaleTaskPullRequestCloseUseCase(issueRepository);
-    const createEstimationIssueUseCase = new CreateEstimationIssueUseCase(
-      issueRepository,
-      systemDateRepository,
-    );
-    const changeStatusByStoryColorUseCase = new ChangeStatusByStoryColorUseCase(
-      systemDateRepository,
-      issueRepository,
-    );
-    const dependedIssueURLRestoreUseCase = new DependedIssueURLRestoreUseCase(
-      issueRepository,
-    );
+		const systemDateRepository = new SystemDateRepository();
+		const googleSpreadsheetRepository = new GoogleSpreadsheetRepository(
+			localStorageRepository,
+			input.credentials.manager.googleServiceAccount.serviceAccountKey,
+		);
+		const githubRepositoryParams: readonly [LocalStorageRepository, string] = [
+			localStorageRepository,
+			input.credentials.bot.github.token,
+		];
+		const projectRepository = new GraphqlProjectRepository(
+			...githubRepositoryParams,
+			localStorageCacheRepository,
+		);
+		const apiV3IssueRepository = new ApiV3IssueRepository(
+			...githubRepositoryParams,
+		);
+		const restIssueRepository = new RestIssueRepository(
+			...githubRepositoryParams,
+		);
+		const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+			...githubRepositoryParams,
+		);
+		const issueRepository = new ApiV3CheerioRestIssueRepository(
+			apiV3IssueRepository,
+			restIssueRepository,
+			graphqlProjectItemRepository,
+			localStorageCacheRepository,
+			projectRepository,
+			systemDateRepository,
+			...githubRepositoryParams,
+		);
+		const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(
+			process.env.GITHUB_USERNAME,
+			process.env.GITHUB_PASSWORD,
+			process.env.GITHUB_TOTP_SECRET,
+		);
+		const projectRequiredFieldCreateUseCase =
+			new ProjectRequiredFieldCreateUseCase(
+				projectRepository,
+				browserGitHubProjectRepository,
+			);
+		const issueCommentRepository = new GitHubIssueCommentRepository(
+			input.credentials.bot.github.token,
+			localStorageCacheRepository,
+		);
+		const setupTowerDefenceProjectUseCase = new SetupTowerDefenceProjectUseCase(
+			projectRepository,
+			issueRepository,
+			browserGitHubProjectRepository,
+		);
+		const actionAnnouncement = new ActionAnnouncementUseCase(issueRepository);
+		const setWorkflowManagementIssueToStoryUseCase =
+			new SetWorkflowManagementIssueToStoryUseCase(issueRepository);
+		const clearPastNextActionUseCase = new ClearPastNextActionDateHourUseCase(
+			issueRepository,
+		);
+		const clearDependedIssueURLUseCase = new ClearDependedIssueURLUseCase(
+			issueRepository,
+		);
+		const setDependedIssueUrlForOpenTaskPRsUseCase =
+			new SetDependedIssueUrlForOpenTaskPRsUseCase(issueRepository);
+		const staleTaskPullRequestCloseUseCase =
+			new StaleTaskPullRequestCloseUseCase(issueRepository);
+		const createEstimationIssueUseCase = new CreateEstimationIssueUseCase(
+			issueRepository,
+			systemDateRepository,
+		);
+		const changeStatusByStoryColorUseCase = new ChangeStatusByStoryColorUseCase(
+			systemDateRepository,
+			issueRepository,
+		);
+		const dependedIssueURLRestoreUseCase = new DependedIssueURLRestoreUseCase(
+			issueRepository,
+		);
 
-    const setNoStoryIssueToStoryUseCase = new SetNoStoryIssueToStoryUseCase(
-      issueRepository,
-    );
-    const createNewStoryByLabel = new CreateNewStoryByLabelUseCase(
-      projectRepository,
-      issueRepository,
-    );
-    const assignNoAssigneeIssueToManagerUseCase =
-      new AssignNoAssigneeIssueToManagerUseCase(issueRepository);
-    const updateIssueStatusByLabelUseCase = new UpdateIssueStatusByLabelUseCase(
-      issueRepository,
-    );
-    const issueNoStatusUpdateUseCase = new IssueNoStatusUpdateUseCase(
-      issueRepository,
-    );
-    const nodeLocalCommandRunner = new NodeLocalCommandRunner();
-    const claudeTokenUsageRepository = new ProxyClaudeTokenUsageRepository(
-      mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
-    );
-    const startPreparationUseCase = new StartPreparationUseCase(
-      projectRepository,
-      issueRepository,
-      nodeLocalCommandRunner,
-      claudeTokenUsageRepository,
-      new ProcTakeOwnershipSpawnRepository(),
-      new CliGitHubGraphqlRateLimitRepository(nodeLocalCommandRunner),
-      new AwLogIssueLatestSessionBranchRepository(
-        mergedInput.startPreparation?.awLogDirectoryPath ?? null,
-      ),
-      undefined,
-      new FileSystemAgentDefinitionRepository(
-        resolveAgentDefinitionsDirectoryPath(
-          mergedInput.startPreparation?.agentDefinitionsDirectoryPath,
-        ),
-      ),
-    );
-    const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
-      mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
-    );
-    const updateRateLimitCacheUseCase = mergedInput.startPreparation
-      ? new UpdateRateLimitCacheUseCase(proxyRateLimitCacheRepository)
-      : null;
-    const revertOrphanedPreparationUseCase =
-      new RevertOrphanedPreparationUseCase(
-        projectRepository,
-        issueRepository,
-        issueCommentRepository,
-        nodeLocalCommandRunner,
-      );
-    const nonPreparationWorkerScopeStopUseCase =
-      new NonPreparationWorkerScopeStopUseCase(
-        new NodeTmuxSessionRepository(nodeLocalCommandRunner),
-        issueRepository,
-      );
-    const conflictedIssueRevertUseCase = new ConflictedIssueRevertUseCase(
-      projectRepository,
-      issueRepository,
-      issueCommentRepository,
-    );
-    const ownerRepliedIssueRevertUseCase = new OwnerRepliedIssueRevertUseCase(
-      issueRepository,
-      issueCommentRepository,
-    );
-    const closedAwaitingOwnerIssueRevertUseCase =
-      new ClosedAwaitingOwnerIssueRevertUseCase(
-        issueRepository,
-        issueCommentRepository,
-      );
-    const revertNotReadyReviewQueueIssueUseCase =
-      new RevertNotReadyReviewQueueIssueUseCase(
-        projectRepository,
-        issueRepository,
-        issueCommentRepository,
-      );
-    const agentDesignationLabelAdoptUseCase =
-      new AgentDesignationLabelAdoptUseCase(projectRepository, issueRepository);
+		const setNoStoryIssueToStoryUseCase = new SetNoStoryIssueToStoryUseCase(
+			issueRepository,
+		);
+		const createNewStoryByLabel = new CreateNewStoryByLabelUseCase(
+			projectRepository,
+			issueRepository,
+		);
+		const assignNoAssigneeIssueToManagerUseCase =
+			new AssignNoAssigneeIssueToManagerUseCase(issueRepository);
+		const updateIssueStatusByLabelUseCase = new UpdateIssueStatusByLabelUseCase(
+			issueRepository,
+		);
+		const issueNoStatusUpdateUseCase = new IssueNoStatusUpdateUseCase(
+			issueRepository,
+		);
+		const nodeLocalCommandRunner = new NodeLocalCommandRunner();
+		const claudeTokenUsageRepository = new ProxyClaudeTokenUsageRepository(
+			mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
+		);
+		const startPreparationUseCase = new StartPreparationUseCase(
+			projectRepository,
+			issueRepository,
+			nodeLocalCommandRunner,
+			claudeTokenUsageRepository,
+			new ProcTakeOwnershipSpawnRepository(),
+			new CliGitHubGraphqlRateLimitRepository(nodeLocalCommandRunner),
+			new AwLogIssueLatestSessionBranchRepository(
+				mergedInput.startPreparation?.awLogDirectoryPath ?? null,
+			),
+			undefined,
+			new FileSystemAgentDefinitionRepository(
+				resolveAgentDefinitionsDirectoryPath(
+					mergedInput.startPreparation?.agentDefinitionsDirectoryPath,
+				),
+			),
+		);
+		const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
+			mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
+		);
+		const updateRateLimitCacheUseCase = mergedInput.startPreparation
+			? new UpdateRateLimitCacheUseCase(proxyRateLimitCacheRepository)
+			: null;
+		const revertOrphanedPreparationUseCase =
+			new RevertOrphanedPreparationUseCase(
+				projectRepository,
+				issueRepository,
+				issueCommentRepository,
+				nodeLocalCommandRunner,
+			);
+		const nonPreparationWorkerScopeStopUseCase =
+			new NonPreparationWorkerScopeStopUseCase(
+				new NodeTmuxSessionRepository(nodeLocalCommandRunner),
+				issueRepository,
+			);
+		const conflictedIssueRevertUseCase = new ConflictedIssueRevertUseCase(
+			projectRepository,
+			issueRepository,
+			issueCommentRepository,
+		);
+		const ownerRepliedIssueRevertUseCase = new OwnerRepliedIssueRevertUseCase(
+			issueRepository,
+			issueCommentRepository,
+		);
+		const closedAwaitingOwnerIssueRevertUseCase =
+			new ClosedAwaitingOwnerIssueRevertUseCase(
+				issueRepository,
+				issueCommentRepository,
+			);
+		const revertNotReadyReviewQueueIssueUseCase =
+			new RevertNotReadyReviewQueueIssueUseCase(
+				projectRepository,
+				issueRepository,
+				issueCommentRepository,
+			);
+		const agentDesignationLabelAdoptUseCase =
+			new AgentDesignationLabelAdoptUseCase(projectRepository, issueRepository);
 
-    const dailySecurityScanUseCase = mergedInput.dailySecurityScan
-      ? new DailySecurityScanUseCase(
-          nodeLocalCommandRunner,
-          issueRepository,
-          new KyHttpRepository(),
-          new FileSystemKevReportWatermarkRepository(),
-          new FileSystemDailySecurityScanRunLogRepository(),
-        )
-      : null;
+		const dailySecurityScanUseCase = mergedInput.dailySecurityScan
+			? new DailySecurityScanUseCase(
+					nodeLocalCommandRunner,
+					issueRepository,
+					new KyHttpRepository(),
+					new FileSystemKevReportWatermarkRepository(),
+					new FileSystemDailySecurityScanRunLogRepository(),
+				)
+			: null;
 
-    const qualityCheckAdvanceUseCase = new QualityCheckAdvanceUseCase(
-      issueRepository,
-    );
+		const qualityCheckAdvanceUseCase = new QualityCheckAdvanceUseCase(
+			issueRepository,
+		);
 
-    const reopenedDoneIssueRevertUseCase = new ReopenedDoneIssueRevertUseCase(
-      issueRepository,
-    );
+		const reopenedDoneIssueRevertUseCase = new ReopenedDoneIssueRevertUseCase(
+			issueRepository,
+		);
 
-    const closedStoryIssueReopenUseCase = new ClosedStoryIssueReopenUseCase(
-      issueRepository,
-    );
+		const closedStoryIssueReopenUseCase = new ClosedStoryIssueReopenUseCase(
+			issueRepository,
+		);
 
-    const handleScheduledEventUseCase = new HandleScheduledEventUseCase(
-      projectRequiredFieldCreateUseCase,
-      setupTowerDefenceProjectUseCase,
-      actionAnnouncement,
-      setWorkflowManagementIssueToStoryUseCase,
-      clearPastNextActionUseCase,
-      clearDependedIssueURLUseCase,
-      setDependedIssueUrlForOpenTaskPRsUseCase,
-      staleTaskPullRequestCloseUseCase,
-      createEstimationIssueUseCase,
-      changeStatusByStoryColorUseCase,
-      dependedIssueURLRestoreUseCase,
-      setNoStoryIssueToStoryUseCase,
-      createNewStoryByLabel,
-      assignNoAssigneeIssueToManagerUseCase,
-      updateIssueStatusByLabelUseCase,
-      issueNoStatusUpdateUseCase,
-      startPreparationUseCase,
-      revertOrphanedPreparationUseCase,
-      nonPreparationWorkerScopeStopUseCase,
-      conflictedIssueRevertUseCase,
-      ownerRepliedIssueRevertUseCase,
-      closedAwaitingOwnerIssueRevertUseCase,
-      revertNotReadyReviewQueueIssueUseCase,
-      agentDesignationLabelAdoptUseCase,
-      updateRateLimitCacheUseCase,
-      dailySecurityScanUseCase,
-      qualityCheckAdvanceUseCase,
-      reopenedDoneIssueRevertUseCase,
-      closedStoryIssueReopenUseCase,
-      systemDateRepository,
-      googleSpreadsheetRepository,
-      projectRepository,
-      issueRepository,
-    );
+		const handleScheduledEventUseCase = new HandleScheduledEventUseCase(
+			projectRequiredFieldCreateUseCase,
+			setupTowerDefenceProjectUseCase,
+			actionAnnouncement,
+			setWorkflowManagementIssueToStoryUseCase,
+			clearPastNextActionUseCase,
+			clearDependedIssueURLUseCase,
+			setDependedIssueUrlForOpenTaskPRsUseCase,
+			staleTaskPullRequestCloseUseCase,
+			createEstimationIssueUseCase,
+			changeStatusByStoryColorUseCase,
+			dependedIssueURLRestoreUseCase,
+			setNoStoryIssueToStoryUseCase,
+			createNewStoryByLabel,
+			assignNoAssigneeIssueToManagerUseCase,
+			updateIssueStatusByLabelUseCase,
+			issueNoStatusUpdateUseCase,
+			startPreparationUseCase,
+			revertOrphanedPreparationUseCase,
+			nonPreparationWorkerScopeStopUseCase,
+			conflictedIssueRevertUseCase,
+			ownerRepliedIssueRevertUseCase,
+			closedAwaitingOwnerIssueRevertUseCase,
+			revertNotReadyReviewQueueIssueUseCase,
+			agentDesignationLabelAdoptUseCase,
+			updateRateLimitCacheUseCase,
+			dailySecurityScanUseCase,
+			qualityCheckAdvanceUseCase,
+			reopenedDoneIssueRevertUseCase,
+			closedStoryIssueReopenUseCase,
+			systemDateRepository,
+			googleSpreadsheetRepository,
+			projectRepository,
+			issueRepository,
+		);
 
-    const dashboardDataDir =
-      mergedInput.dashboardDataDir ?? DEFAULT_DASHBOARD_DATA_DIR;
+		const dashboardDataDir =
+			mergedInput.dashboardDataDir ?? DEFAULT_DASHBOARD_DATA_DIR;
 
-    const afterIssuesFetched = async (
-      project: Project,
-      issues: Issue[],
-    ): Promise<void> => {
-      try {
-        const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(
-          project.id,
-        );
-        if (issuesFetchedAt === null) {
-          throw new Error(
-            `No GitHub read time recorded for the project the console lists describe. projectId: ${project.id}`,
-          );
-        }
-        writeConsoleLists({
-          consoleDataOutputDir: mergedInput.consoleDataOutputDir ?? null,
-          pjcode: input.projectName,
-          assigneeLogin: input.manager,
-          project,
-          issues,
-          generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
-          workflowBlockerStoryName:
-            mergedInput.workflowBlockerStoryName ?? null,
-          consoleVisibleAssigneeLogins:
-            loadConfigFile(configFilePath).consoleVisibleAssigneeLogins ?? null,
-          urlOfStoryView: mergedInput.urlOfStoryView,
-          defaultTaskNameWithOwner:
-            mergedInput.defaultTaskNameWithOwner ?? null,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write console lists: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+		const afterIssuesFetched = async (
+			project: Project,
+			issues: Issue[],
+		): Promise<void> => {
+			try {
+				const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(
+					project.id,
+				);
+				if (issuesFetchedAt === null) {
+					throw new Error(
+						`No GitHub read time recorded for the project the console lists describe. projectId: ${project.id}`,
+					);
+				}
+				writeConsoleLists({
+					consoleDataOutputDir: mergedInput.consoleDataOutputDir ?? null,
+					pjcode: input.projectName,
+					assigneeLogin: input.manager,
+					project,
+					issues,
+					generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+					workflowBlockerStoryName:
+						mergedInput.workflowBlockerStoryName ?? null,
+					consoleVisibleAssigneeLogins:
+						loadConfigFile(configFilePath).consoleVisibleAssigneeLogins ?? null,
+					urlOfStoryView: mergedInput.urlOfStoryView,
+					defaultTaskNameWithOwner:
+						mergedInput.defaultTaskNameWithOwner ?? null,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write console lists: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        await writeRemoteMachineStatus({
-          dashboardDataDir,
-          workerHostsPath: mergedInput.workerHostsPath ?? null,
-          reportError: (message) => console.error(message),
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write remote machine status: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await writeRemoteMachineStatus({
+					dashboardDataDir,
+					workerHostsPath: mergedInput.workerHostsPath ?? null,
+					reportError: (message) => console.error(message),
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write remote machine status: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        const storyColorMap = new Map<string, string>(
-          (project.story?.stories ?? []).map((story): [string, string] => [
-            story.id,
-            story.color,
-          ]),
-        );
-        writeDashboardRow({
-          dashboardDataDir,
-          pjcode: input.projectName,
-          assigneeLogin: input.manager,
-          issues,
-          storyColorMap,
-          allIssuesCacheDir: `${cachePath}/allIssues-${project.id}`,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write dashboard row: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
-    };
+			try {
+				const storyColorMap = new Map<string, string>(
+					(project.story?.stories ?? []).map((story): [string, string] => [
+						story.id,
+						story.color,
+					]),
+				);
+				writeDashboardRow({
+					dashboardDataDir,
+					pjcode: input.projectName,
+					assigneeLogin: input.manager,
+					issues,
+					storyColorMap,
+					allIssuesCacheDir: `${cachePath}/allIssues-${project.id}`,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write dashboard row: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
+		};
 
-    const result = await handleScheduledEventUseCase.run({
-      ...mergedInput,
-      projectScope: this.projectScopeOf(configFilePath),
-      afterIssuesFetched,
-      allowedDependencyRepoNameWithOwner,
-      llmModelNameByAgentName:
-        startPreparationFleetSettings.llmModelNameByAgentName,
-    });
-    if (result) {
-      if (result.rotationOrder !== null) {
-        writeRotationOrderFile(result.rotationOrder);
-      }
-      await writeSituationFile({
-        cachePath,
-        projectId: result.project.id,
-        issues: result.issues,
-        statusNames: {
-          awaitingOwnerStatus: AWAITING_OWNER_STATUS_NAME,
-          preparationStatus: PREPARATION_STATUS_NAME,
-          awaitingWorkspaceStatus: AWAITING_WORKSPACE_STATUS_NAME,
-          failedPreparationStatus: FAILED_PREPARATION_STATUS_NAME,
-        },
-        config: {
-          maximumPreparingIssuesCount:
-            mergedInput.startPreparation?.maximumPreparingIssuesCount ?? null,
-          utilizationPercentageThreshold:
-            mergedInput.startPreparation?.utilizationPercentageThreshold ?? 90,
-          thresholdForAutoReject: 3,
-        },
-        preparationProcessCheckCommand:
-          mergedInput.startPreparation?.preparationProcessCheckCommand ?? null,
-        localCommandRunner: nodeLocalCommandRunner,
-      });
+		const result = await handleScheduledEventUseCase.run({
+			...mergedInput,
+			projectScope: this.projectScopeOf(configFilePath),
+			afterIssuesFetched,
+			allowedDependencyRepoNameWithOwner,
+			llmModelNameByAgentName:
+				startPreparationFleetSettings.llmModelNameByAgentName,
+		});
+		if (result) {
+			if (result.rotationOrder !== null) {
+				writeRotationOrderFile(result.rotationOrder);
+			}
+			await writeSituationFile({
+				cachePath,
+				projectId: result.project.id,
+				issues: result.issues,
+				statusNames: {
+					awaitingOwnerStatus: AWAITING_OWNER_STATUS_NAME,
+					preparationStatus: PREPARATION_STATUS_NAME,
+					awaitingWorkspaceStatus: AWAITING_WORKSPACE_STATUS_NAME,
+					failedPreparationStatus: FAILED_PREPARATION_STATUS_NAME,
+				},
+				config: {
+					maximumPreparingIssuesCount:
+						mergedInput.startPreparation?.maximumPreparingIssuesCount ?? null,
+					utilizationPercentageThreshold:
+						mergedInput.startPreparation?.utilizationPercentageThreshold ?? 90,
+					thresholdForAutoReject: 3,
+				},
+				preparationProcessCheckCommand:
+					mergedInput.startPreparation?.preparationProcessCheckCommand ?? null,
+				localCommandRunner: nodeLocalCommandRunner,
+			});
 
-      try {
-        await writeMachineStatus({
-          dashboardDataDir,
-          allIssuesCacheDir: `${cachePath}/allIssues-${result.project.id}`,
-          disks: mergedInput.disks ?? null,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write machine status: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await writeMachineStatus({
+					dashboardDataDir,
+					allIssuesCacheDir: `${cachePath}/allIssues-${result.project.id}`,
+					disks: mergedInput.disks ?? null,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write machine status: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        writeTokenStatus({
-          dashboardDataDir,
-          tokenListJsonPath:
-            mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
-          issues: result.issues,
-          pjcode: input.projectName,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write token status: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				writeTokenStatus({
+					dashboardDataDir,
+					tokenListJsonPath:
+						mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
+					issues: result.issues,
+					pjcode: input.projectName,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write token status: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        writeCodexSevenDayWindowStatus({
-          dashboardDataDir,
-          pjcode: input.projectName,
-          codexHomeCandidates:
-            mergedInput.startPreparation?.codexHomeCandidates ?? null,
-          codexHomeEnv: process.env.CODEX_HOME,
-          homeDirectory: os.homedir(),
-          now: new Date(),
-          repository: new FileSystemCodexRolloutRateLimitRepository(),
-          logError: (message) => console.error(message),
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write Codex seven day window status: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				writeCodexSevenDayWindowStatus({
+					dashboardDataDir,
+					pjcode: input.projectName,
+					codexHomeCandidates:
+						mergedInput.startPreparation?.codexHomeCandidates ?? null,
+					codexHomeEnv: process.env.CODEX_HOME,
+					homeDirectory: os.homedir(),
+					now: new Date(),
+					repository: new FileSystemCodexRolloutRateLimitRepository(),
+					logError: (message) => console.error(message),
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write Codex seven day window status: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        writeCodexWorkerCountStatus({
-          dashboardDataDir,
-          repository: new ProcCodexRunningWorkerRepository(),
-          now: new Date(),
-          logError: (message) => console.error(message),
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write Codex worker count status: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				writeCodexWorkerCountStatus({
+					dashboardDataDir,
+					repository: new ProcCodexRunningWorkerRepository(),
+					now: new Date(),
+					logError: (message) => console.error(message),
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write Codex worker count status: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        await handleSubscriptionDisabledTokens({
-          tokenListJsonPath:
-            mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
-          org: input.org,
-          repo: input.workingReport.repo,
-          issueRepository,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to handle subscription disabled tokens: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await handleSubscriptionDisabledTokens({
+					tokenListJsonPath:
+						mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
+					org: input.org,
+					repo: input.workingReport.repo,
+					issueRepository,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to handle subscription disabled tokens: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      const inTmuxNow = new Date();
+			const inTmuxNow = new Date();
 
-      try {
-        writeInTmuxByHumanData({
-          inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
-          inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl ?? null,
-          inTmuxConsoleToken: mergedInput.inTmuxConsoleToken ?? null,
-          inTmuxProjectOrder:
-            inTmuxProjectOrderOverride ??
-            mergedInput.inTmuxProjectOrder ??
-            null,
-          pjcode: input.projectName,
-          assigneeLogin: input.manager,
-          org: input.org,
-          repo: input.workingReport.repo,
-          newIssueRepo: mergedInput.newIssueRepo ?? undefined,
-          project: result.project,
-          issues: result.issues,
-          now: inTmuxNow,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to write in-tmux-by-human data: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				writeInTmuxByHumanData({
+					inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
+					inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl ?? null,
+					inTmuxConsoleToken: mergedInput.inTmuxConsoleToken ?? null,
+					inTmuxProjectOrder:
+						inTmuxProjectOrderOverride ??
+						mergedInput.inTmuxProjectOrder ??
+						null,
+					pjcode: input.projectName,
+					assigneeLogin: input.manager,
+					org: input.org,
+					repo: input.workingReport.repo,
+					newIssueRepo: mergedInput.newIssueRepo ?? undefined,
+					project: result.project,
+					issues: result.issues,
+					now: inTmuxNow,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to write in-tmux-by-human data: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        cleanClosedIssueOwnerCallFiles({
-          inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
-          pjcode: input.projectName,
-          issues: result.issues,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to clean owner call files of closed issues: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				cleanClosedIssueOwnerCallFiles({
+					inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
+					pjcode: input.projectName,
+					issues: result.issues,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to clean owner call files of closed issues: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        await handleTokenExhaustionHandover({
-          enabled: mergedInput.tokenExhaustionHandoverEnabled ?? false,
-          tokenListJsonPath:
-            mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
-          handoverMessage: mergedInput.tokenExhaustionHandoverMessage ?? null,
-          bareNameLeaderHandoverMessage:
-            mergedInput.tokenExhaustionHandoverBareNameLeaderMessage ?? null,
-          tokenRateLimitSnapshotBaseDir:
-            mergedInput.tokenRateLimitSnapshotBaseDir ?? null,
-          handoverActionCooldownSeconds:
-            mergedInput.tokenExhaustionHandoverActionCooldownSeconds ?? null,
-          stateFilePath:
-            mergedInput.tokenExhaustionHandoverStateFilePath ?? null,
-          localCommandRunner: nodeLocalCommandRunner,
-          now: inTmuxNow,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to handle token exhaustion handover: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await handleTokenExhaustionHandover({
+					enabled: mergedInput.tokenExhaustionHandoverEnabled ?? false,
+					tokenListJsonPath:
+						mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
+					handoverMessage: mergedInput.tokenExhaustionHandoverMessage ?? null,
+					bareNameLeaderHandoverMessage:
+						mergedInput.tokenExhaustionHandoverBareNameLeaderMessage ?? null,
+					tokenRateLimitSnapshotBaseDir:
+						mergedInput.tokenRateLimitSnapshotBaseDir ?? null,
+					handoverActionCooldownSeconds:
+						mergedInput.tokenExhaustionHandoverActionCooldownSeconds ?? null,
+					stateFilePath:
+						mergedInput.tokenExhaustionHandoverStateFilePath ?? null,
+					localCommandRunner: nodeLocalCommandRunner,
+					now: inTmuxNow,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to handle token exhaustion handover: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        await reconcileInTmuxByHumanSessions({
-          project: result.project,
-          inTmuxLauncherCommand: mergedInput.inTmuxLauncherCommand ?? null,
-          assigneeLogin: input.manager,
-          issues: result.issues,
-          localCommandRunner: nodeLocalCommandRunner,
-          issueStateRepository: issueRepository,
-          now: inTmuxNow,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to reconcile in-tmux-by-human sessions: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await reconcileInTmuxByHumanSessions({
+					project: result.project,
+					inTmuxLauncherCommand: mergedInput.inTmuxLauncherCommand ?? null,
+					assigneeLogin: input.manager,
+					issues: result.issues,
+					localCommandRunner: nodeLocalCommandRunner,
+					issueStateRepository: issueRepository,
+					now: inTmuxNow,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to reconcile in-tmux-by-human sessions: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        await cleanStaleTmuxSessions({
-          project: result.project,
-          issueRepository,
-          localCommandRunner: nodeLocalCommandRunner,
-          now: inTmuxNow,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to clean stale tmux sessions: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				await cleanStaleTmuxSessions({
+					project: result.project,
+					issueRepository,
+					localCommandRunner: nodeLocalCommandRunner,
+					now: inTmuxNow,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to clean stale tmux sessions: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        const silentNotificationEnabled =
-          mergedInput.silentNotificationEnabled ??
-          loadSilentNotificationEnabled(fleetConfigFilePath) ??
-          process.env.TDPM_SILENT_NOTIFICATION_ENABLED === 'true';
-        await notifySilentTmuxSessions({
-          enabled: silentNotificationEnabled,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to notify silent tmux sessions: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
+			try {
+				const silentNotificationEnabled =
+					mergedInput.silentNotificationEnabled ??
+					loadSilentNotificationEnabled(fleetConfigFilePath) ??
+					process.env.TDPM_SILENT_NOTIFICATION_ENABLED === "true";
+				await notifySilentTmuxSessions({
+					enabled: silentNotificationEnabled,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to notify silent tmux sessions: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
 
-      try {
-        const outputDegenerationResetEnabled =
-          mergedInput.outputDegenerationResetEnabled ??
-          process.env.TDPM_OUTPUT_DEGENERATION_RESET_ENABLED === 'true';
-        await resetDegeneratedTmuxSessions({
-          enabled: outputDegenerationResetEnabled,
-          localCommandRunner: nodeLocalCommandRunner,
-          warningMessage:
-            mergedInput.outputDegenerationWarningMessage ??
-            process.env.TDPM_OUTPUT_DEGENERATION_WARNING_MESSAGE ??
-            DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.warningMessage,
-          graceSeconds: readSilentSeconds(
-            mergedInput.outputDegenerationGraceSeconds,
-            process.env.TDPM_OUTPUT_DEGENERATION_GRACE_SECONDS,
-            DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.graceSeconds,
-          ),
-          cooldownSeconds: readSilentSeconds(
-            mergedInput.outputDegenerationCooldownSeconds,
-            process.env.TDPM_OUTPUT_DEGENERATION_COOLDOWN_SECONDS,
-            DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.cooldownSeconds,
-          ),
-          cooldownStateFilePath:
-            mergedInput.outputDegenerationCooldownStateFilePath ??
-            process.env.TDPM_OUTPUT_DEGENERATION_COOLDOWN_STATE_FILE_PATH ??
-            null,
-          now: inTmuxNow,
-        });
-      } catch (error) {
-        console.error(
-          `Failed to reset degenerated tmux sessions: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
-    }
-    return result;
-  };
+			try {
+				const outputDegenerationResetEnabled =
+					mergedInput.outputDegenerationResetEnabled ??
+					process.env.TDPM_OUTPUT_DEGENERATION_RESET_ENABLED === "true";
+				await resetDegeneratedTmuxSessions({
+					enabled: outputDegenerationResetEnabled,
+					localCommandRunner: nodeLocalCommandRunner,
+					warningMessage:
+						mergedInput.outputDegenerationWarningMessage ??
+						process.env.TDPM_OUTPUT_DEGENERATION_WARNING_MESSAGE ??
+						DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.warningMessage,
+					graceSeconds: readSilentSeconds(
+						mergedInput.outputDegenerationGraceSeconds,
+						process.env.TDPM_OUTPUT_DEGENERATION_GRACE_SECONDS,
+						DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.graceSeconds,
+					),
+					cooldownSeconds: readSilentSeconds(
+						mergedInput.outputDegenerationCooldownSeconds,
+						process.env.TDPM_OUTPUT_DEGENERATION_COOLDOWN_SECONDS,
+						DEFAULT_RESET_DEGENERATED_TMUX_SESSIONS_PARAMS.cooldownSeconds,
+					),
+					cooldownStateFilePath:
+						mergedInput.outputDegenerationCooldownStateFilePath ??
+						process.env.TDPM_OUTPUT_DEGENERATION_COOLDOWN_STATE_FILE_PATH ??
+						null,
+					now: inTmuxNow,
+				});
+			} catch (error) {
+				console.error(
+					`Failed to reset degenerated tmux sessions: ${
+						error instanceof Error ? error.message : String(error)
+					}`,
+				);
+			}
+		}
+		return result;
+	};
 }

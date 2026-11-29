@@ -1,3 +1,3 @@
 export interface Sleeper {
-  sleep: (milliseconds: number) => Promise<void>;
+	sleep: (milliseconds: number) => Promise<void>;
 }

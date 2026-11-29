@@ -1,542 +1,544 @@
-import { HTTPError } from 'ky';
-import type { Issue, Label } from '../../../domain/entities/Issue';
-import type { Member } from '../../../domain/entities/Member';
-import type { FieldOption, Project } from '../../../domain/entities/Project';
+import { HTTPError } from "ky";
+import type { Issue, Label } from "../../../domain/entities/Issue";
+import type { Member } from "../../../domain/entities/Member";
+import type { FieldOption, Project } from "../../../domain/entities/Project";
 import type {
-  IssueRepository,
-  PullRequestReviewCommentSide,
-  PullRequestReviewInlineLocation,
-} from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
-import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+	IssueRepository,
+	PullRequestReviewCommentSide,
+	PullRequestReviewInlineLocation,
+} from "../../../domain/usecases/adapter-interfaces/IssueRepository";
+import { GitHubConfirmedNotFoundError } from "../../../domain/usecases/ClearDependedIssueURLUseCase";
+import { GitHubRateLimitError } from "../../repositories/issue/githubRateLimitRetry";
 import type {
-  ConsoleGithubTokenByRepositoryResolver,
-  ConsoleGithubTokenResolver,
-} from './consoleGithubTokenResolver';
+	ConsoleGithubTokenByRepositoryResolver,
+	ConsoleGithubTokenResolver,
+} from "./consoleGithubTokenResolver";
 import {
-  createConsoleIssueRepositoryResolver,
-  extractRepositoryReference,
-} from './consoleGithubTokenResolver';
-import { describeGithubReadFailure } from './readFailureLog';
+	createConsoleIssueRepositoryResolver,
+	extractRepositoryReference,
+} from "./consoleGithubTokenResolver";
+import { describeGithubReadFailure } from "./readFailureLog";
 
 const forbiddenOrNotFoundErrorMessagePattern =
-  /\bHTTP 40[34]\b|Resource not accessible by integration|"type":"(?:FORBIDDEN|NOT_FOUND)"/;
+	/\bHTTP 40[34]\b|Resource not accessible by integration|"type":"(?:FORBIDDEN|NOT_FOUND)"/;
 
 const isForbiddenOrNotFoundError = (error: unknown): boolean =>
-  (error instanceof HTTPError &&
-    (error.response.status === 403 || error.response.status === 404)) ||
-  error instanceof GitHubConfirmedNotFoundError ||
-  (error instanceof Error &&
-    forbiddenOrNotFoundErrorMessagePattern.test(error.message));
+	(error instanceof HTTPError &&
+		(error.response.status === 403 || error.response.status === 404)) ||
+	error instanceof GitHubConfirmedNotFoundError ||
+	(error instanceof Error &&
+		forbiddenOrNotFoundErrorMessagePattern.test(error.message));
 
 const unauthorizedErrorMessagePattern = /\bHTTP 401\b|Bad credentials/;
 
 const isUnauthorizedError = (error: unknown): boolean =>
-  (error instanceof HTTPError && error.response.status === 401) ||
-  (error instanceof Error &&
-    unauthorizedErrorMessagePattern.test(error.message));
+	(error instanceof HTTPError && error.response.status === 401) ||
+	(error instanceof Error &&
+		unauthorizedErrorMessagePattern.test(error.message));
 
 export type ReadRepositoriesSnapshot = {
-  readRepositories: IssueRepository[];
-  mintedAtEpochMilliseconds: number;
+	readRepositories: IssueRepository[];
+	mintedAtEpochMilliseconds: number;
 };
 
 export type ReprovisionableReadRepositories = {
-  getCurrentReadRepositories: () => Promise<ReadRepositoriesSnapshot | null>;
-  remintAfterUnauthorized: (
-    rejectedSnapshot: ReadRepositoriesSnapshot,
-  ) => Promise<ReadRepositoriesSnapshot | null>;
+	getCurrentReadRepositories: () => Promise<ReadRepositoriesSnapshot | null>;
+	remintAfterUnauthorized: (
+		rejectedSnapshot: ReadRepositoriesSnapshot,
+	) => Promise<ReadRepositoriesSnapshot | null>;
 };
 
 type UnauthorizedHandling =
-  'rethrow' | 'reportUnauthorized' | 'fallBackToWriteRepository';
+	| "rethrow"
+	| "reportUnauthorized"
+	| "fallBackToWriteRepository";
 
 type RotatedReadAttempt<T> =
-  | { kind: 'resolved'; value: T }
-  | { kind: 'fallBackToWriteRepository' }
-  | { kind: 'unauthorized' };
+	| { kind: "resolved"; value: T }
+	| { kind: "fallBackToWriteRepository" }
+	| { kind: "unauthorized" };
 
 const attemptReadAcrossReadRepositories = async <T>(
-  target: string,
-  readRepositories: IssueRepository[],
-  fn: (repo: IssueRepository) => Promise<T>,
-  unauthorizedHandling: UnauthorizedHandling,
+	target: string,
+	readRepositories: IssueRepository[],
+	fn: (repo: IssueRepository) => Promise<T>,
+	unauthorizedHandling: UnauthorizedHandling,
 ): Promise<RotatedReadAttempt<T>> => {
-  let lastRateLimitError: GitHubRateLimitError | undefined;
-  for (const readRepository of readRepositories) {
-    let result: T;
-    try {
-      result = await fn(readRepository);
-    } catch (error) {
-      if (error instanceof GitHubRateLimitError) {
-        lastRateLimitError = error;
-        console.error(
-          `console read rate-limited on a GitHub App read token: target=${target} ${describeGithubReadFailure(error)}`,
-        );
-        continue;
-      }
-      if (unauthorizedHandling !== 'rethrow' && isUnauthorizedError(error)) {
-        return unauthorizedHandling === 'reportUnauthorized'
-          ? { kind: 'unauthorized' }
-          : { kind: 'fallBackToWriteRepository' };
-      }
-      if (isForbiddenOrNotFoundError(error)) {
-        return { kind: 'fallBackToWriteRepository' };
-      }
-      throw error;
-    }
-    if (result === null) {
-      return { kind: 'fallBackToWriteRepository' };
-    }
-    return { kind: 'resolved', value: result };
-  }
-  if (lastRateLimitError === undefined) {
-    throw new Error('readOnlyTokenRotator: no repositories provided');
-  }
-  return { kind: 'fallBackToWriteRepository' };
+	let lastRateLimitError: GitHubRateLimitError | undefined;
+	for (const readRepository of readRepositories) {
+		let result: T;
+		try {
+			result = await fn(readRepository);
+		} catch (error) {
+			if (error instanceof GitHubRateLimitError) {
+				lastRateLimitError = error;
+				console.error(
+					`console read rate-limited on a GitHub App read token: target=${target} ${describeGithubReadFailure(error)}`,
+				);
+				continue;
+			}
+			if (unauthorizedHandling !== "rethrow" && isUnauthorizedError(error)) {
+				return unauthorizedHandling === "reportUnauthorized"
+					? { kind: "unauthorized" }
+					: { kind: "fallBackToWriteRepository" };
+			}
+			if (isForbiddenOrNotFoundError(error)) {
+				return { kind: "fallBackToWriteRepository" };
+			}
+			throw error;
+		}
+		if (result === null) {
+			return { kind: "fallBackToWriteRepository" };
+		}
+		return { kind: "resolved", value: result };
+	}
+	if (lastRateLimitError === undefined) {
+		throw new Error("readOnlyTokenRotator: no repositories provided");
+	}
+	return { kind: "fallBackToWriteRepository" };
 };
 
 const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
-  target: string,
-  readRepositories: IssueRepository[],
-  writeRepository: IssueRepository,
-  fn: (repo: IssueRepository) => Promise<T>,
+	target: string,
+	readRepositories: IssueRepository[],
+	writeRepository: IssueRepository,
+	fn: (repo: IssueRepository) => Promise<T>,
 ): Promise<T> => {
-  const attempt = await attemptReadAcrossReadRepositories(
-    target,
-    readRepositories,
-    fn,
-    'rethrow',
-  );
-  return attempt.kind === 'resolved' ? attempt.value : fn(writeRepository);
+	const attempt = await attemptReadAcrossReadRepositories(
+		target,
+		readRepositories,
+		fn,
+		"rethrow",
+	);
+	return attempt.kind === "resolved" ? attempt.value : fn(writeRepository);
 };
 
 const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
-  async <T>(
-    target: string,
-    reprovisionableReadRepositories: ReprovisionableReadRepositories,
-    writeRepository: IssueRepository,
-    fn: (repo: IssueRepository) => Promise<T>,
-  ): Promise<T> => {
-    const currentSnapshot =
-      await reprovisionableReadRepositories.getCurrentReadRepositories();
-    if (currentSnapshot === null) {
-      return fn(writeRepository);
-    }
-    const firstAttempt = await attemptReadAcrossReadRepositories(
-      target,
-      currentSnapshot.readRepositories,
-      fn,
-      'reportUnauthorized',
-    );
-    if (firstAttempt.kind === 'resolved') {
-      return firstAttempt.value;
-    }
-    if (firstAttempt.kind === 'fallBackToWriteRepository') {
-      return fn(writeRepository);
-    }
-    const remintedSnapshot =
-      await reprovisionableReadRepositories.remintAfterUnauthorized(
-        currentSnapshot,
-      );
-    if (remintedSnapshot === null) {
-      return fn(writeRepository);
-    }
-    const retriedAttempt = await attemptReadAcrossReadRepositories(
-      target,
-      remintedSnapshot.readRepositories,
-      fn,
-      'fallBackToWriteRepository',
-    );
-    return retriedAttempt.kind === 'resolved'
-      ? retriedAttempt.value
-      : fn(writeRepository);
-  };
+	async <T>(
+		target: string,
+		reprovisionableReadRepositories: ReprovisionableReadRepositories,
+		writeRepository: IssueRepository,
+		fn: (repo: IssueRepository) => Promise<T>,
+	): Promise<T> => {
+		const currentSnapshot =
+			await reprovisionableReadRepositories.getCurrentReadRepositories();
+		if (currentSnapshot === null) {
+			return fn(writeRepository);
+		}
+		const firstAttempt = await attemptReadAcrossReadRepositories(
+			target,
+			currentSnapshot.readRepositories,
+			fn,
+			"reportUnauthorized",
+		);
+		if (firstAttempt.kind === "resolved") {
+			return firstAttempt.value;
+		}
+		if (firstAttempt.kind === "fallBackToWriteRepository") {
+			return fn(writeRepository);
+		}
+		const remintedSnapshot =
+			await reprovisionableReadRepositories.remintAfterUnauthorized(
+				currentSnapshot,
+			);
+		if (remintedSnapshot === null) {
+			return fn(writeRepository);
+		}
+		const retriedAttempt = await attemptReadAcrossReadRepositories(
+			target,
+			remintedSnapshot.readRepositories,
+			fn,
+			"fallBackToWriteRepository",
+		);
+		return retriedAttempt.kind === "resolved"
+			? retriedAttempt.value
+			: fn(writeRepository);
+	};
 
 export const createReadOnlyTokenRotatingIssueRepository = (
-  readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
-  writeRepository: IssueRepository,
+	readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
+	writeRepository: IssueRepository,
 ): IssueRepository => {
-  const rotate = <T>(
-    target: string,
-    fn: (repo: IssueRepository) => Promise<T>,
-  ): Promise<T> =>
-    Array.isArray(readRepositories)
-      ? withReadOnlyTokenRotationFallingBackToWriteRepository(
-          target,
-          readRepositories,
-          writeRepository,
-          fn,
-        )
-      : withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository(
-          target,
-          readRepositories,
-          writeRepository,
-          fn,
-        );
+	const rotate = <T>(
+		target: string,
+		fn: (repo: IssueRepository) => Promise<T>,
+	): Promise<T> =>
+		Array.isArray(readRepositories)
+			? withReadOnlyTokenRotationFallingBackToWriteRepository(
+					target,
+					readRepositories,
+					writeRepository,
+					fn,
+				)
+			: withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository(
+					target,
+					readRepositories,
+					writeRepository,
+					fn,
+				);
 
-  return {
-    getAllIssues: (projectId: Project['id'], options?: { refresh: boolean }) =>
-      writeRepository.getAllIssues(projectId, options),
-    appendIssueToProjectCache: (projectId: Project['id'], issue: Issue) =>
-      writeRepository.appendIssueToProjectCache(projectId, issue),
-    removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
-      writeRepository.removeIssueFromProjectCache(projectId, issue),
-    getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
-      writeRepository.getIssueByUrl(url, options),
-    getIssueBodyByUrl: (url: string) =>
-      rotate(url, (r) => r.getIssueBodyByUrl(url)),
-    searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
-      rotate(JSON.stringify(query), (r) => r.searchIssue(query)),
-    listIssuesCreatedSince: (
-      query: Parameters<IssueRepository['listIssuesCreatedSince']>[0],
-    ) => rotate(JSON.stringify(query), (r) => r.listIssuesCreatedSince(query)),
-    searchIssues: (query: string) =>
-      rotate(query, (r) => r.searchIssues(query)),
-    isRepositoryArchived: (org: string, repo: string) =>
-      rotate(`${org}/${repo}`, (r) => r.isRepositoryArchived(org, repo)),
-    getIssueSummariesByLabelAndState: (
-      params: Parameters<
-        IssueRepository['getIssueSummariesByLabelAndState']
-      >[0],
-    ) =>
-      rotate(JSON.stringify(params), (r) =>
-        r.getIssueSummariesByLabelAndState(params),
-      ),
-    get: (issueUrl: string, project: Project) =>
-      writeRepository.get(issueUrl, project),
-    getAllOpened: (project: Project) => writeRepository.getAllOpened(project),
-    getStoryObjectMap: (project: Project) =>
-      writeRepository.getStoryObjectMap(project),
-    getAuthenticatedUserLogin: () =>
-      writeRepository.getAuthenticatedUserLogin(),
-    findRelatedOpenPRs: (
-      issueUrl: string,
-      options?: { bypassCache?: boolean },
-    ) =>
-      rotate(issueUrl, (r) =>
-        options !== undefined
-          ? r.findRelatedOpenPRs(issueUrl, options)
-          : r.findRelatedOpenPRs(issueUrl),
-      ),
-    findRelatedOpenPrUrls: (issueUrls: string[]) =>
-      rotate(issueUrls.join(' '), (r) => r.findRelatedOpenPrUrls(issueUrls)),
-    getOpenPullRequest: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequest(prUrl)),
-    getOpenPullRequestCiStatus: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequestCiStatus(prUrl)),
-    getOpenPullRequests: (prUrls: string[]) =>
-      rotate(prUrls.join(' '), (r) => r.getOpenPullRequests(prUrls)),
-    getPullRequestChangedFilePaths: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestChangedFilePaths(prUrl)),
-    getIssueOrPullRequestBody: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestBody(url)),
-    getIssueOrPullRequestComments: (
-      ...args: Parameters<IssueRepository['getIssueOrPullRequestComments']>
-    ) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
-    getPullRequestDetail: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestDetail(prUrl)),
-    getPullRequestCommits: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestCommits(prUrl)),
-    getIssueOrPullRequestState: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestState(url)),
-    getPullRequestSummary: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestSummary(prUrl)),
+	return {
+		getAllIssues: (projectId: Project["id"], options?: { refresh: boolean }) =>
+			writeRepository.getAllIssues(projectId, options),
+		appendIssueToProjectCache: (projectId: Project["id"], issue: Issue) =>
+			writeRepository.appendIssueToProjectCache(projectId, issue),
+		removeIssueFromProjectCache: (projectId: Project["id"], issue: Issue) =>
+			writeRepository.removeIssueFromProjectCache(projectId, issue),
+		getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
+			writeRepository.getIssueByUrl(url, options),
+		getIssueBodyByUrl: (url: string) =>
+			rotate(url, (r) => r.getIssueBodyByUrl(url)),
+		searchIssue: (query: Parameters<IssueRepository["searchIssue"]>[0]) =>
+			rotate(JSON.stringify(query), (r) => r.searchIssue(query)),
+		listIssuesCreatedSince: (
+			query: Parameters<IssueRepository["listIssuesCreatedSince"]>[0],
+		) => rotate(JSON.stringify(query), (r) => r.listIssuesCreatedSince(query)),
+		searchIssues: (query: string) =>
+			rotate(query, (r) => r.searchIssues(query)),
+		isRepositoryArchived: (org: string, repo: string) =>
+			rotate(`${org}/${repo}`, (r) => r.isRepositoryArchived(org, repo)),
+		getIssueSummariesByLabelAndState: (
+			params: Parameters<
+				IssueRepository["getIssueSummariesByLabelAndState"]
+			>[0],
+		) =>
+			rotate(JSON.stringify(params), (r) =>
+				r.getIssueSummariesByLabelAndState(params),
+			),
+		get: (issueUrl: string, project: Project) =>
+			writeRepository.get(issueUrl, project),
+		getAllOpened: (project: Project) => writeRepository.getAllOpened(project),
+		getStoryObjectMap: (project: Project) =>
+			writeRepository.getStoryObjectMap(project),
+		getAuthenticatedUserLogin: () =>
+			writeRepository.getAuthenticatedUserLogin(),
+		findRelatedOpenPRs: (
+			issueUrl: string,
+			options?: { bypassCache?: boolean },
+		) =>
+			rotate(issueUrl, (r) =>
+				options !== undefined
+					? r.findRelatedOpenPRs(issueUrl, options)
+					: r.findRelatedOpenPRs(issueUrl),
+			),
+		findRelatedOpenPrUrls: (issueUrls: string[]) =>
+			rotate(issueUrls.join(" "), (r) => r.findRelatedOpenPrUrls(issueUrls)),
+		getOpenPullRequest: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getOpenPullRequest(prUrl)),
+		getOpenPullRequestCiStatus: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getOpenPullRequestCiStatus(prUrl)),
+		getOpenPullRequests: (prUrls: string[]) =>
+			rotate(prUrls.join(" "), (r) => r.getOpenPullRequests(prUrls)),
+		getPullRequestChangedFilePaths: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getPullRequestChangedFilePaths(prUrl)),
+		getIssueOrPullRequestBody: (url: string) =>
+			rotate(url, (r) => r.getIssueOrPullRequestBody(url)),
+		getIssueOrPullRequestComments: (
+			...args: Parameters<IssueRepository["getIssueOrPullRequestComments"]>
+		) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
+		getPullRequestDetail: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getPullRequestDetail(prUrl)),
+		getPullRequestCommits: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getPullRequestCommits(prUrl)),
+		getIssueOrPullRequestState: (url: string) =>
+			rotate(url, (r) => r.getIssueOrPullRequestState(url)),
+		getPullRequestSummary: (prUrl: string) =>
+			rotate(prUrl, (r) => r.getPullRequestSummary(prUrl)),
 
-    createNewIssue: (
-      org: string,
-      repo: string,
-      title: string,
-      body: string,
-      assignees: Member['name'][],
-      labels: Label[],
-    ) =>
-      writeRepository.createNewIssue(org, repo, title, body, assignees, labels),
-    updateIssue: (issue: Issue) => writeRepository.updateIssue(issue),
-    updateIssueBody: (
-      issue: Pick<Issue, 'org' | 'repo' | 'number'>,
-      body: string,
-    ) => writeRepository.updateIssueBody(issue, body),
-    updateIssueCommentBody: (
-      comment: Pick<Issue, 'org' | 'repo'> & { commentId: number },
-      body: string,
-    ) => writeRepository.updateIssueCommentBody(comment, body),
-    updateNextActionDate: (
-      issueUrl: string,
-      project: Project,
-      date: Date,
-      projectItemId?: string,
-    ) =>
-      writeRepository.updateNextActionDate(
-        issueUrl,
-        project,
-        date,
-        projectItemId,
-      ),
-    updateNextActionHour: (
-      project: Project & {
-        nextActionHour: NonNullable<Project['nextActionHour']>;
-      },
-      issue: Issue,
-      hour: number,
-    ) => writeRepository.updateNextActionHour(project, issue, hour),
-    updateProjectTextField: (
-      project: Project,
-      fieldId: string,
-      issue: Issue,
-      text: string,
-    ) => writeRepository.updateProjectTextField(project, fieldId, issue, text),
-    updateStory: (
-      project: Project & { story: NonNullable<Project['story']> },
-      issue: Issue,
-      storyId: FieldOption['id'],
-    ) => writeRepository.updateStory(project, issue, storyId),
-    updateStoryOptionColor: (
-      project: Project & { story: NonNullable<Project['story']> },
-      storyOptionId: string,
-      newColor: FieldOption['color'],
-    ) =>
-      writeRepository.updateStoryOptionColor(project, storyOptionId, newColor),
-    updateStatus: (project: Project, issue: Issue, statusId: string) =>
-      writeRepository.updateStatus(project, issue, statusId),
-    clearProjectField: (project: Project, fieldId: string, issue: Issue) =>
-      writeRepository.clearProjectField(project, fieldId, issue),
-    createComment: (issue: Issue, commentBody: string) =>
-      writeRepository.createComment(issue, commentBody),
-    updateLabels: (issue: Issue, labels: Issue['labels']) =>
-      writeRepository.updateLabels(issue, labels),
-    removeLabel: (issue: Issue, label: Label) =>
-      writeRepository.removeLabel(issue, label),
-    getOrCreateLabel: (org: string, repo: string, labelName: string) =>
-      writeRepository.getOrCreateLabel(org, repo, labelName),
-    updateAssigneeList: (
-      issue: Pick<Issue, 'org' | 'repo' | 'number'>,
-      assigneeList: Member['name'][],
-    ) => writeRepository.updateAssigneeList(issue, assigneeList),
-    update: (issue: Issue, project: Project) =>
-      writeRepository.update(issue, project),
-    approvePullRequest: (prUrl: string) =>
-      writeRepository.approvePullRequest(prUrl),
-    mergePullRequest: (prUrl: string) =>
-      writeRepository.mergePullRequest(prUrl),
-    requestChangesWithInlineComment: (
-      prUrl: string,
-      changedFilePath: string | null,
-      commentBody: string,
-      inlineCommentLocation?: PullRequestReviewInlineLocation | null,
-    ) =>
-      writeRepository.requestChangesWithInlineComment(
-        prUrl,
-        changedFilePath,
-        commentBody,
-        inlineCommentLocation,
-      ),
-    createPullRequestReviewComment: (
-      prUrl: string,
-      path: string,
-      line: number,
-      side: PullRequestReviewCommentSide,
-      commentBody: string,
-    ) =>
-      writeRepository.createPullRequestReviewComment(
-        prUrl,
-        path,
-        line,
-        side,
-        commentBody,
-      ),
-    closePullRequest: (prUrl: string) =>
-      writeRepository.closePullRequest(prUrl),
-    closeIssueByUrl: (
-      issueUrl: string,
-      stateReason: 'completed' | 'not_planned',
-    ) => writeRepository.closeIssueByUrl(issueUrl, stateReason),
-    reopenIssueByUrl: (issueUrl: string) =>
-      writeRepository.reopenIssueByUrl(issueUrl),
-    getLatestReopenedEventAt: (issue: Issue) =>
-      rotate(issue.url, (r) => r.getLatestReopenedEventAt(issue)),
-    getIssueBodyEditHistory: (issueUrl: string) =>
-      rotate(issueUrl, (r) => r.getIssueBodyEditHistory(issueUrl)),
-    deletePullRequestBranch: (prUrl: string, branchName: string) =>
-      writeRepository.deletePullRequestBranch(prUrl, branchName),
-    createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
-      writeRepository.createCommentByUrl(issueOrPrUrl, commentBody),
-    addIssueToProject: (project: Project, issueUrl: string) =>
-      writeRepository.addIssueToProject(project, issueUrl),
-    removeIssueFromProject: (project: Project, issueUrl: string) =>
-      writeRepository.removeIssueFromProject(project, issueUrl),
-    updateStoryByProjectItemId: (
-      project: Project & { story: NonNullable<Project['story']> },
-      projectItemId: string,
-      storyOptionId: string,
-    ) =>
-      writeRepository.updateStoryByProjectItemId(
-        project,
-        projectItemId,
-        storyOptionId,
-      ),
-    setDependedIssueUrl: (prUrl: string, project: Project, issueUrl: string) =>
-      writeRepository.setDependedIssueUrl(prUrl, project, issueUrl),
-    replaceDependedIssueUrlField: (
-      project: Project,
-      issue: Issue,
-      dependedIssueUrl: string | null,
-    ) =>
-      writeRepository.replaceDependedIssueUrlField(
-        project,
-        issue,
-        dependedIssueUrl,
-      ),
-    setIssueAgentField: (
-      issueUrl: string,
-      project: Project,
-      agentOptionId: string,
-    ) => writeRepository.setIssueAgentField(issueUrl, project, agentOptionId),
-    updateBranch: (prUrl: string) => writeRepository.updateBranch(prUrl),
-    deleteAllCommentsByUrl: (issueOrPrUrl: string) =>
-      writeRepository.deleteAllCommentsByUrl(issueOrPrUrl),
-  };
+		createNewIssue: (
+			org: string,
+			repo: string,
+			title: string,
+			body: string,
+			assignees: Member["name"][],
+			labels: Label[],
+		) =>
+			writeRepository.createNewIssue(org, repo, title, body, assignees, labels),
+		updateIssue: (issue: Issue) => writeRepository.updateIssue(issue),
+		updateIssueBody: (
+			issue: Pick<Issue, "org" | "repo" | "number">,
+			body: string,
+		) => writeRepository.updateIssueBody(issue, body),
+		updateIssueCommentBody: (
+			comment: Pick<Issue, "org" | "repo"> & { commentId: number },
+			body: string,
+		) => writeRepository.updateIssueCommentBody(comment, body),
+		updateNextActionDate: (
+			issueUrl: string,
+			project: Project,
+			date: Date,
+			projectItemId?: string,
+		) =>
+			writeRepository.updateNextActionDate(
+				issueUrl,
+				project,
+				date,
+				projectItemId,
+			),
+		updateNextActionHour: (
+			project: Project & {
+				nextActionHour: NonNullable<Project["nextActionHour"]>;
+			},
+			issue: Issue,
+			hour: number,
+		) => writeRepository.updateNextActionHour(project, issue, hour),
+		updateProjectTextField: (
+			project: Project,
+			fieldId: string,
+			issue: Issue,
+			text: string,
+		) => writeRepository.updateProjectTextField(project, fieldId, issue, text),
+		updateStory: (
+			project: Project & { story: NonNullable<Project["story"]> },
+			issue: Issue,
+			storyId: FieldOption["id"],
+		) => writeRepository.updateStory(project, issue, storyId),
+		updateStoryOptionColor: (
+			project: Project & { story: NonNullable<Project["story"]> },
+			storyOptionId: string,
+			newColor: FieldOption["color"],
+		) =>
+			writeRepository.updateStoryOptionColor(project, storyOptionId, newColor),
+		updateStatus: (project: Project, issue: Issue, statusId: string) =>
+			writeRepository.updateStatus(project, issue, statusId),
+		clearProjectField: (project: Project, fieldId: string, issue: Issue) =>
+			writeRepository.clearProjectField(project, fieldId, issue),
+		createComment: (issue: Issue, commentBody: string) =>
+			writeRepository.createComment(issue, commentBody),
+		updateLabels: (issue: Issue, labels: Issue["labels"]) =>
+			writeRepository.updateLabels(issue, labels),
+		removeLabel: (issue: Issue, label: Label) =>
+			writeRepository.removeLabel(issue, label),
+		getOrCreateLabel: (org: string, repo: string, labelName: string) =>
+			writeRepository.getOrCreateLabel(org, repo, labelName),
+		updateAssigneeList: (
+			issue: Pick<Issue, "org" | "repo" | "number">,
+			assigneeList: Member["name"][],
+		) => writeRepository.updateAssigneeList(issue, assigneeList),
+		update: (issue: Issue, project: Project) =>
+			writeRepository.update(issue, project),
+		approvePullRequest: (prUrl: string) =>
+			writeRepository.approvePullRequest(prUrl),
+		mergePullRequest: (prUrl: string) =>
+			writeRepository.mergePullRequest(prUrl),
+		requestChangesWithInlineComment: (
+			prUrl: string,
+			changedFilePath: string | null,
+			commentBody: string,
+			inlineCommentLocation?: PullRequestReviewInlineLocation | null,
+		) =>
+			writeRepository.requestChangesWithInlineComment(
+				prUrl,
+				changedFilePath,
+				commentBody,
+				inlineCommentLocation,
+			),
+		createPullRequestReviewComment: (
+			prUrl: string,
+			path: string,
+			line: number,
+			side: PullRequestReviewCommentSide,
+			commentBody: string,
+		) =>
+			writeRepository.createPullRequestReviewComment(
+				prUrl,
+				path,
+				line,
+				side,
+				commentBody,
+			),
+		closePullRequest: (prUrl: string) =>
+			writeRepository.closePullRequest(prUrl),
+		closeIssueByUrl: (
+			issueUrl: string,
+			stateReason: "completed" | "not_planned",
+		) => writeRepository.closeIssueByUrl(issueUrl, stateReason),
+		reopenIssueByUrl: (issueUrl: string) =>
+			writeRepository.reopenIssueByUrl(issueUrl),
+		getLatestReopenedEventAt: (issue: Issue) =>
+			rotate(issue.url, (r) => r.getLatestReopenedEventAt(issue)),
+		getIssueBodyEditHistory: (issueUrl: string) =>
+			rotate(issueUrl, (r) => r.getIssueBodyEditHistory(issueUrl)),
+		deletePullRequestBranch: (prUrl: string, branchName: string) =>
+			writeRepository.deletePullRequestBranch(prUrl, branchName),
+		createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
+			writeRepository.createCommentByUrl(issueOrPrUrl, commentBody),
+		addIssueToProject: (project: Project, issueUrl: string) =>
+			writeRepository.addIssueToProject(project, issueUrl),
+		removeIssueFromProject: (project: Project, issueUrl: string) =>
+			writeRepository.removeIssueFromProject(project, issueUrl),
+		updateStoryByProjectItemId: (
+			project: Project & { story: NonNullable<Project["story"]> },
+			projectItemId: string,
+			storyOptionId: string,
+		) =>
+			writeRepository.updateStoryByProjectItemId(
+				project,
+				projectItemId,
+				storyOptionId,
+			),
+		setDependedIssueUrl: (prUrl: string, project: Project, issueUrl: string) =>
+			writeRepository.setDependedIssueUrl(prUrl, project, issueUrl),
+		replaceDependedIssueUrlField: (
+			project: Project,
+			issue: Issue,
+			dependedIssueUrl: string | null,
+		) =>
+			writeRepository.replaceDependedIssueUrlField(
+				project,
+				issue,
+				dependedIssueUrl,
+			),
+		setIssueAgentField: (
+			issueUrl: string,
+			project: Project,
+			agentOptionId: string,
+		) => writeRepository.setIssueAgentField(issueUrl, project, agentOptionId),
+		updateBranch: (prUrl: string) => writeRepository.updateBranch(prUrl),
+		deleteAllCommentsByUrl: (issueOrPrUrl: string) =>
+			writeRepository.deleteAllCommentsByUrl(issueOrPrUrl),
+	};
 };
 
 const APP_INSTALLATION_READ_TOKEN_REMINT_AGE_MILLISECONDS = 50 * 60 * 1000;
 
 const createReprovisionableReadRepositories = (
-  projectName: string,
-  keyPaths: string[],
-  initialSnapshot: ReadRepositoriesSnapshot,
-  mintTokens: (paths: string[]) => Promise<string[]>,
-  buildIssueRepositoryForToken: (token: string) => IssueRepository,
-  getCurrentEpochMilliseconds: () => number,
+	projectName: string,
+	keyPaths: string[],
+	initialSnapshot: ReadRepositoriesSnapshot,
+	mintTokens: (paths: string[]) => Promise<string[]>,
+	buildIssueRepositoryForToken: (token: string) => IssueRepository,
+	getCurrentEpochMilliseconds: () => number,
 ): ReprovisionableReadRepositories => {
-  let heldSnapshot: ReadRepositoriesSnapshot = initialSnapshot;
-  let remintInFlight: Promise<ReadRepositoriesSnapshot | null> | null = null;
+	let heldSnapshot: ReadRepositoriesSnapshot = initialSnapshot;
+	let remintInFlight: Promise<ReadRepositoriesSnapshot | null> | null = null;
 
-  const mintTokensForProject = async (): Promise<string[]> => {
-    try {
-      return await mintTokens(keyPaths);
-    } catch {
-      return [];
-    }
-  };
+	const mintTokensForProject = async (): Promise<string[]> => {
+		try {
+			return await mintTokens(keyPaths);
+		} catch {
+			return [];
+		}
+	};
 
-  const remint = (): Promise<ReadRepositoriesSnapshot | null> => {
-    if (remintInFlight !== null) {
-      return remintInFlight;
-    }
-    const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
-    const inFlight = (async (): Promise<ReadRepositoriesSnapshot | null> => {
-      const tokens = await mintTokensForProject();
-      if (tokens.length === 0) {
-        console.error(
-          `[readOnlyTokenRotator] failed to re-mint the GitHub App read token for project ${projectName}`,
-        );
-        return null;
-      }
-      heldSnapshot = {
-        readRepositories: tokens.map((token) =>
-          buildIssueRepositoryForToken(token),
-        ),
-        mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
-      };
-      return heldSnapshot;
-    })().finally(() => {
-      remintInFlight = null;
-    });
-    remintInFlight = inFlight;
-    return inFlight;
-  };
+	const remint = (): Promise<ReadRepositoriesSnapshot | null> => {
+		if (remintInFlight !== null) {
+			return remintInFlight;
+		}
+		const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
+		const inFlight = (async (): Promise<ReadRepositoriesSnapshot | null> => {
+			const tokens = await mintTokensForProject();
+			if (tokens.length === 0) {
+				console.error(
+					`[readOnlyTokenRotator] failed to re-mint the GitHub App read token for project ${projectName}`,
+				);
+				return null;
+			}
+			heldSnapshot = {
+				readRepositories: tokens.map((token) =>
+					buildIssueRepositoryForToken(token),
+				),
+				mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
+			};
+			return heldSnapshot;
+		})().finally(() => {
+			remintInFlight = null;
+		});
+		remintInFlight = inFlight;
+		return inFlight;
+	};
 
-  return {
-    getCurrentReadRepositories: () => {
-      const heldAgeMilliseconds =
-        getCurrentEpochMilliseconds() - heldSnapshot.mintedAtEpochMilliseconds;
-      if (
-        heldAgeMilliseconds <
-        APP_INSTALLATION_READ_TOKEN_REMINT_AGE_MILLISECONDS
-      ) {
-        return Promise.resolve(heldSnapshot);
-      }
-      return remint();
-    },
-    remintAfterUnauthorized: (rejectedSnapshot) =>
-      heldSnapshot !== rejectedSnapshot
-        ? Promise.resolve(heldSnapshot)
-        : remint(),
-  };
+	return {
+		getCurrentReadRepositories: () => {
+			const heldAgeMilliseconds =
+				getCurrentEpochMilliseconds() - heldSnapshot.mintedAtEpochMilliseconds;
+			if (
+				heldAgeMilliseconds <
+				APP_INSTALLATION_READ_TOKEN_REMINT_AGE_MILLISECONDS
+			) {
+				return Promise.resolve(heldSnapshot);
+			}
+			return remint();
+		},
+		remintAfterUnauthorized: (rejectedSnapshot) =>
+			heldSnapshot !== rejectedSnapshot
+				? Promise.resolve(heldSnapshot)
+				: remint(),
+	};
 };
 
 export const buildReadIssueRepositoryResolver = async (
-  githubAppPrivateKeyPathsByProject: Record<string, string[]> | undefined,
-  mintTokens: (paths: string[]) => Promise<string[]>,
-  buildIssueRepositoryForToken: (token: string) => IssueRepository,
-  resolveGithubToken: ConsoleGithubTokenResolver,
-  resolveProjectName: (repositoryOwner: string) => string | null,
-  getCurrentEpochMilliseconds: () => number = Date.now,
-  resolveProjectNameByRepository?: (
-    repositoryOwner: string,
-    repositoryName: string,
-  ) => string | null,
-  resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
+	githubAppPrivateKeyPathsByProject: Record<string, string[]> | undefined,
+	mintTokens: (paths: string[]) => Promise<string[]>,
+	buildIssueRepositoryForToken: (token: string) => IssueRepository,
+	resolveGithubToken: ConsoleGithubTokenResolver,
+	resolveProjectName: (repositoryOwner: string) => string | null,
+	getCurrentEpochMilliseconds: () => number = Date.now,
+	resolveProjectNameByRepository?: (
+		repositoryOwner: string,
+		repositoryName: string,
+	) => string | null,
+	resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
 ): Promise<(url: string) => IssueRepository> => {
-  const ownTokenIssueRepositoryResolver =
-    createConsoleIssueRepositoryResolver<IssueRepository>(
-      resolveGithubToken,
-      buildIssueRepositoryForToken,
-      resolveGithubTokenByRepository,
-    );
-  const appTokenReadRepositoriesByProject = new Map<
-    string,
-    ReprovisionableReadRepositories
-  >();
-  for (const [projectName, keyPaths] of Object.entries(
-    githubAppPrivateKeyPathsByProject ?? {},
-  )) {
-    if (keyPaths.length === 0) {
-      continue;
-    }
-    const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
-    const tokens = await mintTokens(keyPaths);
-    if (tokens.length > 0) {
-      appTokenReadRepositoriesByProject.set(
-        projectName,
-        createReprovisionableReadRepositories(
-          projectName,
-          keyPaths,
-          {
-            readRepositories: tokens.map((token) =>
-              buildIssueRepositoryForToken(token),
-            ),
-            mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
-          },
-          mintTokens,
-          buildIssueRepositoryForToken,
-          getCurrentEpochMilliseconds,
-        ),
-      );
-    }
-  }
-  if (appTokenReadRepositoriesByProject.size === 0) {
-    return ownTokenIssueRepositoryResolver;
-  }
-  return (url: string): IssueRepository => {
-    const ownTokenIssueRepository = ownTokenIssueRepositoryResolver(url);
-    const reference = extractRepositoryReference(url);
-    const projectName =
-      reference === null
-        ? null
-        : resolveProjectNameByRepository === undefined
-          ? resolveProjectName(reference.owner)
-          : resolveProjectNameByRepository(reference.owner, reference.repo);
-    const appTokenReadRepositories =
-      projectName === null
-        ? undefined
-        : appTokenReadRepositoriesByProject.get(projectName);
-    if (appTokenReadRepositories === undefined) {
-      return ownTokenIssueRepository;
-    }
-    return createReadOnlyTokenRotatingIssueRepository(
-      appTokenReadRepositories,
-      ownTokenIssueRepository,
-    );
-  };
+	const ownTokenIssueRepositoryResolver =
+		createConsoleIssueRepositoryResolver<IssueRepository>(
+			resolveGithubToken,
+			buildIssueRepositoryForToken,
+			resolveGithubTokenByRepository,
+		);
+	const appTokenReadRepositoriesByProject = new Map<
+		string,
+		ReprovisionableReadRepositories
+	>();
+	for (const [projectName, keyPaths] of Object.entries(
+		githubAppPrivateKeyPathsByProject ?? {},
+	)) {
+		if (keyPaths.length === 0) {
+			continue;
+		}
+		const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
+		const tokens = await mintTokens(keyPaths);
+		if (tokens.length > 0) {
+			appTokenReadRepositoriesByProject.set(
+				projectName,
+				createReprovisionableReadRepositories(
+					projectName,
+					keyPaths,
+					{
+						readRepositories: tokens.map((token) =>
+							buildIssueRepositoryForToken(token),
+						),
+						mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
+					},
+					mintTokens,
+					buildIssueRepositoryForToken,
+					getCurrentEpochMilliseconds,
+				),
+			);
+		}
+	}
+	if (appTokenReadRepositoriesByProject.size === 0) {
+		return ownTokenIssueRepositoryResolver;
+	}
+	return (url: string): IssueRepository => {
+		const ownTokenIssueRepository = ownTokenIssueRepositoryResolver(url);
+		const reference = extractRepositoryReference(url);
+		const projectName =
+			reference === null
+				? null
+				: resolveProjectNameByRepository === undefined
+					? resolveProjectName(reference.owner)
+					: resolveProjectNameByRepository(reference.owner, reference.repo);
+		const appTokenReadRepositories =
+			projectName === null
+				? undefined
+				: appTokenReadRepositoriesByProject.get(projectName);
+		if (appTokenReadRepositories === undefined) {
+			return ownTokenIssueRepository;
+		}
+		return createReadOnlyTokenRotatingIssueRepository(
+			appTokenReadRepositories,
+			ownTokenIssueRepository,
+		);
+	};
 };

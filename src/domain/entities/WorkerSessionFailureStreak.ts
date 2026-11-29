@@ -1,4 +1,4 @@
 export type WorkerSessionFailureStreak = {
-  terminalReason: string;
-  consecutiveFailureCount: number;
+	terminalReason: string;
+	consecutiveFailureCount: number;
 };

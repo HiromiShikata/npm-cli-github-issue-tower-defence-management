@@ -1,1305 +1,1305 @@
-import type { ClaudeTokenUsage } from '../entities/ClaudeTokenUsage';
-import type { Issue } from '../entities/Issue';
-import { isValidModelId, modelRuntimeOf } from '../entities/ModelRuntime';
+import type { ClaudeTokenUsage } from "../entities/ClaudeTokenUsage";
+import type { Issue } from "../entities/Issue";
+import { isValidModelId, modelRuntimeOf } from "../entities/ModelRuntime";
 import {
-  type FieldOption,
-  isOrganizationOwnedProjectUrl,
-  type Project,
-} from '../entities/Project';
-import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
+	type FieldOption,
+	isOrganizationOwnedProjectUrl,
+	type Project,
+} from "../entities/Project";
+import { NO_STORY_STORY_NAME } from "../entities/RequiredProjectField";
 import {
-  AWAITING_WORKSPACE_STATUS_NAME,
-  ICEBOX_STATUS_NAME,
-  PREPARATION_STATUS_NAME,
-} from '../entities/WorkflowStatus';
+	AWAITING_WORKSPACE_STATUS_NAME,
+	ICEBOX_STATUS_NAME,
+	PREPARATION_STATUS_NAME,
+} from "../entities/WorkflowStatus";
 import {
-  commentCreateWithDedupRetry,
-  realSleep,
-  type Sleep,
-} from '../services/commentCreateWithDedupRetry';
-import { adoptIssueAgentDesignationLabel } from './AgentDesignationLabelAdoptUseCase';
-import type { AgentDefinitionRepository } from './adapter-interfaces/AgentDefinitionRepository';
-import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
-import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
-import type { IssueLatestSessionBranchRepository } from './adapter-interfaces/IssueLatestSessionBranchRepository';
+	commentCreateWithDedupRetry,
+	realSleep,
+	type Sleep,
+} from "../services/commentCreateWithDedupRetry";
+import { adoptIssueAgentDesignationLabel } from "./AgentDesignationLabelAdoptUseCase";
+import type { AgentDefinitionRepository } from "./adapter-interfaces/AgentDefinitionRepository";
+import type { ClaudeTokenUsageRepository } from "./adapter-interfaces/ClaudeTokenUsageRepository";
+import type { GitHubGraphqlRateLimitRepository } from "./adapter-interfaces/GitHubGraphqlRateLimitRepository";
+import type { IssueLatestSessionBranchRepository } from "./adapter-interfaces/IssueLatestSessionBranchRepository";
 import type {
-  IssueRepository,
-  RelatedPullRequest,
-} from './adapter-interfaces/IssueRepository';
-import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
-import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
-import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
+	IssueRepository,
+	RelatedPullRequest,
+} from "./adapter-interfaces/IssueRepository";
+import type { LocalCommandRunner } from "./adapter-interfaces/LocalCommandRunner";
+import type { ProjectRepository } from "./adapter-interfaces/ProjectRepository";
+import type { TakeOwnershipSpawnRepository } from "./adapter-interfaces/TakeOwnershipSpawnRepository";
 import {
-  type CanonicalPullRequestSelection,
-  canonicalPullRequestSelect,
-} from './canonicalPullRequestSelect';
-import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
-import { ensureAgentOptionAndGetId } from './ensureAgentOptionAndGetId';
-import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
-import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
-import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
+	type CanonicalPullRequestSelection,
+	canonicalPullRequestSelect,
+} from "./canonicalPullRequestSelect";
+import { stripConsoleElapsedTimeLine } from "./consoleElapsedTimeComment";
+import { ensureAgentOptionAndGetId } from "./ensureAgentOptionAndGetId";
+import { isAuthorAuthorizedForAutoStatusCheck } from "./isAuthorAuthorizedForAutoStatusCheck";
+import { issueReactivationTriggerIsPending } from "./issueReactivationTriggerIsPending";
+import { issueSnapshotStalenessCheck } from "./issueSnapshotStalenessCheck";
 import {
-  DEFAULT_SELECTION_WEIGHT,
-  FIVE_HOUR_WINDOW_HOURS,
-  oauthTokenFillTargetSelect,
-  windowFreeRatioOfUtilization,
-} from './OauthTokenSelectUseCase';
-import { pullRequestReferencedIssueUrls } from './pullRequestReferencedIssueUrls';
-import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
-import { DISABLED_STORY_OPTION_COLOR } from './storyGate/storyValueClassify';
+	DEFAULT_SELECTION_WEIGHT,
+	FIVE_HOUR_WINDOW_HOURS,
+	oauthTokenFillTargetSelect,
+	windowFreeRatioOfUtilization,
+} from "./OauthTokenSelectUseCase";
+import { pullRequestReferencedIssueUrls } from "./pullRequestReferencedIssueUrls";
+import { StaleProjectItemError } from "./SetupTowerDefenceProjectUseCase";
+import { DISABLED_STORY_OPTION_COLOR } from "./storyGate/storyValueClassify";
 
 export const NORMAL_CONCURRENT_LIMIT = 30;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
-const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
-const RUN_ON_MAIN_MACHINE_LABEL = 'run-on:main-machine';
+const LLM_AGENT_LABEL_PREFIX = "llm-agent:";
+const RUN_ON_MAIN_MACHINE_LABEL = "run-on:main-machine";
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 
 export type SpawnCandidateExclusionReason =
-  | 'dependedIssueUrls'
-  | 'recentlyCreated'
-  | 'futureNextActionDate'
-  | 'nextActionHourNotReached'
-  | 'authorNotAllowed'
-  | 'notAssignedToManager';
+	| "dependedIssueUrls"
+	| "recentlyCreated"
+	| "futureNextActionDate"
+	| "nextActionHourNotReached"
+	| "authorNotAllowed"
+	| "notAssignedToManager";
 
 export type SpawnCandidateBranchSource = {
-  openPullRequest: RelatedPullRequest | null;
-  relatedOpenPullRequests: RelatedPullRequest[];
+	openPullRequest: RelatedPullRequest | null;
+	relatedOpenPullRequests: RelatedPullRequest[];
 };
 
 export const agentNameFromDesignation = (designation: string): string =>
-  designation.startsWith(LLM_AGENT_LABEL_PREFIX)
-    ? designation.slice(LLM_AGENT_LABEL_PREFIX.length).trim()
-    : designation.trim();
+	designation.startsWith(LLM_AGENT_LABEL_PREFIX)
+		? designation.slice(LLM_AGENT_LABEL_PREFIX.length).trim()
+		: designation.trim();
 
 export type RotationOrderEntry = {
-  name: string;
-  fiveHourUtilization: number;
-  blocked: boolean;
-  rejected: boolean;
-  thresholdExcluded: boolean;
-  cooldownExcluded: boolean;
+	name: string;
+	fiveHourUtilization: number;
+	blocked: boolean;
+	rejected: boolean;
+	thresholdExcluded: boolean;
+	cooldownExcluded: boolean;
 };
 
 const canonicalPullRequestAdoptionReasonSentence = ({
-  canonicalPullRequest,
-  adoptionReason,
+	canonicalPullRequest,
+	adoptionReason,
 }: CanonicalPullRequestSelection): string | null =>
-  adoptionReason === 'LATEST_SESSION_BRANCH'
-    ? `It was adopted because the latest agent session for this issue has its head branch \`${canonicalPullRequest.branchName}\` checked out.`
-    : null;
+	adoptionReason === "LATEST_SESSION_BRANCH"
+		? `It was adopted because the latest agent session for this issue has its head branch \`${canonicalPullRequest.branchName}\` checked out.`
+		: null;
 
 export class StartPreparationUseCase {
-  constructor(
-    private readonly projectRepository: Pick<
-      ProjectRepository,
-      'getByUrl' | 'createField' | 'updateAgentList'
-    >,
-    private readonly issueRepository: Pick<
-      IssueRepository,
-      | 'getStoryObjectMap'
-      | 'getAllOpened'
-      | 'updateStatus'
-      | 'findRelatedOpenPRs'
-      | 'getOpenPullRequest'
-      | 'closePullRequest'
-      | 'deletePullRequestBranch'
-      | 'createCommentByUrl'
-      | 'getIssueOrPullRequestComments'
-      | 'setIssueAgentField'
-      | 'removeLabel'
-      | 'get'
-      | 'removeIssueFromProjectCache'
-      | 'appendIssueToProjectCache'
-    >,
-    private readonly localCommandRunner: LocalCommandRunner,
-    private readonly claudeTokenUsageRepository: ClaudeTokenUsageRepository,
-    private readonly takeOwnershipSpawnRepository: TakeOwnershipSpawnRepository,
-    private readonly gitHubGraphqlRateLimitRepository: GitHubGraphqlRateLimitRepository,
-    private readonly issueLatestSessionBranchRepository: IssueLatestSessionBranchRepository,
-    private readonly sleep: Sleep = realSleep,
-    private readonly agentDefinitionRepository: AgentDefinitionRepository = {
-      getLlmModelName: async () => null,
-    },
-  ) {}
+	constructor(
+		private readonly projectRepository: Pick<
+			ProjectRepository,
+			"getByUrl" | "createField" | "updateAgentList"
+		>,
+		private readonly issueRepository: Pick<
+			IssueRepository,
+			| "getStoryObjectMap"
+			| "getAllOpened"
+			| "updateStatus"
+			| "findRelatedOpenPRs"
+			| "getOpenPullRequest"
+			| "closePullRequest"
+			| "deletePullRequestBranch"
+			| "createCommentByUrl"
+			| "getIssueOrPullRequestComments"
+			| "setIssueAgentField"
+			| "removeLabel"
+			| "get"
+			| "removeIssueFromProjectCache"
+			| "appendIssueToProjectCache"
+		>,
+		private readonly localCommandRunner: LocalCommandRunner,
+		private readonly claudeTokenUsageRepository: ClaudeTokenUsageRepository,
+		private readonly takeOwnershipSpawnRepository: TakeOwnershipSpawnRepository,
+		private readonly gitHubGraphqlRateLimitRepository: GitHubGraphqlRateLimitRepository,
+		private readonly issueLatestSessionBranchRepository: IssueLatestSessionBranchRepository,
+		private readonly sleep: Sleep = realSleep,
+		private readonly agentDefinitionRepository: AgentDefinitionRepository = {
+			getLlmModelName: async () => null,
+		},
+	) {}
 
-  private createCommentByUrlWithDedup = async (
-    url: string,
-    commentBody: string,
-    clock: () => Date,
-    windowMs?: number | null,
-  ): Promise<void> => {
-    await commentCreateWithDedupRetry(
-      commentBody,
-      async () => {
-        const existing =
-          await this.issueRepository.getIssueOrPullRequestComments(url);
-        return existing.map((c) => ({
-          text: stripConsoleElapsedTimeLine(c.body),
-          createdAt: c.createdAt,
-        }));
-      },
-      async () => {
-        await this.issueRepository.createCommentByUrl(url, commentBody);
-      },
-      clock,
-      this.sleep,
-      windowMs,
-    );
-  };
+	private createCommentByUrlWithDedup = async (
+		url: string,
+		commentBody: string,
+		clock: () => Date,
+		windowMs?: number | null,
+	): Promise<void> => {
+		await commentCreateWithDedupRetry(
+			commentBody,
+			async () => {
+				const existing =
+					await this.issueRepository.getIssueOrPullRequestComments(url);
+				return existing.map((c) => ({
+					text: stripConsoleElapsedTimeLine(c.body),
+					createdAt: c.createdAt,
+				}));
+			},
+			async () => {
+				await this.issueRepository.createCommentByUrl(url, commentBody);
+			},
+			clock,
+			this.sleep,
+			windowMs,
+		);
+	};
 
-  private isWithinCooldown = (
-    usage: ClaudeTokenUsage,
-    nowEpochSeconds: number,
-  ): boolean => usage.blockedUntilEpoch > nowEpochSeconds;
+	private isWithinCooldown = (
+		usage: ClaudeTokenUsage,
+		nowEpochSeconds: number,
+	): boolean => usage.blockedUntilEpoch > nowEpochSeconds;
 
-  private isModelWeeklyLimitRejected = (usage: ClaudeTokenUsage): boolean => {
-    const limit = usage.modelWeeklyLimits['seven_day'];
-    return limit !== undefined && limit.rejected;
-  };
+	private isModelWeeklyLimitRejected = (usage: ClaudeTokenUsage): boolean => {
+		const limit = usage.modelWeeklyLimits["seven_day"];
+		return limit !== undefined && limit.rejected;
+	};
 
-  private selectModelForToken = (
-    usage: ClaudeTokenUsage,
-    defaultModelName: string | null,
-  ): string | null => {
-    const sevenDayLimit = usage.modelWeeklyLimits['seven_day'];
-    if (sevenDayLimit !== undefined && sevenDayLimit.rejected) {
-      return null;
-    }
-    return defaultModelName !== null && defaultModelName !== ''
-      ? defaultModelName
-      : null;
-  };
+	private selectModelForToken = (
+		usage: ClaudeTokenUsage,
+		defaultModelName: string | null,
+	): string | null => {
+		const sevenDayLimit = usage.modelWeeklyLimits["seven_day"];
+		if (sevenDayLimit !== undefined && sevenDayLimit.rejected) {
+			return null;
+		}
+		return defaultModelName !== null && defaultModelName !== ""
+			? defaultModelName
+			: null;
+	};
 
-  private secondsUntilSevenDayReset = (
-    usage: ClaudeTokenUsage,
-    nowEpochSeconds: number,
-  ): number => {
-    const limit = usage.modelWeeklyLimits['seven_day'];
-    if (limit !== undefined) {
-      return limit.resetsAt - nowEpochSeconds;
-    }
-    return Number.POSITIVE_INFINITY;
-  };
+	private secondsUntilSevenDayReset = (
+		usage: ClaudeTokenUsage,
+		nowEpochSeconds: number,
+	): number => {
+		const limit = usage.modelWeeklyLimits["seven_day"];
+		if (limit !== undefined) {
+			return limit.resetsAt - nowEpochSeconds;
+		}
+		return Number.POSITIVE_INFINITY;
+	};
 
-  private compareBySevenDayResetThenLargerSevenDayFreeRatio = (
-    a: ClaudeTokenUsage,
-    b: ClaudeTokenUsage,
-    nowEpochSeconds: number,
-  ): number => {
-    const aSecondsUntilReset = this.secondsUntilSevenDayReset(
-      a,
-      nowEpochSeconds,
-    );
-    const bSecondsUntilReset = this.secondsUntilSevenDayReset(
-      b,
-      nowEpochSeconds,
-    );
-    if (aSecondsUntilReset !== bSecondsUntilReset) {
-      return aSecondsUntilReset - bSecondsUntilReset;
-    }
-    return (
-      windowFreeRatioOfUtilization(b.sevenDayUtilization) -
-      windowFreeRatioOfUtilization(a.sevenDayUtilization)
-    );
-  };
+	private compareBySevenDayResetThenLargerSevenDayFreeRatio = (
+		a: ClaudeTokenUsage,
+		b: ClaudeTokenUsage,
+		nowEpochSeconds: number,
+	): number => {
+		const aSecondsUntilReset = this.secondsUntilSevenDayReset(
+			a,
+			nowEpochSeconds,
+		);
+		const bSecondsUntilReset = this.secondsUntilSevenDayReset(
+			b,
+			nowEpochSeconds,
+		);
+		if (aSecondsUntilReset !== bSecondsUntilReset) {
+			return aSecondsUntilReset - bSecondsUntilReset;
+		}
+		return (
+			windowFreeRatioOfUtilization(b.sevenDayUtilization) -
+			windowFreeRatioOfUtilization(a.sevenDayUtilization)
+		);
+	};
 
-  private taperedConcurrentLimit = (
-    utilization: number,
-    throttleStartThreshold: number,
-    normalConcurrentLimit: number,
-  ): number => {
-    if (utilization < throttleStartThreshold) {
-      return normalConcurrentLimit;
-    }
-    const remaining = (1 - utilization) / (1 - throttleStartThreshold);
-    return Math.max(1, Math.ceil(normalConcurrentLimit * remaining));
-  };
+	private taperedConcurrentLimit = (
+		utilization: number,
+		throttleStartThreshold: number,
+		normalConcurrentLimit: number,
+	): number => {
+		if (utilization < throttleStartThreshold) {
+			return normalConcurrentLimit;
+		}
+		const remaining = (1 - utilization) / (1 - throttleStartThreshold);
+		return Math.max(1, Math.ceil(normalConcurrentLimit * remaining));
+	};
 
-  getTokenConcurrentLimit = (
-    sevenDayUtilization: number,
-    selectionWeight?: number,
-    normalConcurrentLimit: number = NORMAL_CONCURRENT_LIMIT,
-    secondsUntilSevenDayReset: number = Number.POSITIVE_INFINITY,
-  ): number => {
-    const sevenDayResetsWithinFiveHourWindow =
-      secondsUntilSevenDayReset > 0 &&
-      secondsUntilSevenDayReset <= FIVE_HOUR_WINDOW_SECONDS;
-    const sevenDayLimit = sevenDayResetsWithinFiveHourWindow
-      ? normalConcurrentLimit
-      : this.taperedConcurrentLimit(
-          sevenDayUtilization,
-          SEVEN_DAY_THROTTLE_START_THRESHOLD,
-          normalConcurrentLimit,
-        );
-    const weight = selectionWeight ?? DEFAULT_SELECTION_WEIGHT;
-    return Math.max(1, Math.floor(sevenDayLimit * weight));
-  };
+	getTokenConcurrentLimit = (
+		sevenDayUtilization: number,
+		selectionWeight?: number,
+		normalConcurrentLimit: number = NORMAL_CONCURRENT_LIMIT,
+		secondsUntilSevenDayReset: number = Number.POSITIVE_INFINITY,
+	): number => {
+		const sevenDayResetsWithinFiveHourWindow =
+			secondsUntilSevenDayReset > 0 &&
+			secondsUntilSevenDayReset <= FIVE_HOUR_WINDOW_SECONDS;
+		const sevenDayLimit = sevenDayResetsWithinFiveHourWindow
+			? normalConcurrentLimit
+			: this.taperedConcurrentLimit(
+					sevenDayUtilization,
+					SEVEN_DAY_THROTTLE_START_THRESHOLD,
+					normalConcurrentLimit,
+				);
+		const weight = selectionWeight ?? DEFAULT_SELECTION_WEIGHT;
+		return Math.max(1, Math.floor(sevenDayLimit * weight));
+	};
 
-  spawnCandidateExclusionReasonOf = (
-    issue: Issue,
-    allowedIssueAuthors: string[] | null,
-    manager: string,
-    now: Date,
-    minimumIssueAgeMs: number = DEFAULT_MINIMUM_ISSUE_AGE_MS,
-  ): SpawnCandidateExclusionReason | null => {
-    if (issue.dependedIssueUrls.length > 0) {
-      return 'dependedIssueUrls';
-    }
-    if (now.getTime() - issue.createdAt.getTime() < minimumIssueAgeMs) {
-      return 'recentlyCreated';
-    }
-    if (issueReactivationTriggerIsPending(issue, now)) {
-      const startOfTomorrow = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
-      );
-      return issue.nextActionDate !== null &&
-        issue.nextActionDate >= startOfTomorrow
-        ? 'futureNextActionDate'
-        : 'nextActionHourNotReached';
-    }
-    if (
-      !isAuthorAuthorizedForAutoStatusCheck(issue.author, allowedIssueAuthors)
-    ) {
-      return 'authorNotAllowed';
-    }
-    if (!issue.assignees.includes(manager)) {
-      return 'notAssignedToManager';
-    }
-    return null;
-  };
+	spawnCandidateExclusionReasonOf = (
+		issue: Issue,
+		allowedIssueAuthors: string[] | null,
+		manager: string,
+		now: Date,
+		minimumIssueAgeMs: number = DEFAULT_MINIMUM_ISSUE_AGE_MS,
+	): SpawnCandidateExclusionReason | null => {
+		if (issue.dependedIssueUrls.length > 0) {
+			return "dependedIssueUrls";
+		}
+		if (now.getTime() - issue.createdAt.getTime() < minimumIssueAgeMs) {
+			return "recentlyCreated";
+		}
+		if (issueReactivationTriggerIsPending(issue, now)) {
+			const startOfTomorrow = new Date(
+				Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+			);
+			return issue.nextActionDate !== null &&
+				issue.nextActionDate >= startOfTomorrow
+				? "futureNextActionDate"
+				: "nextActionHourNotReached";
+		}
+		if (
+			!isAuthorAuthorizedForAutoStatusCheck(issue.author, allowedIssueAuthors)
+		) {
+			return "authorNotAllowed";
+		}
+		if (!issue.assignees.includes(manager)) {
+			return "notAssignedToManager";
+		}
+		return null;
+	};
 
-  private selectEligibleUnstoriedIssue = async (
-    candidatesOldestFirst: Issue[],
-    allowedIssueAuthors: string[] | null,
-    manager: string,
-    now: Date,
-    project: Project,
-    minimumIssueAgeMs: number,
-  ): Promise<{
-    selectedIssue: Issue | null;
-    offProjectBoardIssueUrls: Set<string>;
-  }> => {
-    const offProjectBoardIssueUrls = new Set<string>();
-    for (const candidate of candidatesOldestFirst) {
-      if (
-        this.spawnCandidateExclusionReasonOf(
-          candidate,
-          allowedIssueAuthors,
-          manager,
-          now,
-          minimumIssueAgeMs,
-        ) !== null
-      ) {
-        continue;
-      }
-      const liveCandidate = await this.issueRepository.get(
-        candidate.url,
-        project,
-      );
-      if (liveCandidate === null) {
-        console.warn(
-          `Dropping ${candidate.url} from the preparation candidates: it is no longer on the project board.`,
-        );
-        await this.issueRepository.removeIssueFromProjectCache(
-          project.id,
-          candidate,
-        );
-        offProjectBoardIssueUrls.add(candidate.url);
-        continue;
-      }
-      return { selectedIssue: candidate, offProjectBoardIssueUrls };
-    }
-    return { selectedIssue: null, offProjectBoardIssueUrls };
-  };
+	private selectEligibleUnstoriedIssue = async (
+		candidatesOldestFirst: Issue[],
+		allowedIssueAuthors: string[] | null,
+		manager: string,
+		now: Date,
+		project: Project,
+		minimumIssueAgeMs: number,
+	): Promise<{
+		selectedIssue: Issue | null;
+		offProjectBoardIssueUrls: Set<string>;
+	}> => {
+		const offProjectBoardIssueUrls = new Set<string>();
+		for (const candidate of candidatesOldestFirst) {
+			if (
+				this.spawnCandidateExclusionReasonOf(
+					candidate,
+					allowedIssueAuthors,
+					manager,
+					now,
+					minimumIssueAgeMs,
+				) !== null
+			) {
+				continue;
+			}
+			const liveCandidate = await this.issueRepository.get(
+				candidate.url,
+				project,
+			);
+			if (liveCandidate === null) {
+				console.warn(
+					`Dropping ${candidate.url} from the preparation candidates: it is no longer on the project board.`,
+				);
+				await this.issueRepository.removeIssueFromProjectCache(
+					project.id,
+					candidate,
+				);
+				offProjectBoardIssueUrls.add(candidate.url);
+				continue;
+			}
+			return { selectedIssue: candidate, offProjectBoardIssueUrls };
+		}
+		return { selectedIssue: null, offProjectBoardIssueUrls };
+	};
 
-  private buildIssueUrlsWithOpenPrs = (issues: Issue[]): Set<string> => {
-    const issueUrlsWithOpenPrs = new Set<string>();
-    for (const issue of issues) {
-      if (!issue.isPr || issue.isClosed) {
-        continue;
-      }
-      for (const issueUrl of pullRequestReferencedIssueUrls(issue)) {
-        issueUrlsWithOpenPrs.add(issueUrl);
-      }
-    }
-    return issueUrlsWithOpenPrs;
-  };
+	private buildIssueUrlsWithOpenPrs = (issues: Issue[]): Set<string> => {
+		const issueUrlsWithOpenPrs = new Set<string>();
+		for (const issue of issues) {
+			if (!issue.isPr || issue.isClosed) {
+				continue;
+			}
+			for (const issueUrl of pullRequestReferencedIssueUrls(issue)) {
+				issueUrlsWithOpenPrs.add(issueUrl);
+			}
+		}
+		return issueUrlsWithOpenPrs;
+	};
 
-  fetchSpawnCandidateBranchSources = async (
-    issueUrls: string[],
-    issueUrlsWithKnownOpenPrs: ReadonlySet<string>,
-  ): Promise<Map<string, SpawnCandidateBranchSource>> => {
-    const branchSourceByIssueUrl = new Map<
-      string,
-      SpawnCandidateBranchSource
-    >();
-    let nextIndex = 0;
-    const fetchSequentially = async (): Promise<void> => {
-      while (nextIndex < issueUrls.length) {
-        const issueUrl = issueUrls[nextIndex];
-        nextIndex += 1;
-        if (issueUrlsWithKnownOpenPrs.has(issueUrl)) {
-          branchSourceByIssueUrl.set(issueUrl, {
-            openPullRequest: null,
-            relatedOpenPullRequests:
-              await this.issueRepository.findRelatedOpenPRs(issueUrl),
-          });
-        } else {
-          branchSourceByIssueUrl.set(issueUrl, {
-            openPullRequest: null,
-            relatedOpenPullRequests: [],
-          });
-        }
-      }
-    };
-    await Promise.all(
-      Array.from(
-        {
-          length: Math.min(
-            SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY,
-            issueUrls.length,
-          ),
-        },
-        fetchSequentially,
-      ),
-    );
-    return branchSourceByIssueUrl;
-  };
+	fetchSpawnCandidateBranchSources = async (
+		issueUrls: string[],
+		issueUrlsWithKnownOpenPrs: ReadonlySet<string>,
+	): Promise<Map<string, SpawnCandidateBranchSource>> => {
+		const branchSourceByIssueUrl = new Map<
+			string,
+			SpawnCandidateBranchSource
+		>();
+		let nextIndex = 0;
+		const fetchSequentially = async (): Promise<void> => {
+			while (nextIndex < issueUrls.length) {
+				const issueUrl = issueUrls[nextIndex];
+				nextIndex += 1;
+				if (issueUrlsWithKnownOpenPrs.has(issueUrl)) {
+					branchSourceByIssueUrl.set(issueUrl, {
+						openPullRequest: null,
+						relatedOpenPullRequests:
+							await this.issueRepository.findRelatedOpenPRs(issueUrl),
+					});
+				} else {
+					branchSourceByIssueUrl.set(issueUrl, {
+						openPullRequest: null,
+						relatedOpenPullRequests: [],
+					});
+				}
+			}
+		};
+		await Promise.all(
+			Array.from(
+				{
+					length: Math.min(
+						SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY,
+						issueUrls.length,
+					),
+				},
+				fetchSequentially,
+			),
+		);
+		return branchSourceByIssueUrl;
+	};
 
-  private selectRotationTokens = (
-    tokenUsages: ClaudeTokenUsage[],
-    defaultModelName: string | null,
-    normalConcurrentLimit: number,
-  ): {
-    tokens: string[];
-    tokensWithLimits: Array<{
-      token: string;
-      model: string;
-      limit: number;
-      secondsUntilSevenDayReset: number;
-      sevenDayFreeRatio: number;
-    }>;
-  } => {
-    const nowEpochSeconds = Date.now() / 1000;
-    const eligibleTokens = tokenUsages
-      .filter((usage) => !usage.blocked)
-      .filter((usage) => !usage.fiveHourRejected)
-      .filter((usage) => !this.isWithinCooldown(usage, nowEpochSeconds))
-      .flatMap((usage) => {
-        const model = this.selectModelForToken(usage, defaultModelName);
-        if (model === null || !isValidModelId(model)) return [];
-        return [{ usage, model }];
-      })
-      .sort((a, b) =>
-        this.compareBySevenDayResetThenLargerSevenDayFreeRatio(
-          a.usage,
-          b.usage,
-          nowEpochSeconds,
-        ),
-      );
+	private selectRotationTokens = (
+		tokenUsages: ClaudeTokenUsage[],
+		defaultModelName: string | null,
+		normalConcurrentLimit: number,
+	): {
+		tokens: string[];
+		tokensWithLimits: Array<{
+			token: string;
+			model: string;
+			limit: number;
+			secondsUntilSevenDayReset: number;
+			sevenDayFreeRatio: number;
+		}>;
+	} => {
+		const nowEpochSeconds = Date.now() / 1000;
+		const eligibleTokens = tokenUsages
+			.filter((usage) => !usage.blocked)
+			.filter((usage) => !usage.fiveHourRejected)
+			.filter((usage) => !this.isWithinCooldown(usage, nowEpochSeconds))
+			.flatMap((usage) => {
+				const model = this.selectModelForToken(usage, defaultModelName);
+				if (model === null || !isValidModelId(model)) return [];
+				return [{ usage, model }];
+			})
+			.sort((a, b) =>
+				this.compareBySevenDayResetThenLargerSevenDayFreeRatio(
+					a.usage,
+					b.usage,
+					nowEpochSeconds,
+				),
+			);
 
-    if (eligibleTokens.length === 0) {
-      return { tokens: [], tokensWithLimits: [] };
-    }
+		if (eligibleTokens.length === 0) {
+			return { tokens: [], tokensWithLimits: [] };
+		}
 
-    const tokensWithLimits = eligibleTokens.map(({ usage, model }) => ({
-      token: usage.token,
-      model,
-      limit: this.getTokenConcurrentLimit(
-        usage.sevenDayUtilization,
-        usage.selectionWeight,
-        normalConcurrentLimit,
-        this.secondsUntilSevenDayReset(usage, nowEpochSeconds),
-      ),
-      secondsUntilSevenDayReset: this.secondsUntilSevenDayReset(
-        usage,
-        nowEpochSeconds,
-      ),
-      sevenDayFreeRatio: windowFreeRatioOfUtilization(
-        usage.sevenDayUtilization,
-      ),
-    }));
+		const tokensWithLimits = eligibleTokens.map(({ usage, model }) => ({
+			token: usage.token,
+			model,
+			limit: this.getTokenConcurrentLimit(
+				usage.sevenDayUtilization,
+				usage.selectionWeight,
+				normalConcurrentLimit,
+				this.secondsUntilSevenDayReset(usage, nowEpochSeconds),
+			),
+			secondsUntilSevenDayReset: this.secondsUntilSevenDayReset(
+				usage,
+				nowEpochSeconds,
+			),
+			sevenDayFreeRatio: windowFreeRatioOfUtilization(
+				usage.sevenDayUtilization,
+			),
+		}));
 
-    const maxLimit = Math.max(...tokensWithLimits.map((t) => t.limit));
-    const rotationList: string[] = [];
-    for (let round = 0; round < maxLimit; round++) {
-      for (const t of tokensWithLimits) {
-        if (t.limit > round) {
-          rotationList.push(t.token);
-        }
-      }
-    }
+		const maxLimit = Math.max(...tokensWithLimits.map((t) => t.limit));
+		const rotationList: string[] = [];
+		for (let round = 0; round < maxLimit; round++) {
+			for (const t of tokensWithLimits) {
+				if (t.limit > round) {
+					rotationList.push(t.token);
+				}
+			}
+		}
 
-    return { tokens: rotationList, tokensWithLimits };
-  };
+		return { tokens: rotationList, tokensWithLimits };
+	};
 
-  buildRotationOrder = (
-    tokenUsages: ClaudeTokenUsage[],
-  ): RotationOrderEntry[] => {
-    const nowEpochSeconds = Date.now() / 1000;
-    const selectedTokens = tokenUsages
-      .filter((usage) => !usage.blocked)
-      .filter((usage) => !usage.fiveHourRejected)
-      .filter((usage) => !this.isWithinCooldown(usage, nowEpochSeconds))
-      .filter((usage) => !this.isModelWeeklyLimitRejected(usage))
-      .sort((a, b) =>
-        this.compareBySevenDayResetThenLargerSevenDayFreeRatio(
-          a,
-          b,
-          nowEpochSeconds,
-        ),
-      );
-    const selectedTokenValues = new Set(selectedTokens.map((u) => u.token));
-    const excluded: RotationOrderEntry[] = tokenUsages
-      .filter((usage) => !selectedTokenValues.has(usage.token))
-      .map((usage) => ({
-        name: usage.name ?? '',
-        fiveHourUtilization: usage.fiveHourUtilization,
-        blocked: usage.blocked,
-        rejected:
-          usage.fiveHourRejected || this.isModelWeeklyLimitRejected(usage),
-        thresholdExcluded: false,
-        cooldownExcluded:
-          !usage.blocked &&
-          !usage.fiveHourRejected &&
-          this.isWithinCooldown(usage, nowEpochSeconds),
-      }));
-    const selectedEntries: RotationOrderEntry[] = selectedTokens.map(
-      (usage) => ({
-        name: usage.name ?? '',
-        fiveHourUtilization: usage.fiveHourUtilization,
-        blocked: false,
-        rejected: false,
-        thresholdExcluded: false,
-        cooldownExcluded: false,
-      }),
-    );
-    return [...selectedEntries, ...excluded];
-  };
+	buildRotationOrder = (
+		tokenUsages: ClaudeTokenUsage[],
+	): RotationOrderEntry[] => {
+		const nowEpochSeconds = Date.now() / 1000;
+		const selectedTokens = tokenUsages
+			.filter((usage) => !usage.blocked)
+			.filter((usage) => !usage.fiveHourRejected)
+			.filter((usage) => !this.isWithinCooldown(usage, nowEpochSeconds))
+			.filter((usage) => !this.isModelWeeklyLimitRejected(usage))
+			.sort((a, b) =>
+				this.compareBySevenDayResetThenLargerSevenDayFreeRatio(
+					a,
+					b,
+					nowEpochSeconds,
+				),
+			);
+		const selectedTokenValues = new Set(selectedTokens.map((u) => u.token));
+		const excluded: RotationOrderEntry[] = tokenUsages
+			.filter((usage) => !selectedTokenValues.has(usage.token))
+			.map((usage) => ({
+				name: usage.name ?? "",
+				fiveHourUtilization: usage.fiveHourUtilization,
+				blocked: usage.blocked,
+				rejected:
+					usage.fiveHourRejected || this.isModelWeeklyLimitRejected(usage),
+				thresholdExcluded: false,
+				cooldownExcluded:
+					!usage.blocked &&
+					!usage.fiveHourRejected &&
+					this.isWithinCooldown(usage, nowEpochSeconds),
+			}));
+		const selectedEntries: RotationOrderEntry[] = selectedTokens.map(
+			(usage) => ({
+				name: usage.name ?? "",
+				fiveHourUtilization: usage.fiveHourUtilization,
+				blocked: false,
+				rejected: false,
+				thresholdExcluded: false,
+				cooldownExcluded: false,
+			}),
+		);
+		return [...selectedEntries, ...excluded];
+	};
 
-  private moveDisabledStoryIssueToIcebox = async (
-    issue: Issue,
-    project: Project,
-    iceboxStatusOption: FieldOption | undefined,
-  ): Promise<void> => {
-    if (!iceboxStatusOption) {
-      console.error(
-        `Icebox status option '${ICEBOX_STATUS_NAME}' not found in project; cannot move GRAY-story spawn candidate ${issue.url} off the dispatch path.`,
-      );
-      return;
-    }
-    const staleness = await issueSnapshotStalenessCheck({
-      issueRepository: this.issueRepository,
-      project,
-      snapshotIssue: issue,
-      checkedFieldNames: ['status', 'isClosed'],
-      skippedWriteDescription: `the Icebox status write for a GRAY-story spawn candidate`,
-    });
-    if (staleness.type !== 'current') {
-      return;
-    }
-    try {
-      await this.issueRepository.updateStatus(
-        project,
-        staleness.liveIssue,
-        iceboxStatusOption.id,
-      );
-    } catch (error) {
-      if (!(error instanceof StaleProjectItemError)) throw error;
-      console.warn(
-        `Skipping stale project item while writing Icebox status for a GRAY-story spawn candidate: ${issue.url}`,
-      );
-      return;
-    }
-    issue.status = ICEBOX_STATUS_NAME;
-  };
+	private moveDisabledStoryIssueToIcebox = async (
+		issue: Issue,
+		project: Project,
+		iceboxStatusOption: FieldOption | undefined,
+	): Promise<void> => {
+		if (!iceboxStatusOption) {
+			console.error(
+				`Icebox status option '${ICEBOX_STATUS_NAME}' not found in project; cannot move GRAY-story spawn candidate ${issue.url} off the dispatch path.`,
+			);
+			return;
+		}
+		const staleness = await issueSnapshotStalenessCheck({
+			issueRepository: this.issueRepository,
+			project,
+			snapshotIssue: issue,
+			checkedFieldNames: ["status", "isClosed"],
+			skippedWriteDescription: `the Icebox status write for a GRAY-story spawn candidate`,
+		});
+		if (staleness.type !== "current") {
+			return;
+		}
+		try {
+			await this.issueRepository.updateStatus(
+				project,
+				staleness.liveIssue,
+				iceboxStatusOption.id,
+			);
+		} catch (error) {
+			if (!(error instanceof StaleProjectItemError)) throw error;
+			console.warn(
+				`Skipping stale project item while writing Icebox status for a GRAY-story spawn candidate: ${issue.url}`,
+			);
+			return;
+		}
+		issue.status = ICEBOX_STATUS_NAME;
+	};
 
-  run = async (params: {
-    projectUrl: string;
-    defaultAgentName: string;
-    defaultLlmModelName: string | null;
-    defaultLlmAgentName: string | null;
-    configFilePath: string;
-    maximumPreparingIssuesCount: number | null;
-    allowedIssueAuthors: string[] | null;
-    manager: string;
-    codexHomeCandidates: string[] | null;
-    labelsAsLlmAgentName: string[] | null;
-    agents?: string[] | null;
-    llmModelNameByAgentName?: Record<string, string> | null;
-    normalConcurrentLimit?: number;
-    maxConcurrentWorkers?: number | null;
-    graphqlRateLimitFloor?: number | null;
-    minimumIssueAgeMs?: number;
-  }): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
-    const normalConcurrentLimit =
-      params.normalConcurrentLimit ?? NORMAL_CONCURRENT_LIMIT;
-    const tokenUsages =
-      await this.claudeTokenUsageRepository.getAvailableTokenUsages();
-    let rotationTokens: string[] | null = null;
-    let proxyBaseUrl: string | null = null;
-    let selectedTokensWithLimits: Array<{
-      token: string;
-      model: string;
-      limit: number;
-      secondsUntilSevenDayReset: number;
-      sevenDayFreeRatio: number;
-    }> = [];
-    let tokenInFlightCounts: Record<string, number> = {};
-    let tokenInFlightCountsLoaded = false;
-    let claudeRotationUnavailable = false;
-    let claudeSlotsExhausted = false;
-    const rotationOrder: RotationOrderEntry[] | null =
-      tokenUsages.length > 0 ? this.buildRotationOrder(tokenUsages) : null;
-    const maximumPreparingIssuesCount =
-      params.maximumPreparingIssuesCount ??
-      DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT;
-    const effectiveMaxPreparingIssuesCount = maximumPreparingIssuesCount;
-    const llmModelNameByAgentName = params.llmModelNameByAgentName ?? null;
-    const mappedModelNameOf = (agentName: string): string | null =>
-      llmModelNameByAgentName !== null &&
-      Object.hasOwn(llmModelNameByAgentName, agentName)
-        ? llmModelNameByAgentName[agentName]
-        : null;
-    if (tokenUsages.length > 0) {
-      const {
-        tokens: selectedTokens,
-        tokensWithLimits: selectedTokensWithLimitsLocal,
-      } = this.selectRotationTokens(
-        tokenUsages,
-        params.defaultLlmModelName,
-        normalConcurrentLimit,
-      );
-      if (selectedTokens.length === 0) {
-        console.warn(
-          `All ${tokenUsages.length} configured Claude OAuth token(s) are unavailable (blocked, 5h-window rejected, within cooldown, or weekly limits for every candidate model exhausted). Claude tasks will be skipped; Codex tasks can continue.`,
-        );
-        claudeRotationUnavailable = true;
-      } else {
-        rotationTokens = selectedTokens;
-        selectedTokensWithLimits = selectedTokensWithLimitsLocal;
-        proxyBaseUrl = this.claudeTokenUsageRepository.proxyBaseUrl();
-      }
-    }
+	run = async (params: {
+		projectUrl: string;
+		defaultAgentName: string;
+		defaultLlmModelName: string | null;
+		defaultLlmAgentName: string | null;
+		configFilePath: string;
+		maximumPreparingIssuesCount: number | null;
+		allowedIssueAuthors: string[] | null;
+		manager: string;
+		codexHomeCandidates: string[] | null;
+		labelsAsLlmAgentName: string[] | null;
+		agents?: string[] | null;
+		llmModelNameByAgentName?: Record<string, string> | null;
+		normalConcurrentLimit?: number;
+		maxConcurrentWorkers?: number | null;
+		graphqlRateLimitFloor?: number | null;
+		minimumIssueAgeMs?: number;
+	}): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
+		const normalConcurrentLimit =
+			params.normalConcurrentLimit ?? NORMAL_CONCURRENT_LIMIT;
+		const tokenUsages =
+			await this.claudeTokenUsageRepository.getAvailableTokenUsages();
+		let rotationTokens: string[] | null = null;
+		let proxyBaseUrl: string | null = null;
+		let selectedTokensWithLimits: Array<{
+			token: string;
+			model: string;
+			limit: number;
+			secondsUntilSevenDayReset: number;
+			sevenDayFreeRatio: number;
+		}> = [];
+		let tokenInFlightCounts: Record<string, number> = {};
+		let tokenInFlightCountsLoaded = false;
+		let claudeRotationUnavailable = false;
+		let claudeSlotsExhausted = false;
+		const rotationOrder: RotationOrderEntry[] | null =
+			tokenUsages.length > 0 ? this.buildRotationOrder(tokenUsages) : null;
+		const maximumPreparingIssuesCount =
+			params.maximumPreparingIssuesCount ??
+			DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT;
+		const effectiveMaxPreparingIssuesCount = maximumPreparingIssuesCount;
+		const llmModelNameByAgentName = params.llmModelNameByAgentName ?? null;
+		const mappedModelNameOf = (agentName: string): string | null =>
+			llmModelNameByAgentName !== null &&
+			Object.hasOwn(llmModelNameByAgentName, agentName)
+				? llmModelNameByAgentName[agentName]
+				: null;
+		if (tokenUsages.length > 0) {
+			const {
+				tokens: selectedTokens,
+				tokensWithLimits: selectedTokensWithLimitsLocal,
+			} = this.selectRotationTokens(
+				tokenUsages,
+				params.defaultLlmModelName,
+				normalConcurrentLimit,
+			);
+			if (selectedTokens.length === 0) {
+				console.warn(
+					`All ${tokenUsages.length} configured Claude OAuth token(s) are unavailable (blocked, 5h-window rejected, within cooldown, or weekly limits for every candidate model exhausted). Claude tasks will be skipped; Codex tasks can continue.`,
+				);
+				claudeRotationUnavailable = true;
+			} else {
+				rotationTokens = selectedTokens;
+				selectedTokensWithLimits = selectedTokensWithLimitsLocal;
+				proxyBaseUrl = this.claudeTokenUsageRepository.proxyBaseUrl();
+			}
+		}
 
-    const project = await this.projectRepository.getByUrl(params.projectUrl);
-    const storyObjectMap =
-      await this.issueRepository.getStoryObjectMap(project);
+		const project = await this.projectRepository.getByUrl(params.projectUrl);
+		const storyObjectMap =
+			await this.issueRepository.getStoryObjectMap(project);
 
-    const allOpenedIssues = Array.from(storyObjectMap.values()).flatMap(
-      (storyObject) => storyObject.issues,
-    );
-    const storyColorByIssueUrl = new Map<string, FieldOption['color']>();
-    for (const storyObject of storyObjectMap.values()) {
-      for (const storyIssue of storyObject.issues) {
-        storyColorByIssueUrl.set(storyIssue.url, storyObject.story.color);
-      }
-    }
-    const preparationStatusOption = project.status.statuses.find(
-      (s) => s.name === PREPARATION_STATUS_NAME,
-    );
-    if (!preparationStatusOption) {
-      console.error(
-        `Preparation status option '${PREPARATION_STATUS_NAME}' not found in project.`,
-      );
-      return { rotationOrder };
-    }
-    const iceboxStatusOption = project.status.statuses.find(
-      (s) => s.name === ICEBOX_STATUS_NAME,
-    );
-    const awaitingWorkspaceStatusOption = project.status.statuses.find(
-      (s) => s.name === AWAITING_WORKSPACE_STATUS_NAME,
-    );
+		const allOpenedIssues = Array.from(storyObjectMap.values()).flatMap(
+			(storyObject) => storyObject.issues,
+		);
+		const storyColorByIssueUrl = new Map<string, FieldOption["color"]>();
+		for (const storyObject of storyObjectMap.values()) {
+			for (const storyIssue of storyObject.issues) {
+				storyColorByIssueUrl.set(storyIssue.url, storyObject.story.color);
+			}
+		}
+		const preparationStatusOption = project.status.statuses.find(
+			(s) => s.name === PREPARATION_STATUS_NAME,
+		);
+		if (!preparationStatusOption) {
+			console.error(
+				`Preparation status option '${PREPARATION_STATUS_NAME}' not found in project.`,
+			);
+			return { rotationOrder };
+		}
+		const iceboxStatusOption = project.status.statuses.find(
+			(s) => s.name === ICEBOX_STATUS_NAME,
+		);
+		const awaitingWorkspaceStatusOption = project.status.statuses.find(
+			(s) => s.name === AWAITING_WORKSPACE_STATUS_NAME,
+		);
 
-    const runningIssueUrls = new Set(
-      this.takeOwnershipSpawnRepository.listRunningIssueUrls(),
-    );
-    const allProjectOpenIssues =
-      await this.issueRepository.getAllOpened(project);
-    const currentPreparationIssueCount = allOpenedIssues.filter(
-      (issue) => issue.status === PREPARATION_STATUS_NAME,
-    ).length;
-    let updatedCurrentPreparationIssueCount = currentPreparationIssueCount;
-    let startedInThisRunCount = 0;
-    const spawnedInThisRunByToken: Record<string, number> = {};
-    let tokenInFlightCountsRefreshed = false;
-    const exclusionCounts = {
-      dependedIssueUrls: 0,
-      recentlyCreated: 0,
-      futureNextActionDate: 0,
-      nextActionHourNotReached: 0,
-      authorNotAllowed: 0,
-      notAssignedToManager: 0,
-    };
+		const runningIssueUrls = new Set(
+			this.takeOwnershipSpawnRepository.listRunningIssueUrls(),
+		);
+		const allProjectOpenIssues =
+			await this.issueRepository.getAllOpened(project);
+		const currentPreparationIssueCount = allOpenedIssues.filter(
+			(issue) => issue.status === PREPARATION_STATUS_NAME,
+		).length;
+		let updatedCurrentPreparationIssueCount = currentPreparationIssueCount;
+		let startedInThisRunCount = 0;
+		const spawnedInThisRunByToken: Record<string, number> = {};
+		let tokenInFlightCountsRefreshed = false;
+		const exclusionCounts = {
+			dependedIssueUrls: 0,
+			recentlyCreated: 0,
+			futureNextActionDate: 0,
+			nextActionHourNotReached: 0,
+			authorNotAllowed: 0,
+			notAssignedToManager: 0,
+		};
 
-    const now = new Date();
-    const minimumIssueAgeMs =
-      params.minimumIssueAgeMs ?? DEFAULT_MINIMUM_ISSUE_AGE_MS;
+		const now = new Date();
+		const minimumIssueAgeMs =
+			params.minimumIssueAgeMs ?? DEFAULT_MINIMUM_ISSUE_AGE_MS;
 
-    const isUnstoriedAwaitingWorkspaceIssue = (issue: Issue): boolean =>
-      issue.story === null || issue.story.startsWith(NO_STORY_STORY_NAME);
-    const isStorylessIssue = (issue: Issue): boolean => issue.story === null;
+		const isUnstoriedAwaitingWorkspaceIssue = (issue: Issue): boolean =>
+			issue.story === null || issue.story.startsWith(NO_STORY_STORY_NAME);
+		const isStorylessIssue = (issue: Issue): boolean => issue.story === null;
 
-    const storiedAwaitingWorkspaceIssues = allOpenedIssues.filter(
-      (issue) =>
-        issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
-        !issue.isClosed &&
-        !issue.isPr &&
-        !isStorylessIssue(issue),
-    );
-    const unstoriedAwaitingWorkspaceIssuesOldestFirst = allProjectOpenIssues
-      .filter(
-        (issue) =>
-          issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
-          !issue.isClosed &&
-          !issue.isPr &&
-          isStorylessIssue(issue),
-      )
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    const { selectedIssue: eligibleUnstoriedIssue, offProjectBoardIssueUrls } =
-      await this.selectEligibleUnstoriedIssue(
-        unstoriedAwaitingWorkspaceIssuesOldestFirst,
-        params.allowedIssueAuthors,
-        params.manager,
-        now,
-        project,
-        minimumIssueAgeMs,
-      );
-    const remainingUnstoriedAwaitingWorkspaceIssues =
-      unstoriedAwaitingWorkspaceIssuesOldestFirst.filter(
-        (issue) =>
-          issue.url !== eligibleUnstoriedIssue?.url &&
-          !offProjectBoardIssueUrls.has(issue.url),
-      );
-    const awaitingWorkspaceIssues: Issue[] =
-      eligibleUnstoriedIssue === null
-        ? [
-            ...storiedAwaitingWorkspaceIssues,
-            ...remainingUnstoriedAwaitingWorkspaceIssues,
-          ]
-        : [
-            eligibleUnstoriedIssue,
-            ...storiedAwaitingWorkspaceIssues,
-            ...remainingUnstoriedAwaitingWorkspaceIssues,
-          ];
+		const storiedAwaitingWorkspaceIssues = allOpenedIssues.filter(
+			(issue) =>
+				issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+				!issue.isClosed &&
+				!issue.isPr &&
+				!isStorylessIssue(issue),
+		);
+		const unstoriedAwaitingWorkspaceIssuesOldestFirst = allProjectOpenIssues
+			.filter(
+				(issue) =>
+					issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+					!issue.isClosed &&
+					!issue.isPr &&
+					isStorylessIssue(issue),
+			)
+			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+		const { selectedIssue: eligibleUnstoriedIssue, offProjectBoardIssueUrls } =
+			await this.selectEligibleUnstoriedIssue(
+				unstoriedAwaitingWorkspaceIssuesOldestFirst,
+				params.allowedIssueAuthors,
+				params.manager,
+				now,
+				project,
+				minimumIssueAgeMs,
+			);
+		const remainingUnstoriedAwaitingWorkspaceIssues =
+			unstoriedAwaitingWorkspaceIssuesOldestFirst.filter(
+				(issue) =>
+					issue.url !== eligibleUnstoriedIssue?.url &&
+					!offProjectBoardIssueUrls.has(issue.url),
+			);
+		const awaitingWorkspaceIssues: Issue[] =
+			eligibleUnstoriedIssue === null
+				? [
+						...storiedAwaitingWorkspaceIssues,
+						...remainingUnstoriedAwaitingWorkspaceIssues,
+					]
+				: [
+						eligibleUnstoriedIssue,
+						...storiedAwaitingWorkspaceIssues,
+						...remainingUnstoriedAwaitingWorkspaceIssues,
+					];
 
-    const maxConcurrentWorkers = params.maxConcurrentWorkers ?? null;
-    const graphqlRateLimitFloor = params.graphqlRateLimitFloor ?? null;
+		const maxConcurrentWorkers = params.maxConcurrentWorkers ?? null;
+		const graphqlRateLimitFloor = params.graphqlRateLimitFloor ?? null;
 
-    if (graphqlRateLimitFloor !== null) {
-      const graphqlRemaining =
-        await this.gitHubGraphqlRateLimitRepository.getRemainingRequestCount();
-      if (
-        graphqlRemaining !== null &&
-        graphqlRemaining < graphqlRateLimitFloor
-      ) {
-        console.warn(
-          `GraphQL rate limit low (${graphqlRemaining} remaining, floor: ${graphqlRateLimitFloor}); skipping preparation cycle.`,
-        );
-        return { rotationOrder };
-      }
-      if (graphqlRemaining === null) {
-        console.warn(
-          'GraphQL rate limit check failed; proceeding with spawning.',
-        );
-      }
-    }
+		if (graphqlRateLimitFloor !== null) {
+			const graphqlRemaining =
+				await this.gitHubGraphqlRateLimitRepository.getRemainingRequestCount();
+			if (
+				graphqlRemaining !== null &&
+				graphqlRemaining < graphqlRateLimitFloor
+			) {
+				console.warn(
+					`GraphQL rate limit low (${graphqlRemaining} remaining, floor: ${graphqlRateLimitFloor}); skipping preparation cycle.`,
+				);
+				return { rotationOrder };
+			}
+			if (graphqlRemaining === null) {
+				console.warn(
+					"GraphQL rate limit check failed; proceeding with spawning.",
+				);
+			}
+		}
 
-    const issueUrlsWithOpenPrs = this.buildIssueUrlsWithOpenPrs([
-      ...allOpenedIssues,
-      ...allProjectOpenIssues,
-    ]);
-    const branchSourceByIssueUrl = await this.fetchSpawnCandidateBranchSources(
-      awaitingWorkspaceIssues
-        .filter(
-          (issue) =>
-            !runningIssueUrls.has(issue.url) &&
-            this.spawnCandidateExclusionReasonOf(
-              issue,
-              params.allowedIssueAuthors,
-              params.manager,
-              now,
-              minimumIssueAgeMs,
-            ) === null,
-        )
-        .map((issue) => issue.url)
-        .slice(
-          0,
-          Math.max(
-            0,
-            effectiveMaxPreparingIssuesCount - currentPreparationIssueCount,
-          ),
-        ),
-      issueUrlsWithOpenPrs,
-    );
+		const issueUrlsWithOpenPrs = this.buildIssueUrlsWithOpenPrs([
+			...allOpenedIssues,
+			...allProjectOpenIssues,
+		]);
+		const branchSourceByIssueUrl = await this.fetchSpawnCandidateBranchSources(
+			awaitingWorkspaceIssues
+				.filter(
+					(issue) =>
+						!runningIssueUrls.has(issue.url) &&
+						this.spawnCandidateExclusionReasonOf(
+							issue,
+							params.allowedIssueAuthors,
+							params.manager,
+							now,
+							minimumIssueAgeMs,
+						) === null,
+				)
+				.map((issue) => issue.url)
+				.slice(
+					0,
+					Math.max(
+						0,
+						effectiveMaxPreparingIssuesCount - currentPreparationIssueCount,
+					),
+				),
+			issueUrlsWithOpenPrs,
+		);
 
-    if (
-      params.allowedIssueAuthors !== null &&
-      params.allowedIssueAuthors.length > 0
-    ) {
-      for (const issue of awaitingWorkspaceIssues) {
-        if (runningIssueUrls.has(issue.url)) continue;
-        const exclusionReason = this.spawnCandidateExclusionReasonOf(
-          issue,
-          params.allowedIssueAuthors,
-          params.manager,
-          now,
-          minimumIssueAgeMs,
-        );
-        if (exclusionReason !== 'authorNotAllowed') continue;
-        const commentBody = `This issue's author (${issue.author}) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.`;
-        await this.createCommentByUrlWithDedup(
-          issue.url,
-          commentBody,
-          () => now,
-          null,
-        );
-      }
-    }
+		if (
+			params.allowedIssueAuthors !== null &&
+			params.allowedIssueAuthors.length > 0
+		) {
+			for (const issue of awaitingWorkspaceIssues) {
+				if (runningIssueUrls.has(issue.url)) continue;
+				const exclusionReason = this.spawnCandidateExclusionReasonOf(
+					issue,
+					params.allowedIssueAuthors,
+					params.manager,
+					now,
+					minimumIssueAgeMs,
+				);
+				if (exclusionReason !== "authorNotAllowed") continue;
+				const commentBody = `This issue's author (${issue.author}) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.`;
+				await this.createCommentByUrlWithDedup(
+					issue.url,
+					commentBody,
+					() => now,
+					null,
+				);
+			}
+		}
 
-    for (
-      let i = 0;
-      i < awaitingWorkspaceIssues.length &&
-      updatedCurrentPreparationIssueCount < effectiveMaxPreparingIssuesCount;
-      i++
-    ) {
-      const issue = awaitingWorkspaceIssues[i];
-      if (issue.dependedIssueUrls.length > 0) {
-        exclusionCounts.dependedIssueUrls++;
-        continue;
-      }
-      if (runningIssueUrls.has(issue.url)) {
-        console.warn(`Skipping ${issue.url}: worker already running.`);
-        continue;
-      }
-      if (maxConcurrentWorkers !== null) {
-        const activeWorkerCount = runningIssueUrls.size + startedInThisRunCount;
-        if (activeWorkerCount >= maxConcurrentWorkers) {
-          console.warn(
-            `Spawn cap reached (${activeWorkerCount}/${maxConcurrentWorkers} active workers); skipping remaining candidates.`,
-          );
-          break;
-        }
-      }
-      const exclusionReason = this.spawnCandidateExclusionReasonOf(
-        issue,
-        params.allowedIssueAuthors,
-        params.manager,
-        now,
-        minimumIssueAgeMs,
-      );
-      if (exclusionReason !== null) {
-        exclusionCounts[exclusionReason]++;
-        continue;
-      }
-      if (storyColorByIssueUrl.get(issue.url) === DISABLED_STORY_OPTION_COLOR) {
-        await this.moveDisabledStoryIssueToIcebox(
-          issue,
-          project,
-          iceboxStatusOption,
-        );
-        continue;
-      }
-      let branchSource = branchSourceByIssueUrl.get(issue.url);
-      if (branchSource === undefined) {
-        const onDemandBranchSourceByIssueUrl =
-          await this.fetchSpawnCandidateBranchSources(
-            [issue.url],
-            issueUrlsWithOpenPrs,
-          );
-        const onDemandBranchSource = onDemandBranchSourceByIssueUrl.get(
-          issue.url,
-        );
-        if (onDemandBranchSource !== undefined) {
-          branchSourceByIssueUrl.set(issue.url, onDemandBranchSource);
-          branchSource = onDemandBranchSource;
-        }
-      }
-      if (branchSource === undefined) {
-        console.error(
-          `Skipping ${issue.url}: no branch source was prefetched for this spawn candidate.`,
-        );
-        continue;
-      }
-      await adoptIssueAgentDesignationLabel(
-        issue,
-        project,
-        params.agents ?? [],
-        this.projectRepository,
-        this.issueRepository,
-      );
-      const isNoStory = isUnstoriedAwaitingWorkspaceIssue(issue);
-      let agent =
-        (isNoStory && issue.agent === null
-          ? null
-          : agentNameFromDesignation(issue.agent ?? '')) ||
-        params.defaultAgentName;
-      if (issue.agent === null && !isNoStory) {
-        const staleness = await issueSnapshotStalenessCheck({
-          issueRepository: this.issueRepository,
-          project,
-          snapshotIssue: issue,
-          checkedFieldNames: ['agent'],
-          skippedWriteDescription: `the default Agent write for a spawn candidate`,
-        });
-        if (staleness.type === 'removedFromProject') {
-          continue;
-        }
-        if (staleness.type === 'current') {
-          const agentOptionId = await ensureAgentOptionAndGetId(
-            this.projectRepository,
-            project,
-            agent,
-          );
-          if (agentOptionId !== null) {
-            await this.issueRepository.setIssueAgentField(
-              issue.url,
-              project,
-              agentOptionId,
-            );
-          }
-        }
-      }
-      const labelModelName = issue.labels
-        .find((label: string) => label.startsWith('llm-model:'))
-        ?.replace('llm-model:', '')
-        .trim();
-      const mappedModelNameForFirstAgent = mappedModelNameOf(agent);
-      let agentDefinitionModelName: string | null = null;
-      let agentDefinitionModelNameResolvedForAgent: string | null = null;
-      if (
-        !labelModelName &&
-        mappedModelNameForFirstAgent === null &&
-        !params.defaultLlmModelName &&
-        rotationTokens === null
-      ) {
-        agentDefinitionModelName =
-          await this.agentDefinitionRepository.getLlmModelName(agent);
-        agentDefinitionModelNameResolvedForAgent = agent;
-        if (!agentDefinitionModelName) {
-          console.error(
-            `No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
-          );
-          continue;
-        }
-      }
-      let branchName: string;
-      const relatedPRs = branchSource.relatedOpenPullRequests;
-      const isPullRequestInIssueRepository = (
-        pr: RelatedPullRequest,
-      ): boolean => {
-        const match = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\//.exec(pr.url);
-        return match === null || match[1] === issue.nameWithOwner;
-      };
-      const sameRepoRelatedPRs = relatedPRs.filter(
-        isPullRequestInIssueRepository,
-      );
-      const crossRepoRelatedPRs = relatedPRs.filter(
-        (pr) => !isPullRequestInIssueRepository(pr),
-      );
-      if (sameRepoRelatedPRs.length > 1) {
-        const latestSessionBranchName =
-          await this.issueLatestSessionBranchRepository.findBranchNameByIssue(
-            issue,
-          );
-        const canonicalPullRequestSelection = canonicalPullRequestSelect(
-          [sameRepoRelatedPRs[0], ...sameRepoRelatedPRs.slice(1)],
-          latestSessionBranchName,
-        );
-        const canonicalPR = canonicalPullRequestSelection.canonicalPullRequest;
-        const duplicatePRs =
-          canonicalPullRequestSelection.duplicatePullRequests;
-        const adoptionReasonSentence =
-          canonicalPullRequestAdoptionReasonSentence(
-            canonicalPullRequestSelection,
-          );
-        for (const duplicatePR of duplicatePRs) {
-          await this.issueRepository.closePullRequest(duplicatePR.url);
-          if (duplicatePR.branchName !== null) {
-            await this.issueRepository.deletePullRequestBranch(
-              duplicatePR.url,
-              duplicatePR.branchName,
-            );
-          }
-          const duplicatePrCommentBody = [
-            `This PR was automatically closed to resolve multiple-open-PR ambiguity for issue ${issue.url}. The adopted canonical PR is ${canonicalPR.url}.`,
-            ...(adoptionReasonSentence === null
-              ? []
-              : [adoptionReasonSentence]),
-          ].join(' ');
-          await this.createCommentByUrlWithDedup(
-            duplicatePR.url,
-            duplicatePrCommentBody,
-            () => new Date(),
-          );
-        }
-        const removedPrUrls = duplicatePRs.map((pr) => pr.url).join(', ');
-        const issueCommentBody = [
-          `${duplicatePRs.length} duplicate PR(s) were automatically closed to resolve multiple-open-PR ambiguity.\n\nRemoved PRs: ${removedPrUrls}\nAdopted PR: ${canonicalPR.url}`,
-          ...(adoptionReasonSentence === null ? [] : [adoptionReasonSentence]),
-        ].join('\n');
-        await this.createCommentByUrlWithDedup(
-          issue.url,
-          issueCommentBody,
-          () => new Date(),
-        );
-        if (canonicalPR.branchName === null) {
-          console.warn(
-            `Skipping issue ${issue.url}: adopted canonical PR has unavailable head branch.`,
-          );
-          continue;
-        }
-        branchName = canonicalPR.branchName;
-      } else if (sameRepoRelatedPRs.length === 1) {
-        if (sameRepoRelatedPRs[0].branchName === null) {
-          console.warn(
-            `Skipping issue ${issue.url}: related open PR has unavailable head branch.`,
-          );
-          continue;
-        }
-        branchName = sameRepoRelatedPRs[0].branchName;
-      } else if (crossRepoRelatedPRs.length === 1) {
-        if (crossRepoRelatedPRs[0].branchName === null) {
-          console.warn(
-            `Skipping issue ${issue.url}: related open PR has unavailable head branch.`,
-          );
-          continue;
-        }
-        branchName = crossRepoRelatedPRs[0].branchName;
-      } else {
-        branchName = `i${issue.number}`;
-      }
+		for (
+			let i = 0;
+			i < awaitingWorkspaceIssues.length &&
+			updatedCurrentPreparationIssueCount < effectiveMaxPreparingIssuesCount;
+			i++
+		) {
+			const issue = awaitingWorkspaceIssues[i];
+			if (issue.dependedIssueUrls.length > 0) {
+				exclusionCounts.dependedIssueUrls++;
+				continue;
+			}
+			if (runningIssueUrls.has(issue.url)) {
+				console.warn(`Skipping ${issue.url}: worker already running.`);
+				continue;
+			}
+			if (maxConcurrentWorkers !== null) {
+				const activeWorkerCount = runningIssueUrls.size + startedInThisRunCount;
+				if (activeWorkerCount >= maxConcurrentWorkers) {
+					console.warn(
+						`Spawn cap reached (${activeWorkerCount}/${maxConcurrentWorkers} active workers); skipping remaining candidates.`,
+					);
+					break;
+				}
+			}
+			const exclusionReason = this.spawnCandidateExclusionReasonOf(
+				issue,
+				params.allowedIssueAuthors,
+				params.manager,
+				now,
+				minimumIssueAgeMs,
+			);
+			if (exclusionReason !== null) {
+				exclusionCounts[exclusionReason]++;
+				continue;
+			}
+			if (storyColorByIssueUrl.get(issue.url) === DISABLED_STORY_OPTION_COLOR) {
+				await this.moveDisabledStoryIssueToIcebox(
+					issue,
+					project,
+					iceboxStatusOption,
+				);
+				continue;
+			}
+			let branchSource = branchSourceByIssueUrl.get(issue.url);
+			if (branchSource === undefined) {
+				const onDemandBranchSourceByIssueUrl =
+					await this.fetchSpawnCandidateBranchSources(
+						[issue.url],
+						issueUrlsWithOpenPrs,
+					);
+				const onDemandBranchSource = onDemandBranchSourceByIssueUrl.get(
+					issue.url,
+				);
+				if (onDemandBranchSource !== undefined) {
+					branchSourceByIssueUrl.set(issue.url, onDemandBranchSource);
+					branchSource = onDemandBranchSource;
+				}
+			}
+			if (branchSource === undefined) {
+				console.error(
+					`Skipping ${issue.url}: no branch source was prefetched for this spawn candidate.`,
+				);
+				continue;
+			}
+			await adoptIssueAgentDesignationLabel(
+				issue,
+				project,
+				params.agents ?? [],
+				this.projectRepository,
+				this.issueRepository,
+			);
+			const isNoStory = isUnstoriedAwaitingWorkspaceIssue(issue);
+			let agent =
+				(isNoStory && issue.agent === null
+					? null
+					: agentNameFromDesignation(issue.agent ?? "")) ||
+				params.defaultAgentName;
+			if (issue.agent === null && !isNoStory) {
+				const staleness = await issueSnapshotStalenessCheck({
+					issueRepository: this.issueRepository,
+					project,
+					snapshotIssue: issue,
+					checkedFieldNames: ["agent"],
+					skippedWriteDescription: `the default Agent write for a spawn candidate`,
+				});
+				if (staleness.type === "removedFromProject") {
+					continue;
+				}
+				if (staleness.type === "current") {
+					const agentOptionId = await ensureAgentOptionAndGetId(
+						this.projectRepository,
+						project,
+						agent,
+					);
+					if (agentOptionId !== null) {
+						await this.issueRepository.setIssueAgentField(
+							issue.url,
+							project,
+							agentOptionId,
+						);
+					}
+				}
+			}
+			const labelModelName = issue.labels
+				.find((label: string) => label.startsWith("llm-model:"))
+				?.replace("llm-model:", "")
+				.trim();
+			const mappedModelNameForFirstAgent = mappedModelNameOf(agent);
+			let agentDefinitionModelName: string | null = null;
+			let agentDefinitionModelNameResolvedForAgent: string | null = null;
+			if (
+				!labelModelName &&
+				mappedModelNameForFirstAgent === null &&
+				!params.defaultLlmModelName &&
+				rotationTokens === null
+			) {
+				agentDefinitionModelName =
+					await this.agentDefinitionRepository.getLlmModelName(agent);
+				agentDefinitionModelNameResolvedForAgent = agent;
+				if (!agentDefinitionModelName) {
+					console.error(
+						`No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
+					);
+					continue;
+				}
+			}
+			let branchName: string;
+			const relatedPRs = branchSource.relatedOpenPullRequests;
+			const isPullRequestInIssueRepository = (
+				pr: RelatedPullRequest,
+			): boolean => {
+				const match = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\//.exec(pr.url);
+				return match === null || match[1] === issue.nameWithOwner;
+			};
+			const sameRepoRelatedPRs = relatedPRs.filter(
+				isPullRequestInIssueRepository,
+			);
+			const crossRepoRelatedPRs = relatedPRs.filter(
+				(pr) => !isPullRequestInIssueRepository(pr),
+			);
+			if (sameRepoRelatedPRs.length > 1) {
+				const latestSessionBranchName =
+					await this.issueLatestSessionBranchRepository.findBranchNameByIssue(
+						issue,
+					);
+				const canonicalPullRequestSelection = canonicalPullRequestSelect(
+					[sameRepoRelatedPRs[0], ...sameRepoRelatedPRs.slice(1)],
+					latestSessionBranchName,
+				);
+				const canonicalPR = canonicalPullRequestSelection.canonicalPullRequest;
+				const duplicatePRs =
+					canonicalPullRequestSelection.duplicatePullRequests;
+				const adoptionReasonSentence =
+					canonicalPullRequestAdoptionReasonSentence(
+						canonicalPullRequestSelection,
+					);
+				for (const duplicatePR of duplicatePRs) {
+					await this.issueRepository.closePullRequest(duplicatePR.url);
+					if (duplicatePR.branchName !== null) {
+						await this.issueRepository.deletePullRequestBranch(
+							duplicatePR.url,
+							duplicatePR.branchName,
+						);
+					}
+					const duplicatePrCommentBody = [
+						`This PR was automatically closed to resolve multiple-open-PR ambiguity for issue ${issue.url}. The adopted canonical PR is ${canonicalPR.url}.`,
+						...(adoptionReasonSentence === null
+							? []
+							: [adoptionReasonSentence]),
+					].join(" ");
+					await this.createCommentByUrlWithDedup(
+						duplicatePR.url,
+						duplicatePrCommentBody,
+						() => new Date(),
+					);
+				}
+				const removedPrUrls = duplicatePRs.map((pr) => pr.url).join(", ");
+				const issueCommentBody = [
+					`${duplicatePRs.length} duplicate PR(s) were automatically closed to resolve multiple-open-PR ambiguity.\n\nRemoved PRs: ${removedPrUrls}\nAdopted PR: ${canonicalPR.url}`,
+					...(adoptionReasonSentence === null ? [] : [adoptionReasonSentence]),
+				].join("\n");
+				await this.createCommentByUrlWithDedup(
+					issue.url,
+					issueCommentBody,
+					() => new Date(),
+				);
+				if (canonicalPR.branchName === null) {
+					console.warn(
+						`Skipping issue ${issue.url}: adopted canonical PR has unavailable head branch.`,
+					);
+					continue;
+				}
+				branchName = canonicalPR.branchName;
+			} else if (sameRepoRelatedPRs.length === 1) {
+				if (sameRepoRelatedPRs[0].branchName === null) {
+					console.warn(
+						`Skipping issue ${issue.url}: related open PR has unavailable head branch.`,
+					);
+					continue;
+				}
+				branchName = sameRepoRelatedPRs[0].branchName;
+			} else if (crossRepoRelatedPRs.length === 1) {
+				if (crossRepoRelatedPRs[0].branchName === null) {
+					console.warn(
+						`Skipping issue ${issue.url}: related open PR has unavailable head branch.`,
+					);
+					continue;
+				}
+				branchName = crossRepoRelatedPRs[0].branchName;
+			} else {
+				branchName = `i${issue.number}`;
+			}
 
-      if (!/^[\w./-]+$/.test(branchName)) {
-        console.error(
-          `Skipping issue ${issue.url}: branch name contains unexpected characters: ${branchName}`,
-        );
-        continue;
-      }
+			if (!/^[\w./-]+$/.test(branchName)) {
+				console.error(
+					`Skipping issue ${issue.url}: branch name contains unexpected characters: ${branchName}`,
+				);
+				continue;
+			}
 
-      const staleness = await issueSnapshotStalenessCheck({
-        issueRepository: this.issueRepository,
-        project,
-        snapshotIssue: issue,
-        checkedFieldNames: ['status', 'isClosed'],
-        skippedWriteDescription: `the Preparation status write for a spawn candidate`,
-      });
-      if (staleness.type === 'removedFromProject') {
-        continue;
-      }
-      if (staleness.type === 'stale') {
-        console.warn(
-          `Skipping ${issue.url}: re-fetch shows issue is no longer eligible for spawning.`,
-        );
-        if (staleness.changedFieldNames.includes('isClosed')) {
-          await this.issueRepository.removeIssueFromProjectCache(
-            project.id,
-            issue,
-          );
-          await this.issueRepository.appendIssueToProjectCache(
-            project.id,
-            staleness.liveIssue,
-          );
-        }
-        continue;
-      }
-      if (staleness.liveIssue.dependedIssueUrls.length > 0) {
-        console.warn(
-          `Skipping ${issue.url}: re-fetch shows issue is no longer eligible for spawning.`,
-        );
-        continue;
-      }
+			const staleness = await issueSnapshotStalenessCheck({
+				issueRepository: this.issueRepository,
+				project,
+				snapshotIssue: issue,
+				checkedFieldNames: ["status", "isClosed"],
+				skippedWriteDescription: `the Preparation status write for a spawn candidate`,
+			});
+			if (staleness.type === "removedFromProject") {
+				continue;
+			}
+			if (staleness.type === "stale") {
+				console.warn(
+					`Skipping ${issue.url}: re-fetch shows issue is no longer eligible for spawning.`,
+				);
+				if (staleness.changedFieldNames.includes("isClosed")) {
+					await this.issueRepository.removeIssueFromProjectCache(
+						project.id,
+						issue,
+					);
+					await this.issueRepository.appendIssueToProjectCache(
+						project.id,
+						staleness.liveIssue,
+					);
+				}
+				continue;
+			}
+			if (staleness.liveIssue.dependedIssueUrls.length > 0) {
+				console.warn(
+					`Skipping ${issue.url}: re-fetch shows issue is no longer eligible for spawning.`,
+				);
+				continue;
+			}
 
-      agent =
-        (isNoStory && staleness.liveIssue.agent === null
-          ? null
-          : agentNameFromDesignation(staleness.liveIssue.agent ?? '')) ||
-        params.defaultAgentName;
-      const agentsAllowedOnBoard = params.agents ?? [];
-      if (
-        isOrganizationOwnedProjectUrl(project.url) &&
-        agent !== params.defaultAgentName &&
-        !agentsAllowedOnBoard.includes(agent)
-      ) {
-        console.error(
-          `Not launching ${issue.url}: agent "${agent}" is neither in the agents list (${JSON.stringify(agentsAllowedOnBoard)}) nor the defaultAgentName "${params.defaultAgentName}" for the organization-owned board ${project.url}.`,
-        );
-        continue;
-      }
-      const mappedModelName = mappedModelNameOf(agent);
+			agent =
+				(isNoStory && staleness.liveIssue.agent === null
+					? null
+					: agentNameFromDesignation(staleness.liveIssue.agent ?? "")) ||
+				params.defaultAgentName;
+			const agentsAllowedOnBoard = params.agents ?? [];
+			if (
+				isOrganizationOwnedProjectUrl(project.url) &&
+				agent !== params.defaultAgentName &&
+				!agentsAllowedOnBoard.includes(agent)
+			) {
+				console.error(
+					`Not launching ${issue.url}: agent "${agent}" is neither in the agents list (${JSON.stringify(agentsAllowedOnBoard)}) nor the defaultAgentName "${params.defaultAgentName}" for the organization-owned board ${project.url}.`,
+				);
+				continue;
+			}
+			const mappedModelName = mappedModelNameOf(agent);
 
-      if (
-        !labelModelName &&
-        mappedModelName === null &&
-        !params.defaultLlmModelName &&
-        rotationTokens === null &&
-        agentDefinitionModelNameResolvedForAgent !== agent
-      ) {
-        agentDefinitionModelName =
-          await this.agentDefinitionRepository.getLlmModelName(agent);
-        agentDefinitionModelNameResolvedForAgent = agent;
-        if (!agentDefinitionModelName) {
-          console.error(
-            `No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
-          );
-          continue;
-        }
-      }
-      const candidateModelName =
-        labelModelName ||
-        mappedModelName ||
-        (rotationTokens === null ? agentDefinitionModelName : null) ||
-        selectedTokensWithLimits[0]?.model ||
-        params.defaultLlmModelName;
-      if (
-        candidateModelName !== null &&
-        candidateModelName !== undefined &&
-        !isValidModelId(candidateModelName)
-      ) {
-        console.error(
-          `Invalid model id for issue ${issue.url}: model ids must contain only letters, numbers, dots, underscores, colons, slashes, hyphens, or square brackets and start with a letter or number.`,
-        );
-        continue;
-      }
-      if (
-        (claudeSlotsExhausted || claudeRotationUnavailable) &&
-        candidateModelName !== null &&
-        candidateModelName !== undefined &&
-        modelRuntimeOf(candidateModelName) === 'claude'
-      ) {
-        continue;
-      }
+			if (
+				!labelModelName &&
+				mappedModelName === null &&
+				!params.defaultLlmModelName &&
+				rotationTokens === null &&
+				agentDefinitionModelNameResolvedForAgent !== agent
+			) {
+				agentDefinitionModelName =
+					await this.agentDefinitionRepository.getLlmModelName(agent);
+				agentDefinitionModelNameResolvedForAgent = agent;
+				if (!agentDefinitionModelName) {
+					console.error(
+						`No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
+					);
+					continue;
+				}
+			}
+			const candidateModelName =
+				labelModelName ||
+				mappedModelName ||
+				(rotationTokens === null ? agentDefinitionModelName : null) ||
+				selectedTokensWithLimits[0]?.model ||
+				params.defaultLlmModelName;
+			if (
+				candidateModelName !== null &&
+				candidateModelName !== undefined &&
+				!isValidModelId(candidateModelName)
+			) {
+				console.error(
+					`Invalid model id for issue ${issue.url}: model ids must contain only letters, numbers, dots, underscores, colons, slashes, hyphens, or square brackets and start with a letter or number.`,
+				);
+				continue;
+			}
+			if (
+				(claudeSlotsExhausted || claudeRotationUnavailable) &&
+				candidateModelName !== null &&
+				candidateModelName !== undefined &&
+				modelRuntimeOf(candidateModelName) === "claude"
+			) {
+				continue;
+			}
 
-      const resolvedLiveIssue: Issue = staleness.liveIssue;
-      try {
-        await this.issueRepository.updateStatus(
-          project,
-          resolvedLiveIssue,
-          preparationStatusOption.id,
-        );
-      } catch (error) {
-        if (!(error instanceof StaleProjectItemError)) throw error;
-        console.warn(
-          `Skipping stale project item while writing Preparation status: ${issue.url}`,
-        );
-        continue;
-      }
-      resolvedLiveIssue.status = PREPARATION_STATUS_NAME;
+			const resolvedLiveIssue: Issue = staleness.liveIssue;
+			try {
+				await this.issueRepository.updateStatus(
+					project,
+					resolvedLiveIssue,
+					preparationStatusOption.id,
+				);
+			} catch (error) {
+				if (!(error instanceof StaleProjectItemError)) throw error;
+				console.warn(
+					`Skipping stale project item while writing Preparation status: ${issue.url}`,
+				);
+				continue;
+			}
+			resolvedLiveIssue.status = PREPARATION_STATUS_NAME;
 
-      const revertToAwaitingWorkspace = async (
-        reason: string,
-      ): Promise<void> => {
-        console.error(
-          `Reverting ${issue.url} to ${AWAITING_WORKSPACE_STATUS_NAME} because no worker was spawned: ${reason}`,
-        );
-        if (!awaitingWorkspaceStatusOption) {
-          console.error(
-            `Awaiting Workspace status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project. ${issue.url} stays in ${PREPARATION_STATUS_NAME} without a worker.`,
-          );
-          return;
-        }
-        try {
-          await this.issueRepository.updateStatus(
-            project,
-            resolvedLiveIssue,
-            awaitingWorkspaceStatusOption.id,
-          );
-        } catch (error) {
-          if (!(error instanceof StaleProjectItemError)) throw error;
-          console.warn(
-            `Skipping stale project item while reverting to ${AWAITING_WORKSPACE_STATUS_NAME}: the revert could not be persisted because the project item is stale: ${issue.url}`,
-          );
-          return;
-        }
-        resolvedLiveIssue.status = AWAITING_WORKSPACE_STATUS_NAME;
-      };
+			const revertToAwaitingWorkspace = async (
+				reason: string,
+			): Promise<void> => {
+				console.error(
+					`Reverting ${issue.url} to ${AWAITING_WORKSPACE_STATUS_NAME} because no worker was spawned: ${reason}`,
+				);
+				if (!awaitingWorkspaceStatusOption) {
+					console.error(
+						`Awaiting Workspace status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project. ${issue.url} stays in ${PREPARATION_STATUS_NAME} without a worker.`,
+					);
+					return;
+				}
+				try {
+					await this.issueRepository.updateStatus(
+						project,
+						resolvedLiveIssue,
+						awaitingWorkspaceStatusOption.id,
+					);
+				} catch (error) {
+					if (!(error instanceof StaleProjectItemError)) throw error;
+					console.warn(
+						`Skipping stale project item while reverting to ${AWAITING_WORKSPACE_STATUS_NAME}: the revert could not be persisted because the project item is stale: ${issue.url}`,
+					);
+					return;
+				}
+				resolvedLiveIssue.status = AWAITING_WORKSPACE_STATUS_NAME;
+			};
 
-      let spawnEnv: Record<string, string> | undefined;
-      let routedModelName: string | null = null;
-      let selectedTokenName: string | null = null;
-      if (
-        rotationTokens !== null &&
-        proxyBaseUrl !== null &&
-        modelRuntimeOf(
-          labelModelName ||
-            mappedModelName ||
-            params.defaultLlmModelName ||
-            selectedTokensWithLimits[0]?.model ||
-            '',
-        ) === 'claude'
-      ) {
-        if (!tokenInFlightCountsLoaded) {
-          await this.claudeTokenUsageRepository.ensureObservable();
-          tokenInFlightCounts =
-            await this.claudeTokenUsageRepository.getTokenInFlightCounts();
-          tokenInFlightCountsLoaded = true;
-        }
-        const tokensDeniedThisAttempt = new Set<string>();
-        const tokenToFillOf = (): {
-          token: string;
-          model: string;
-        } | null =>
-          oauthTokenFillTargetSelect(
-            selectedTokensWithLimits.map((t) => ({
-              token: t.token,
-              model: t.model,
-              sevenDayFreeRatio: t.sevenDayFreeRatio,
-              secondsUntilSevenDayReset: t.secondsUntilSevenDayReset,
-              remainingConcurrentSlotCount: tokensDeniedThisAttempt.has(t.token)
-                ? 0
-                : t.limit -
-                  (tokenInFlightCounts[t.token] ?? 0) -
-                  (spawnedInThisRunByToken[t.token] ?? 0),
-            })),
-          );
-        let reservedTokenToFill: { token: string; model: string } | null = null;
-        let reservationFailureReason: string | null = null;
-        for (;;) {
-          let candidate = tokenToFillOf();
-          if (candidate === null && !tokenInFlightCountsRefreshed) {
-            tokenInFlightCountsRefreshed = true;
-            tokenInFlightCounts =
-              await this.claudeTokenUsageRepository.getTokenInFlightCounts();
-            candidate = tokenToFillOf();
-          }
-          if (candidate === null) {
-            break;
-          }
-          const currentCandidate = candidate;
-          const candidateLimit = selectedTokensWithLimits.find(
-            (t) => t.token === currentCandidate.token,
-          )?.limit;
-          let reserved: boolean;
-          try {
-            reserved =
-              await this.claudeTokenUsageRepository.reserveTokenLaunchSlot({
-                token: currentCandidate.token,
-                concurrentLimit: candidateLimit ?? 0,
-                issueUrl: issue.url,
-              });
-          } catch (error) {
-            console.error(
-              `Token launch slot reservation failed for ${issue.url}: ${String(error)}`,
-            );
-            reservationFailureReason = `token launch slot reservation failed: ${String(error)}`;
-            break;
-          }
-          if (reserved) {
-            reservedTokenToFill = currentCandidate;
-            break;
-          }
-          tokensDeniedThisAttempt.add(currentCandidate.token);
-        }
-        if (reservationFailureReason !== null) {
-          await revertToAwaitingWorkspace(reservationFailureReason);
-          continue;
-        }
-        if (reservedTokenToFill === null) {
-          claudeSlotsExhausted = true;
-          await revertToAwaitingWorkspace(
-            'every Claude OAuth token reached its concurrent worker limit',
-          );
-          continue;
-        }
-        const selected = reservedTokenToFill.token;
-        routedModelName = reservedTokenToFill.model;
-        selectedTokenName = selected;
-        spawnEnv = {
-          CLAUDE_CODE_OAUTH_TOKEN: selected,
-          ANTHROPIC_BASE_URL: proxyBaseUrl,
-        };
-      }
-      if (
-        (agentDefinitionModelName === null ||
-          agentDefinitionModelNameResolvedForAgent !== agent) &&
-        !labelModelName &&
-        mappedModelName === null &&
-        !routedModelName
-      ) {
-        agentDefinitionModelName =
-          await this.agentDefinitionRepository.getLlmModelName(agent);
-      }
-      const model =
-        labelModelName ||
-        mappedModelName ||
-        routedModelName ||
-        agentDefinitionModelName ||
-        params.defaultLlmModelName;
-      if (!model) {
-        console.error(
-          `No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
-        );
-        await revertToAwaitingWorkspace('no LLM model is configured');
-        continue;
-      }
-      if (!isValidModelId(model)) {
-        console.error(
-          `Invalid model id for issue ${issue.url}: model ids must contain only letters, numbers, dots, underscores, colons, slashes, hyphens, or square brackets and start with a letter or number.`,
-        );
-        await revertToAwaitingWorkspace('the model id is invalid');
-        continue;
-      }
-      if (claudeRotationUnavailable && modelRuntimeOf(model) === 'claude') {
-        await revertToAwaitingWorkspace(
-          'every configured Claude OAuth token is unavailable',
-        );
-        continue;
-      }
-      // Captured here, at the moment this use case decides to dispatch `aw`, rather than left for
-      // `aw` to approximate with its own `date -u` call after the process has already started.
-      // `NotifyFinishedIssuePreparationUseCase` uses it (via `--dispatchStartedAt` on
-      // notifyFinishedIssuePreparation, passed through by `aw`) to ignore an agent report posted
-      // before this session was dispatched.
-      const dispatchStartedAt = new Date().toISOString();
-      const awArgs: string[] = [
-        issue.url,
-        agent,
-        model,
-        '--configFilePath',
-        params.configFilePath,
-        '--branch',
-        branchName,
-        '--dispatchStartedAt',
-        dispatchStartedAt,
-      ];
-      if (
-        params.codexHomeCandidates !== null &&
-        params.codexHomeCandidates.length > 0
-      ) {
-        const codexHome =
-          params.codexHomeCandidates[
-            startedInThisRunCount % params.codexHomeCandidates.length
-          ];
-        awArgs.push('--codexHome', codexHome);
-      }
-      if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
-        spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
-      }
-      const spawnResult = await this.localCommandRunner.runCommand(
-        'aw',
-        awArgs,
-        spawnEnv ? { env: spawnEnv } : undefined,
-      );
-      if (spawnResult.exitCode !== 0) {
-        await revertToAwaitingWorkspace(
-          `aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
-        );
-        continue;
-      }
-      if (selectedTokenName !== null) {
-        spawnedInThisRunByToken[selectedTokenName] =
-          (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
-      }
-      startedInThisRunCount++;
-      updatedCurrentPreparationIssueCount++;
-    }
-    console.log(
-      `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
-    );
-    return { rotationOrder };
-  };
+			let spawnEnv: Record<string, string> | undefined;
+			let routedModelName: string | null = null;
+			let selectedTokenName: string | null = null;
+			if (
+				rotationTokens !== null &&
+				proxyBaseUrl !== null &&
+				modelRuntimeOf(
+					labelModelName ||
+						mappedModelName ||
+						params.defaultLlmModelName ||
+						selectedTokensWithLimits[0]?.model ||
+						"",
+				) === "claude"
+			) {
+				if (!tokenInFlightCountsLoaded) {
+					await this.claudeTokenUsageRepository.ensureObservable();
+					tokenInFlightCounts =
+						await this.claudeTokenUsageRepository.getTokenInFlightCounts();
+					tokenInFlightCountsLoaded = true;
+				}
+				const tokensDeniedThisAttempt = new Set<string>();
+				const tokenToFillOf = (): {
+					token: string;
+					model: string;
+				} | null =>
+					oauthTokenFillTargetSelect(
+						selectedTokensWithLimits.map((t) => ({
+							token: t.token,
+							model: t.model,
+							sevenDayFreeRatio: t.sevenDayFreeRatio,
+							secondsUntilSevenDayReset: t.secondsUntilSevenDayReset,
+							remainingConcurrentSlotCount: tokensDeniedThisAttempt.has(t.token)
+								? 0
+								: t.limit -
+									(tokenInFlightCounts[t.token] ?? 0) -
+									(spawnedInThisRunByToken[t.token] ?? 0),
+						})),
+					);
+				let reservedTokenToFill: { token: string; model: string } | null = null;
+				let reservationFailureReason: string | null = null;
+				for (;;) {
+					let candidate = tokenToFillOf();
+					if (candidate === null && !tokenInFlightCountsRefreshed) {
+						tokenInFlightCountsRefreshed = true;
+						tokenInFlightCounts =
+							await this.claudeTokenUsageRepository.getTokenInFlightCounts();
+						candidate = tokenToFillOf();
+					}
+					if (candidate === null) {
+						break;
+					}
+					const currentCandidate = candidate;
+					const candidateLimit = selectedTokensWithLimits.find(
+						(t) => t.token === currentCandidate.token,
+					)?.limit;
+					let reserved: boolean;
+					try {
+						reserved =
+							await this.claudeTokenUsageRepository.reserveTokenLaunchSlot({
+								token: currentCandidate.token,
+								concurrentLimit: candidateLimit ?? 0,
+								issueUrl: issue.url,
+							});
+					} catch (error) {
+						console.error(
+							`Token launch slot reservation failed for ${issue.url}: ${String(error)}`,
+						);
+						reservationFailureReason = `token launch slot reservation failed: ${String(error)}`;
+						break;
+					}
+					if (reserved) {
+						reservedTokenToFill = currentCandidate;
+						break;
+					}
+					tokensDeniedThisAttempt.add(currentCandidate.token);
+				}
+				if (reservationFailureReason !== null) {
+					await revertToAwaitingWorkspace(reservationFailureReason);
+					continue;
+				}
+				if (reservedTokenToFill === null) {
+					claudeSlotsExhausted = true;
+					await revertToAwaitingWorkspace(
+						"every Claude OAuth token reached its concurrent worker limit",
+					);
+					continue;
+				}
+				const selected = reservedTokenToFill.token;
+				routedModelName = reservedTokenToFill.model;
+				selectedTokenName = selected;
+				spawnEnv = {
+					CLAUDE_CODE_OAUTH_TOKEN: selected,
+					ANTHROPIC_BASE_URL: proxyBaseUrl,
+				};
+			}
+			if (
+				(agentDefinitionModelName === null ||
+					agentDefinitionModelNameResolvedForAgent !== agent) &&
+				!labelModelName &&
+				mappedModelName === null &&
+				!routedModelName
+			) {
+				agentDefinitionModelName =
+					await this.agentDefinitionRepository.getLlmModelName(agent);
+			}
+			const model =
+				labelModelName ||
+				mappedModelName ||
+				routedModelName ||
+				agentDefinitionModelName ||
+				params.defaultLlmModelName;
+			if (!model) {
+				console.error(
+					`No LLM model configured for issue ${issue.url}. Provide --defaultLlmModelName or add an llm-model: label.`,
+				);
+				await revertToAwaitingWorkspace("no LLM model is configured");
+				continue;
+			}
+			if (!isValidModelId(model)) {
+				console.error(
+					`Invalid model id for issue ${issue.url}: model ids must contain only letters, numbers, dots, underscores, colons, slashes, hyphens, or square brackets and start with a letter or number.`,
+				);
+				await revertToAwaitingWorkspace("the model id is invalid");
+				continue;
+			}
+			if (claudeRotationUnavailable && modelRuntimeOf(model) === "claude") {
+				await revertToAwaitingWorkspace(
+					"every configured Claude OAuth token is unavailable",
+				);
+				continue;
+			}
+			// Captured here, at the moment this use case decides to dispatch `aw`, rather than left for
+			// `aw` to approximate with its own `date -u` call after the process has already started.
+			// `NotifyFinishedIssuePreparationUseCase` uses it (via `--dispatchStartedAt` on
+			// notifyFinishedIssuePreparation, passed through by `aw`) to ignore an agent report posted
+			// before this session was dispatched.
+			const dispatchStartedAt = new Date().toISOString();
+			const awArgs: string[] = [
+				issue.url,
+				agent,
+				model,
+				"--configFilePath",
+				params.configFilePath,
+				"--branch",
+				branchName,
+				"--dispatchStartedAt",
+				dispatchStartedAt,
+			];
+			if (
+				params.codexHomeCandidates !== null &&
+				params.codexHomeCandidates.length > 0
+			) {
+				const codexHome =
+					params.codexHomeCandidates[
+						startedInThisRunCount % params.codexHomeCandidates.length
+					];
+				awArgs.push("--codexHome", codexHome);
+			}
+			if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
+				spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: "1" };
+			}
+			const spawnResult = await this.localCommandRunner.runCommand(
+				"aw",
+				awArgs,
+				spawnEnv ? { env: spawnEnv } : undefined,
+			);
+			if (spawnResult.exitCode !== 0) {
+				await revertToAwaitingWorkspace(
+					`aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
+				);
+				continue;
+			}
+			if (selectedTokenName !== null) {
+				spawnedInThisRunByToken[selectedTokenName] =
+					(spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
+			}
+			startedInThisRunCount++;
+			updatedCurrentPreparationIssueCount++;
+		}
+		console.log(
+			`Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
+		);
+		return { rotationOrder };
+	};
 }

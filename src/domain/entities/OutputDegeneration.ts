@@ -1,10 +1,10 @@
 export type IntraTurnDegeneration = {
-  token: string;
-  run: number;
-  turnTokenCount: number;
+	token: string;
+	run: number;
+	turnTokenCount: number;
 };
 
 export type CrossTurnDegeneration = {
-  token: string;
-  turnCount: number;
+	token: string;
+	turnCount: number;
 };
