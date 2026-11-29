@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sortFieldOptionsByColor } from '../../../../../../../../domain/entities/FieldOptionColorOrder';
 import {
   insertUploadPlaceholder,
   removePlaceholder,
@@ -1785,8 +1786,12 @@ export const ConsolePage = () => {
       throw new Error('No project specified in the URL path.');
     }
     await postConsoleSortStoriesByColor({ pjcode });
+    setLocalStoryEntriesOverride({
+      generatedAt: storiesSnapshot?.generatedAt,
+      stories: sortFieldOptionsByColor(storyEntries),
+    });
     await refreshSingleTab('stories');
-  }, [pjcode, refreshSingleTab]);
+  }, [pjcode, storyEntries, storiesSnapshot?.generatedAt, refreshSingleTab]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string): Promise<void> => {
