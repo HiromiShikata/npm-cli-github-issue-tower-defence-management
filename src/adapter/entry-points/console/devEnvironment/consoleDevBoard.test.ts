@@ -19,9 +19,7 @@ type GeneratedList =
   | { items: { title: string }[] }
   | { stories: { items: { title: string }[] }[] };
 
-const hasGeneratedListItems = (
-  value: unknown,
-): value is GeneratedList => {
+const hasGeneratedListItems = (value: unknown): value is GeneratedList => {
   if (!isRecord(value)) return false;
   if (Array.isArray(value.items)) {
     return value.items.every(

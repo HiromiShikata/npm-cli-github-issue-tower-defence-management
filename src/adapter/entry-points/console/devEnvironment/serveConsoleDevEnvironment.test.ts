@@ -157,19 +157,17 @@ describe('served console development environment', () => {
           storyName: '',
         },
       );
-      const content = CONSOLE_LIST_TAB_NAMES
-        .map((tab) =>
-          fs.readFileSync(
-            path.join(
-              environment.board.consoleDataOutputDir,
-              'dev',
-              tab,
-              'list.json',
-            ),
-            'utf8',
+      const content = CONSOLE_LIST_TAB_NAMES.map((tab) =>
+        fs.readFileSync(
+          path.join(
+            environment.board.consoleDataOutputDir,
+            'dev',
+            tab,
+            'list.json',
           ),
-        )
-        .join('\n');
+          'utf8',
+        ),
+      ).join('\n');
 
       expect(content).toContain('served offline task');
       expect(fetchMock).not.toHaveBeenCalled();

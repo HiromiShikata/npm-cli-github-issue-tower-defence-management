@@ -86,8 +86,10 @@ const notImplemented = async (): Promise<never> => {
 
 function createRepositoryProxy<T extends object>(implemented: Partial<T>): T {
   const target: unknown = Object.create(null);
-  if (!((value: unknown): value is T =>
-    typeof value === 'object' && value !== null)(target))
+  if (
+    !((value: unknown): value is T =>
+      typeof value === 'object' && value !== null)(target)
+  )
     throw new Error('failed to create repository proxy target');
   return new Proxy<T>(target, {
     get(_target, property): unknown {
@@ -172,14 +174,7 @@ export const createConsoleDevIssueRepository = (
     createNewIssue: async (org, repo, title, body) => {
       const number = board.issues.length + 1;
       board.issues.push(
-        issueFromUrl(
-          org,
-          repo,
-          number,
-          title,
-          body,
-          board.devLogin,
-        ),
+        issueFromUrl(org, repo, number, title, body, board.devLogin),
       );
       return number;
     },
