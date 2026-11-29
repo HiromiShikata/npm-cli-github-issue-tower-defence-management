@@ -75,7 +75,7 @@
     "@biomejs/biome": "^2.5.5",
     "@eslint/js": "^10.0.1",
     "@jest/globals": "^30.5.2",
-    "@playwright/test": "1.64.0",
+    "@playwright/test": "1.65.1",
     "@radix-ui/react-slot": "^1.5.0",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/commit-analyzer": "^13.0.1",
@@ -119,14 +119,14 @@
   "dependencies": {
     "better-sqlite3": "13.2.0",
     "commander": "^15.1.0",
-    "dompurify": "3.4.18",
+    "dompurify": "3.5.0",
     "dotenv": "^18.0.10",
     "gemoji": "8.1.0",
     "googleapis": "^190.0.0",
     "ky": "^2.2.0",
-    "marked": "18.2.0",
+    "marked": "18.2.1",
     "marked-emoji": "3.0.0",
-    "playwright": "1.64.0",
+    "playwright": "1.65.1",
     "yaml": "^2.9.1"
   },
   "overrides": {
