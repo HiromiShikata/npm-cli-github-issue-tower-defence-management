@@ -1,16 +1,16 @@
-import { NotifyFinishedIssuePreparationUseCase } from './NotifyFinishedIssuePreparationUseCase';
-import {
-  RATE_LIMIT_SESSION_END_MESSAGE,
-  SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
-} from './autoStatusCheckComments';
-import { Issue } from '../entities/Issue';
-import { Project } from '../entities/Project';
-import { Comment } from '../entities/Comment';
-import { StoryObjectMap } from '../entities/StoryObjectMap';
+import type { Comment } from '../entities/Comment';
+import type { Issue } from '../entities/Issue';
+import type { Project } from '../entities/Project';
 import {
   AGENT_FIELD_NAME,
   NO_STORY_STORY_NAME,
 } from '../entities/RequiredProjectField';
+import type { StoryObjectMap } from '../entities/StoryObjectMap';
+import {
+  RATE_LIMIT_SESSION_END_MESSAGE,
+  SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+} from './autoStatusCheckComments';
+import { NotifyFinishedIssuePreparationUseCase } from './NotifyFinishedIssuePreparationUseCase';
 
 const createMockProject = (overrides: Partial<Project> = {}): Project => ({
   id: 'project-1',
@@ -4163,6 +4163,43 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
     });
 
+    it('passes the issue updatedAt in the patched tab item as an ISO string', async () => {
+      const issue = createMockIssue({
+        status: 'Preparation',
+        itemId: 'item-1',
+        updatedAt: new Date('2026-06-15T10:00:00.000Z'),
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({ content: '```json\n{"nextStep": null}\n```' }),
+      ]);
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url: 'https://github.com/user/repo/pull/1',
+          isConflicted: false,
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+        },
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+      });
+
+      expect(
+        mockConsoleTabsRepository.patchIssueTabTransition.mock.calls[0][0].item
+          .updatedAt,
+      ).toBe('2026-06-15T10:00:00.000Z');
+    });
+
     it('calls patchIssueTabTransition with null tab when issue transitions to Awaiting Workspace', async () => {
       const issue = createMockIssue({
         status: 'Preparation',
@@ -4212,7 +4249,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           missingRequiredCheckNames: [],
         },
       ]);
-      let capturedArg: unknown = undefined;
+      let capturedArg: unknown;
       mockConsoleTabsRepository.patchIssueTabTransition.mockImplementation(
         (arg: unknown) => {
           capturedArg = arg;
@@ -4290,7 +4327,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
           createMockComment({ content: lastCommentContent }),
         ]);
-        let capturedArg: unknown = undefined;
+        let capturedArg: unknown;
         mockConsoleTabsRepository.patchIssueTabTransition.mockImplementation(
           (arg: unknown) => {
             capturedArg = arg;

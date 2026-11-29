@@ -540,6 +540,72 @@ describe('useConsoleActionQueue', () => {
     });
   });
 
+  it('probes the console on a window online event while offline, and resumes the prefetch only after the probe succeeds', async () => {
+    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
+      pauseConsoleItemDetailPrefetch: jest.Mock;
+      resumeConsoleItemDetailPrefetch: jest.Mock;
+    };
+    prefetch.pauseConsoleItemDetailPrefetch.mockClear();
+    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'queued',
+          actionId: 'queued',
+          message: 'queued',
+          color: 'green',
+          enqueuedAt: 1,
+          ...offlinePayload,
+        },
+      ]),
+    );
+    let consoleReachable = false;
+    const probes: string[] = [];
+    const delivered: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/features') {
+        probes.push(url);
+        if (!consoleReachable) throw new TypeError('Failed to fetch');
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (!consoleReachable) throw new TypeError('Failed to fetch');
+      delivered.push(url);
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    renderHook(() => useConsoleActionQueue());
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    expect(prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length).toBe(0);
+
+    consoleReachable = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+
+    expect({
+      paused: prefetch.pauseConsoleItemDetailPrefetch.mock.calls.length > 0,
+      probed: probes.length > 0,
+      deliveredSubmit: delivered.includes('/api/review'),
+      resumedAfterProbe:
+        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length > 0,
+    }).toEqual({
+      paused: true,
+      probed: true,
+      deliveredSubmit: true,
+      resumedAfterProbe: true,
+    });
+  });
+
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {
     localStorage.setItem(
       DELIVERY_QUEUE_STORAGE_KEY,

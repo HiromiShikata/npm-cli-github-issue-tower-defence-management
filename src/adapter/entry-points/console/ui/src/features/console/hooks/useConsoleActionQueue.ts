@@ -962,6 +962,9 @@ export const useConsoleActionQueue = (
       if (document.visibilityState === 'hidden') deliverPending();
     };
     const onWindowOnline = (): void => {
+      if (!connectivityRef.current.isOnline) {
+        connectivityRef.current.checkNow();
+      }
       replayRef.current();
     };
     window.addEventListener('online', onWindowOnline);
