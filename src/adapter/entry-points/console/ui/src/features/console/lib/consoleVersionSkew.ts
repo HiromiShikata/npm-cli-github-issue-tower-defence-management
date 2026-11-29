@@ -147,12 +147,23 @@ export const createConsoleReloadGate = (
   let reloadRequested = false;
   let requestedServerVersion = '';
   let reloaded = false;
+  const isPageHidden = (): boolean =>
+    typeof document !== 'undefined' && document.visibilityState === 'hidden';
   const tryReload = (): void => {
-    if (reloadRequested && !reloaded && busyCount === 0 && !unsentInputActive) {
+    if (
+      reloadRequested &&
+      !reloaded &&
+      busyCount === 0 &&
+      !unsentInputActive &&
+      isPageHidden()
+    ) {
       reloaded = true;
       reload(requestedServerVersion);
     }
   };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', tryReload);
+  }
   return {
     beginBusy: () => {
       busyCount += 1;
