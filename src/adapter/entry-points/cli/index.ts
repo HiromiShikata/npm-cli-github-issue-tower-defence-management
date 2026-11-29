@@ -105,7 +105,10 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
-import { runConsoleDevEnvironment } from '../console/devEnvironment/serveConsoleDevEnvironment';
+import {
+  resolveConsoleDevServeOptions,
+  runConsoleDevEnvironment,
+} from '../console/devEnvironment/serveConsoleDevEnvironment';
 import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
@@ -1686,20 +1689,13 @@ program
     'Directory where console development data files are written',
   )
   .action(async (options: { port: string; dataDir?: string }) => {
-    const port = Number(options.port);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error(`Invalid console development port: ${options.port}`);
-    }
-    if (port === 9980) {
-      throw new Error(
-        '9980 is the production console port and must not be used by the development environment',
-      );
-    }
-    const dataDir =
-      options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-'));
+    const resolved = resolveConsoleDevServeOptions({
+      port: options.port,
+      dataDir: options.dataDir,
+    });
     await runConsoleDevEnvironment({
-      port,
-      dataDir,
+      port: resolved.port,
+      dataDir: resolved.dataDir,
       uiDistDir: path.join(__dirname, '..', 'console', 'ui-dist'),
     });
   });

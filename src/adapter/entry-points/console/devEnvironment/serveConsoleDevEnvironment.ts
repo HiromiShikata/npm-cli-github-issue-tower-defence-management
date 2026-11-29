@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import {
   createConsoleDevBoard,
   createConsoleDevIssueRepository,
@@ -9,6 +12,26 @@ import {
   type ConsoleDevBoard,
 } from './consoleDevBoard';
 import { startWebServer, stopWebServer } from '../webServer';
+
+export function resolveConsoleDevServeOptions(input: {
+  port: string;
+  dataDir: string | undefined;
+}): { port: number; dataDir: string } {
+  const port = Number(input.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid console development port: ${input.port}`);
+  }
+  if (port === 9980) {
+    throw new Error(
+      '9980 is the production console port and must not be used by the development environment',
+    );
+  }
+  return {
+    port,
+    dataDir:
+      input.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
+  };
+}
 
 export const startConsoleDevEnvironment = async (input: {
   port: number;
