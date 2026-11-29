@@ -6592,6 +6592,36 @@ describe('consoleOperationApi', () => {
       },
     );
 
+    it.each([
+      { caseName: 'numeric', storyName: 123 },
+      { caseName: 'array', storyName: ['x'] },
+      { caseName: 'boolean', storyName: true },
+    ])(
+      'rejects a non-string storyName with the existing error ($caseName)',
+      async ({ storyName }) => {
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          {
+            pjcode: 'acme',
+            title: 'Task without a story',
+            storyName,
+            nameWithOwner: 'acme-labs/portal',
+            actionId: `reject-non-string-story-name-${typeof storyName}`,
+          },
+        );
+
+        expect(response).toEqual({
+          statusCode: 400,
+          body: { error: 'storyName is required' },
+        });
+        expect(issueRepository.addIssueToProject).not.toHaveBeenCalled();
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      },
+    );
+
     it('rejects when nameWithOwner is missing', async () => {
       const response = await handleCreateIssue(context, {
         pjcode: 'acme',
