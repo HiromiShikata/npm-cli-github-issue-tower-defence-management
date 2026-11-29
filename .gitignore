@@ -196,3 +196,5 @@ mutation-patches/pr-*-result.txt
 *.p12
 *.jks
 *.keystore
+.env.*
+!.env.example
