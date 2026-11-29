@@ -34,7 +34,7 @@ describe('saveCommentDrafts then loadCommentDrafts round trip', () => {
     },
   );
 
-  it('restores a comment typed in an item composer before a page reload when the page loads again', () => {
+  it('loads a draft saved before a page reload again when the page loads', () => {
     saveCommentDrafts(new Map([['PVTI_1', 'comment typed before the reload']]));
 
     const afterReload = loadCommentDrafts({ discardInterruptedUploads: true });
