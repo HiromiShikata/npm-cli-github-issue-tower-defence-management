@@ -439,6 +439,91 @@ describe('consoleDuplicateSweep', () => {
     });
   });
 
+  describe('registration without a kept issue', () => {
+    it('adopts the oldest open issue, records it as the action result, and closes the other open duplicates', async () => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(KEPT_URL, ACTION_ID),
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(
+          'https://github.com/acme-labs/portal/issues/80',
+          ACTION_ID,
+          'closed',
+        ),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]?.body,
+      ).toEqual({
+        ok: false,
+        issueCreated: true,
+        issueUrl: ORIGINAL_URL,
+        completedSteps: [],
+        duplicateCheckPending: false,
+      });
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        KEPT_URL,
+        'not_planned',
+      );
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: ORIGINAL_URL,
+      });
+    });
+
+    it('keeps the issue a completed resubmission already recorded, and does not overwrite that success with a failure record', async () => {
+      writeConsoleActionRecord(
+        storeDir,
+        ACTION_ID,
+        {
+          recordedAtMs: T0,
+          statusCode: 200,
+          body: { ok: true, issueUrl: KEPT_URL },
+        },
+        T0,
+      );
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]?.body,
+      ).toEqual({ ok: true, issueUrl: KEPT_URL });
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: KEPT_URL,
+      });
+    });
+
+    it('records nothing and closes nothing while no open issue exists for the action', async () => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(KEPT_URL, ACTION_ID, 'closed'),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]).toBe(
+        undefined,
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(storedSweep(ACTION_ID)).toMatchObject({ keptIssueUrl: null });
+    });
+  });
+
   describe('scheduling the same action twice', () => {
     it('keeps the original creation time and index, and leaves exactly one armed timer', () => {
       const sweeper = createSweeper();

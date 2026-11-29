@@ -15,6 +15,7 @@ import * as projectConfig from '../cli/projectConfig';
 import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { countCloseEvents } from './consoleCloseEventStore';
+import { createDuplicateSweeper } from './consoleDuplicateSweep';
 import {
   CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
   CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
@@ -7841,6 +7842,167 @@ describe('consoleOperationApi', () => {
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
         ).toBe(6);
+      });
+
+      it('settles the duplicate check with the creator from the create attempt, so a second lookup failure cannot skip the settle', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Lookup task', 'single-lookup'),
+          listedIssueAt(createdIssueUrl, 'Lookup task', 'single-lookup'),
+        ]);
+        issueRepository.getAuthenticatedUserLogin
+          .mockResolvedValueOnce('authenticated-user')
+          .mockRejectedValueOnce(new Error('transient lookup failure'));
+
+        const response = await runCreate(
+          createBody('Lookup task', 'single-lookup'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            keptIssueUrl: originalIssueUrl,
+            creator: 'authenticated-user',
+          }),
+        );
+      });
+
+      it('does not report success when the creator lookup fails on a resubmitted issue before its duplicate check, and the next attempt settles it', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Retry lookup task', 'retry-lookup'),
+          listedIssueAt(createdIssueUrl, 'Retry lookup task', 'retry-lookup'),
+        ]);
+        issueRepository.getAuthenticatedUserLogin.mockRejectedValueOnce(
+          new Error('transient lookup failure'),
+        );
+        const context: ConsoleOperationContext = {
+          ...listingContext(),
+          actionOnceClaimed: true,
+          priorAttempt: {
+            recordedAtMs: Date.now(),
+            statusCode: 500,
+            body: {
+              ok: false,
+              issueCreated: true,
+              issueUrl: createdIssueUrl,
+              completedSteps: [],
+              duplicateCheckPending: true,
+            },
+          },
+        };
+        const body = createBody('Retry lookup task', 'retry-lookup');
+
+        const failed = handleCreateIssue(context, body);
+        await jest.runAllTimersAsync();
+        const first = await failed;
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).toEqual(
+          expect.objectContaining({
+            ok: false,
+            issueCreated: true,
+            issueUrl: createdIssueUrl,
+          }),
+        );
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+
+        const retried = handleCreateIssue(context, body);
+        await jest.runAllTimersAsync();
+        const second = await retried;
+
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+      });
+
+      it('adopts an issue that the duplicate sweep finds after an unconfirmed create, so a resubmission with the same action completes as created without creating again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockRejectedValueOnce(ambiguousFailure());
+        const sweepRepository = mock<IssueRepository>();
+        sweepRepository.listIssuesCreatedSince.mockResolvedValue([
+          {
+            ...listedIssueAt(originalIssueUrl, 'Late task', 'late-visible'),
+            state: 'open',
+          },
+        ]);
+        const context: ConsoleOperationContext = {
+          ...listingContext(),
+          duplicateSweeper: createDuplicateSweeper({
+            storeDir: baseDir,
+            resolveIssueRepository: () => sweepRepository,
+          }),
+        };
+        const body = createBody('Late task', 'late-visible');
+
+        const pending = handleCreateIssue(context, body);
+        await jest.runAllTimersAsync();
+        const first = await pending;
+        const createCallsAfterFirst =
+          issueRepository.createNewIssue.mock.calls.length;
+        const resubmitted = handleCreateIssue(context, body);
+        await jest.runAllTimersAsync();
+        const second = await resubmitted;
+
+        expect(first.statusCode).toBe(500);
+        expect(createCallsAfterFirst).toBe(2);
+        expect(second.statusCode).toBe(200);
+        expect(second.body).toMatchObject({
+          ok: true,
+          issueUrl: originalIssueUrl,
+        });
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          originalIssueUrl,
+        );
+        expect(issueRepository.createNewIssue.mock.calls.length).toBe(
+          createCallsAfterFirst,
+        );
+      });
+
+      it('keeps the creator in the progress record, so a resubmission that fails after the duplicate check does not look it up again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Board task', 'board-retry'),
+          listedIssueAt(createdIssueUrl, 'Board task', 'board-retry'),
+        ]);
+        issueRepository.addIssueToProject.mockRejectedValueOnce(
+          new Error('board unavailable'),
+        );
+        const body = createBody('Board task', 'board-retry');
+
+        const first = await runCreate(body);
+        const lookupsAfterFirst =
+          issueRepository.getAuthenticatedUserLogin.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(
+          issueRepository.getAuthenticatedUserLogin.mock.calls.length,
+        ).toBe(lookupsAfterFirst);
+        expect(second.statusCode).toBe(200);
+        expect(second.body).toMatchObject({
+          ok: true,
+          issueUrl: originalIssueUrl,
+        });
       });
 
       it('does not create again when the recreated flag cannot be recorded after an ambiguous recreate', async () => {

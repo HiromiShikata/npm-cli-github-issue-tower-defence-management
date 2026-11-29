@@ -2181,6 +2181,10 @@ const handleCreateIssueImpl = async (
     priorBody !== undefined && typeof priorBody.issueUrl === 'string'
       ? priorBody.issueUrl
       : null;
+  const priorAssignee =
+    priorBody !== undefined && typeof priorBody.assignee === 'string'
+      ? priorBody.assignee
+      : null;
   const pendingIntent =
     priorBody?.issueCreationPending === true &&
     typeof priorBody.effectiveTitle === 'string' &&
@@ -2342,6 +2346,16 @@ const handleCreateIssueImpl = async (
       deleteConsoleActionRecord(actionStoreDir, actionId, Date.now());
     }
   };
+  const creatorCache: { login: string | null } = { login: null };
+  const resolveCreator = async (): Promise<string> => {
+    if (creatorCache.login === null) {
+      creatorCache.login =
+        pendingIntent?.assignee ??
+        priorAssignee ??
+        (await issueRepository.getAuthenticatedUserLogin());
+    }
+    return creatorCache.login;
+  };
   const attemptCreate = async (
     assignee: string,
   ): Promise<
@@ -2412,9 +2426,7 @@ const handleCreateIssueImpl = async (
       let authenticatedUser: string;
       let createdFrom: string;
       try {
-        authenticatedUser =
-          pendingIntent?.assignee ??
-          (await issueRepository.getAuthenticatedUserLogin());
+        authenticatedUser = await resolveCreator();
         createdFrom = pendingIntent?.createdFrom ?? new Date().toISOString();
       } catch (error) {
         const errorMessage =
@@ -2446,6 +2458,31 @@ const handleCreateIssueImpl = async (
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
   if (typeof issueUrlResult !== 'string') {
+    if (
+      actionId !== null &&
+      issueUrlResult.issueCreated !== false &&
+      creatorCache.login !== null
+    ) {
+      try {
+        context.duplicateSweeper?.schedule({
+          actionId,
+          nameWithOwner,
+          creator: creatorCache.login,
+          title: effectiveTitle,
+          keptIssueUrl: null,
+          requestedSettings: {
+            projectUrl: project.url,
+            storyName,
+            agentOptionId,
+          },
+        });
+      } catch (error) {
+        console.error(
+          '[handleCreateIssue] unconfirmed creation sweep registration failed:',
+          error,
+        );
+      }
+    }
     return {
       statusCode: 500,
       body: {
@@ -2475,6 +2512,7 @@ const handleCreateIssueImpl = async (
     priorBody?.duplicateCheckPending === true;
   const persistProgress = (): void => {
     if (actionId === null) return;
+    const knownCreator = creatorCache.login ?? priorAssignee;
     const record: ConsoleActionRecord = {
       recordedAtMs: Date.now(),
       statusCode: 500,
@@ -2484,6 +2522,7 @@ const handleCreateIssueImpl = async (
         issueUrl,
         completedSteps: [...completedSteps],
         duplicateCheckPending,
+        ...(knownCreator === null ? {} : { assignee: knownCreator }),
       },
     };
     if (actionStoreDir === null) {
@@ -2528,45 +2567,53 @@ const handleCreateIssueImpl = async (
   };
 
   if (duplicateCheckPending && actionId !== null) {
-    let duplicateCheckCreator: string | null = null;
+    let duplicateCheckCreator: string;
     try {
-      duplicateCheckCreator =
-        pendingIntent?.assignee ??
-        (await issueRepository.getAuthenticatedUserLogin());
+      duplicateCheckCreator = await resolveCreator();
     } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
       console.error(
         '[handleCreateIssue] duplicate check creator lookup failed:',
         error,
       );
-    }
-    if (duplicateCheckCreator !== null) {
-      if (!completedSteps.has('closeDuplicateIssues')) {
-        issueUrl = await settleDuplicateCreatedIssues(
-          duplicateCheckCreator,
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
           issueUrl,
-        );
-        completedSteps.add('closeDuplicateIssues');
-        persistProgress();
-      }
-      try {
-        context.duplicateSweeper?.schedule({
-          actionId,
-          nameWithOwner,
-          creator: duplicateCheckCreator,
-          title: effectiveTitle,
-          keptIssueUrl: issueUrl,
-          requestedSettings: {
-            projectUrl: project.url,
-            storyName,
-            agentOptionId,
-          },
-        });
-      } catch (error) {
-        console.error(
-          '[handleCreateIssue] duplicate sweep registration failed:',
-          error,
-        );
-      }
+          failedStep: 'duplicateCheck',
+          error: errorMessage,
+        },
+      };
+    }
+    if (!completedSteps.has('closeDuplicateIssues')) {
+      issueUrl = await settleDuplicateCreatedIssues(
+        duplicateCheckCreator,
+        issueUrl,
+      );
+      completedSteps.add('closeDuplicateIssues');
+      persistProgress();
+    }
+    try {
+      context.duplicateSweeper?.schedule({
+        actionId,
+        nameWithOwner,
+        creator: duplicateCheckCreator,
+        title: effectiveTitle,
+        keptIssueUrl: issueUrl,
+        requestedSettings: {
+          projectUrl: project.url,
+          storyName,
+          agentOptionId,
+        },
+      });
+    } catch (error) {
+      console.error(
+        '[handleCreateIssue] duplicate sweep registration failed:',
+        error,
+      );
     }
   }
 
