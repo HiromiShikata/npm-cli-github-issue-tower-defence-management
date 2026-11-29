@@ -103,7 +103,7 @@ export const useConsoleConnectivity = (options: {
   }, [clearTimer]);
 
   const reportOffline = useCallback((): void => {
-    if (!isOnlineRef.current && timerRef.current !== null) return;
+    if (!isOnlineRef.current) return;
     isOnlineRef.current = false;
     setIsOnline(false);
     failedChecksRef.current = 1;
@@ -115,6 +115,7 @@ export const useConsoleConnectivity = (options: {
     onOnlineRef.current = options.onOnline;
     checkRef.current = async (): Promise<void> => {
       try {
+        setNextCheckAt(null);
         await probeRef.current();
       } catch (cause: unknown) {
         if (!mountedRef.current) return;
