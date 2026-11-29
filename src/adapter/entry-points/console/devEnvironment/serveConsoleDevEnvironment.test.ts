@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { handleCreateIssue } from '../consoleOperationApi';
+import { CONSOLE_LIST_TAB_NAMES } from '../consoleTabNames';
 import { createConsoleDevIssueRepository } from './consoleDevBoard';
 import { startConsoleDevEnvironment } from './serveConsoleDevEnvironment';
 
@@ -86,10 +87,7 @@ describe('served console development environment', () => {
           storyName: '',
         },
       );
-      const lists = fs.readdirSync(
-        path.join(environment.board.consoleDataOutputDir, 'dev'),
-      );
-      const content = lists
+      const content = CONSOLE_LIST_TAB_NAMES
         .map((tab) =>
           fs.readFileSync(
             path.join(

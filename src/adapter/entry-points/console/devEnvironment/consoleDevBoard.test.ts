@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { handleCreateIssue } from '../consoleOperationApi';
+import { CONSOLE_LIST_TAB_NAMES } from '../consoleTabNames';
 import {
   createConsoleDevBoard,
   createConsoleDevIssueRepository,
@@ -112,14 +113,9 @@ describe('console development board', () => {
       'https://github.com/acme/tasks/issues/1',
     );
 
-    const listFiles = fs
-      .readdirSync(path.join(consoleDataOutputDir, 'dev'), {
-        withFileTypes: true,
-      })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) =>
-        path.join(consoleDataOutputDir, 'dev', entry.name, 'list.json'),
-      );
+    const listFiles = CONSOLE_LIST_TAB_NAMES.map((tab) =>
+      path.join(consoleDataOutputDir, 'dev', tab, 'list.json'),
+    );
     const generatedItems = listFiles.flatMap((file) => {
       const list: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!hasGeneratedListItems(list)) {
