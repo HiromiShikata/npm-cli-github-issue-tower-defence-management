@@ -1,3 +1,10 @@
+## [2.223.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.0...v2.223.1) (2026-11-29)
+
+
+### Performance Improvements
+
+* **console:** compress static assets and cache hashed bundles ([#3836](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3836)) ([46090cb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/46090cbb076b7651567968b169e8af6a5155ce7b))
+
 # [2.223.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.222.0...v2.223.0) (2026-11-29)
 
 
