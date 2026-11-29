@@ -1,3 +1,10 @@
+## [2.220.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.4...v2.220.5) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** settle task creation duplicates from one lookup and adopt late-visible issues ([#3812](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3812)) ([348b457](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/348b457470b1ed901402e9ef09d0aa234e4dc4ec))
+
 ## [2.220.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.3...v2.220.4) (2026-11-29)
 
 
