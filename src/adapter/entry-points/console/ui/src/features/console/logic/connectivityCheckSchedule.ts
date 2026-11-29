@@ -12,8 +12,13 @@ const CONNECTIVITY_CHECK_BACKOFF_MS: ReadonlyArray<number> = [
   64 * MINUTE_MS,
 ];
 
-export const connectivityCheckDelayMs = (consecutiveFailedChecks: number): number => {
-  if (!Number.isInteger(consecutiveFailedChecks) || consecutiveFailedChecks < 0) {
+export const connectivityCheckDelayMs = (
+  consecutiveFailedChecks: number,
+): number => {
+  if (
+    !Number.isInteger(consecutiveFailedChecks) ||
+    consecutiveFailedChecks < 0
+  ) {
     throw new RangeError(
       `consecutiveFailedChecks must be a non-negative integer, got ${consecutiveFailedChecks}`,
     );

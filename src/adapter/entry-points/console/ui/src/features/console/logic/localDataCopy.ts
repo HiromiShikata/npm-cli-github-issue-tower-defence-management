@@ -19,7 +19,10 @@ export const createLocalDataCopy = (options: {
 }): LocalDataCopy => {
   const { store, now } = options;
   return {
-    refresh: async <T>(key: string, fetchValue: () => Promise<T>): Promise<T> => {
+    refresh: async <T>(
+      key: string,
+      fetchValue: () => Promise<T>,
+    ): Promise<T> => {
       const value = await fetchValue();
       const serialized = JSON.stringify({
         value,

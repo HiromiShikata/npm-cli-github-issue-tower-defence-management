@@ -38,9 +38,7 @@ describe('connectivityCheckDelayMs', () => {
 
   it('restarts at one minute when the failed-check count is reset to zero after online is confirmed', () => {
     const afterOnlineConfirmed = 0;
-    expect(connectivityCheckDelayMs(afterOnlineConfirmed)).toBe(
-      1 * MINUTE_MS,
-    );
+    expect(connectivityCheckDelayMs(afterOnlineConfirmed)).toBe(1 * MINUTE_MS);
   });
 
   it('rejects a negative or non-integer count instead of guessing a delay', () => {

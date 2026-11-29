@@ -36,7 +36,8 @@ const createStore = (storage: ReturnType<typeof createSharedStorage>) => ({
 
 const entry = (id: string): TestEntry => ({ id, label: `label-${id}` });
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const tick = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 0));
 
 const createQueue = (
   storage: ReturnType<typeof createSharedStorage>,
@@ -207,7 +208,10 @@ describe('persistentSubmitQueue', () => {
 
   it('resends an entry whose send was interrupted by a browser kill, with the same id, and no other entry', async () => {
     const storage = createSharedStorage();
-    const interruptedPage = createQueue(storage, () => new Promise(() => undefined));
+    const interruptedPage = createQueue(
+      storage,
+      () => new Promise(() => undefined),
+    );
     interruptedPage.enqueue(entry('a'));
     interruptedPage.enqueue(entry('b'));
     void interruptedPage.flush();

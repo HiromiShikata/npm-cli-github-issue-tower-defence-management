@@ -21,7 +21,11 @@ export type PersistentSubmitFailureKind = 'rejected' | 'network';
 
 export type PersistentSubmitFlushOptions<T extends PersistentSubmitEntry> = {
   onDelivered?: (entry: T) => void;
-  onFailed?: (entry: T, cause: unknown, kind: PersistentSubmitFailureKind) => void;
+  onFailed?: (
+    entry: T,
+    cause: unknown,
+    kind: PersistentSubmitFailureKind,
+  ) => void;
 };
 
 export type PersistentSubmitQueue<T extends PersistentSubmitEntry> = {
@@ -95,7 +99,9 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
       const run =
         previous === null
           ? runFlush(flushOptions)
-          : previous.catch(() => 'drained' as const).then(() => runFlush(flushOptions));
+          : previous
+              .catch(() => 'drained' as const)
+              .then(() => runFlush(flushOptions));
       const tracked: Promise<PersistentSubmitFlushOutcome> = run.finally(() => {
         if (activeFlush === tracked) activeFlush = null;
       });

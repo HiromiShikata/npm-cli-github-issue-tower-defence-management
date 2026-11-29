@@ -31,11 +31,16 @@ const okResponse = {
 };
 
 const storedIds = (): string[] =>
-  (JSON.parse(localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]') as {
-    id: string;
-  }[]).map((action) => action.id);
+  (
+    JSON.parse(
+      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
+    ) as {
+      id: string;
+    }[]
+  ).map((action) => action.id);
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const tick = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('consoleActionDelivery persisted flush', () => {
   let originalFetch: typeof fetch;
@@ -76,14 +81,20 @@ describe('consoleActionDelivery persisted flush', () => {
   it('sends the persisted id as actionId so a resend after a crash is recognised by the server', async () => {
     persistConsoleAction(makeAction('a'));
     const bodies: unknown[] = [];
-    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)));
-      return okResponse;
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return okResponse;
+      },
+    ) as unknown as typeof fetch;
 
     await flushPersistedConsoleActions();
     expect(bodies).toEqual([
-      { pjcode: 'pj', url: 'https://github.com/owner/repo/issues/1', actionId: 'a' },
+      {
+        pjcode: 'pj',
+        url: 'https://github.com/owner/repo/issues/1',
+        actionId: 'a',
+      },
     ]);
   });
 
@@ -102,7 +113,9 @@ describe('consoleActionDelivery persisted flush', () => {
     expect({
       attempted,
       stored: storedIds(),
-      failed: loadPersistedConsoleActions().map((action) => action.failedReason),
+      failed: loadPersistedConsoleActions().map(
+        (action) => action.failedReason,
+      ),
     }).toEqual({
       attempted: ['/api/a', '/api/b'],
       stored: ['b', 'c'],
@@ -143,7 +156,11 @@ describe('consoleActionDelivery persisted flush', () => {
       if (String(url) === '/api/b') {
         bAttempts += 1;
         if (bAttempts === 1) {
-          return { ok: false, status: 500, json: async () => ({ error: 'boom' }) };
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({ error: 'boom' }),
+          };
         }
       }
       return okResponse;
@@ -167,10 +184,12 @@ describe('consoleActionDelivery persisted flush', () => {
       persistConsoleAction(makeAction(id));
     });
     const keepaliveFlags: unknown[] = [];
-    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-      keepaliveFlags.push(init?.keepalive);
-      return okResponse;
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        keepaliveFlags.push(init?.keepalive);
+        return okResponse;
+      },
+    ) as unknown as typeof fetch;
 
     await flushPersistedConsoleActions({ keepalive: true });
     expect(keepaliveFlags).toEqual([true, true]);

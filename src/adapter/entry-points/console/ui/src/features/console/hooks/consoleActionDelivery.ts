@@ -134,8 +134,8 @@ export type PersistedSubmitFlushOptions = {
 
 let submitKeepalive = false;
 
-const persistedSubmitQueue = createPersistentSubmitQueue<ConsoleOfflineQueuedAction>(
-  {
+const persistedSubmitQueue =
+  createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
       load: loadPersistedConsoleActions,
       save: savePersistedConsoleActions,
@@ -146,8 +146,7 @@ const persistedSubmitQueue = createPersistentSubmitQueue<ConsoleOfflineQueuedAct
     isNetworkFailure: (cause: unknown): boolean => cause instanceof TypeError,
     describeFailure: (cause: unknown): string =>
       cause instanceof Error ? cause.message : String(cause),
-  },
-);
+  });
 
 export const flushPersistedConsoleActions = (
   options: PersistedSubmitFlushOptions = {},
@@ -164,7 +163,9 @@ export const deliverPersistedConsoleActions = async (): Promise<void> => {
 };
 
 export const hasPendingPersistedConsoleActions = (): boolean =>
-  loadPersistedConsoleActions().some((action) => action.failedReason === undefined);
+  loadPersistedConsoleActions().some(
+    (action) => action.failedReason === undefined,
+  );
 
 export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
