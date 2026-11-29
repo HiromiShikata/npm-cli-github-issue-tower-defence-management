@@ -68,6 +68,7 @@ export type ConsoleQueuedAction = {
   revertOptimistic?: () => void;
   offline?: ConsoleOfflinePayload[];
   composerDraft?: { projectItemId: string; body: string };
+  staysOnCurrentProject?: boolean;
 };
 
 const reloadHoldByAction = new WeakMap<ConsoleQueuedAction, () => void>();
@@ -700,7 +701,9 @@ export const useConsoleActionQueue = (
 
   const enqueue = useCallback(
     (action: ConsoleQueuedAction): void => {
-      setEnqueueSequence((previous) => previous + 1);
+      if (action.staysOnCurrentProject !== true) {
+        setEnqueueSequence((previous) => previous + 1);
+      }
       const id = generateId();
       const createdAt = Date.now();
       const entry: ConsolePendingEntryState = {
