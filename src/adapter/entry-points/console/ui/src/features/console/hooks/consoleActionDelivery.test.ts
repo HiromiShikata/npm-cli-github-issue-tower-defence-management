@@ -234,4 +234,11 @@ describe('consoleActionDelivery persisted flush', () => {
       jest.useRealTimers();
     }
   });
+
+  it('stores an action once when the same id is persisted twice, keeping its press order', () => {
+    persistConsoleAction(makeAction('a'));
+    persistConsoleAction(makeAction('b'));
+    persistConsoleAction(makeAction('a'));
+    expect(storedIds()).toEqual(['a', 'b']);
+  });
 });

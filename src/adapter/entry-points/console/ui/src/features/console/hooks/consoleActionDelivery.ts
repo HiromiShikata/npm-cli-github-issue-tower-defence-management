@@ -44,7 +44,14 @@ export const savePersistedConsoleActions = (
 export const persistConsoleAction = (
   action: ConsoleOfflineQueuedAction,
 ): void => {
-  savePersistedConsoleActions([...loadPersistedConsoleActions(), action]);
+  const existing = loadPersistedConsoleActions();
+  if (existing.some((entry) => entry.id === action.id)) {
+    savePersistedConsoleActions(
+      existing.map((entry) => (entry.id === action.id ? action : entry)),
+    );
+    return;
+  }
+  savePersistedConsoleActions([...existing, action]);
 };
 
 export const removePersistedConsoleAction = (id: string): void => {
