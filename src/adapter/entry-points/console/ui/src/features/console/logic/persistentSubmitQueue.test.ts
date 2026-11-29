@@ -223,6 +223,28 @@ describe('persistentSubmitQueue', () => {
     expect(sentIds).toEqual(['a', 'b']);
   });
 
+  it('reports each failure to the flush listener with its kind, in order', async () => {
+    const storage = createSharedStorage();
+    const queue = createQueue(storage, async (sent) => {
+      if (sent.id === 'b') throw new ServerRejectedError('nope');
+      if (sent.id === 'c') throw new NetworkDownError('down');
+    });
+    queue.enqueue(entry('a'));
+    queue.enqueue(entry('b'));
+    queue.enqueue(entry('c'));
+    const reports: string[] = [];
+
+    const outcome = await queue.flush({
+      onFailed: (sent, _cause, kind) => {
+        reports.push(`${sent.id}:${kind}`);
+      },
+    });
+    expect({ outcome, reports }).toEqual({
+      outcome: 'offline',
+      reports: ['b:rejected', 'c:network'],
+    });
+  });
+
   it('shares one run between overlapping flush calls so each entry is delivered once', async () => {
     const storage = createSharedStorage();
     const delivered: string[] = [];
