@@ -1,3 +1,10 @@
+## [2.225.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.225.1...v2.225.2) (2026-11-29)
+
+
+### Performance Improvements
+
+* **console:** split library code into a separately hashed chunk ([#3850](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3850)) ([c0eef6c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c0eef6c6ed9f5c3154c85d24d77abe868955805d))
+
 ## [2.225.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.225.0...v2.225.1) (2026-11-29)
 
 
