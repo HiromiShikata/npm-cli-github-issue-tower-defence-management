@@ -472,6 +472,63 @@ describe('useConsoleActionQueue', () => {
     expect(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).toBe('[]');
   });
 
+  it('holds an action behind earlier pending persisted submits and sends it after them in order', async () => {
+    const earlierPayload = {
+      ...offlinePayload,
+      apiPath: '/api/earlier',
+      requestBody: { ...offlinePayload.requestBody, action: 'earlier' },
+    };
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'earlier',
+          actionId: 'earlier',
+          message: 'earlier',
+          color: 'green',
+          enqueuedAt: 1,
+          ...earlierPayload,
+        },
+      ]),
+    );
+    const attempted: string[] = [];
+    let releaseEarlier: (() => void) | undefined;
+    global.fetch = jest.fn(async (url: string) => {
+      attempted.push(url);
+      if (url === '/api/earlier') {
+        await new Promise<void>((resolve) => {
+          releaseEarlier = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const commit = jest.fn(async () => undefined);
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(makeAction({ commit, offline: [offlinePayload] }));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect({ attempted, commitCalls: commit.mock.calls.length }).toEqual({
+      attempted: ['/api/earlier'],
+      commitCalls: 0,
+    });
+
+    await act(async () => {
+      releaseEarlier?.();
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    expect(attempted).toEqual(['/api/earlier', '/api/review']);
+    expect(commit.mock.calls.length).toBe(0);
+  });
+
   it('persists and delivers offline elapsed timing without recalculating it', async () => {
     const fetchMock = installOperationFetch();
     const { result } = renderHook(() => useConsoleActionQueue());
