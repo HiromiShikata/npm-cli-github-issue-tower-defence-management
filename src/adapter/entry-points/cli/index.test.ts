@@ -4957,6 +4957,66 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       logSpy.mockRestore();
     });
 
+    it.each([
+      {
+        name: 'passes a previous token that expires within 7 days',
+        expiresAt: (): string =>
+          new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        expectedWarning: null,
+        expectedPreviousAccessToken: (expiresAt: string) => ({
+          token: 'previous-config-token',
+          expiresAt: new Date(expiresAt),
+        }),
+      },
+      {
+        name: 'warns and omits a previous token that expires more than 7 days ahead',
+        expiresAt: (): string =>
+          new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString(),
+        expectedWarning:
+          'previousConsoleAccessTokenExpiresAt must be no more than 7 days ahead of startup.',
+        expectedPreviousAccessToken: () => null,
+      },
+    ])(
+      '$name',
+      async ({ expiresAt, expectedWarning, expectedPreviousAccessToken }) => {
+        const previousExpiresAt = expiresAt();
+        const consoleWarnSpy = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => {});
+
+        try {
+          writeConfig({
+            ...defaultConfig,
+            consoleAccessToken: 'config-token',
+            previousConsoleAccessToken: 'previous-config-token',
+            previousConsoleAccessTokenExpiresAt: previousExpiresAt,
+          });
+
+          await program.parseAsync([
+            'node',
+            'test',
+            'serveWeb',
+            '--configFilePath',
+            configFilePath,
+            '--dashboardProjectNames',
+            'acme',
+          ]);
+
+          expect(consoleWarnSpy).toHaveBeenCalledTimes(
+            expectedWarning === null ? 0 : 1,
+          );
+          if (expectedWarning !== null) {
+            expect(consoleWarnSpy).toHaveBeenCalledWith(expectedWarning);
+          }
+          expect(
+            mockStartWebServer.mock.calls[0]?.[0].previousAccessToken,
+          ).toEqual(expectedPreviousAccessToken(previousExpiresAt));
+        } finally {
+          consoleWarnSpy.mockRestore();
+        }
+      },
+    );
+
     it('should exit with error when --dashboardProjectNames is omitted', async () => {
       writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
       const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();

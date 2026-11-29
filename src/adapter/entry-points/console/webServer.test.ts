@@ -427,6 +427,45 @@ describe('previous console access token web server behavior', () => {
     }
   });
 
+  it.each([{ pathname: '/data/situation.json' }, { pathname: '/api/review' }])(
+    'authorizes the previous token for $pathname and refreshes the cookie and log',
+    async ({ pathname }) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+
+      try {
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(`${pathname}?k=${previousToken}`),
+          response,
+          true,
+        );
+
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          401,
+          expect.anything(),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
+        expect(previousLog).toEqual(
+          expect.stringContaining(
+            `consoleAuth: accepted previous access token path=${pathname}`,
+          ),
+        );
+        expect(previousLog).not.toContain(previousToken);
+        expect(previousLog).not.toContain(currentToken);
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
+
   it('rejects a previous token on plain HTTP at handler level', async () => {
     const request = requestFor('/tdpm.txt?k=' + previousToken);
     const response = responseFor();
