@@ -102,8 +102,6 @@ const routeOf = (pathname: string): void => {
 const storybookPath = (): string =>
   `${window.location.pathname}${window.location.search}`;
 
-// Seeds the browser copy the way the app writes it while online: one list per
-// tab and one detail per listed item. Offline stories then read only from it.
 const seedLocalCopy = async (): Promise<void> => {
   const lists = await caches.open('console-list-v1');
   for (const tab of CONSOLE_TABS) {

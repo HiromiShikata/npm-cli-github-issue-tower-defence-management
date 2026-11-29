@@ -450,8 +450,6 @@ export const useConsoleActionQueue = (
       };
       const offlinePayloads = action.offline ?? [];
       const actionHoldOffline = (): void => {
-        // The payloads stay persisted from press time. The ordered flush sends
-        // them after the console is reachable again.
         syncPersistedSubmits();
         pauseConsoleItemDetailPrefetch();
         connectivity.reportOffline();

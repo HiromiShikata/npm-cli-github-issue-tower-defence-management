@@ -461,7 +461,6 @@ export const ConsoleItemDetailContainer = ({
       const timing =
         timingOverride ??
         consoleItemActionTiming(item, 'コメントを投稿しました');
-      // The comment is already persisted at press time; the ordered flush sends it.
       const commentHoldOffline = (): ConsoleCommentSubmitResult => {
         onSubmitNetworkFailure?.();
         return 'held_offline';
