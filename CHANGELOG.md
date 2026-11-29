@@ -1,3 +1,10 @@
+# [2.225.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.224.1...v2.225.0) (2026-11-29)
+
+
+### Features
+
+* **console:** replace Airplane mode with an offline submit bar ([#3834](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3834)) ([7fa870e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7fa870e8c265afe6b5abae088ab0ba7fd0d2bf69))
+
 ## [2.224.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.224.0...v2.224.1) (2026-11-29)
 
 
