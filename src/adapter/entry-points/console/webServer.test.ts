@@ -4829,6 +4829,72 @@ describe('webServer GET /api/projects', () => {
     });
   });
 
+  it('keeps /api/projects at 200 when one project cache makes its row computation throw', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const projectsDir = path.join(dataDir, 'projects');
+    const cacheDir = path.join(tmpDir, 'cache-alpha');
+    fs.mkdirSync(projectsDir, { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectsDir, 'alpha.json'),
+      JSON.stringify({
+        pjcode: 'alpha',
+        capturedAt: '2026-01-01T00:00:00Z',
+        todo: 1,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 5,
+        consoleAwaitingOwnerCount: 3,
+        assigneeLogin: 'me',
+        allIssuesCacheDir: cacheDir,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'latest.json'),
+      JSON.stringify({
+        lastFetchedAt: '2026-06-01T00:00:00Z',
+        issues: [{ nameWithOwner: 'o/r', isClosed: false }],
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: dataDir,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({
+        pjcodes: ['alpha'],
+        actionableCounts: {
+          todoByHumanCounts: { alpha: 0 },
+          awaitingOwnerCounts: { alpha: 0 },
+        },
+      });
+    } finally {
+      consoleErrorSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("returns actionableCounts computed from a configured pjcode's own dashboard row file", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const dataDir = path.join(tmpDir, 'data');

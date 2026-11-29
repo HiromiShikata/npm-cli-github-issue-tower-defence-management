@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchProjectList,
   type ProjectActionableCounts,
@@ -25,13 +25,19 @@ type HeldProjectListValues = Omit<
   'isLoading' | 'error'
 >;
 
+export type ConsoleProjectListResult = ConsoleProjectListState & {
+  refetch: () => void;
+};
+
+const PROJECT_LIST_RETRY_BASE_MS = 2000;
+
 const isSameJsonValue = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
 export const useConsoleProjectList = (
   enabled: boolean,
   isForegroundLoading: boolean,
-): ConsoleProjectListState => {
+): ConsoleProjectListResult => {
   const [pjcodes, setPjcodes] = useState<string[]>([]);
   const [projectUrls, setProjectUrls] = useState<Record<string, string> | null>(
     null,
@@ -54,6 +60,9 @@ export const useConsoleProjectList = (
     useState<ProjectActionableCounts | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const latestLoadRequestRef = useRef(0);
+  const failedAttemptsRef = useRef(0);
 
   const heldValuesRef = useRef<HeldProjectListValues>({
     pjcodes,
@@ -66,14 +75,14 @@ export const useConsoleProjectList = (
     actionableCounts,
   });
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadProjectList = useCallback((): void => {
+    latestLoadRequestRef.current += 1;
+    const requestId = latestLoadRequestRef.current;
     setIsLoading(true);
-    setError(null);
 
     fetchProjectList()
       .then((result) => {
-        if (!cancelled) {
+        if (latestLoadRequestRef.current === requestId) {
           heldValuesRef.current = {
             pjcodes: result.pjcodes,
             projectUrls: result.projectUrls,
@@ -92,20 +101,44 @@ export const useConsoleProjectList = (
           setWorkflowStoryEntries(result.workflowStoryEntries);
           setWorkflowAgentOptions(result.workflowAgentOptions);
           setActionableCounts(result.actionableCounts);
+          failedAttemptsRef.current = 0;
+          setHasLoaded(true);
+          setError(null);
           setIsLoading(false);
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
+        if (latestLoadRequestRef.current === requestId) {
+          failedAttemptsRef.current += 1;
           setError(cause instanceof Error ? cause : new Error(String(cause)));
           setIsLoading(false);
         }
       });
-
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    loadProjectList();
+    return () => {
+      latestLoadRequestRef.current += 1;
+    };
+  }, [loadProjectList]);
+
+  useEffect(() => {
+    if (hasLoaded || error === null || isLoading) {
+      return;
+    }
+    const delayMs = Math.min(
+      PROJECT_LIST_RETRY_BASE_MS *
+        2 ** Math.max(0, failedAttemptsRef.current - 1),
+      CONSOLE_TAB_REFRESH_INTERVAL_MS,
+    );
+    const timer = setTimeout(loadProjectList, delayMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [hasLoaded, error, isLoading, loadProjectList]);
+
+  const refetch = loadProjectList;
 
   useEffect(() => {
     if (!enabled || isForegroundLoading) {
@@ -217,5 +250,6 @@ export const useConsoleProjectList = (
     actionableCounts,
     isLoading,
     error,
+    refetch,
   };
 };

@@ -4844,6 +4844,47 @@ describe('ConsolePage auto-advance tab', () => {
     expect(getByRole('dialog')).toHaveAttribute('aria-label', 'Settings');
   });
 
+  it('re-fetches the project list when Settings opens after the initial load failed', async () => {
+    const baseFetch = global.fetch as unknown as (
+      url: string,
+      options?: RequestInit,
+    ) => Promise<unknown>;
+    let projectListCalls = 0;
+    global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/projects') {
+        projectListCalls += 1;
+        if (projectListCalls === 1) {
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      return baseFetch(url, options);
+    }) as unknown as typeof fetch;
+
+    const { getByText, getByRole } = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(projectListCalls).toBe(1);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    expect(projectListCalls).toBe(2);
+    const dialog = getByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('acme')).toBeInTheDocument();
+    });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
   it('renders the max settings button in the tab bar', async () => {
     const { getByText, getByRole } = render(<ConsolePage />);
     await waitFor(() => {
