@@ -1,5 +1,5 @@
 export interface RefusalTailStatusProvider {
-	listRefusalTailedSessionNames: (
-		transcriptPathBySessionName: Map<string, string>,
-	) => Promise<Set<string>>;
+  listRefusalTailedSessionNames: (
+    transcriptPathBySessionName: Map<string, string>,
+  ) => Promise<Set<string>>;
 }

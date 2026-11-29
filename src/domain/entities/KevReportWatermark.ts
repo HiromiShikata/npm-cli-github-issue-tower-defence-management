@@ -1,4 +1,4 @@
 export type KevReportWatermark = {
-	lastReportedDateAdded: string;
-	reportedCveIdsOnLastReportedDateAdded: string[];
+  lastReportedDateAdded: string;
+  reportedCveIdsOnLastReportedDateAdded: string[];
 };

@@ -1,3 +1,3 @@
 export interface WebhookRepository {
-	sendGetRequest(url: string): Promise<void>;
+  sendGetRequest(url: string): Promise<void>;
 }

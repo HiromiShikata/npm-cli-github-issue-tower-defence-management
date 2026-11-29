@@ -1,138 +1,138 @@
-import { randomUUID, timingSafeEqual } from "crypto";
-import * as fs from "fs";
-import * as http from "http";
-import * as https from "https";
-import * as path from "path";
-import YAML from "yaml";
-import * as zlib from "zlib";
-import type { Project } from "../../../domain/entities/Project";
-import type { IssueAttachmentRepository } from "../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository";
-import type { IssueRepository } from "../../../domain/usecases/adapter-interfaces/IssueRepository";
-import type { LiveSessionRepository } from "../../../domain/usecases/adapter-interfaces/LiveSessionRepository";
+import * as http from 'http';
+import * as https from 'https';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as zlib from 'zlib';
+import { randomUUID, timingSafeEqual } from 'crypto';
+import YAML from 'yaml';
+import { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { LiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
+import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
+import {
+  loadLiveSessionOauthTokenSelectionSettings,
+  resolveFleetConfigFilePath,
+} from '../cli/fleetConfig';
+import {
+  attachVoiceConsoleBackendWithEnvironment,
+  createClaudeChildSpawn,
+  createClaudeEffortFlagSupportCheck,
+  runClaudeHelp,
+  type VoiceConsoleBackendEnvironment,
+} from '../../voice-console/voiceConsoleBackendWiring';
+import { ensureProxyRunning } from '../../proxy/ensureProxyRunning';
+import { PROXY_PORT } from '../../proxy/RateLimitCache';
+import {
+  resolveCacheDirectory,
+  resolveTokenListJsonPath,
+} from '../handlers/OauthTokenSelectHandler';
+import { Project } from '../../../domain/entities/Project';
 import type {
-	ConsoleFieldOption,
-	ConsoleStoryEntry,
-} from "../../../domain/usecases/console/GenerateConsoleListsUseCase";
+  ConsoleFieldOption,
+  ConsoleStoryEntry,
+} from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import {
-	ComposeDashboardUseCase,
-	dashboardComposeInputHasProjectData,
-} from "../../../domain/usecases/dashboard/ComposeDashboardUseCase";
+  CONSOLE_LIST_TAB_NAMES,
+  buildConsoleDataResponse,
+  parseConsoleDataRoute,
+} from './consoleDataDelivery';
 import {
-	OWNER_CALL_FILE_DIRECTORY_NAME,
-	OWNER_CALL_FILE_EXTENSION,
-} from "../../../domain/usecases/intmux/OwnerCallFile";
-import { ensureProxyRunning } from "../../proxy/ensureProxyRunning";
-import { PROXY_PORT } from "../../proxy/RateLimitCache";
-import { GraphqlRateLimitError } from "../../repositories/issue/GraphqlProjectItemRepository";
-import { GitHubRateLimitError } from "../../repositories/issue/githubRateLimitRetry";
-import type { VoiceConsoleServerEventHandler } from "../../repositories/OpenAiLiveSessionSideband";
+  IssueTitleStateCache,
+  PullRequestStatusCache,
+  handleComments,
+  handleIssueTitle,
+  handleItemBody,
+  handlePrCommits,
+  handlePrFiles,
+  handlePullRequestStatus,
+  handleProjectReadmeConfig,
+  handleRelatedPrs,
+} from './consoleReadApi';
+import { handleAirplaneSync } from './consoleAirplaneSnapshotApi';
 import {
-	attachVoiceConsoleBackendWithEnvironment,
-	createClaudeChildSpawn,
-	createClaudeEffortFlagSupportCheck,
-	runClaudeHelp,
-	type VoiceConsoleBackendEnvironment,
-} from "../../voice-console/voiceConsoleBackendWiring";
+  ConsoleIssueRepositoryResolver,
+  ConsoleOperationContext,
+  ConsolePjcodeValidator,
+  ConsoleProjectRepositoryResolver,
+  ConsoleProjectResolver,
+  handleStoryAdd,
+  handleAttachmentUpload,
+  handleComment,
+  handleCreateIssue,
+  handleCreateWorkflowIssue,
+  handleDeleteAllComments,
+  handleDeleteStory,
+  handleIntmux,
+  handleProjectMaxPreparingUpdate,
+  handleIssueBodyUpdate,
+  handleIssueCommentBodyUpdate,
+  handleIssueRename,
+  handleReorderStory,
+  handleReview,
+  handleReviewComment,
+  handleSetDependedIssueUrl,
+  handleStoryColor,
+  handleStoryRename,
+  handleStoryUpdateDescription,
+  handleTimer,
+  handleTriage,
+  runConsoleOperationOnce,
+} from './consoleOperationApi';
+import { ImageFetcher, fetchProxiedImage } from './consoleImageProxy';
 import {
-	loadLiveSessionOauthTokenSelectionSettings,
-	resolveFleetConfigFilePath,
-} from "../cli/fleetConfig";
-import { FileSystemConsoleTabsRepository } from "../handlers/FileSystemConsoleTabsRepository";
+  createDuplicateSweeper,
+  type DuplicateSweepRecord,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
 import {
-	resolveCacheDirectory,
-	resolveTokenListJsonPath,
-} from "../handlers/OauthTokenSelectHandler";
-import { handleAirplaneSync } from "./consoleAirplaneSnapshotApi";
+  ConsoleGithubTokenResolver,
+  ConsoleGithubTokenByRepositoryResolver,
+  extractRepositoryReference,
+} from './consoleGithubTokenResolver';
 import {
-	CONSOLE_VERSION_HEADER,
-	resolveConsoleBundleVersion,
-} from "./consoleBundleVersion";
+  buildComposeDashboardInput,
+  readProjectRowWithFreshness,
+} from './dashboardComposeService';
 import {
-	buildConsoleDataResponse,
-	CONSOLE_LIST_TAB_NAMES,
-	parseConsoleDataRoute,
-} from "./consoleDataDelivery";
+  ComposeDashboardUseCase,
+  dashboardComposeInputHasProjectData,
+} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import {
-	createDuplicateSweeper,
-	type DuplicateSweeper,
-	type DuplicateSweepRecord,
-} from "./consoleDuplicateSweep";
+  OWNER_CALL_FILE_DIRECTORY_NAME,
+  OWNER_CALL_FILE_EXTENSION,
+} from '../../../domain/usecases/intmux/OwnerCallFile';
+import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
 import {
-	type ConsoleGithubTokenByRepositoryResolver,
-	type ConsoleGithubTokenResolver,
-	extractRepositoryReference,
-} from "./consoleGithubTokenResolver";
-import { fetchProxiedImage, type ImageFetcher } from "./consoleImageProxy";
+  CERTIFICATE_RENEWAL_INTERVAL_MS,
+  buildLegoChownDockerArgs,
+  buildLegoDockerArgs,
+  certificateFilePaths,
+  LegoCommandResult,
+  LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+  runDockerLegoCommand,
+  selectCertificateAcquisitionMode,
+  shouldScheduleCertificateRenewal,
+} from './dockerLegoCertificate';
+import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
-	type ConsoleIssueRepositoryResolver,
-	type ConsoleOperationContext,
-	type ConsolePjcodeValidator,
-	type ConsoleProjectRepositoryResolver,
-	type ConsoleProjectResolver,
-	handleAttachmentUpload,
-	handleComment,
-	handleCreateIssue,
-	handleCreateWorkflowIssue,
-	handleDeleteAllComments,
-	handleDeleteStory,
-	handleIntmux,
-	handleIssueBodyUpdate,
-	handleIssueCommentBodyUpdate,
-	handleIssueRename,
-	handleProjectMaxPreparingUpdate,
-	handleReorderStory,
-	handleReview,
-	handleReviewComment,
-	handleSetDependedIssueUrl,
-	handleStoryAdd,
-	handleStoryColor,
-	handleStoryRename,
-	handleStoryUpdateDescription,
-	handleTimer,
-	handleTriage,
-	runConsoleOperationOnce,
-} from "./consoleOperationApi";
-import {
-	handleComments,
-	handleIssueTitle,
-	handleItemBody,
-	handlePrCommits,
-	handlePrFiles,
-	handleProjectReadmeConfig,
-	handlePullRequestStatus,
-	handleRelatedPrs,
-	type IssueTitleStateCache,
-	type PullRequestStatusCache,
-} from "./consoleReadApi";
-import {
-	buildComposeDashboardInput,
-	readProjectRowWithFreshness,
-} from "./dashboardComposeService";
-import {
-	buildLegoChownDockerArgs,
-	buildLegoDockerArgs,
-	CERTIFICATE_RENEWAL_INTERVAL_MS,
-	certificateFilePaths,
-	LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-	type LegoCommandResult,
-	runDockerLegoCommand,
-	selectCertificateAcquisitionMode,
-	shouldScheduleCertificateRenewal,
-} from "./dockerLegoCertificate";
-import type { PreviousConsoleAccessToken } from "./previousConsoleAccessToken";
+  CONSOLE_VERSION_HEADER,
+  resolveConsoleBundleVersion,
+} from './consoleBundleVersion';
 
 export const DEFAULT_WEB_PORT = 9980;
 
-export const CONSOLE_TOKEN_HEADER = "x-pv-token";
+export const CONSOLE_TOKEN_HEADER = 'x-pv-token';
 
-export const CONSOLE_TOKEN_COOKIE = "pv_token";
+export const CONSOLE_TOKEN_COOKIE = 'pv_token';
 
-export const CONSOLE_TOKEN_COOKIE_PLAIN_HTTP = "pv_token_http";
+export const CONSOLE_TOKEN_COOKIE_PLAIN_HTTP = 'pv_token_http';
 
 export const resolveTokenCookieNames = (secure: boolean): string[] =>
-	secure
-		? [CONSOLE_TOKEN_COOKIE, CONSOLE_TOKEN_COOKIE_PLAIN_HTTP]
-		: [CONSOLE_TOKEN_COOKIE_PLAIN_HTTP, CONSOLE_TOKEN_COOKIE];
+  secure
+    ? [CONSOLE_TOKEN_COOKIE, CONSOLE_TOKEN_COOKIE_PLAIN_HTTP]
+    : [CONSOLE_TOKEN_COOKIE_PLAIN_HTTP, CONSOLE_TOKEN_COOKIE];
 
 const PLACEHOLDER_INDEX_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -151,1917 +151,1915 @@ const PLACEHOLDER_INDEX_HTML = `<!DOCTYPE html>
 `;
 
 const MIME_TYPES: Record<string, string> = {
-	".html": "text/html; charset=utf-8",
-	".js": "text/javascript; charset=utf-8",
-	".mjs": "text/javascript; charset=utf-8",
-	".css": "text/css; charset=utf-8",
-	".json": "application/json; charset=utf-8",
-	".svg": "image/svg+xml",
-	".png": "image/png",
-	".jpg": "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif": "image/gif",
-	".ico": "image/x-icon",
-	".map": "application/json; charset=utf-8",
-	".woff": "font/woff",
-	".woff2": "font/woff2",
-	".yaml": "text/yaml; charset=utf-8",
-	".webmanifest": "application/manifest+json; charset=utf-8",
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.map': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.yaml': 'text/yaml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 export const hasDotSegment = (requestPath: string): boolean =>
-	requestPath
-		.split("/")
-		.some((segment) => segment.length > 0 && segment.startsWith("."));
+  requestPath
+    .split('/')
+    .some((segment) => segment.length > 0 && segment.startsWith('.'));
 
 export const requiresToken = (requestPath: string): boolean =>
-	requestPath.startsWith("/api/") ||
-	requestPath === "/api" ||
-	requestPath.endsWith(".json") ||
-	requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
+  requestPath.startsWith('/api/') ||
+  requestPath === '/api' ||
+  requestPath.endsWith('.json') ||
+  requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
 
 const SAFE_PJCODE = /^[A-Za-z0-9._-]+$/;
 
 export const isConsoleAppRoute = (requestPath: string): boolean => {
-	const segments = requestPath
-		.split("/")
-		.filter((segment) => segment.length > 0);
-	if (segments.length < 2 || segments[0] !== "projects") {
-		return false;
-	}
-	const pjcode = segments[1];
-	if (!SAFE_PJCODE.test(pjcode) || pjcode.startsWith(".")) {
-		return false;
-	}
-	if (segments.length === 2) {
-		return true;
-	}
-	if (segments.length !== 3) {
-		return false;
-	}
-	const tab = segments[2];
-	return CONSOLE_LIST_TAB_NAMES.some((name) => name === tab);
+  const segments = requestPath
+    .split('/')
+    .filter((segment) => segment.length > 0);
+  if (segments.length < 2 || segments[0] !== 'projects') {
+    return false;
+  }
+  const pjcode = segments[1];
+  if (!SAFE_PJCODE.test(pjcode) || pjcode.startsWith('.')) {
+    return false;
+  }
+  if (segments.length === 2) {
+    return true;
+  }
+  if (segments.length !== 3) {
+    return false;
+  }
+  const tab = segments[2];
+  return CONSOLE_LIST_TAB_NAMES.some((name) => name === tab);
 };
 
 export const isTokenValid = (
-	expectedToken: string,
-	providedToken: string | null,
+  expectedToken: string,
+  providedToken: string | null,
 ): boolean => {
-	if (providedToken === null) {
-		return false;
-	}
-	const expectedBuffer = Buffer.from(expectedToken);
-	const providedBuffer = Buffer.from(providedToken);
-	return (
-		expectedBuffer.length === providedBuffer.length &&
-		timingSafeEqual(expectedBuffer, providedBuffer)
-	);
+  if (providedToken === null) {
+    return false;
+  }
+  const expectedBuffer = Buffer.from(expectedToken);
+  const providedBuffer = Buffer.from(providedToken);
+  return (
+    expectedBuffer.length === providedBuffer.length &&
+    timingSafeEqual(expectedBuffer, providedBuffer)
+  );
 };
 
 export const extractCookieToken = (
-	cookieHeader: string | undefined,
-	secure = false,
+  cookieHeader: string | undefined,
+  secure = false,
 ): string | null => {
-	if (typeof cookieHeader !== "string" || cookieHeader.length === 0) {
-		return null;
-	}
-	const valuesByName = new Map<string, string>();
-	for (const segment of cookieHeader.split(";")) {
-		const separatorIndex = segment.indexOf("=");
-		if (separatorIndex === -1) {
-			continue;
-		}
-		const name = segment.slice(0, separatorIndex).trim();
-		if (!valuesByName.has(name)) {
-			valuesByName.set(name, segment.slice(separatorIndex + 1).trim());
-		}
-	}
-	for (const name of resolveTokenCookieNames(secure)) {
-		const value = valuesByName.get(name);
-		if (value === undefined || value.length === 0) {
-			continue;
-		}
-		try {
-			return decodeURIComponent(value);
-		} catch {
-			return null;
-		}
-	}
-	return null;
+  if (typeof cookieHeader !== 'string' || cookieHeader.length === 0) {
+    return null;
+  }
+  const valuesByName = new Map<string, string>();
+  for (const segment of cookieHeader.split(';')) {
+    const separatorIndex = segment.indexOf('=');
+    if (separatorIndex === -1) {
+      continue;
+    }
+    const name = segment.slice(0, separatorIndex).trim();
+    if (!valuesByName.has(name)) {
+      valuesByName.set(name, segment.slice(separatorIndex + 1).trim());
+    }
+  }
+  for (const name of resolveTokenCookieNames(secure)) {
+    const value = valuesByName.get(name);
+    if (value === undefined || value.length === 0) {
+      continue;
+    }
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 };
 
 export const extractProvidedToken = (
-	queryToken: string | string[] | null,
-	headerToken: string | string[] | undefined,
-	cookieToken: string | null,
+  queryToken: string | string[] | null,
+  headerToken: string | string[] | undefined,
+  cookieToken: string | null,
 ): string | null => {
-	if (typeof queryToken === "string" && queryToken.length > 0) {
-		return queryToken;
-	}
-	if (typeof headerToken === "string" && headerToken.length > 0) {
-		return headerToken;
-	}
-	if (cookieToken !== null && cookieToken.length > 0) {
-		return cookieToken;
-	}
-	return null;
+  if (typeof queryToken === 'string' && queryToken.length > 0) {
+    return queryToken;
+  }
+  if (typeof headerToken === 'string' && headerToken.length > 0) {
+    return headerToken;
+  }
+  if (cookieToken !== null && cookieToken.length > 0) {
+    return cookieToken;
+  }
+  return null;
 };
 
-export type ConsoleTokenSource = "query" | "header" | "cookie";
+export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
 
 export type ConsoleRequestAuthorization =
-	| { outcome: "rejected" }
-	| { outcome: "current" }
-	| { outcome: "previous"; via: ConsoleTokenSource };
+  | { outcome: 'rejected' }
+  | { outcome: 'current' }
+  | { outcome: 'previous'; via: ConsoleTokenSource };
 
 export const authorizeConsoleRequest = (input: {
-	accessToken: string;
-	previousAccessToken: PreviousConsoleAccessToken | null;
-	secure: boolean;
-	now: Date;
-	queryToken: string | null;
-	headerToken: string | string[] | undefined;
-	cookieToken: string | null;
+  accessToken: string;
+  previousAccessToken: PreviousConsoleAccessToken | null;
+  secure: boolean;
+  now: Date;
+  queryToken: string | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
 }): ConsoleRequestAuthorization => {
-	const providedToken = extractProvidedToken(
-		input.queryToken,
-		input.headerToken,
-		input.cookieToken,
-	);
-	if (providedToken === null) {
-		return { outcome: "rejected" };
-	}
-	const via: ConsoleTokenSource =
-		input.queryToken !== null && input.queryToken.length > 0
-			? "query"
-			: typeof input.headerToken === "string" && input.headerToken.length > 0
-				? "header"
-				: "cookie";
-	if (isTokenValid(input.accessToken, providedToken)) {
-		return { outcome: "current" };
-	}
-	if (
-		input.previousAccessToken !== null &&
-		input.secure &&
-		input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
-		isTokenValid(input.previousAccessToken.token, providedToken)
-	) {
-		return { outcome: "previous", via };
-	}
-	return { outcome: "rejected" };
+  const providedToken = extractProvidedToken(
+    input.queryToken,
+    input.headerToken,
+    input.cookieToken,
+  );
+  if (providedToken === null) {
+    return { outcome: 'rejected' };
+  }
+  const via: ConsoleTokenSource =
+    input.queryToken !== null && input.queryToken.length > 0
+      ? 'query'
+      : typeof input.headerToken === 'string' && input.headerToken.length > 0
+        ? 'header'
+        : 'cookie';
+  if (isTokenValid(input.accessToken, providedToken)) {
+    return { outcome: 'current' };
+  }
+  if (
+    input.previousAccessToken !== null &&
+    input.secure &&
+    input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
+    isTokenValid(input.previousAccessToken.token, providedToken)
+  ) {
+    return { outcome: 'previous', via };
+  }
+  return { outcome: 'rejected' };
 };
 
 export const formatPreviousConsoleAccessTokenLog = (input: {
-	pathname: string;
-	via: ConsoleTokenSource;
-	userAgent: string | undefined;
+  pathname: string;
+  via: ConsoleTokenSource;
+  userAgent: string | undefined;
 }): string =>
-	`consoleAuth: accepted previous access token path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? "").slice(0, 120)}`;
+  `consoleAuth: accepted previous access token path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)}`;
 
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
-	`${secure ? CONSOLE_TOKEN_COOKIE : CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`;
+  `${secure ? CONSOLE_TOKEN_COOKIE : CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
 
 export const buildKeylessLocation = (requestUrl: URL): string => {
-	const params = new URLSearchParams(requestUrl.searchParams);
-	params.delete("k");
-	const query = params.toString();
-	return query.length > 0
-		? `${requestUrl.pathname}?${query}`
-		: requestUrl.pathname;
+  const params = new URLSearchParams(requestUrl.searchParams);
+  params.delete('k');
+  const query = params.toString();
+  return query.length > 0
+    ? `${requestUrl.pathname}?${query}`
+    : requestUrl.pathname;
 };
 
 const contentTypeForPath = (filePath: string): string => {
-	const extension = path.extname(filePath).toLowerCase();
-	return MIME_TYPES[extension] ?? "application/octet-stream";
+  const extension = path.extname(filePath).toLowerCase();
+  return MIME_TYPES[extension] ?? 'application/octet-stream';
 };
 
 const resolveStaticFilePath = (
-	uiDistDir: string,
-	requestPath: string,
+  uiDistDir: string,
+  requestPath: string,
 ): string | null => {
-	const relativePath = requestPath === "/" ? "/index.html" : requestPath;
-	const normalized = path
-		.normalize(relativePath)
-		.replace(/^(\.\.(\/|\\|$))+/, "");
-	const candidate = path.join(uiDistDir, normalized);
-	const resolvedRoot = path.resolve(uiDistDir);
-	const resolvedCandidate = path.resolve(candidate);
-	if (
-		resolvedCandidate !== resolvedRoot &&
-		!resolvedCandidate.startsWith(resolvedRoot + path.sep)
-	) {
-		return null;
-	}
-	return resolvedCandidate;
+  const relativePath = requestPath === '/' ? '/index.html' : requestPath;
+  const normalized = path
+    .normalize(relativePath)
+    .replace(/^(\.\.(\/|\\|$))+/, '');
+  const candidate = path.join(uiDistDir, normalized);
+  const resolvedRoot = path.resolve(uiDistDir);
+  const resolvedCandidate = path.resolve(candidate);
+  if (
+    resolvedCandidate !== resolvedRoot &&
+    !resolvedCandidate.startsWith(resolvedRoot + path.sep)
+  ) {
+    return null;
+  }
+  return resolvedCandidate;
 };
 
 const readStaticFile = (filePath: string): Buffer | null => {
-	try {
-		const stat = fs.statSync(filePath);
-		if (!stat.isFile()) {
-			return null;
-		}
-		return fs.readFileSync(filePath);
-	} catch {
-		return null;
-	}
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      return null;
+    }
+    return fs.readFileSync(filePath);
+  } catch {
+    return null;
+  }
 };
 
 export type LiveSessionSidebandConnector = {
-	attach(
-		sessionId: string,
-		handleServerEvent: VoiceConsoleServerEventHandler,
-		handleClosed?: () => void,
-	): Promise<void>;
+  attach(
+    sessionId: string,
+    handleServerEvent: VoiceConsoleServerEventHandler,
+    handleClosed?: () => void,
+  ): Promise<void>;
 };
 
 export type LiveSessionCloser = {
-	close(sessionId: string): Promise<void>;
+  close(sessionId: string): Promise<void>;
 };
 
 export type WebServerOptions = {
-	accessToken: string;
-	previousAccessToken?: PreviousConsoleAccessToken | null;
-	uiDistDir: string;
-	consoleDataOutputDir: string | null;
-	consoleActionStoreDir?: string | null;
-	createdIssueListingDelaysMs?: readonly number[];
-	inTmuxDataDir: string | null;
-	dashboardDir: string | null;
-	dashboardDataDir: string | null;
-	dashboardProjectNames: string[];
-	dashboardProjectConfigDirectory?: string | null;
-	dashboardProjectUrls?: Record<string, string> | null;
-	fleetTaskCreateUrl?: string | null;
-	resolveGithubToken?: ConsoleGithubTokenResolver | null;
-	resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver | null;
-	imageFetcher?: ImageFetcher | null;
-	issueRepository?: IssueRepository | null;
-	liveSessionRepository?: LiveSessionRepository | null;
-	liveSessionSideband?: LiveSessionSidebandConnector | null;
-	liveSessionCloser?: LiveSessionCloser | null;
-	resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
-	resolveProject?: ConsoleProjectResolver | null;
-	isPjcodeConfigured?: ConsolePjcodeValidator | null;
-	isRepositoryConfigured?:
-		| ((owner: string, repository: string) => boolean)
-		| null;
-	resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
-	invalidateProject?: ((pjcode: string) => void) | null;
-	issueAttachmentRepository?: IssueAttachmentRepository | null;
-	updateProjectCacheEntry?:
-		| ((pjcode: string, updatedProject: Project) => void)
-		| null;
-	issueTitleStateCache?: IssueTitleStateCache | null;
-	pullRequestStatusCache?: PullRequestStatusCache | null;
-	consoleErrorReporter?:
-		| ((
-				error: unknown,
-				requestPath: string,
-				requestBody?: Record<string, unknown>,
-		  ) => Promise<void>)
-		| null;
-	httpsPort?: number;
-	acmeIpAddress?: string;
-	acmeDataDirectory?: string;
-	acmeServerUrl?: string;
-	runLegoCommand?: (
-		args: string[],
-	) => Promise<{ exitCode: number; output: string }>;
+  accessToken: string;
+  previousAccessToken?: PreviousConsoleAccessToken | null;
+  uiDistDir: string;
+  consoleDataOutputDir: string | null;
+  consoleActionStoreDir?: string | null;
+  createdIssueListingDelaysMs?: readonly number[];
+  inTmuxDataDir: string | null;
+  dashboardDir: string | null;
+  dashboardDataDir: string | null;
+  dashboardProjectNames: string[];
+  dashboardProjectConfigDirectory?: string | null;
+  dashboardProjectUrls?: Record<string, string> | null;
+  fleetTaskCreateUrl?: string | null;
+  resolveGithubToken?: ConsoleGithubTokenResolver | null;
+  resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver | null;
+  imageFetcher?: ImageFetcher | null;
+  issueRepository?: IssueRepository | null;
+  liveSessionRepository?: LiveSessionRepository | null;
+  liveSessionSideband?: LiveSessionSidebandConnector | null;
+  liveSessionCloser?: LiveSessionCloser | null;
+  resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveProject?: ConsoleProjectResolver | null;
+  isPjcodeConfigured?: ConsolePjcodeValidator | null;
+  isRepositoryConfigured?:
+    ((owner: string, repository: string) => boolean) | null;
+  resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  invalidateProject?: ((pjcode: string) => void) | null;
+  issueAttachmentRepository?: IssueAttachmentRepository | null;
+  updateProjectCacheEntry?:
+    ((pjcode: string, updatedProject: Project) => void) | null;
+  issueTitleStateCache?: IssueTitleStateCache | null;
+  pullRequestStatusCache?: PullRequestStatusCache | null;
+  consoleErrorReporter?:
+    | ((
+        error: unknown,
+        requestPath: string,
+        requestBody?: Record<string, unknown>,
+      ) => Promise<void>)
+    | null;
+  httpsPort?: number;
+  acmeIpAddress?: string;
+  acmeDataDirectory?: string;
+  acmeServerUrl?: string;
+  runLegoCommand?: (
+    args: string[],
+  ) => Promise<{ exitCode: number; output: string }>;
 };
 
-const FLAT_IN_TMUX_PREFIX = "/in-tmux-by-human/";
+const FLAT_IN_TMUX_PREFIX = '/in-tmux-by-human/';
 
 const FLAT_IN_TMUX_FILE = /^[A-Za-z0-9._-]+\.json$/;
 
-const NAME_SEGMENT = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
+const NAME_SEGMENT = '[A-Za-z0-9_-][A-Za-z0-9._-]*';
 
 const OWNER_CALL_FILE = new RegExp(
-	`^${OWNER_CALL_FILE_DIRECTORY_NAME}/${NAME_SEGMENT}/${NAME_SEGMENT}${OWNER_CALL_FILE_EXTENSION.replace(".", "\\.")}$`,
+  `^${OWNER_CALL_FILE_DIRECTORY_NAME}/${NAME_SEGMENT}/${NAME_SEGMENT}${OWNER_CALL_FILE_EXTENSION.replace('.', '\\.')}$`,
 );
 
-export const DASHBOARD_REQUEST_PATH = "/tdpm.txt";
+export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 
-export const IMAGE_PROXY_REQUEST_PATH = "/api/img";
+export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
 
-const DASHBOARD_FILE_NAME = "tdpm.txt";
+const DASHBOARD_FILE_NAME = 'tdpm.txt';
 
 export const resolveDashboardFilePath = (
-	dashboardDir: string,
-	requestPath: string,
+  dashboardDir: string,
+  requestPath: string,
 ): string | null => {
-	if (requestPath !== DASHBOARD_REQUEST_PATH) {
-		return null;
-	}
-	const candidate = path.join(dashboardDir, DASHBOARD_FILE_NAME);
-	const resolvedRoot = path.resolve(dashboardDir);
-	const resolvedCandidate = path.resolve(candidate);
-	if (resolvedCandidate !== path.join(resolvedRoot, DASHBOARD_FILE_NAME)) {
-		return null;
-	}
-	return resolvedCandidate;
+  if (requestPath !== DASHBOARD_REQUEST_PATH) {
+    return null;
+  }
+  const candidate = path.join(dashboardDir, DASHBOARD_FILE_NAME);
+  const resolvedRoot = path.resolve(dashboardDir);
+  const resolvedCandidate = path.resolve(candidate);
+  if (resolvedCandidate !== path.join(resolvedRoot, DASHBOARD_FILE_NAME)) {
+    return null;
+  }
+  return resolvedCandidate;
 };
 
 export const isOwnerCallFileRequestPath = (requestPath: string): boolean =>
-	requestPath.startsWith(FLAT_IN_TMUX_PREFIX) &&
-	OWNER_CALL_FILE.test(requestPath.slice(FLAT_IN_TMUX_PREFIX.length));
+  requestPath.startsWith(FLAT_IN_TMUX_PREFIX) &&
+  OWNER_CALL_FILE.test(requestPath.slice(FLAT_IN_TMUX_PREFIX.length));
 
 export const resolveFlatInTmuxFilePath = (
-	inTmuxDataDir: string,
-	requestPath: string,
+  inTmuxDataDir: string,
+  requestPath: string,
 ): string | null => {
-	if (!requestPath.startsWith(FLAT_IN_TMUX_PREFIX)) {
-		return null;
-	}
-	const relativePath = requestPath.slice(FLAT_IN_TMUX_PREFIX.length);
-	if (
-		relativePath.length === 0 ||
-		!(
-			FLAT_IN_TMUX_FILE.test(relativePath) || OWNER_CALL_FILE.test(relativePath)
-		)
-	) {
-		return null;
-	}
-	const candidate = path.join(inTmuxDataDir, relativePath);
-	const resolvedRoot = path.resolve(inTmuxDataDir);
-	const resolvedCandidate = path.resolve(candidate);
-	if (!resolvedCandidate.startsWith(resolvedRoot + path.sep)) {
-		return null;
-	}
-	return resolvedCandidate;
+  if (!requestPath.startsWith(FLAT_IN_TMUX_PREFIX)) {
+    return null;
+  }
+  const relativePath = requestPath.slice(FLAT_IN_TMUX_PREFIX.length);
+  if (
+    relativePath.length === 0 ||
+    !(
+      FLAT_IN_TMUX_FILE.test(relativePath) || OWNER_CALL_FILE.test(relativePath)
+    )
+  ) {
+    return null;
+  }
+  const candidate = path.join(inTmuxDataDir, relativePath);
+  const resolvedRoot = path.resolve(inTmuxDataDir);
+  const resolvedCandidate = path.resolve(candidate);
+  if (!resolvedCandidate.startsWith(resolvedRoot + path.sep)) {
+    return null;
+  }
+  return resolvedCandidate;
 };
 
 const sendNotFound = (response: http.ServerResponse): void => {
-	response.writeHead(404, {
-		"Content-Type": "text/plain; charset=utf-8",
-		"Cache-Control": "no-store",
-	});
-	response.end("Not Found");
+  response.writeHead(404, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  response.end('Not Found');
 };
 
 const sendUnauthorized = (response: http.ServerResponse): void => {
-	response.writeHead(401, {
-		"Content-Type": "text/plain; charset=utf-8",
-		"Cache-Control": "no-store",
-	});
-	response.end("Unauthorized");
+  response.writeHead(401, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  response.end('Unauthorized');
 };
 
 const sendBadRequest = (response: http.ServerResponse): void => {
-	response.writeHead(400, {
-		"Content-Type": "text/plain; charset=utf-8",
-		"Cache-Control": "no-store",
-	});
-	response.end("Bad Request");
+  response.writeHead(400, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  response.end('Bad Request');
 };
 
 const serveBootstrapIndex = (response: http.ServerResponse): void => {
-	response.writeHead(200, {
-		"Content-Type": "text/html; charset=utf-8",
-		"Cache-Control": "no-store",
-		"Referrer-Policy": "no-referrer",
-	});
-	response.end(PLACEHOLDER_INDEX_HTML);
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+  });
+  response.end(PLACEHOLDER_INDEX_HTML);
 };
 
 const serveIndexHtml = (
-	options: WebServerOptions,
-	response: http.ServerResponse,
+  options: WebServerOptions,
+  response: http.ServerResponse,
 ): void => {
-	const indexFilePath = resolveStaticFilePath(options.uiDistDir, "/index.html");
-	const indexContent =
-		indexFilePath === null ? null : readStaticFile(indexFilePath);
-	if (indexContent === null) {
-		serveBootstrapIndex(response);
-		return;
-	}
-	response.writeHead(200, {
-		"Content-Type": "text/html; charset=utf-8",
-		"Cache-Control": "no-store",
-		"Referrer-Policy": "no-referrer",
-	});
-	response.end(indexContent);
+  const indexFilePath = resolveStaticFilePath(options.uiDistDir, '/index.html');
+  const indexContent =
+    indexFilePath === null ? null : readStaticFile(indexFilePath);
+  if (indexContent === null) {
+    serveBootstrapIndex(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+  });
+  response.end(indexContent);
 };
 
 const redirectStrippingToken = (
-	response: http.ServerResponse,
-	requestUrl: URL,
-	cookieToken: string,
-	secure = false,
+  response: http.ServerResponse,
+  requestUrl: URL,
+  cookieToken: string,
+  secure = false,
 ): void => {
-	response.writeHead(302, {
-		Location: buildKeylessLocation(requestUrl),
-		"Set-Cookie": buildTokenCookie(cookieToken, secure),
-		"Referrer-Policy": "no-referrer",
-		"Cache-Control": "no-store",
-	});
-	response.end();
+  response.writeHead(302, {
+    Location: buildKeylessLocation(requestUrl),
+    'Set-Cookie': buildTokenCookie(cookieToken, secure),
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store',
+  });
+  response.end();
 };
 
 const sendJson = (
-	response: http.ServerResponse,
-	statusCode: number,
-	body: unknown,
+  response: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
 ): void => {
-	response.writeHead(statusCode, {
-		"Content-Type": "application/json; charset=utf-8",
-		"Cache-Control": "no-store",
-	});
-	response.end(JSON.stringify(body));
+  response.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  response.end(JSON.stringify(body));
 };
 
 const sendImage = (
-	response: http.ServerResponse,
-	contentType: string,
-	body: Buffer,
+  response: http.ServerResponse,
+  contentType: string,
+  body: Buffer,
 ): void => {
-	response.writeHead(200, {
-		"Content-Type": contentType,
-		"Content-Length": String(body.length),
-		"Cache-Control": "private, max-age=300",
-	});
-	response.end(body);
+  response.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': String(body.length),
+    'Cache-Control': 'private, max-age=300',
+  });
+  response.end(body);
 };
 
 const handleImageProxy = async (
-	options: WebServerOptions,
-	response: http.ServerResponse,
-	searchParams: URLSearchParams,
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
 ): Promise<void> => {
-	const resolveGithubToken = options.resolveGithubToken ?? null;
-	if (resolveGithubToken === null) {
-		sendJson(response, 502, { error: "github token is not configured" });
-		return;
-	}
-	const itemUrl = searchParams.get("itemUrl") ?? "";
-	const repositoryReference = extractRepositoryReference(itemUrl);
-	if (repositoryReference === null) {
-		sendJson(response, 400, {
-			error: "missing or unreadable itemUrl parameter",
-		});
-		return;
-	}
-	const repositoryAwareTokenResolver =
-		options.resolveGithubTokenByRepository ?? null;
-	const resolvedGithubToken =
-		repositoryAwareTokenResolver === null
-			? resolveGithubToken(repositoryReference.owner)
-			: repositoryAwareTokenResolver(
-					repositoryReference.owner,
-					repositoryReference.repo,
-				);
-	if (resolvedGithubToken.length === 0) {
-		sendJson(response, 502, { error: "github token is not configured" });
-		return;
-	}
-	const url = searchParams.get("url") ?? "";
-	const result = await fetchProxiedImage(
-		url,
-		resolvedGithubToken,
-		options.imageFetcher ?? undefined,
-	);
-	if (!result.ok) {
-		sendJson(response, result.statusCode, { error: result.error });
-		return;
-	}
-	sendImage(response, result.contentType, result.body);
+  const resolveGithubToken = options.resolveGithubToken ?? null;
+  if (resolveGithubToken === null) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  const itemUrl = searchParams.get('itemUrl') ?? '';
+  const repositoryReference = extractRepositoryReference(itemUrl);
+  if (repositoryReference === null) {
+    sendJson(response, 400, {
+      error: 'missing or unreadable itemUrl parameter',
+    });
+    return;
+  }
+  const repositoryAwareTokenResolver =
+    options.resolveGithubTokenByRepository ?? null;
+  const resolvedGithubToken =
+    repositoryAwareTokenResolver === null
+      ? resolveGithubToken(repositoryReference.owner)
+      : repositoryAwareTokenResolver(
+          repositoryReference.owner,
+          repositoryReference.repo,
+        );
+  if (resolvedGithubToken.length === 0) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  const url = searchParams.get('url') ?? '';
+  const result = await fetchProxiedImage(
+    url,
+    resolvedGithubToken,
+    options.imageFetcher ?? undefined,
+  );
+  if (!result.ok) {
+    sendJson(response, result.statusCode, { error: result.error });
+    return;
+  }
+  sendImage(response, result.contentType, result.body);
 };
 
 const sendDataResponse = async (
-	request: http.IncomingMessage,
-	response: http.ServerResponse,
-	statusCode: number,
-	contentType: string,
-	body: string,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  statusCode: number,
+  contentType: string,
+  body: string,
 ): Promise<void> => {
-	const acceptEncoding = request.headers["accept-encoding"];
-	const acceptsGzip =
-		typeof acceptEncoding === "string" &&
-		acceptEncoding
-			.split(",")
-			.some(
-				(encoding) =>
-					encoding.trim().split(";")[0].trim().toLowerCase() === "gzip",
-			);
-	if (acceptsGzip) {
-		try {
-			const compressed = await new Promise<Buffer>((resolve, reject) => {
-				zlib.gzip(body, (err, result) => {
-					if (err) reject(err);
-					else resolve(result);
-				});
-			});
-			response.writeHead(statusCode, {
-				"Content-Type": contentType,
-				"Cache-Control": "no-store",
-				"Content-Encoding": "gzip",
-				"Content-Length": String(compressed.length),
-			});
-			response.end(compressed);
-			return;
-		} catch (error) {
-			console.error("gzip compression failed", error);
-		}
-	}
-	response.writeHead(statusCode, {
-		"Content-Type": contentType,
-		"Cache-Control": "no-store",
-	});
-	response.end(body);
+  const acceptEncoding = request.headers['accept-encoding'];
+  const acceptsGzip =
+    typeof acceptEncoding === 'string' &&
+    acceptEncoding
+      .split(',')
+      .some(
+        (encoding) =>
+          encoding.trim().split(';')[0].trim().toLowerCase() === 'gzip',
+      );
+  if (acceptsGzip) {
+    try {
+      const compressed = await new Promise<Buffer>((resolve, reject) => {
+        zlib.gzip(body, (err, result) => {
+          if (err) reject(err);
+          else resolve(result);
+        });
+      });
+      response.writeHead(statusCode, {
+        'Content-Type': contentType,
+        'Cache-Control': 'no-store',
+        'Content-Encoding': 'gzip',
+        'Content-Length': String(compressed.length),
+      });
+      response.end(compressed);
+      return;
+    } catch (error) {
+      console.error('gzip compression failed', error);
+    }
+  }
+  response.writeHead(statusCode, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+  });
+  response.end(body);
 };
 
 const readRequestBody = (request: http.IncomingMessage): Promise<string> =>
-	new Promise((resolve, reject) => {
-		const chunks: Uint8Array[] = [];
-		request.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-		request.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-		request.on("error", reject);
-	});
+  new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    request.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
+    request.on('error', reject);
+  });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-	value !== null && typeof value === "object" && !Array.isArray(value);
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const parseRequestBody = (raw: string): Record<string, unknown> | null => {
-	if (raw.length === 0) {
-		return {};
-	}
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		return null;
-	}
-	if (!isRecord(parsed)) {
-		return null;
-	}
-	return parsed;
+  if (raw.length === 0) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) {
+    return null;
+  }
+  return parsed;
 };
 
 const createStoriesListJsonPath = (input: {
-	consoleDataOutputDir: string;
-	pjcode: string;
+  consoleDataOutputDir: string;
+  pjcode: string;
 }): string =>
-	path.join(input.consoleDataOutputDir, input.pjcode, "stories", "list.json");
+  path.join(input.consoleDataOutputDir, input.pjcode, 'stories', 'list.json');
 
 const buildNameWithOwnerByPjcode = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ): Record<string, string> => {
-	const nameWithOwnerByPjcode: Record<string, string> = {};
-	if (options.consoleDataOutputDir === null) {
-		return nameWithOwnerByPjcode;
-	}
-	for (const pjcode of options.dashboardProjectNames) {
-		const storiesPath = createStoriesListJsonPath({
-			consoleDataOutputDir: options.consoleDataOutputDir,
-			pjcode,
-		});
-		try {
-			const raw = fs.readFileSync(storiesPath, "utf-8");
-			const data: unknown = JSON.parse(raw);
-			if (isRecord(data)) {
-				const { defaultNameWithOwner } = data;
-				if (
-					typeof defaultNameWithOwner === "string" &&
-					defaultNameWithOwner.length > 0
-				) {
-					nameWithOwnerByPjcode[pjcode] = defaultNameWithOwner;
-				}
-			}
-		} catch {}
-	}
-	return nameWithOwnerByPjcode;
+  const nameWithOwnerByPjcode: Record<string, string> = {};
+  if (options.consoleDataOutputDir === null) {
+    return nameWithOwnerByPjcode;
+  }
+  for (const pjcode of options.dashboardProjectNames) {
+    const storiesPath = createStoriesListJsonPath({
+      consoleDataOutputDir: options.consoleDataOutputDir,
+      pjcode,
+    });
+    try {
+      const raw = fs.readFileSync(storiesPath, 'utf-8');
+      const data: unknown = JSON.parse(raw);
+      if (isRecord(data)) {
+        const { defaultNameWithOwner } = data;
+        if (
+          typeof defaultNameWithOwner === 'string' &&
+          defaultNameWithOwner.length > 0
+        ) {
+          nameWithOwnerByPjcode[pjcode] = defaultNameWithOwner;
+        }
+      }
+    } catch {}
+  }
+  return nameWithOwnerByPjcode;
 };
 
 const resolveWorkflowOwningPjcode = (
-	options: WebServerOptions,
-	nameWithOwnerByPjcode: Record<string, string>,
+  options: WebServerOptions,
+  nameWithOwnerByPjcode: Record<string, string>,
 ): string | null => {
-	const fleetTaskCreateUrl = options.fleetTaskCreateUrl ?? null;
-	if (fleetTaskCreateUrl === null) {
-		return null;
-	}
-	const match = fleetTaskCreateUrl.match(/github\.com\/([^/]+\/[^/]+)/);
-	if (match === null) {
-		return null;
-	}
-	const fleetRepositoryNameWithOwner = match[1];
-	const matchingEntry = Object.entries(nameWithOwnerByPjcode).find(
-		([, nameWithOwner]) => nameWithOwner === fleetRepositoryNameWithOwner,
-	);
-	return matchingEntry !== undefined ? matchingEntry[0] : null;
+  const fleetTaskCreateUrl = options.fleetTaskCreateUrl ?? null;
+  if (fleetTaskCreateUrl === null) {
+    return null;
+  }
+  const match = fleetTaskCreateUrl.match(/github\.com\/([^/]+\/[^/]+)/);
+  if (match === null) {
+    return null;
+  }
+  const fleetRepositoryNameWithOwner = match[1];
+  const matchingEntry = Object.entries(nameWithOwnerByPjcode).find(
+    ([, nameWithOwner]) => nameWithOwner === fleetRepositoryNameWithOwner,
+  );
+  return matchingEntry !== undefined ? matchingEntry[0] : null;
 };
 
 const resolveWorkflowStoryAndAgentOptions = async (
-	options: WebServerOptions,
-	workflowOwningPjcode: string | null,
+  options: WebServerOptions,
+  workflowOwningPjcode: string | null,
 ): Promise<{
-	workflowStoryEntries: ConsoleStoryEntry[] | null;
-	workflowAgentOptions: ConsoleFieldOption[] | null;
+  workflowStoryEntries: ConsoleStoryEntry[] | null;
+  workflowAgentOptions: ConsoleFieldOption[] | null;
 }> => {
-	const none = { workflowStoryEntries: null, workflowAgentOptions: null };
-	if (workflowOwningPjcode === null || options.resolveProject == null) {
-		return none;
-	}
-	let binding;
-	try {
-		binding = await options.resolveProject(workflowOwningPjcode);
-	} catch (error) {
-		console.error(
-			`[/api/projects] failed to resolve the workflow-owning project "${workflowOwningPjcode}"; workflowStoryEntries and workflowAgentOptions will be null:`,
-			error,
-		);
-		return none;
-	}
-	if (binding === null) {
-		return none;
-	}
-	const storyOptions = binding.project.story?.stories ?? null;
-	const agentFieldOptions = binding.project.agent?.options ?? null;
-	return {
-		workflowStoryEntries:
-			storyOptions === null
-				? null
-				: storyOptions.map((option) => ({
-						storyName: option.name,
-						storyOptionId: option.id,
-						color: option.color,
-						description: option.description,
-						openItemCount: 0,
-						storyViewUrl: null,
-						items: [],
-					})),
-		workflowAgentOptions:
-			agentFieldOptions === null
-				? null
-				: agentFieldOptions.map((option) => ({
-						id: option.id,
-						name: option.name,
-						color: option.color,
-					})),
-	};
+  const none = { workflowStoryEntries: null, workflowAgentOptions: null };
+  if (workflowOwningPjcode === null || options.resolveProject == null) {
+    return none;
+  }
+  let binding;
+  try {
+    binding = await options.resolveProject(workflowOwningPjcode);
+  } catch (error) {
+    console.error(
+      `[/api/projects] failed to resolve the workflow-owning project "${workflowOwningPjcode}"; workflowStoryEntries and workflowAgentOptions will be null:`,
+      error,
+    );
+    return none;
+  }
+  if (binding === null) {
+    return none;
+  }
+  const storyOptions = binding.project.story?.stories ?? null;
+  const agentFieldOptions = binding.project.agent?.options ?? null;
+  return {
+    workflowStoryEntries:
+      storyOptions === null
+        ? null
+        : storyOptions.map((option) => ({
+            storyName: option.name,
+            storyOptionId: option.id,
+            color: option.color,
+            description: option.description,
+            openItemCount: 0,
+            storyViewUrl: null,
+            items: [],
+          })),
+    workflowAgentOptions:
+      agentFieldOptions === null
+        ? null
+        : agentFieldOptions.map((option) => ({
+            id: option.id,
+            name: option.name,
+            color: option.color,
+          })),
+  };
 };
 
 type ProjectActionableCounts = {
-	todoByHumanCounts: Record<string, number>;
-	awaitingOwnerCounts: Record<string, number>;
+  todoByHumanCounts: Record<string, number>;
+  awaitingOwnerCounts: Record<string, number>;
 };
 
 const buildActionableCounts = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ): ProjectActionableCounts | null => {
-	const dashboardDataDir = options.dashboardDataDir;
-	if (dashboardDataDir === null) {
-		return null;
-	}
-	const todoByHumanCounts: Record<string, number> = {};
-	const awaitingOwnerCounts: Record<string, number> = {};
-	for (const pjcode of options.dashboardProjectNames) {
-		let row: ReturnType<typeof readProjectRowWithFreshness>["row"] = null;
-		try {
-			row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
-		} catch (error) {
-			console.error(
-				`[/api/projects] failed to read the dashboard row for "${pjcode}"; its counts will be 0:`,
-				error,
-			);
-		}
-		todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
-		awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
-	}
-	return { todoByHumanCounts, awaitingOwnerCounts };
+  const dashboardDataDir = options.dashboardDataDir;
+  if (dashboardDataDir === null) {
+    return null;
+  }
+  const todoByHumanCounts: Record<string, number> = {};
+  const awaitingOwnerCounts: Record<string, number> = {};
+  for (const pjcode of options.dashboardProjectNames) {
+    let row: ReturnType<typeof readProjectRowWithFreshness>['row'] = null;
+    try {
+      row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
+    } catch (error) {
+      console.error(
+        `[/api/projects] failed to read the dashboard row for "${pjcode}"; its counts will be 0:`,
+        error,
+      );
+    }
+    todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
+    awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
+  }
+  return { todoByHumanCounts, awaitingOwnerCounts };
 };
 
 const handleReadApi = async (
-	options: WebServerOptions,
-	requestPath: string,
-	searchParams: URLSearchParams,
+  options: WebServerOptions,
+  requestPath: string,
+  searchParams: URLSearchParams,
 ): Promise<{ statusCode: number; body: unknown } | null> => {
-	if (requestPath === "/api/projects") {
-		const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
-		const disabledPjcodes: string[] = [];
-		const dashboardProjectConfigDirectory =
-			options.dashboardProjectConfigDirectory ?? null;
-		if (dashboardProjectConfigDirectory !== null) {
-			for (const pjcode of options.dashboardProjectNames) {
-				const projectConfigPath = path.join(
-					dashboardProjectConfigDirectory,
-					`${pjcode}.config.yaml`,
-				);
-				try {
-					const raw = fs.readFileSync(projectConfigPath, "utf-8");
-					const parsed: unknown = YAML.parse(raw);
-					if (isRecord(parsed) && parsed["disabled"] === true) {
-						disabledPjcodes.push(pjcode);
-					}
-				} catch {}
-			}
-		}
-		const workflowOwningPjcode = resolveWorkflowOwningPjcode(
-			options,
-			nameWithOwnerByPjcode,
-		);
-		const { workflowStoryEntries, workflowAgentOptions } =
-			await resolveWorkflowStoryAndAgentOptions(options, workflowOwningPjcode);
-		const actionableCounts = buildActionableCounts(options);
-		return {
-			statusCode: 200,
-			body: {
-				pjcodes: options.dashboardProjectNames,
-				projectUrls: options.dashboardProjectUrls ?? null,
-				fleetTaskCreateUrl: options.fleetTaskCreateUrl ?? null,
-				nameWithOwnerByPjcode:
-					Object.keys(nameWithOwnerByPjcode).length > 0
-						? nameWithOwnerByPjcode
-						: null,
-				disabledPjcodes,
-				workflowStoryEntries,
-				workflowAgentOptions,
-				actionableCounts,
-			},
-		};
-	}
-	const defaultIssueRepository = options.issueRepository ?? null;
-	if (defaultIssueRepository === null) {
-		return null;
-	}
-	const cache = options.issueTitleStateCache ?? null;
-	const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
-	const url = searchParams.get("url");
-	const issueRepository =
-		url === null
-			? defaultIssueRepository
-			: (options.resolveIssueRepository ?? (() => defaultIssueRepository))(url);
-	switch (requestPath) {
-		case "/api/itembody":
-			return handleItemBody(issueRepository, url);
-		case "/api/comments":
-			return handleComments(issueRepository, url);
-		case "/api/prfiles":
-			return handlePrFiles(issueRepository, url);
-		case "/api/prcommits":
-			return handlePrCommits(issueRepository, url);
-		case "/api/relatedprs":
-			return handleRelatedPrs(issueRepository, url);
-		case "/api/issuetitle":
-			if (cache === null) {
-				return null;
-			}
-			return handleIssueTitle(issueRepository, cache, url);
-		case "/api/pullrequeststatus":
-			if (pullRequestStatusCache === null) {
-				return null;
-			}
-			return handlePullRequestStatus(
-				issueRepository,
-				pullRequestStatusCache,
-				url,
-			);
-		default:
-			return null;
-	}
+  if (requestPath === '/api/projects') {
+    const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
+    const disabledPjcodes: string[] = [];
+    const dashboardProjectConfigDirectory =
+      options.dashboardProjectConfigDirectory ?? null;
+    if (dashboardProjectConfigDirectory !== null) {
+      for (const pjcode of options.dashboardProjectNames) {
+        const projectConfigPath = path.join(
+          dashboardProjectConfigDirectory,
+          `${pjcode}.config.yaml`,
+        );
+        try {
+          const raw = fs.readFileSync(projectConfigPath, 'utf-8');
+          const parsed: unknown = YAML.parse(raw);
+          if (isRecord(parsed) && parsed['disabled'] === true) {
+            disabledPjcodes.push(pjcode);
+          }
+        } catch {}
+      }
+    }
+    const workflowOwningPjcode = resolveWorkflowOwningPjcode(
+      options,
+      nameWithOwnerByPjcode,
+    );
+    const { workflowStoryEntries, workflowAgentOptions } =
+      await resolveWorkflowStoryAndAgentOptions(options, workflowOwningPjcode);
+    const actionableCounts = buildActionableCounts(options);
+    return {
+      statusCode: 200,
+      body: {
+        pjcodes: options.dashboardProjectNames,
+        projectUrls: options.dashboardProjectUrls ?? null,
+        fleetTaskCreateUrl: options.fleetTaskCreateUrl ?? null,
+        nameWithOwnerByPjcode:
+          Object.keys(nameWithOwnerByPjcode).length > 0
+            ? nameWithOwnerByPjcode
+            : null,
+        disabledPjcodes,
+        workflowStoryEntries,
+        workflowAgentOptions,
+        actionableCounts,
+      },
+    };
+  }
+  const defaultIssueRepository = options.issueRepository ?? null;
+  if (defaultIssueRepository === null) {
+    return null;
+  }
+  const cache = options.issueTitleStateCache ?? null;
+  const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
+  const url = searchParams.get('url');
+  const issueRepository =
+    url === null
+      ? defaultIssueRepository
+      : (options.resolveIssueRepository ?? (() => defaultIssueRepository))(url);
+  switch (requestPath) {
+    case '/api/itembody':
+      return handleItemBody(issueRepository, url);
+    case '/api/comments':
+      return handleComments(issueRepository, url);
+    case '/api/prfiles':
+      return handlePrFiles(issueRepository, url);
+    case '/api/prcommits':
+      return handlePrCommits(issueRepository, url);
+    case '/api/relatedprs':
+      return handleRelatedPrs(issueRepository, url);
+    case '/api/issuetitle':
+      if (cache === null) {
+        return null;
+      }
+      return handleIssueTitle(issueRepository, cache, url);
+    case '/api/pullrequeststatus':
+      if (pullRequestStatusCache === null) {
+        return null;
+      }
+      return handlePullRequestStatus(
+        issueRepository,
+        pullRequestStatusCache,
+        url,
+      );
+    default:
+      return null;
+  }
 };
 
 const operationErrorMessage = (error: unknown): string => {
-	if (error instanceof Error && error.message.length > 0) {
-		return error.message;
-	}
-	return String(error);
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+  return String(error);
 };
 
 const dispatchOperation = (
-	context: ConsoleOperationContext,
-	resolveGithubToken: ((owner: string) => string) | null,
-	requestPath: string,
-	body: Record<string, unknown>,
+  context: ConsoleOperationContext,
+  resolveGithubToken: ((owner: string) => string) | null,
+  requestPath: string,
+  body: Record<string, unknown>,
 ): Promise<{ statusCode: number; body: unknown }> | null => {
-	switch (requestPath) {
-		case "/api/review":
-			return handleReview(context, body);
-		case "/api/triage":
-			return handleTriage(context, body);
-		case "/api/intmux":
-			return handleIntmux(context, body);
-		case "/api/comment":
-			return handleComment(context, body);
-		case "/api/reviewcomment":
-			return handleReviewComment(context, body);
-		case "/api/upload":
-			return handleAttachmentUpload(context, body);
-		case "/api/createissue":
-			return handleCreateIssue(context, body);
-		case "/api/reorderstory":
-			return handleReorderStory(context, body);
-		case "/api/addstory":
-			return handleStoryAdd(context, body);
-		case "/api/storycolor":
-			return handleStoryColor(context, body);
-		case "/api/renameissue":
-			return handleIssueRename(context, body);
-		case "/api/issuebody":
-			return handleIssueBodyUpdate(context, body);
-		case "/api/issuecommentbody":
-			return handleIssueCommentBodyUpdate(context, body);
-		case "/api/deleteallcomments":
-			return handleDeleteAllComments(context, body);
-		case "/api/setdependedissueurl":
-			return handleSetDependedIssueUrl(context, body);
-		case "/api/deletestory":
-			return handleDeleteStory(context, body);
-		case "/api/renamestory":
-			return handleStoryRename(context, body);
-		case "/api/storydescription":
-			return handleStoryUpdateDescription(context, body);
-		case "/api/timer":
-			return Promise.resolve(handleTimer(context, body));
-		case "/api/projectsettings":
-			return handleProjectMaxPreparingUpdate(context, resolveGithubToken, body);
-		default:
-			return null;
-	}
+  switch (requestPath) {
+    case '/api/review':
+      return handleReview(context, body);
+    case '/api/triage':
+      return handleTriage(context, body);
+    case '/api/intmux':
+      return handleIntmux(context, body);
+    case '/api/comment':
+      return handleComment(context, body);
+    case '/api/reviewcomment':
+      return handleReviewComment(context, body);
+    case '/api/upload':
+      return handleAttachmentUpload(context, body);
+    case '/api/createissue':
+      return handleCreateIssue(context, body);
+    case '/api/reorderstory':
+      return handleReorderStory(context, body);
+    case '/api/addstory':
+      return handleStoryAdd(context, body);
+    case '/api/storycolor':
+      return handleStoryColor(context, body);
+    case '/api/renameissue':
+      return handleIssueRename(context, body);
+    case '/api/issuebody':
+      return handleIssueBodyUpdate(context, body);
+    case '/api/issuecommentbody':
+      return handleIssueCommentBodyUpdate(context, body);
+    case '/api/deleteallcomments':
+      return handleDeleteAllComments(context, body);
+    case '/api/setdependedissueurl':
+      return handleSetDependedIssueUrl(context, body);
+    case '/api/deletestory':
+      return handleDeleteStory(context, body);
+    case '/api/renamestory':
+      return handleStoryRename(context, body);
+    case '/api/storydescription':
+      return handleStoryUpdateDescription(context, body);
+    case '/api/timer':
+      return Promise.resolve(handleTimer(context, body));
+    case '/api/projectsettings':
+      return handleProjectMaxPreparingUpdate(context, resolveGithubToken, body);
+    default:
+      return null;
+  }
 };
 
 const duplicateSweepersByStoreDir = new Map<string, DuplicateSweeper>();
 
 export const resolveDuplicateSweeper = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ): DuplicateSweeper | null => {
-	const storeDir =
-		options.consoleActionStoreDir ?? options.consoleDataOutputDir;
-	const issueRepository = options.issueRepository ?? null;
-	if (storeDir === null || issueRepository === null) return null;
-	const existing = duplicateSweepersByStoreDir.get(storeDir);
-	if (existing !== undefined) return existing;
-	const sweeper = createDuplicateSweeper({
-		storeDir,
-		resolveIssueRepository:
-			options.resolveIssueRepository ??
-			((): IssueRepository => issueRepository),
-		resumeAdoptedCreationFor: (record) =>
-			adoptedCreationContinuationOf(options, record),
-	});
-	sweeper.resume();
-	duplicateSweepersByStoreDir.set(storeDir, sweeper);
-	return sweeper;
+  const storeDir =
+    options.consoleActionStoreDir ?? options.consoleDataOutputDir;
+  const issueRepository = options.issueRepository ?? null;
+  if (storeDir === null || issueRepository === null) return null;
+  const existing = duplicateSweepersByStoreDir.get(storeDir);
+  if (existing !== undefined) return existing;
+  const sweeper = createDuplicateSweeper({
+    storeDir,
+    resolveIssueRepository:
+      options.resolveIssueRepository ??
+      ((): IssueRepository => issueRepository),
+    resumeAdoptedCreationFor: (record) =>
+      adoptedCreationContinuationOf(options, record),
+  });
+  sweeper.resume();
+  duplicateSweepersByStoreDir.set(storeDir, sweeper);
+  return sweeper;
 };
 
 const creationBodyOf = (
-	record: DuplicateSweepRecord,
+  record: DuplicateSweepRecord,
 ): Record<string, unknown> | null => {
-	const request = record.creationRequest;
-	if (request === undefined) return null;
-	return {
-		pjcode: request.pjcode,
-		actionId: record.actionId,
-		nameWithOwner: record.nameWithOwner,
-		title: record.title,
-		storyName: record.requestedSettings.storyName,
-		agentOptionId: record.requestedSettings.agentOptionId,
-		body: request.body,
-		referenceUrl: request.referenceUrl,
-	};
+  const request = record.creationRequest;
+  if (request === undefined) return null;
+  return {
+    pjcode: request.pjcode,
+    actionId: record.actionId,
+    nameWithOwner: record.nameWithOwner,
+    title: record.title,
+    storyName: record.requestedSettings.storyName,
+    agentOptionId: record.requestedSettings.agentOptionId,
+    body: request.body,
+    referenceUrl: request.referenceUrl,
+  };
 };
 
 const operationContextOf = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ): ConsoleOperationContext | null => {
-	const issueRepository = options.issueRepository ?? null;
-	const resolveProject = options.resolveProject ?? null;
-	const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
-	if (
-		issueRepository === null ||
-		resolveProject === null ||
-		isPjcodeConfigured === null
-	) {
-		return null;
-	}
-	const resolveIssueRepository =
-		options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
-	const consoleDataOutputDir = options.consoleDataOutputDir;
-	const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
-	const workflowOwningPjcode = resolveWorkflowOwningPjcode(
-		options,
-		nameWithOwnerByPjcode,
-	);
-	return {
-		resolveIssueRepository,
-		resolveProject,
-		isPjcodeConfigured,
-		isRepositoryConfigured: options.isRepositoryConfigured ?? null,
-		consoleDataOutputDir,
-		consoleActionStoreDir: options.consoleActionStoreDir ?? null,
-		createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
-		duplicateSweeper: resolveDuplicateSweeper(options),
-		issueAttachmentRepository: options.issueAttachmentRepository ?? null,
-		resolveProjectRepository: options.resolveProjectRepository ?? null,
-		invalidateProject: options.invalidateProject ?? null,
-		updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
-		patchItemIntoQueuedTab:
-			consoleDataOutputDir !== null
-				? (pjcode, projectItemId, canonicalStatusName) => {
-						new FileSystemConsoleTabsRepository(
-							consoleDataOutputDir,
-							pjcode,
-						).moveItemToQueuedTab(projectItemId, canonicalStatusName);
-					}
-				: null,
-		workflowRepositoryNameWithOwner:
-			workflowOwningPjcode !== null
-				? nameWithOwnerByPjcode[workflowOwningPjcode]
-				: null,
-		resolveWorkflowProjectBinding:
-			workflowOwningPjcode !== null
-				? () => resolveProject(workflowOwningPjcode)
-				: null,
-		priorAttempt: null,
-	};
+  const issueRepository = options.issueRepository ?? null;
+  const resolveProject = options.resolveProject ?? null;
+  const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
+  if (
+    issueRepository === null ||
+    resolveProject === null ||
+    isPjcodeConfigured === null
+  ) {
+    return null;
+  }
+  const resolveIssueRepository =
+    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
+  const workflowOwningPjcode = resolveWorkflowOwningPjcode(
+    options,
+    nameWithOwnerByPjcode,
+  );
+  return {
+    resolveIssueRepository,
+    resolveProject,
+    isPjcodeConfigured,
+    isRepositoryConfigured: options.isRepositoryConfigured ?? null,
+    consoleDataOutputDir,
+    consoleActionStoreDir: options.consoleActionStoreDir ?? null,
+    createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
+    duplicateSweeper: resolveDuplicateSweeper(options),
+    issueAttachmentRepository: options.issueAttachmentRepository ?? null,
+    resolveProjectRepository: options.resolveProjectRepository ?? null,
+    invalidateProject: options.invalidateProject ?? null,
+    updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
+    patchItemIntoQueuedTab:
+      consoleDataOutputDir !== null
+        ? (pjcode, projectItemId, canonicalStatusName) => {
+            new FileSystemConsoleTabsRepository(
+              consoleDataOutputDir,
+              pjcode,
+            ).moveItemToQueuedTab(projectItemId, canonicalStatusName);
+          }
+        : null,
+    workflowRepositoryNameWithOwner:
+      workflowOwningPjcode !== null
+        ? nameWithOwnerByPjcode[workflowOwningPjcode]
+        : null,
+    resolveWorkflowProjectBinding:
+      workflowOwningPjcode !== null
+        ? () => resolveProject(workflowOwningPjcode)
+        : null,
+    priorAttempt: null,
+  };
 };
 
 const adoptedCreationContinuationOf = (
-	options: WebServerOptions,
-	record: DuplicateSweepRecord,
+  options: WebServerOptions,
+  record: DuplicateSweepRecord,
 ): (() => Promise<unknown>) | undefined => {
-	const body = creationBodyOf(record);
-	const context = body === null ? null : operationContextOf(options);
-	if (body === null || context === null) return undefined;
-	return () => handleCreateIssue(context, body);
+  const body = creationBodyOf(record);
+  const context = body === null ? null : operationContextOf(options);
+  if (body === null || context === null) return undefined;
+  return () => handleCreateIssue(context, body);
 };
 
 const handleOperationApi = async (
-	options: WebServerOptions,
-	requestPath: string,
-	body: Record<string, unknown>,
+  options: WebServerOptions,
+  requestPath: string,
+  body: Record<string, unknown>,
 ): Promise<{ statusCode: number; body: unknown } | null> => {
-	const issueRepository = options.issueRepository ?? null;
-	if (requestPath === "/api/createworkflowissue") {
-		if (issueRepository === null) {
-			return null;
-		}
-		try {
-			return await handleCreateWorkflowIssue(
-				issueRepository,
-				body,
-				options.isRepositoryConfigured ?? null,
-			);
-		} catch (error) {
-			console.error("console operation failed", error);
-			if (error instanceof GraphqlRateLimitError) {
-				return { statusCode: 502, body: { error: error.message } };
-			}
-			if (error instanceof GitHubRateLimitError) {
-				return {
-					statusCode: 502,
-					body: {
-						error: error.message,
-						rateLimitResetAt: error.rateLimitResetAt,
-					},
-				};
-			}
-			if (options.consoleErrorReporter != null) {
-				void options.consoleErrorReporter(error, requestPath, body);
-			}
-			return {
-				statusCode: 502,
-				body: {
-					error:
-						error instanceof Error && error.message.length > 0
-							? error.message
-							: String(error),
-				},
-			};
-		}
-	}
-	const context = operationContextOf(options);
-	if (context === null) {
-		return null;
-	}
-	try {
-		const dispatched = await runConsoleOperationOnce(
-			context,
-			body.actionId,
-			(attemptContext) =>
-				dispatchOperation(
-					attemptContext,
-					options.resolveGithubToken ?? null,
-					requestPath,
-					body,
-				),
-		);
-		if (dispatched === null) {
-			return null;
-		}
-		const result = dispatched;
-		if (result.statusCode >= 400 && result.statusCode < 500) {
-			const errorMsg =
-				typeof result.body === "object" &&
-				result.body !== null &&
-				"error" in result.body
-					? String(result.body.error)
-					: String(result.body);
-			console.warn(
-				`${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
-			);
-		}
-		return result;
-	} catch (error) {
-		console.error("console operation failed", error);
-		if (error instanceof GraphqlRateLimitError) {
-			return { statusCode: 502, body: { error: error.message } };
-		}
-		if (error instanceof GitHubRateLimitError) {
-			return {
-				statusCode: 502,
-				body: {
-					error: error.message,
-					rateLimitResetAt: error.rateLimitResetAt,
-				},
-			};
-		}
-		if (options.consoleErrorReporter != null) {
-			void options.consoleErrorReporter(error, requestPath, body);
-		}
-		return {
-			statusCode: 502,
-			body: { error: operationErrorMessage(error) },
-		};
-	}
+  const issueRepository = options.issueRepository ?? null;
+  if (requestPath === '/api/createworkflowissue') {
+    if (issueRepository === null) {
+      return null;
+    }
+    try {
+      return await handleCreateWorkflowIssue(
+        issueRepository,
+        body,
+        options.isRepositoryConfigured ?? null,
+      );
+    } catch (error) {
+      console.error('console operation failed', error);
+      if (error instanceof GraphqlRateLimitError) {
+        return { statusCode: 502, body: { error: error.message } };
+      }
+      if (error instanceof GitHubRateLimitError) {
+        return {
+          statusCode: 502,
+          body: {
+            error: error.message,
+            rateLimitResetAt: error.rateLimitResetAt,
+          },
+        };
+      }
+      if (options.consoleErrorReporter != null) {
+        void options.consoleErrorReporter(error, requestPath, body);
+      }
+      return {
+        statusCode: 502,
+        body: {
+          error:
+            error instanceof Error && error.message.length > 0
+              ? error.message
+              : String(error),
+        },
+      };
+    }
+  }
+  const context = operationContextOf(options);
+  if (context === null) {
+    return null;
+  }
+  try {
+    const dispatched = await runConsoleOperationOnce(
+      context,
+      body.actionId,
+      (attemptContext) =>
+        dispatchOperation(
+          attemptContext,
+          options.resolveGithubToken ?? null,
+          requestPath,
+          body,
+        ),
+    );
+    if (dispatched === null) {
+      return null;
+    }
+    const result = dispatched;
+    if (result.statusCode >= 400 && result.statusCode < 500) {
+      const errorMsg =
+        typeof result.body === 'object' &&
+        result.body !== null &&
+        'error' in result.body
+          ? String(result.body.error)
+          : String(result.body);
+      console.warn(
+        `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+      );
+    }
+    return result;
+  } catch (error) {
+    console.error('console operation failed', error);
+    if (error instanceof GraphqlRateLimitError) {
+      return { statusCode: 502, body: { error: error.message } };
+    }
+    if (error instanceof GitHubRateLimitError) {
+      return {
+        statusCode: 502,
+        body: {
+          error: error.message,
+          rateLimitResetAt: error.rateLimitResetAt,
+        },
+      };
+    }
+    if (options.consoleErrorReporter != null) {
+      void options.consoleErrorReporter(error, requestPath, body);
+    }
+    return {
+      statusCode: 502,
+      body: { error: operationErrorMessage(error) },
+    };
+  }
 };
 
 const serveFlatInTmuxFile = (
-	options: WebServerOptions,
-	response: http.ServerResponse,
-	requestPath: string,
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  requestPath: string,
 ): void => {
-	if (options.inTmuxDataDir === null) {
-		sendNotFound(response);
-		return;
-	}
-	const filePath = resolveFlatInTmuxFilePath(
-		options.inTmuxDataDir,
-		requestPath,
-	);
-	const content = filePath === null ? null : readStaticFile(filePath);
-	if (filePath === null || content === null) {
-		sendNotFound(response);
-		return;
-	}
-	response.writeHead(200, {
-		"Content-Type": contentTypeForPath(filePath),
-		"Cache-Control": "no-store",
-		"Content-Length": String(content.length),
-	});
-	response.end(content);
+  if (options.inTmuxDataDir === null) {
+    sendNotFound(response);
+    return;
+  }
+  const filePath = resolveFlatInTmuxFilePath(
+    options.inTmuxDataDir,
+    requestPath,
+  );
+  const content = filePath === null ? null : readStaticFile(filePath);
+  if (filePath === null || content === null) {
+    sendNotFound(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': contentTypeForPath(filePath),
+    'Cache-Control': 'no-store',
+    'Content-Length': String(content.length),
+  });
+  response.end(content);
 };
 
 const removeOwnerCallFile = (
-	options: WebServerOptions,
-	response: http.ServerResponse,
-	requestPath: string,
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  requestPath: string,
 ): void => {
-	if (options.inTmuxDataDir === null) {
-		sendNotFound(response);
-		return;
-	}
-	const filePath = resolveFlatInTmuxFilePath(
-		options.inTmuxDataDir,
-		requestPath,
-	);
-	if (filePath === null) {
-		sendNotFound(response);
-		return;
-	}
-	fs.rmSync(filePath, { force: true });
-	response.writeHead(204, {
-		"Cache-Control": "no-store",
-	});
-	response.end();
+  if (options.inTmuxDataDir === null) {
+    sendNotFound(response);
+    return;
+  }
+  const filePath = resolveFlatInTmuxFilePath(
+    options.inTmuxDataDir,
+    requestPath,
+  );
+  if (filePath === null) {
+    sendNotFound(response);
+    return;
+  }
+  fs.rmSync(filePath, { force: true });
+  response.writeHead(204, {
+    'Cache-Control': 'no-store',
+  });
+  response.end();
 };
 
 type AirplaneSyncDeps = {
-	consoleDataOutputDir: string;
-	resolveIssueRepository: ConsoleIssueRepositoryResolver;
-	issueTitleStateCache: IssueTitleStateCache;
-	pullRequestStatusCache: PullRequestStatusCache;
-	ghToken: string | null;
+  consoleDataOutputDir: string;
+  resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  issueTitleStateCache: IssueTitleStateCache;
+  pullRequestStatusCache: PullRequestStatusCache;
+  ghToken: string | null;
 };
 
 const resolveAirplaneSyncDeps = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ): AirplaneSyncDeps | null => {
-	const defaultIssueRepository = options.issueRepository ?? null;
-	const consoleDataOutputDir = options.consoleDataOutputDir ?? null;
-	const issueTitleStateCache = options.issueTitleStateCache ?? null;
-	const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
-	const resolveIssueRepository =
-		options.resolveIssueRepository ??
-		(defaultIssueRepository !== null
-			? (): IssueRepository => defaultIssueRepository
-			: null);
-	if (
-		resolveIssueRepository === null ||
-		consoleDataOutputDir === null ||
-		issueTitleStateCache === null ||
-		pullRequestStatusCache === null
-	) {
-		return null;
-	}
-	return {
-		consoleDataOutputDir,
-		resolveIssueRepository,
-		issueTitleStateCache,
-		pullRequestStatusCache,
-		ghToken:
-			options.resolveGithubToken != null
-				? options.resolveGithubToken("")
-				: null,
-	};
+  const defaultIssueRepository = options.issueRepository ?? null;
+  const consoleDataOutputDir = options.consoleDataOutputDir ?? null;
+  const issueTitleStateCache = options.issueTitleStateCache ?? null;
+  const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
+  const resolveIssueRepository =
+    options.resolveIssueRepository ??
+    (defaultIssueRepository !== null
+      ? (): IssueRepository => defaultIssueRepository
+      : null);
+  if (
+    resolveIssueRepository === null ||
+    consoleDataOutputDir === null ||
+    issueTitleStateCache === null ||
+    pullRequestStatusCache === null
+  ) {
+    return null;
+  }
+  return {
+    consoleDataOutputDir,
+    resolveIssueRepository,
+    issueTitleStateCache,
+    pullRequestStatusCache,
+    ghToken:
+      options.resolveGithubToken != null
+        ? options.resolveGithubToken('')
+        : null,
+  };
 };
 
-const LIVE_SESSIONS_REQUEST_PATH = "/api/live/sessions";
+const LIVE_SESSIONS_REQUEST_PATH = '/api/live/sessions';
 
 const voiceConsoleLogError = (message: string): void => {
-	console.error(message);
+  console.error(message);
 };
 
 const voiceConsoleEnvironment: VoiceConsoleBackendEnvironment = {
-	resolveFleetConfigFilePath,
-	loadSelectionSettings: loadLiveSessionOauthTokenSelectionSettings,
-	resolveTokenListJsonPath,
-	resolveCacheDirectory,
-	readNowEpochSeconds: () => Date.now() / 1000,
-	ensureProxyRunning,
-	proxyPort: PROXY_PORT,
-	effortFlagSupported: createClaudeEffortFlagSupportCheck(
-		runClaudeHelp,
-		voiceConsoleLogError,
-	),
-	baseEnv: process.env,
-	spawn: createClaudeChildSpawn(),
-	logError: voiceConsoleLogError,
+  resolveFleetConfigFilePath,
+  loadSelectionSettings: loadLiveSessionOauthTokenSelectionSettings,
+  resolveTokenListJsonPath,
+  resolveCacheDirectory,
+  readNowEpochSeconds: () => Date.now() / 1000,
+  ensureProxyRunning,
+  proxyPort: PROXY_PORT,
+  effortFlagSupported: createClaudeEffortFlagSupportCheck(
+    runClaudeHelp,
+    voiceConsoleLogError,
+  ),
+  baseEnv: process.env,
+  spawn: createClaudeChildSpawn(),
+  logError: voiceConsoleLogError,
 };
 
 const attachVoiceConsoleSideband = async (
-	options: WebServerOptions,
-	sessionId: string,
+  options: WebServerOptions,
+  sessionId: string,
 ): Promise<void> => {
-	const sideband = options.liveSessionSideband ?? null;
-	if (sideband === null) {
-		return;
-	}
-	await attachVoiceConsoleBackendWithEnvironment({
-		sideband,
-		sessionId,
-		environment: voiceConsoleEnvironment,
-		newEventId: randomUUID,
-		logError: voiceConsoleLogError,
-	});
+  const sideband = options.liveSessionSideband ?? null;
+  if (sideband === null) {
+    return;
+  }
+  await attachVoiceConsoleBackendWithEnvironment({
+    sideband,
+    sessionId,
+    environment: voiceConsoleEnvironment,
+    newEventId: randomUUID,
+    logError: voiceConsoleLogError,
+  });
 };
 
 const closeLiveSessionAfterSidebandFailure = async (
-	options: WebServerOptions,
-	sessionId: string,
-	sidebandMessage: string,
+  options: WebServerOptions,
+  sessionId: string,
+  sidebandMessage: string,
 ): Promise<void> => {
-	const closer = options.liveSessionCloser ?? null;
-	if (closer === null) {
-		console.error(
-			`live session ${sessionId} has no closer; it stays open after the sideband failure: ${sidebandMessage}`,
-		);
-		return;
-	}
-	try {
-		await closer.close(sessionId);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		console.error(
-			`live session ${sessionId} could not be closed after the sideband failure: ${message}`,
-		);
-	}
+  const closer = options.liveSessionCloser ?? null;
+  if (closer === null) {
+    console.error(
+      `live session ${sessionId} has no closer; it stays open after the sideband failure: ${sidebandMessage}`,
+    );
+    return;
+  }
+  try {
+    await closer.close(sessionId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `live session ${sessionId} could not be closed after the sideband failure: ${message}`,
+    );
+  }
 };
 
 const handleLiveSessionCreate = async (
-	options: WebServerOptions,
-	liveSessionRepository: LiveSessionRepository,
-	request: http.IncomingMessage,
-	response: http.ServerResponse,
+  options: WebServerOptions,
+  liveSessionRepository: LiveSessionRepository,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
 ): Promise<void> => {
-	const mediaType = (request.headers["content-type"] ?? "")
-		.split(";")[0]
-		.trim()
-		.toLowerCase();
-	const sdpOffer = await readRequestBody(request);
-	if (mediaType !== "application/sdp" || sdpOffer.trim() === "") {
-		sendJson(response, 400, { error: "sdp_offer_required" });
-		return;
-	}
-	const result = await liveSessionRepository.createFromSdpOffer(sdpOffer);
-	if (result.type === "created") {
-		try {
-			await attachVoiceConsoleSideband(options, result.sessionId);
-		} catch (error) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "voice console sideband failed";
-			console.error(
-				`voice console sideband could not attach to live session ${result.sessionId}: ${message}`,
-			);
-			await closeLiveSessionAfterSidebandFailure(
-				options,
-				result.sessionId,
-				message,
-			);
-			sendJson(response, 502, {
-				error: "voice_console_sideband_failed",
-				message,
-			});
-			return;
-		}
-		response.writeHead(201, {
-			"Content-Type": "application/sdp",
-			"Cache-Control": "no-store",
-		});
-		response.end(result.sdpAnswer);
-		return;
-	}
-	if (result.type === "apiKeyMissing") {
-		sendJson(response, 503, { error: "openai_api_key_missing" });
-		return;
-	}
-	sendJson(response, 502, {
-		error: "openai_live_session_failed",
-		status: result.status,
-		message: result.message,
-	});
+  const mediaType = (request.headers['content-type'] ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const sdpOffer = await readRequestBody(request);
+  if (mediaType !== 'application/sdp' || sdpOffer.trim() === '') {
+    sendJson(response, 400, { error: 'sdp_offer_required' });
+    return;
+  }
+  const result = await liveSessionRepository.createFromSdpOffer(sdpOffer);
+  if (result.type === 'created') {
+    try {
+      await attachVoiceConsoleSideband(options, result.sessionId);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'voice console sideband failed';
+      console.error(
+        `voice console sideband could not attach to live session ${result.sessionId}: ${message}`,
+      );
+      await closeLiveSessionAfterSidebandFailure(
+        options,
+        result.sessionId,
+        message,
+      );
+      sendJson(response, 502, {
+        error: 'voice_console_sideband_failed',
+        message,
+      });
+      return;
+    }
+    response.writeHead(201, {
+      'Content-Type': 'application/sdp',
+      'Cache-Control': 'no-store',
+    });
+    response.end(result.sdpAnswer);
+    return;
+  }
+  if (result.type === 'apiKeyMissing') {
+    sendJson(response, 503, { error: 'openai_api_key_missing' });
+    return;
+  }
+  sendJson(response, 502, {
+    error: 'openai_live_session_failed',
+    status: result.status,
+    message: result.message,
+  });
 };
 
 const handleTokenedRequest = async (
-	options: WebServerOptions,
-	request: http.IncomingMessage,
-	response: http.ServerResponse,
-	requestPath: string,
-	searchParams: URLSearchParams,
+  options: WebServerOptions,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  requestPath: string,
+  searchParams: URLSearchParams,
 ): Promise<void> => {
-	const method = (request.method ?? "GET").toUpperCase();
+  const method = (request.method ?? 'GET').toUpperCase();
 
-	if (requestPath.startsWith("/api/")) {
-		if (requestPath === LIVE_SESSIONS_REQUEST_PATH && method === "POST") {
-			if (options.liveSessionRepository == null) {
-				sendNotFound(response);
-				return;
-			}
-			await handleLiveSessionCreate(
-				options,
-				options.liveSessionRepository,
-				request,
-				response,
-			);
-			return;
-		}
-		if (method === "GET") {
-			if (requestPath === IMAGE_PROXY_REQUEST_PATH) {
-				await handleImageProxy(options, response, searchParams);
-				return;
-			}
-			if (requestPath === "/api/features") {
-				sendJson(response, 200, {
-					airplaneMode: true,
-				});
-				return;
-			}
-			if (requestPath === "/api/airplanesync") {
-				const deps = resolveAirplaneSyncDeps(options);
-				if (deps === null) {
-					sendNotFound(response);
-					return;
-				}
-				await handleAirplaneSync(
-					response,
-					deps.consoleDataOutputDir,
-					deps.resolveIssueRepository,
-					deps.issueTitleStateCache,
-					deps.pullRequestStatusCache,
-					deps.ghToken,
-				);
-				return;
-			}
-			if (requestPath === "/api/projectreadmeconfig") {
-				const projectReadmeResult = await handleProjectReadmeConfig(
-					options.resolveProject ?? null,
-					options.resolveGithubToken ?? null,
-					searchParams.get("pjcode"),
-				);
-				sendJson(
-					response,
-					projectReadmeResult.statusCode,
-					projectReadmeResult.body,
-				);
-				return;
-			}
-			const readResult = await handleReadApi(
-				options,
-				requestPath,
-				searchParams,
-			);
-			if (readResult === null) {
-				sendNotFound(response);
-				return;
-			}
-			sendJson(response, readResult.statusCode, readResult.body);
-			return;
-		}
-		if (method === "POST") {
-			const raw = await readRequestBody(request);
-			const parsedBody = parseRequestBody(raw);
-			if (parsedBody === null) {
-				sendJson(response, 400, { error: "invalid JSON body" });
-				return;
-			}
-			if (requestPath === "/api/airplanesync") {
-				const targetUrlsRaw = parsedBody.targetUrls;
-				if (
-					!Array.isArray(targetUrlsRaw) ||
-					!targetUrlsRaw.every((u): u is string => typeof u === "string")
-				) {
-					sendJson(response, 400, {
-						error: "targetUrls must be an array of strings",
-					});
-					return;
-				}
-				const isGitHubUrl = (u: string): boolean => {
-					try {
-						const parsed = new URL(u);
-						return parsed.hostname === "github.com";
-					} catch {
-						return false;
-					}
-				};
-				if (targetUrlsRaw.some((u) => !isGitHubUrl(u))) {
-					sendJson(response, 400, {
-						error: "each targetUrl must have hostname github.com",
-					});
-					return;
-				}
-				const deps = resolveAirplaneSyncDeps(options);
-				if (deps === null) {
-					sendNotFound(response);
-					return;
-				}
-				await handleAirplaneSync(
-					response,
-					deps.consoleDataOutputDir,
-					deps.resolveIssueRepository,
-					deps.issueTitleStateCache,
-					deps.pullRequestStatusCache,
-					deps.ghToken,
-					targetUrlsRaw,
-				);
-				return;
-			}
-			const operationResult = await handleOperationApi(
-				options,
-				requestPath,
-				parsedBody,
-			);
-			if (operationResult === null) {
-				sendNotFound(response);
-				return;
-			}
-			sendJson(response, operationResult.statusCode, operationResult.body);
-			return;
-		}
-		sendNotFound(response);
-		return;
-	}
+  if (requestPath.startsWith('/api/')) {
+    if (requestPath === LIVE_SESSIONS_REQUEST_PATH && method === 'POST') {
+      if (options.liveSessionRepository == null) {
+        sendNotFound(response);
+        return;
+      }
+      await handleLiveSessionCreate(
+        options,
+        options.liveSessionRepository,
+        request,
+        response,
+      );
+      return;
+    }
+    if (method === 'GET') {
+      if (requestPath === IMAGE_PROXY_REQUEST_PATH) {
+        await handleImageProxy(options, response, searchParams);
+        return;
+      }
+      if (requestPath === '/api/features') {
+        sendJson(response, 200, {
+          airplaneMode: true,
+        });
+        return;
+      }
+      if (requestPath === '/api/airplanesync') {
+        const deps = resolveAirplaneSyncDeps(options);
+        if (deps === null) {
+          sendNotFound(response);
+          return;
+        }
+        await handleAirplaneSync(
+          response,
+          deps.consoleDataOutputDir,
+          deps.resolveIssueRepository,
+          deps.issueTitleStateCache,
+          deps.pullRequestStatusCache,
+          deps.ghToken,
+        );
+        return;
+      }
+      if (requestPath === '/api/projectreadmeconfig') {
+        const projectReadmeResult = await handleProjectReadmeConfig(
+          options.resolveProject ?? null,
+          options.resolveGithubToken ?? null,
+          searchParams.get('pjcode'),
+        );
+        sendJson(
+          response,
+          projectReadmeResult.statusCode,
+          projectReadmeResult.body,
+        );
+        return;
+      }
+      const readResult = await handleReadApi(
+        options,
+        requestPath,
+        searchParams,
+      );
+      if (readResult === null) {
+        sendNotFound(response);
+        return;
+      }
+      sendJson(response, readResult.statusCode, readResult.body);
+      return;
+    }
+    if (method === 'POST') {
+      const raw = await readRequestBody(request);
+      const parsedBody = parseRequestBody(raw);
+      if (parsedBody === null) {
+        sendJson(response, 400, { error: 'invalid JSON body' });
+        return;
+      }
+      if (requestPath === '/api/airplanesync') {
+        const targetUrlsRaw = parsedBody.targetUrls;
+        if (
+          !Array.isArray(targetUrlsRaw) ||
+          !targetUrlsRaw.every((u): u is string => typeof u === 'string')
+        ) {
+          sendJson(response, 400, {
+            error: 'targetUrls must be an array of strings',
+          });
+          return;
+        }
+        const isGitHubUrl = (u: string): boolean => {
+          try {
+            const parsed = new URL(u);
+            return parsed.hostname === 'github.com';
+          } catch {
+            return false;
+          }
+        };
+        if (targetUrlsRaw.some((u) => !isGitHubUrl(u))) {
+          sendJson(response, 400, {
+            error: 'each targetUrl must have hostname github.com',
+          });
+          return;
+        }
+        const deps = resolveAirplaneSyncDeps(options);
+        if (deps === null) {
+          sendNotFound(response);
+          return;
+        }
+        await handleAirplaneSync(
+          response,
+          deps.consoleDataOutputDir,
+          deps.resolveIssueRepository,
+          deps.issueTitleStateCache,
+          deps.pullRequestStatusCache,
+          deps.ghToken,
+          targetUrlsRaw,
+        );
+        return;
+      }
+      const operationResult = await handleOperationApi(
+        options,
+        requestPath,
+        parsedBody,
+      );
+      if (operationResult === null) {
+        sendNotFound(response);
+        return;
+      }
+      sendJson(response, operationResult.statusCode, operationResult.body);
+      return;
+    }
+    sendNotFound(response);
+    return;
+  }
 
-	if (requestPath.startsWith(FLAT_IN_TMUX_PREFIX)) {
-		if (method === "GET") {
-			serveFlatInTmuxFile(options, response, requestPath);
-			return;
-		}
-		if (method === "DELETE" && isOwnerCallFileRequestPath(requestPath)) {
-			removeOwnerCallFile(options, response, requestPath);
-			return;
-		}
-		sendNotFound(response);
-		return;
-	}
+  if (requestPath.startsWith(FLAT_IN_TMUX_PREFIX)) {
+    if (method === 'GET') {
+      serveFlatInTmuxFile(options, response, requestPath);
+      return;
+    }
+    if (method === 'DELETE' && isOwnerCallFileRequestPath(requestPath)) {
+      removeOwnerCallFile(options, response, requestPath);
+      return;
+    }
+    sendNotFound(response);
+    return;
+  }
 
-	if (method === "GET") {
-		const dataRoute = parseConsoleDataRoute(requestPath);
-		if (dataRoute !== null && options.consoleDataOutputDir !== null) {
-			const dataResponse = buildConsoleDataResponse(
-				options.consoleDataOutputDir,
-				dataRoute,
-			);
-			await sendDataResponse(
-				request,
-				response,
-				dataResponse.statusCode,
-				dataResponse.contentType,
-				dataResponse.body,
-			);
-			return;
-		}
-	}
+  if (method === 'GET') {
+    const dataRoute = parseConsoleDataRoute(requestPath);
+    if (dataRoute !== null && options.consoleDataOutputDir !== null) {
+      const dataResponse = buildConsoleDataResponse(
+        options.consoleDataOutputDir,
+        dataRoute,
+      );
+      await sendDataResponse(
+        request,
+        response,
+        dataResponse.statusCode,
+        dataResponse.contentType,
+        dataResponse.body,
+      );
+      return;
+    }
+  }
 
-	sendNotFound(response);
+  sendNotFound(response);
 };
 
 const readStaticDashboardContent = (
-	dashboardDir: string | null,
-	requestPath: string,
+  dashboardDir: string | null,
+  requestPath: string,
 ): Buffer | null => {
-	if (dashboardDir === null) {
-		return null;
-	}
-	const dashboardFilePath = resolveDashboardFilePath(dashboardDir, requestPath);
-	if (dashboardFilePath === null) {
-		return null;
-	}
-	return readStaticFile(dashboardFilePath);
+  if (dashboardDir === null) {
+    return null;
+  }
+  const dashboardFilePath = resolveDashboardFilePath(dashboardDir, requestPath);
+  if (dashboardFilePath === null) {
+    return null;
+  }
+  return readStaticFile(dashboardFilePath);
 };
 
 export const resolveDashboardContent = (
-	options: WebServerOptions,
-	requestPath: string,
+  options: WebServerOptions,
+  requestPath: string,
 ): Buffer | null => {
-	if (options.dashboardDataDir !== null) {
-		const composeDashboardInput = buildComposeDashboardInput({
-			dashboardDataDir: options.dashboardDataDir,
-			projectNames: options.dashboardProjectNames,
-			consoleDataOutputDir: options.consoleDataOutputDir,
-		});
-		if (dashboardComposeInputHasProjectData(composeDashboardInput)) {
-			const dashboardText = new ComposeDashboardUseCase().run(
-				composeDashboardInput,
-			);
-			return Buffer.from(dashboardText, "utf-8");
-		}
-	}
-	return readStaticDashboardContent(options.dashboardDir, requestPath);
+  if (options.dashboardDataDir !== null) {
+    const composeDashboardInput = buildComposeDashboardInput({
+      dashboardDataDir: options.dashboardDataDir,
+      projectNames: options.dashboardProjectNames,
+      consoleDataOutputDir: options.consoleDataOutputDir,
+    });
+    if (dashboardComposeInputHasProjectData(composeDashboardInput)) {
+      const dashboardText = new ComposeDashboardUseCase().run(
+        composeDashboardInput,
+      );
+      return Buffer.from(dashboardText, 'utf-8');
+    }
+  }
+  return readStaticDashboardContent(options.dashboardDir, requestPath);
 };
 
 export const handleWebRequest = async (
-	options: WebServerOptions,
-	request: http.IncomingMessage,
-	response: http.ServerResponse,
-	secure = false,
-	redirectQueryToken = true,
+  options: WebServerOptions,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  secure = false,
+  redirectQueryToken = true,
 ): Promise<void> => {
-	try {
-		response.setHeader(
-			CONSOLE_VERSION_HEADER,
-			resolveConsoleBundleVersion(options.uiDistDir),
-		);
-	} catch (error) {
-		console.error("console bundle version unavailable", error);
-	}
-	let requestUrl: URL;
-	try {
-		requestUrl = new URL(request.url ?? "/", "http://localhost");
-	} catch {
-		sendBadRequest(response);
-		return;
-	}
-	const requestPath = requestUrl.pathname;
+  try {
+    response.setHeader(
+      CONSOLE_VERSION_HEADER,
+      resolveConsoleBundleVersion(options.uiDistDir),
+    );
+  } catch (error) {
+    console.error('console bundle version unavailable', error);
+  }
+  let requestUrl: URL;
+  try {
+    requestUrl = new URL(request.url ?? '/', 'http://localhost');
+  } catch {
+    sendBadRequest(response);
+    return;
+  }
+  const requestPath = requestUrl.pathname;
 
-	if (hasDotSegment(requestPath)) {
-		sendNotFound(response);
-		return;
-	}
+  if (hasDotSegment(requestPath)) {
+    sendNotFound(response);
+    return;
+  }
 
-	if (requestPath === DASHBOARD_REQUEST_PATH) {
-		const method = (request.method ?? "GET").toUpperCase();
-		if (method !== "GET") {
-			sendNotFound(response);
-			return;
-		}
-		const authorization = authorizeConsoleRequest({
-			accessToken: options.accessToken,
-			previousAccessToken: options.previousAccessToken ?? null,
-			secure,
-			now: new Date(),
-			queryToken: requestUrl.searchParams.get("k"),
-			headerToken: request.headers[CONSOLE_TOKEN_HEADER],
-			cookieToken: extractCookieToken(request.headers.cookie, secure),
-		});
-		if (authorization.outcome === "rejected") {
-			sendUnauthorized(response);
-			return;
-		}
-		if (authorization.outcome === "previous") {
-			response.setHeader(
-				"Set-Cookie",
-				buildTokenCookie(options.accessToken, true),
-			);
-			console.info(
-				formatPreviousConsoleAccessTokenLog({
-					pathname: requestUrl.pathname,
-					via: authorization.via,
-					userAgent: request.headers["user-agent"],
-				}),
-			);
-		}
-		const dashboardContent = resolveDashboardContent(options, requestPath);
-		if (dashboardContent === null) {
-			sendNotFound(response);
-			return;
-		}
-		response.writeHead(200, {
-			"Content-Type": "text/html; charset=utf-8",
-			"Cache-Control": "no-store",
-			"Content-Length": String(dashboardContent.length),
-			...(authorization.outcome === "previous"
-				? { "Set-Cookie": buildTokenCookie(options.accessToken, true) }
-				: {}),
-		});
-		response.end(dashboardContent);
-		return;
-	}
+  if (requestPath === DASHBOARD_REQUEST_PATH) {
+    const method = (request.method ?? 'GET').toUpperCase();
+    if (method !== 'GET') {
+      sendNotFound(response);
+      return;
+    }
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      sendUnauthorized(response);
+      return;
+    }
+    if (authorization.outcome === 'previous') {
+      response.setHeader(
+        'Set-Cookie',
+        buildTokenCookie(options.accessToken, true),
+      );
+      console.info(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: requestUrl.pathname,
+          via: authorization.via,
+          userAgent: request.headers['user-agent'],
+        }),
+      );
+    }
+    const dashboardContent = resolveDashboardContent(options, requestPath);
+    if (dashboardContent === null) {
+      sendNotFound(response);
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Length': String(dashboardContent.length),
+      ...(authorization.outcome === 'previous'
+        ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
+        : {}),
+    });
+    response.end(dashboardContent);
+    return;
+  }
 
-	if (requiresToken(requestPath)) {
-		const authorization = authorizeConsoleRequest({
-			accessToken: options.accessToken,
-			previousAccessToken: options.previousAccessToken ?? null,
-			secure,
-			now: new Date(),
-			queryToken: requestUrl.searchParams.get("k"),
-			headerToken: request.headers[CONSOLE_TOKEN_HEADER],
-			cookieToken: extractCookieToken(request.headers.cookie, secure),
-		});
-		if (authorization.outcome === "rejected") {
-			sendUnauthorized(response);
-			return;
-		}
-		if (authorization.outcome === "previous") {
-			response.setHeader(
-				"Set-Cookie",
-				buildTokenCookie(options.accessToken, true),
-			);
-			console.info(
-				formatPreviousConsoleAccessTokenLog({
-					pathname: requestUrl.pathname,
-					via: authorization.via,
-					userAgent: request.headers["user-agent"],
-				}),
-			);
-		}
-		await handleTokenedRequest(
-			options,
-			request,
-			response,
-			requestPath,
-			requestUrl.searchParams,
-		);
-		return;
-	}
+  if (requiresToken(requestPath)) {
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      sendUnauthorized(response);
+      return;
+    }
+    if (authorization.outcome === 'previous') {
+      response.setHeader(
+        'Set-Cookie',
+        buildTokenCookie(options.accessToken, true),
+      );
+      console.info(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: requestUrl.pathname,
+          via: authorization.via,
+          userAgent: request.headers['user-agent'],
+        }),
+      );
+    }
+    await handleTokenedRequest(
+      options,
+      request,
+      response,
+      requestPath,
+      requestUrl.searchParams,
+    );
+    return;
+  }
 
-	if (
-		requestPath === "/" ||
-		requestPath === "/index.html" ||
-		isConsoleAppRoute(requestPath)
-	) {
-		const queryToken = requestUrl.searchParams.get("k");
-		if (redirectQueryToken && queryToken !== null && queryToken.length > 0) {
-			const authorization = authorizeConsoleRequest({
-				accessToken: options.accessToken,
-				previousAccessToken: options.previousAccessToken ?? null,
-				secure,
-				now: new Date(),
-				queryToken,
-				headerToken: undefined,
-				cookieToken: null,
-			});
-			const cookieToken =
-				authorization.outcome === "current" ||
-				authorization.outcome === "previous"
-					? options.accessToken
-					: queryToken;
-			redirectStrippingToken(response, requestUrl, cookieToken, secure);
-			if (authorization.outcome === "previous") {
-				console.info(
-					formatPreviousConsoleAccessTokenLog({
-						pathname: requestUrl.pathname,
-						via: "query",
-						userAgent: request.headers["user-agent"],
-					}),
-				);
-			}
-			return;
-		}
-		serveIndexHtml(options, response);
-		return;
-	}
+  if (
+    requestPath === '/' ||
+    requestPath === '/index.html' ||
+    isConsoleAppRoute(requestPath)
+  ) {
+    const queryToken = requestUrl.searchParams.get('k');
+    if (redirectQueryToken && queryToken !== null && queryToken.length > 0) {
+      const authorization = authorizeConsoleRequest({
+        accessToken: options.accessToken,
+        previousAccessToken: options.previousAccessToken ?? null,
+        secure,
+        now: new Date(),
+        queryToken,
+        headerToken: undefined,
+        cookieToken: null,
+      });
+      const cookieToken =
+        authorization.outcome === 'current' ||
+        authorization.outcome === 'previous'
+          ? options.accessToken
+          : queryToken;
+      redirectStrippingToken(response, requestUrl, cookieToken, secure);
+      if (authorization.outcome === 'previous') {
+        console.info(
+          formatPreviousConsoleAccessTokenLog({
+            pathname: requestUrl.pathname,
+            via: 'query',
+            userAgent: request.headers['user-agent'],
+          }),
+        );
+      }
+      return;
+    }
+    serveIndexHtml(options, response);
+    return;
+  }
 
-	const staticFilePath = resolveStaticFilePath(options.uiDistDir, requestPath);
-	if (staticFilePath === null) {
-		sendNotFound(response);
-		return;
-	}
-	const staticContent = readStaticFile(staticFilePath);
-	if (staticContent === null) {
-		sendNotFound(response);
-		return;
-	}
-	applyStaticFileHeaders(requestPath, response);
-	response.writeHead(200, {
-		"Content-Type": contentTypeForPath(staticFilePath),
-		"Cache-Control": "no-store",
-	});
-	response.end(staticContent);
+  const staticFilePath = resolveStaticFilePath(options.uiDistDir, requestPath);
+  if (staticFilePath === null) {
+    sendNotFound(response);
+    return;
+  }
+  const staticContent = readStaticFile(staticFilePath);
+  if (staticContent === null) {
+    sendNotFound(response);
+    return;
+  }
+  applyStaticFileHeaders(requestPath, response);
+  response.writeHead(200, {
+    'Content-Type': contentTypeForPath(staticFilePath),
+    'Cache-Control': 'no-store',
+  });
+  response.end(staticContent);
 };
 
 const sendInternalServerError = (response: http.ServerResponse): void => {
-	if (response.headersSent) {
-		response.end();
-		return;
-	}
-	response.writeHead(500, {
-		"Content-Type": "text/plain; charset=utf-8",
-		"Cache-Control": "no-store",
-	});
-	response.end("Internal Server Error");
+  if (response.headersSent) {
+    response.end();
+    return;
+  }
+  response.writeHead(500, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  response.end('Internal Server Error');
 };
 
 const CONSOLE_CONTENT_SECURITY_POLICY = [
-	"default-src 'self'",
-	"script-src 'self' https://cdn.jsdelivr.net",
-	"style-src 'self'",
-	"img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
-	"media-src 'self' blob: https://github.com https://*.githubusercontent.com",
-	"font-src 'self' data:",
-	"connect-src 'self'",
-	"worker-src 'self'",
-	"manifest-src 'self'",
-	"object-src 'none'",
-	"base-uri 'self'",
-	"form-action 'self'",
-	"frame-ancestors 'none'",
-].join("; ");
+  "default-src 'self'",
+  "script-src 'self' https://cdn.jsdelivr.net",
+  "style-src 'self'",
+  "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
+  "media-src 'self' blob: https://github.com https://*.githubusercontent.com",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
-	"Content-Security-Policy": CONSOLE_CONTENT_SECURITY_POLICY,
-	"Referrer-Policy": "no-referrer",
-	"X-Content-Type-Options": "nosniff",
-	"X-Frame-Options": "DENY",
-	"X-Permitted-Cross-Domain-Policies": "none",
-	"Permissions-Policy":
-		"camera=(), geolocation=(), microphone=(), payment=(), usb=(), serial=(), accelerometer=(), gyroscope=(), magnetometer=()",
-	"Cross-Origin-Opener-Policy": "same-origin",
-	"Cross-Origin-Embedder-Policy": "credentialless",
-	"Cross-Origin-Resource-Policy": "same-origin",
+  'Content-Security-Policy': CONSOLE_CONTENT_SECURITY_POLICY,
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'Permissions-Policy':
+    'camera=(), geolocation=(), microphone=(), payment=(), usb=(), serial=(), accelerometer=(), gyroscope=(), magnetometer=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+  'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
 const applyConsoleSecurityHeaders = (response: http.ServerResponse): void => {
-	for (const [name, value] of Object.entries(CONSOLE_SECURITY_HEADERS)) {
-		response.setHeader(name, value);
-	}
+  for (const [name, value] of Object.entries(CONSOLE_SECURITY_HEADERS)) {
+    response.setHeader(name, value);
+  }
 };
 
-const MERMAID_FRAME_PATH = "/mermaid-frame.html";
-const MERMAID_FRAME_SCRIPT_PATH = "/assets/mermaid-frame.js";
+const MERMAID_FRAME_PATH = '/mermaid-frame.html';
+const MERMAID_FRAME_SCRIPT_PATH = '/assets/mermaid-frame.js';
 const MERMAID_FRAME_CONTENT_SECURITY_POLICY = [
-	"default-src 'none'",
-	"script-src 'self' https://cdn.jsdelivr.net",
-	"style-src 'self'",
-	"style-src-attr 'unsafe-inline'",
-	"img-src data:",
-	"connect-src 'none'",
-	"base-uri 'none'",
-	"form-action 'none'",
-	"frame-ancestors 'self'",
-].join("; ");
+  "default-src 'none'",
+  "script-src 'self' https://cdn.jsdelivr.net",
+  "style-src 'self'",
+  "style-src-attr 'unsafe-inline'",
+  'img-src data:',
+  "connect-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+].join('; ');
 
 const applyStaticFileHeaders = (
-	requestPath: string,
-	response: http.ServerResponse,
+  requestPath: string,
+  response: http.ServerResponse,
 ): void => {
-	if (requestPath === MERMAID_FRAME_PATH) {
-		response.setHeader(
-			"Content-Security-Policy",
-			MERMAID_FRAME_CONTENT_SECURITY_POLICY,
-		);
-		response.setHeader("X-Frame-Options", "SAMEORIGIN");
-	}
-	if (requestPath === MERMAID_FRAME_SCRIPT_PATH) {
-		response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-	}
+  if (requestPath === MERMAID_FRAME_PATH) {
+    response.setHeader(
+      'Content-Security-Policy',
+      MERMAID_FRAME_CONTENT_SECURITY_POLICY,
+    );
+    response.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  }
+  if (requestPath === MERMAID_FRAME_SCRIPT_PATH) {
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
 };
 
 const createRequestHandler =
-	(options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
-	(request: http.IncomingMessage, response: http.ServerResponse): void => {
-		applyConsoleSecurityHeaders(response);
-		if (secure) {
-			response.setHeader("Strict-Transport-Security", "max-age=31536000");
-		}
-		handleWebRequest(
-			options,
-			request,
-			response,
-			secure,
-			redirectQueryToken,
-		).catch((error: unknown) => {
-			if (
-				typeof error === "object" &&
-				error !== null &&
-				"code" in error &&
-				error.code === "ECONNRESET"
-			) {
-				console.info(
-					"console request: client disconnected (ECONNRESET)",
-					request.url,
-				);
-				return;
-			}
-			if (error instanceof Error && error.message === "aborted") {
-				console.info(
-					"console request: client disconnected (aborted)",
-					request.url,
-				);
-				return;
-			}
-			console.error("console request failed", error);
-			if (options.consoleErrorReporter != null) {
-				void options.consoleErrorReporter(error, request.url ?? "/");
-			}
-			sendInternalServerError(response);
-		});
-	};
+  (options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
+  (request: http.IncomingMessage, response: http.ServerResponse): void => {
+    applyConsoleSecurityHeaders(response);
+    if (secure) {
+      response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+    handleWebRequest(
+      options,
+      request,
+      response,
+      secure,
+      redirectQueryToken,
+    ).catch((error: unknown) => {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'ECONNRESET'
+      ) {
+        console.info(
+          'console request: client disconnected (ECONNRESET)',
+          request.url,
+        );
+        return;
+      }
+      if (error instanceof Error && error.message === 'aborted') {
+        console.info(
+          'console request: client disconnected (aborted)',
+          request.url,
+        );
+        return;
+      }
+      console.error('console request failed', error);
+      if (options.consoleErrorReporter != null) {
+        void options.consoleErrorReporter(error, request.url ?? '/');
+      }
+      sendInternalServerError(response);
+    });
+  };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
-	resolveDuplicateSweeper(options);
-	return http.createServer(createRequestHandler(options, false));
+  resolveDuplicateSweeper(options);
+  return http.createServer(createRequestHandler(options, false));
 };
 
 export type StartWebServerOptions = WebServerOptions & {
-	port: number;
+  port: number;
 };
 
 type WebServerResources = {
-	httpsServer: https.Server | null;
-	renewalTimer: NodeJS.Timeout | null;
+  httpsServer: https.Server | null;
+  renewalTimer: NodeJS.Timeout | null;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
 const listenHttpsServer = (server: https.Server, port: number): Promise<void> =>
-	new Promise((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, () => {
-			server.removeListener("error", reject);
-			resolve();
-		});
-	});
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, () => {
+      server.removeListener('error', reject);
+      resolve();
+    });
+  });
 
 const handBackAcmeDataDirectory = async (
-	options: StartWebServerOptions,
-	acmeDataDirectory: string,
+  options: StartWebServerOptions,
+  acmeDataDirectory: string,
 ): Promise<void> => {
-	const hostUserId = process.getuid?.() ?? 0;
-	const hostGroupId = process.getgid?.() ?? 0;
-	const handBackFailureMessagePrefix = `failed to hand ${acmeDataDirectory} back to uid ${hostUserId}:${hostGroupId}`;
-	try {
-		const result = await (options.runLegoCommand ?? runDockerLegoCommand)(
-			buildLegoChownDockerArgs({
-				acmeDataDirectory,
-				hostUserId,
-				hostGroupId,
-			}),
-		);
-		if (result.exitCode !== 0) {
-			console.error(`${handBackFailureMessagePrefix}: ${result.output}`);
-		}
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-		console.error(`${handBackFailureMessagePrefix}: ${reason}`);
-	}
+  const hostUserId = process.getuid?.() ?? 0;
+  const hostGroupId = process.getgid?.() ?? 0;
+  const handBackFailureMessagePrefix = `failed to hand ${acmeDataDirectory} back to uid ${hostUserId}:${hostGroupId}`;
+  try {
+    const result = await (options.runLegoCommand ?? runDockerLegoCommand)(
+      buildLegoChownDockerArgs({
+        acmeDataDirectory,
+        hostUserId,
+        hostGroupId,
+      }),
+    );
+    if (result.exitCode !== 0) {
+      console.error(`${handBackFailureMessagePrefix}: ${result.output}`);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`${handBackFailureMessagePrefix}: ${reason}`);
+  }
 };
 
 const certificateAcquisition = async (
-	options: StartWebServerOptions,
-	httpsServer: https.Server | null,
+  options: StartWebServerOptions,
+  httpsServer: https.Server | null,
 ): Promise<https.Server | null> => {
-	const acmeIpAddress = options.acmeIpAddress;
-	if (
-		!shouldScheduleCertificateRenewal(options) ||
-		options.acmeDataDirectory === undefined ||
-		acmeIpAddress === undefined
-	) {
-		return httpsServer;
-	}
-	const paths = certificateFilePaths(options.acmeDataDirectory, acmeIpAddress);
-	try {
-		fs.mkdirSync(options.acmeDataDirectory, { recursive: true, mode: 0o700 });
-	} catch (error) {
-		console.error(error);
-		return httpsServer;
-	}
-	const mode = selectCertificateAcquisitionMode(
-		fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath),
-	);
-	const command = buildLegoDockerArgs({
-		mode,
-		acmeDataDirectory: options.acmeDataDirectory,
-		acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-		acmeIpAddress,
-		hostUserId: process.getuid?.() ?? 0,
-		hostGroupId: process.getgid?.() ?? 0,
-	});
-	try {
-		let result: LegoCommandResult;
-		try {
-			result = await (options.runLegoCommand ?? runDockerLegoCommand)(command);
-		} finally {
-			await handBackAcmeDataDirectory(options, options.acmeDataDirectory);
-		}
-		if (result.exitCode !== 0) {
-			console.error(result.output);
-			if (
-				httpsServer === null &&
-				fs.existsSync(paths.certificatePath) &&
-				fs.existsSync(paths.keyPath)
-			) {
-				const credentials = {
-					key: fs.readFileSync(paths.keyPath),
-					cert: fs.readFileSync(paths.certificatePath),
-				};
-				const createdServer = https.createServer(
-					credentials,
-					createRequestHandler(options, true),
-				);
-				if (options.httpsPort === undefined) return httpsServer;
-				await listenHttpsServer(createdServer, options.httpsPort);
-				return createdServer;
-			}
-			return httpsServer;
-		}
-		const credentials = {
-			key: fs.readFileSync(paths.keyPath),
-			cert: fs.readFileSync(paths.certificatePath),
-		};
-		if (httpsServer !== null) {
-			httpsServer.setSecureContext(credentials);
-			return httpsServer;
-		}
-		const createdServer = https.createServer(
-			credentials,
-			createRequestHandler(options, true),
-		);
-		if (options.httpsPort === undefined) return httpsServer;
-		await listenHttpsServer(createdServer, options.httpsPort);
-		return createdServer;
-	} catch (error) {
-		console.error(error);
-		return httpsServer;
-	}
+  const acmeIpAddress = options.acmeIpAddress;
+  if (
+    !shouldScheduleCertificateRenewal(options) ||
+    options.acmeDataDirectory === undefined ||
+    acmeIpAddress === undefined
+  ) {
+    return httpsServer;
+  }
+  const paths = certificateFilePaths(options.acmeDataDirectory, acmeIpAddress);
+  try {
+    fs.mkdirSync(options.acmeDataDirectory, { recursive: true, mode: 0o700 });
+  } catch (error) {
+    console.error(error);
+    return httpsServer;
+  }
+  const mode = selectCertificateAcquisitionMode(
+    fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath),
+  );
+  const command = buildLegoDockerArgs({
+    mode,
+    acmeDataDirectory: options.acmeDataDirectory,
+    acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+    acmeIpAddress,
+    hostUserId: process.getuid?.() ?? 0,
+    hostGroupId: process.getgid?.() ?? 0,
+  });
+  try {
+    let result: LegoCommandResult;
+    try {
+      result = await (options.runLegoCommand ?? runDockerLegoCommand)(command);
+    } finally {
+      await handBackAcmeDataDirectory(options, options.acmeDataDirectory);
+    }
+    if (result.exitCode !== 0) {
+      console.error(result.output);
+      if (
+        httpsServer === null &&
+        fs.existsSync(paths.certificatePath) &&
+        fs.existsSync(paths.keyPath)
+      ) {
+        const credentials = {
+          key: fs.readFileSync(paths.keyPath),
+          cert: fs.readFileSync(paths.certificatePath),
+        };
+        const createdServer = https.createServer(
+          credentials,
+          createRequestHandler(options, true),
+        );
+        if (options.httpsPort === undefined) return httpsServer;
+        await listenHttpsServer(createdServer, options.httpsPort);
+        return createdServer;
+      }
+      return httpsServer;
+    }
+    const credentials = {
+      key: fs.readFileSync(paths.keyPath),
+      cert: fs.readFileSync(paths.certificatePath),
+    };
+    if (httpsServer !== null) {
+      httpsServer.setSecureContext(credentials);
+      return httpsServer;
+    }
+    const createdServer = https.createServer(
+      credentials,
+      createRequestHandler(options, true),
+    );
+    if (options.httpsPort === undefined) return httpsServer;
+    await listenHttpsServer(createdServer, options.httpsPort);
+    return createdServer;
+  } catch (error) {
+    console.error(error);
+    return httpsServer;
+  }
 };
 
 export const startWebServer = async (
-	options: StartWebServerOptions,
+  options: StartWebServerOptions,
 ): Promise<http.Server> => {
-	const server = createWebServer(options);
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(options.port, () => {
-			server.removeListener("error", reject);
-			resolve();
-		});
-	});
-	let httpsServer: https.Server | null = null;
-	if (shouldScheduleCertificateRenewal(options)) {
-		httpsServer = await certificateAcquisition(options, httpsServer);
-	}
-	const renewalTimer = shouldScheduleCertificateRenewal(options)
-		? setInterval(() => {
-				void certificateAcquisition(options, httpsServer).then(
-					(updatedServer) => {
-						httpsServer = updatedServer;
-						const resources = webServerResources.get(server);
-						if (resources !== undefined) resources.httpsServer = updatedServer;
-					},
-				);
-			}, CERTIFICATE_RENEWAL_INTERVAL_MS)
-		: null;
-	renewalTimer?.unref();
-	webServerResources.set(server, { httpsServer, renewalTimer });
-	return server;
+  const server = createWebServer(options);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, () => {
+      server.removeListener('error', reject);
+      resolve();
+    });
+  });
+  let httpsServer: https.Server | null = null;
+  if (shouldScheduleCertificateRenewal(options)) {
+    httpsServer = await certificateAcquisition(options, httpsServer);
+  }
+  const renewalTimer = shouldScheduleCertificateRenewal(options)
+    ? setInterval(() => {
+        void certificateAcquisition(options, httpsServer).then(
+          (updatedServer) => {
+            httpsServer = updatedServer;
+            const resources = webServerResources.get(server);
+            if (resources !== undefined) resources.httpsServer = updatedServer;
+          },
+        );
+      }, CERTIFICATE_RENEWAL_INTERVAL_MS)
+    : null;
+  renewalTimer?.unref();
+  webServerResources.set(server, { httpsServer, renewalTimer });
+  return server;
 };
 
 export const stopWebServer = async (server: http.Server): Promise<void> => {
-	const resources = webServerResources.get(server);
-	if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
-		clearInterval(resources.renewalTimer);
-	const closeServer = (target: http.Server | https.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			target.close((error) => (error ? reject(error) : resolve()));
-			target.closeAllConnections();
-		});
-	await Promise.all([
-		closeServer(server),
-		...(resources?.httpsServer === null || resources?.httpsServer === undefined
-			? []
-			: [closeServer(resources.httpsServer)]),
-	]);
+  const resources = webServerResources.get(server);
+  if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
+    clearInterval(resources.renewalTimer);
+  const closeServer = (target: http.Server | https.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      target.close((error) => (error ? reject(error) : resolve()));
+      target.closeAllConnections();
+    });
+  await Promise.all([
+    closeServer(server),
+    ...(resources?.httpsServer === null || resources?.httpsServer === undefined
+      ? []
+      : [closeServer(resources.httpsServer)]),
+  ]);
 };

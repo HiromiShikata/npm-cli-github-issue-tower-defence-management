@@ -2,129 +2,129 @@ type MockJsonResponse = ReturnType<typeof mockJsonResponse>;
 
 const mockGet = jest.fn<MockJsonResponse, [string, RequestInit | undefined]>();
 
-jest.mock("ky", () => ({
-	default: {
-		get: mockGet,
-	},
-	__esModule: true,
+jest.mock('ky', () => ({
+  default: {
+    get: mockGet,
+  },
+  __esModule: true,
 }));
 
-import { LocalStorageRepository } from "../LocalStorageRepository";
-import { ApiV3IssueRepository } from "./ApiV3IssueRepository";
+import { ApiV3IssueRepository } from './ApiV3IssueRepository';
+import { LocalStorageRepository } from '../LocalStorageRepository';
 
 const mockJsonResponse = (data: unknown) => ({
-	json: jest.fn().mockResolvedValue(data),
+  json: jest.fn().mockResolvedValue(data),
 });
 
-const ACTION_ID = "action-current";
-const OTHER_ACTION_ID = "action-other";
-const SINCE = "2026-01-10T11:50:00.000Z";
+const ACTION_ID = 'action-current';
+const OTHER_ACTION_ID = 'action-other';
+const SINCE = '2026-01-10T11:50:00.000Z';
 
 const markerLine = (actionId: string) =>
-	`<!-- tdpm-create-action-id: ${actionId} -->`;
+  `<!-- tdpm-create-action-id: ${actionId} -->`;
 
 const listedItem = (overrides: Record<string, unknown> = {}) => ({
-	html_url: "https://github.com/some-owner/some-repo/issues/12",
-	number: 12,
-	title: "Wanted title",
-	state: "open",
-	created_at: "2026-01-10T12:00:05Z",
-	body: `Issue body\n\n${markerLine(ACTION_ID)}`,
-	...overrides,
+  html_url: 'https://github.com/some-owner/some-repo/issues/12',
+  number: 12,
+  title: 'Wanted title',
+  state: 'open',
+  created_at: '2026-01-10T12:00:05Z',
+  body: `Issue body\n\n${markerLine(ACTION_ID)}`,
+  ...overrides,
 });
 
-describe("ApiV3IssueRepository.listIssuesCreatedSince", () => {
-	const repository = new ApiV3IssueRepository(
-		new LocalStorageRepository(),
-		"dummy-token",
-	);
+describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
+  const repository = new ApiV3IssueRepository(
+    new LocalStorageRepository(),
+    'dummy-token',
+  );
 
-	const listingQuery = () => ({
-		owner: "some-owner",
-		repositoryName: "some-repo",
-		creator: "some-user",
-		title: "Wanted title",
-		since: SINCE,
-		actionId: ACTION_ID,
-	});
+  const listingQuery = () => ({
+    owner: 'some-owner',
+    repositoryName: 'some-repo',
+    creator: 'some-user',
+    title: 'Wanted title',
+    since: SINCE,
+    actionId: ACTION_ID,
+  });
 
-	beforeEach(() => {
-		mockGet.mockReset();
-		mockGet.mockReturnValue(mockJsonResponse([]));
-	});
+  beforeEach(() => {
+    mockGet.mockReset();
+    mockGet.mockReturnValue(mockJsonResponse([]));
+  });
 
-	test("lists issues of the repository created by the user with no since bound", async () => {
-		await repository.listIssuesCreatedSince(listingQuery());
+  test('lists issues of the repository created by the user with no since bound', async () => {
+    await repository.listIssuesCreatedSince(listingQuery());
 
-		const requestUrl = mockGet.mock.calls[0][0];
-		const url = new URL(requestUrl, "https://api.github.com");
-		expect(url.pathname).toMatch(/\/repos\/some-owner\/some-repo\/issues$/);
-		expect(url.searchParams.has("since")).toBe(false);
-		expect(Object.fromEntries(url.searchParams)).toEqual({
-			creator: "some-user",
-			state: "all",
-			sort: "created",
-			direction: "desc",
-			per_page: "100",
-		});
-	});
+    const requestUrl = mockGet.mock.calls[0][0];
+    const url = new URL(requestUrl, 'https://api.github.com');
+    expect(url.pathname).toMatch(/\/repos\/some-owner\/some-repo\/issues$/);
+    expect(url.searchParams.has('since')).toBe(false);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      creator: 'some-user',
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+      per_page: '100',
+    });
+  });
 
-	test.each([
-		[
-			"adopts the marked issue regardless of created_at",
-			listedItem({ created_at: "2026-01-10T11:00:00Z" }),
-			["https://github.com/some-owner/some-repo/issues/12"],
-		],
-		[
-			"returns the issue whose title and marker both match",
-			listedItem(),
-			["https://github.com/some-owner/some-repo/issues/12"],
-		],
-		[
-			"excludes an item with the marker but a different title",
-			listedItem({ title: "Other title" }),
-			[],
-		],
-		[
-			"excludes a same-title item without the marker (human-made)",
-			listedItem({ body: "Issue body written by a person" }),
-			[],
-		],
-		[
-			"excludes a same-title item with a marker for a different actionId",
-			listedItem({ body: `Issue body\n\n${markerLine(OTHER_ACTION_ID)}` }),
-			[],
-		],
-		[
-			"excludes a pull request with the matching title and marker",
-			listedItem({
-				pull_request: {
-					url: "https://api.github.com/repos/some-owner/some-repo/pulls/12",
-				},
-			}),
-			[],
-		],
-	])("%s", async (_name, item, expectedUrls) => {
-		mockGet.mockReturnValue(mockJsonResponse([item]));
+  test.each([
+    [
+      'adopts the marked issue regardless of created_at',
+      listedItem({ created_at: '2026-01-10T11:00:00Z' }),
+      ['https://github.com/some-owner/some-repo/issues/12'],
+    ],
+    [
+      'returns the issue whose title and marker both match',
+      listedItem(),
+      ['https://github.com/some-owner/some-repo/issues/12'],
+    ],
+    [
+      'excludes an item with the marker but a different title',
+      listedItem({ title: 'Other title' }),
+      [],
+    ],
+    [
+      'excludes a same-title item without the marker (human-made)',
+      listedItem({ body: 'Issue body written by a person' }),
+      [],
+    ],
+    [
+      'excludes a same-title item with a marker for a different actionId',
+      listedItem({ body: `Issue body\n\n${markerLine(OTHER_ACTION_ID)}` }),
+      [],
+    ],
+    [
+      'excludes a pull request with the matching title and marker',
+      listedItem({
+        pull_request: {
+          url: 'https://api.github.com/repos/some-owner/some-repo/pulls/12',
+        },
+      }),
+      [],
+    ],
+  ])('%s', async (_name, item, expectedUrls) => {
+    mockGet.mockReturnValue(mockJsonResponse([item]));
 
-		const result = await repository.listIssuesCreatedSince(listingQuery());
+    const result = await repository.listIssuesCreatedSince(listingQuery());
 
-		expect(result.map((issue) => issue.url)).toEqual(expectedUrls);
-	});
+    expect(result.map((issue) => issue.url)).toEqual(expectedUrls);
+  });
 
-	test.each([
-		["open", "open"],
-		["closed", "closed"],
-	])(
-		"maps the GitHub state %s of a listed issue to %s",
-		async (githubState, expectedState) => {
-			mockGet.mockReturnValue(
-				mockJsonResponse([listedItem({ state: githubState })]),
-			);
+  test.each([
+    ['open', 'open'],
+    ['closed', 'closed'],
+  ])(
+    'maps the GitHub state %s of a listed issue to %s',
+    async (githubState, expectedState) => {
+      mockGet.mockReturnValue(
+        mockJsonResponse([listedItem({ state: githubState })]),
+      );
 
-			const result = await repository.listIssuesCreatedSince(listingQuery());
+      const result = await repository.listIssuesCreatedSince(listingQuery());
 
-			expect(result.map((issue) => issue.state)).toEqual([expectedState]);
-		},
-	);
+      expect(result.map((issue) => issue.state)).toEqual([expectedState]);
+    },
+  );
 });

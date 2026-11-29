@@ -1,8 +1,8 @@
 export type TokenExhaustionHandoverStateEntry = {
-	signaledAtEpoch: number;
-	pid: number;
+  signaledAtEpoch: number;
+  pid: number;
 };
 
 export type TokenExhaustionHandoverState = {
-	entries: Record<string, TokenExhaustionHandoverStateEntry>;
+  entries: Record<string, TokenExhaustionHandoverStateEntry>;
 };

@@ -1,8 +1,8 @@
 export type ClaudeLiveSession = {
-	token: string;
-	sessionKey: string;
+  token: string;
+  sessionKey: string;
 };
 
 export interface ClaudeLiveSessionRepository {
-	listLiveSessions: () => ClaudeLiveSession[];
+  listLiveSessions: () => ClaudeLiveSession[];
 }

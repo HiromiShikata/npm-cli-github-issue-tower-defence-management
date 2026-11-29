@@ -1,4 +1,4 @@
 export type LiveTmuxSession = {
-	sessionName: string;
-	activityEpochSeconds: number;
+  sessionName: string;
+  activityEpochSeconds: number;
 };

@@ -1,5 +1,5 @@
-import type { DailySecurityScanRunLogEntry } from "../../entities/DailySecurityScanRunLogEntry";
+import { DailySecurityScanRunLogEntry } from '../../entities/DailySecurityScanRunLogEntry';
 
 export interface DailySecurityScanRunLogRepository {
-	append: (entry: DailySecurityScanRunLogEntry) => Promise<void>;
+  append: (entry: DailySecurityScanRunLogEntry) => Promise<void>;
 }

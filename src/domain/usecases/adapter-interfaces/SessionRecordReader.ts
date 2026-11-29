@@ -1,3 +1,3 @@
 export interface SessionRecordReader {
-	readCurrentSessionId: (configDir: string, pid: number) => string | null;
+  readCurrentSessionId: (configDir: string, pid: number) => string | null;
 }

@@ -1,5 +1,5 @@
-import type { ClaudeHandoverSession } from "../../entities/ClaudeHandoverSession";
+import { ClaudeHandoverSession } from '../../entities/ClaudeHandoverSession';
 
 export interface ClaudeHandoverSessionRepository {
-	listHandoverSessions: () => ClaudeHandoverSession[];
+  listHandoverSessions: () => ClaudeHandoverSession[];
 }

@@ -1,4 +1,4 @@
 export type IssueSummary = {
-	url: string;
-	title: string;
+  url: string;
+  title: string;
 };

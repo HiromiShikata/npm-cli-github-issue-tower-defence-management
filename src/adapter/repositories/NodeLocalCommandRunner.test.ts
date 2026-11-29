@@ -1,198 +1,198 @@
 const mockExecFileAsync = jest.fn();
 const mockSpawnSync = jest.fn();
 
-jest.mock("child_process", () => ({
-	execFile: jest.fn(),
-	spawn: (...args: Parameters<typeof import("child_process").spawn>) =>
-		jest
-			.requireActual<typeof import("child_process")>("child_process")
-			.spawn(...args),
-	spawnSync: jest.fn((...args: unknown[]) => {
-		mockSpawnSync(...args);
-	}),
+jest.mock('child_process', () => ({
+  execFile: jest.fn(),
+  spawn: (...args: Parameters<typeof import('child_process').spawn>) =>
+    jest
+      .requireActual<typeof import('child_process')>('child_process')
+      .spawn(...args),
+  spawnSync: jest.fn((...args: unknown[]) => {
+    mockSpawnSync(...args);
+  }),
 }));
 
-jest.mock("util", () => ({
-	promisify: jest.fn(() => mockExecFileAsync),
+jest.mock('util', () => ({
+  promisify: jest.fn(() => mockExecFileAsync),
 }));
 
-import { NodeLocalCommandRunner } from "./NodeLocalCommandRunner";
+import { NodeLocalCommandRunner } from './NodeLocalCommandRunner';
 
-describe("NodeLocalCommandRunner", () => {
-	let runner: NodeLocalCommandRunner;
+describe('NodeLocalCommandRunner', () => {
+  let runner: NodeLocalCommandRunner;
 
-	beforeEach(() => {
-		jest.clearAllMocks();
-		runner = new NodeLocalCommandRunner();
-	});
+  beforeEach(() => {
+    jest.clearAllMocks();
+    runner = new NodeLocalCommandRunner();
+  });
 
-	describe("runCommand", () => {
-		it("returns at the backstop timeout when a detached child holds stdout open", async () => {
-			const resultPromise = runner.runCommand(
-				"sh",
-				["-c", "setsid sleep 20 & sleep 20"],
-				{ killProcessGroup: true, timeout: 300 },
-			);
-			const result = await Promise.race([
-				resultPromise,
-				new Promise<never>((_, reject) =>
-					globalThis.setTimeout(
-						() => reject(new Error("command runner did not return")),
-						5000,
-					),
-				),
-			]);
+  describe('runCommand', () => {
+    it('returns at the backstop timeout when a detached child holds stdout open', async () => {
+      const resultPromise = runner.runCommand(
+        'sh',
+        ['-c', 'setsid sleep 20 & sleep 20'],
+        { killProcessGroup: true, timeout: 300 },
+      );
+      const result = await Promise.race([
+        resultPromise,
+        new Promise<never>((_, reject) =>
+          globalThis.setTimeout(
+            () => reject(new Error('command runner did not return')),
+            5000,
+          ),
+        ),
+      ]);
 
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toBe("upload timed out");
-		}, 15000);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toBe('upload timed out');
+    }, 15000);
 
-		it("should execute command successfully", async () => {
-			mockExecFileAsync.mockResolvedValue({
-				stdout: "command output",
-				stderr: "",
-			});
+    it('should execute command successfully', async () => {
+      mockExecFileAsync.mockResolvedValue({
+        stdout: 'command output',
+        stderr: '',
+      });
 
-			const result = await runner.runCommand("echo", ['"test"']);
+      const result = await runner.runCommand('echo', ['"test"']);
 
-			expect(result).toEqual({
-				stdout: "command output",
-				stderr: "",
-				exitCode: 0,
-			});
-			expect(mockExecFileAsync).toHaveBeenCalledWith("echo", ['"test"'], {
-				encoding: "utf8",
-				maxBuffer: 1024 * 1024 * 256,
-			});
-		});
+      expect(result).toEqual({
+        stdout: 'command output',
+        stderr: '',
+        exitCode: 0,
+      });
+      expect(mockExecFileAsync).toHaveBeenCalledWith('echo', ['"test"'], {
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024 * 256,
+      });
+    });
 
-		it("kills a long-running command after five minutes and reports a timeout", async () => {
-			const timeoutError = Object.assign(new Error("Command timed out"), {
-				code: 1,
-				killed: true,
-				signal: "SIGTERM",
-				stdout: "",
-				stderr: "",
-			});
-			mockExecFileAsync.mockRejectedValue(timeoutError);
+    it('kills a long-running command after five minutes and reports a timeout', async () => {
+      const timeoutError = Object.assign(new Error('Command timed out'), {
+        code: 1,
+        killed: true,
+        signal: 'SIGTERM',
+        stdout: '',
+        stderr: '',
+      });
+      mockExecFileAsync.mockRejectedValue(timeoutError);
 
-			const result = await runner.runCommand("upload-file-to-gh-issue", [
-				"--output-format=jsonl",
-				"/tmp/attachment.png",
-				"https://github.com/o/r/issues/1",
-			]);
+      const result = await runner.runCommand('upload-file-to-gh-issue', [
+        '--output-format=jsonl',
+        '/tmp/attachment.png',
+        'https://github.com/o/r/issues/1',
+      ]);
 
-			expect(mockExecFileAsync).toHaveBeenCalledWith(
-				"upload-file-to-gh-issue",
-				[
-					"--output-format=jsonl",
-					"/tmp/attachment.png",
-					"https://github.com/o/r/issues/1",
-				],
-				expect.objectContaining({
-					timeout: 300000,
-					killSignal: "SIGTERM",
-				}),
-			);
-			expect(result.exitCode).not.toBe(0);
-			expect(result.stderr).toMatch(/timed out/i);
-		});
+      expect(mockExecFileAsync).toHaveBeenCalledWith(
+        'upload-file-to-gh-issue',
+        [
+          '--output-format=jsonl',
+          '/tmp/attachment.png',
+          'https://github.com/o/r/issues/1',
+        ],
+        expect.objectContaining({
+          timeout: 300000,
+          killSignal: 'SIGTERM',
+        }),
+      );
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toMatch(/timed out/i);
+    });
 
-		it("should handle command errors with exit code", async () => {
-			const error = Object.assign(new Error("Command failed"), {
-				code: 2,
-				stdout: "partial output",
-				stderr: "error message",
-			});
-			mockExecFileAsync.mockRejectedValue(error);
+    it('should handle command errors with exit code', async () => {
+      const error = Object.assign(new Error('Command failed'), {
+        code: 2,
+        stdout: 'partial output',
+        stderr: 'error message',
+      });
+      mockExecFileAsync.mockRejectedValue(error);
 
-			const result = await runner.runCommand("invalid-command", []);
+      const result = await runner.runCommand('invalid-command', []);
 
-			expect(result).toEqual({
-				stdout: "partial output",
-				stderr: "error message",
-				exitCode: 2,
-			});
-		});
+      expect(result).toEqual({
+        stdout: 'partial output',
+        stderr: 'error message',
+        exitCode: 2,
+      });
+    });
 
-		it("preserves a numeric scanner exit code of 1", async () => {
-			const error = Object.assign(new Error("Vulnerabilities found"), {
-				code: 1,
-				stdout: "",
-				stderr: "",
-			});
-			mockExecFileAsync.mockRejectedValue(error);
+    it('preserves a numeric scanner exit code of 1', async () => {
+      const error = Object.assign(new Error('Vulnerabilities found'), {
+        code: 1,
+        stdout: '',
+        stderr: '',
+      });
+      mockExecFileAsync.mockRejectedValue(error);
 
-			const result = await runner.runCommand("osv-scanner", []);
+      const result = await runner.runCommand('osv-scanner', []);
 
-			expect(result).toEqual({
-				stdout: "",
-				stderr: "",
-				exitCode: 1,
-			});
-		});
+      expect(result).toEqual({
+        stdout: '',
+        stderr: '',
+        exitCode: 1,
+      });
+    });
 
-		it("rejects when the command could not start", async () => {
-			const error = Object.assign(new Error("Command failed"), {
-				code: "ENOENT",
-				stdout: "",
-				stderr: "command not found",
-			});
-			mockExecFileAsync.mockRejectedValue(error);
+    it('rejects when the command could not start', async () => {
+      const error = Object.assign(new Error('Command failed'), {
+        code: 'ENOENT',
+        stdout: '',
+        stderr: 'command not found',
+      });
+      mockExecFileAsync.mockRejectedValue(error);
 
-			await expect(runner.runCommand("nonexistent", [])).rejects.toBe(error);
-		});
+      await expect(runner.runCommand('nonexistent', [])).rejects.toBe(error);
+    });
 
-		it("should report the reason when the command did not exit with a numeric status", async () => {
-			const consoleErrorSpy = jest
-				.spyOn(console, "error")
-				.mockImplementation(() => undefined);
-			const error = Object.assign(new Error("Command failed"), {
-				code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-				stdout: "truncated output",
-				stderr: "",
-			});
-			mockExecFileAsync.mockRejectedValue(error);
+    it('should report the reason when the command did not exit with a numeric status', async () => {
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const error = Object.assign(new Error('Command failed'), {
+        code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+        stdout: 'truncated output',
+        stderr: '',
+      });
+      mockExecFileAsync.mockRejectedValue(error);
 
-			await expect(runner.runCommand("osv-scanner", [])).rejects.toBe(error);
+      await expect(runner.runCommand('osv-scanner', [])).rejects.toBe(error);
 
-			expect(consoleErrorSpy).toHaveBeenCalledWith(
-				"osv-scanner did not exit with a numeric status: ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-			);
-			consoleErrorSpy.mockRestore();
-		});
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'osv-scanner did not exit with a numeric status: ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+      );
+      consoleErrorSpy.mockRestore();
+    });
 
-		it("rejects when the command was killed by a signal", async () => {
-			const error = Object.assign(new Error("Command failed: SIGKILL"), {
-				code: null,
-				signal: "SIGKILL",
-				killed: false,
-				stdout: "",
-				stderr: "",
-			});
-			mockExecFileAsync.mockRejectedValue(error);
+    it('rejects when the command was killed by a signal', async () => {
+      const error = Object.assign(new Error('Command failed: SIGKILL'), {
+        code: null,
+        signal: 'SIGKILL',
+        killed: false,
+        stdout: '',
+        stderr: '',
+      });
+      mockExecFileAsync.mockRejectedValue(error);
 
-			await expect(runner.runCommand("osv-scanner", [])).rejects.toBe(error);
-		});
+      await expect(runner.runCommand('osv-scanner', [])).rejects.toBe(error);
+    });
 
-		it("should throw error if error format is unexpected", async () => {
-			mockExecFileAsync.mockRejectedValue(new Error("Unexpected error"));
+    it('should throw error if error format is unexpected', async () => {
+      mockExecFileAsync.mockRejectedValue(new Error('Unexpected error'));
 
-			await expect(runner.runCommand("command", [])).rejects.toThrow(
-				"Unexpected error",
-			);
-		});
-	});
+      await expect(runner.runCommand('command', [])).rejects.toThrow(
+        'Unexpected error',
+      );
+    });
+  });
 
-	describe("spawnInteractive", () => {
-		it("calls spawnSync with stdio inherit", () => {
-			runner.spawnInteractive("tmux", ["attach-session", "-t", "=wq7x3mk"]);
+  describe('spawnInteractive', () => {
+    it('calls spawnSync with stdio inherit', () => {
+      runner.spawnInteractive('tmux', ['attach-session', '-t', '=wq7x3mk']);
 
-			expect(mockSpawnSync).toHaveBeenCalledWith(
-				"tmux",
-				["attach-session", "-t", "=wq7x3mk"],
-				{ stdio: "inherit" },
-			);
-		});
-	});
+      expect(mockSpawnSync).toHaveBeenCalledWith(
+        'tmux',
+        ['attach-session', '-t', '=wq7x3mk'],
+        { stdio: 'inherit' },
+      );
+    });
+  });
 });

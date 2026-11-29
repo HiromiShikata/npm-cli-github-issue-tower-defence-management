@@ -1,5 +1,5 @@
-import type { ClaudeMessageResponse } from "../../entities/ClaudeMessageResponse";
+import { ClaudeMessageResponse } from '../../entities/ClaudeMessageResponse';
 
 export interface ClaudeMessageResponseRepository {
-	append: (response: ClaudeMessageResponse) => void;
+  append: (response: ClaudeMessageResponse) => void;
 }

@@ -1,3 +1,3 @@
-import { GetStoryObjectMapUseCaseHandler } from "../handlers/GetStoryObjectMapUseCaseHandler";
+import { GetStoryObjectMapUseCaseHandler } from '../handlers/GetStoryObjectMapUseCaseHandler';
 
 export const getStoryObjectMap = new GetStoryObjectMapUseCaseHandler().handle;
