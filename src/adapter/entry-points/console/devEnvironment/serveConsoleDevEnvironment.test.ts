@@ -7,6 +7,7 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { handleCreateIssue } from '../consoleOperationApi';
 import { CONSOLE_LIST_TAB_NAMES } from '../consoleTabNames';
 import { createConsoleDevIssueRepository } from './consoleDevBoard';
+import * as webServerModule from '../webServer';
 import {
   createConsoleDevAccessToken,
   formatConsoleDevStartupLines,
@@ -312,6 +313,61 @@ describe('served console development environment', () => {
       if (previousToken === undefined) delete process.env.GH_TOKEN;
       else process.env.GH_TOKEN = previousToken;
     }
+  });
+
+  test('rejects a port that is already in use', async () => {
+    const dataDirectory = createTemporaryDirectory();
+    const uiDistDirectory = createTemporaryDirectory();
+    fs.writeFileSync(path.join(uiDistDirectory, 'index.html'), '<html></html>');
+    const occupyingServer = net.createServer();
+
+    await new Promise<void>((resolve, reject) => {
+      occupyingServer.once('error', reject);
+      occupyingServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = occupyingServer.address();
+    if (address === null || typeof address === 'string') {
+      await new Promise<void>((resolve, reject) => {
+        occupyingServer.close((error) =>
+          error === undefined ? resolve() : reject(error),
+        );
+      });
+      throw new Error('occupying server is not listening on a TCP port');
+    }
+
+    try {
+      await expect(
+        startConsoleDevEnvironment({
+          port: address.port,
+          uiDistDir: uiDistDirectory,
+          dataDir: dataDirectory,
+          accessToken: 'console-dev-port-conflict-token',
+        }),
+      ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        occupyingServer.close((error) =>
+          error === undefined ? resolve() : reject(error),
+        );
+      });
+    }
+  });
+
+  test('rejects a development server without a TCP address', async () => {
+    const server = new http.Server();
+    jest.spyOn(webServerModule, 'startWebServer').mockResolvedValue(server);
+    jest.spyOn(webServerModule, 'stopWebServer').mockResolvedValue();
+
+    await expect(
+      startConsoleDevEnvironment({
+        port: 1,
+        uiDistDir: createTemporaryDirectory(),
+        dataDir: createTemporaryDirectory(),
+        accessToken: 'console-dev-non-tcp-token',
+      }),
+    ).rejects.toThrow(
+      'console development server is not listening on a TCP port',
+    );
   });
 
   bindingTest('binds the development server to loopback only', async () => {
