@@ -32,6 +32,20 @@ describe('formatMachineStatusLines remote machine table', () => {
     ]);
   });
 
+  it('pins the layout of a main-only machine status without disks', () => {
+    const mainStatusWithoutDisks = {
+      memPct: 43,
+      cpuPct: 51,
+      diskPct: 78,
+      load: mainLoad,
+      cycleMinutes: 0,
+    };
+    expect(formatMachineStatusLines(mainStatusWithoutDisks)).toEqual([
+      '        M  C  D  S cy LA',
+      '🟡main   43 51 78  -  0  5 16 29',
+    ]);
+  });
+
   it('renders a reachable remote row and pads names to the widest row', () => {
     expect(formatMachineStatusLines(mainStatus, [reachableWorker])).toEqual([
       '            M  C  D  S cy LA',
