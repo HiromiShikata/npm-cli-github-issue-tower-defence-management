@@ -1,3 +1,10 @@
+## [2.220.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.2...v2.220.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** show only the executive summary of headingless agent reports ([#3810](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3810)) ([dc48715](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dc4871584e1f6b506018997fa299f676aaf48236))
+
 ## [2.220.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.1...v2.220.2) (2026-11-28)
 
 
