@@ -1,6 +1,9 @@
 import type { Issue } from '../../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../../domain/entities/Project';
-import type { IssueRepository } from '../../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type {
+  IssueComment,
+  IssueRepository,
+} from '../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { writeConsoleLists } from '../../handlers/consoleListsWriter';
 
@@ -10,6 +13,7 @@ export type ConsoleDevBoard = {
   devLogin: string;
   project: Project;
   issues: Issue[];
+  comments: Map<string, IssueComment[]>;
 };
 
 export const CONSOLE_DEV_REPOSITORY_OWNER = 'acme';
@@ -149,6 +153,7 @@ export const createConsoleDevBoard = (input: {
   ...input,
   project: createProject(input.pjcode),
   issues: [],
+  comments: new Map(),
 });
 
 export const writeConsoleDevBoardLists = (board: ConsoleDevBoard): void => {
@@ -206,6 +211,39 @@ export const createConsoleDevIssueRepository = (
       boardIssue.storyOptionId = storyOption.id;
       writeConsoleDevBoardLists(board);
     },
+    updateStatus: async (_project, issue, statusOptionId) => {
+      const boardIssue = board.issues.find(
+        (candidate) =>
+          (issue.itemId !== '' && candidate.itemId === issue.itemId) ||
+          candidate.url === issue.url,
+      );
+      if (boardIssue === undefined)
+        throw new Error(`issue ${issue.url} was not found`);
+      const statusOption = board.project.status.statuses.find(
+        (option) => option.id === statusOptionId,
+      );
+      if (statusOption === undefined)
+        throw new Error(`status option ${statusOptionId} was not found`);
+      boardIssue.status = statusOption.name;
+      writeConsoleDevBoardLists(board);
+    },
+    createCommentByUrl: async (issueUrl, commentBody) => {
+      const issue = board.issues.find(
+        (candidate) => candidate.url === issueUrl,
+      );
+      if (issue === undefined)
+        throw new Error(`issue ${issueUrl} was not found`);
+      const comments = board.comments.get(issueUrl) ?? [];
+      const comment: IssueComment = {
+        id: comments.length + 1,
+        author: board.devLogin,
+        body: commentBody,
+        createdAt: new Date(),
+      };
+      comments.push(comment);
+      board.comments.set(issueUrl, comments);
+      return comment;
+    },
     setIssueAgentField: async (issueUrl, _project, agentOptionId) => {
       const boardIssue = board.issues.find(
         (candidate) => candidate.url === issueUrl,
@@ -244,6 +282,8 @@ export const createConsoleDevIssueRepository = (
           state: issue.state,
         })),
     getAuthenticatedUserLogin: async () => board.devLogin,
+    getIssueOrPullRequestComments: async (issueUrl) =>
+      board.comments.get(issueUrl) ?? [],
   };
   return createRepositoryProxy(implemented);
 };
