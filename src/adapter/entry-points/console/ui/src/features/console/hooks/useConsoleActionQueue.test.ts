@@ -577,6 +577,42 @@ describe('useConsoleActionQueue', () => {
     });
   });
 
+  it('shows the server reason for a rejected comment submit with no retry, because its draft is handed back', async () => {
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'rejected-comment',
+          actionId: 'rejected-comment',
+          message: 'Commented',
+          color: 'green',
+          enqueuedAt: 1,
+          ...commentOfflinePayload,
+          composerDraftBody: 'Checked during the flight.',
+        },
+      ]),
+    );
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 422,
+      json: async () => ({ error: 'comment rejected', commentPosted: false }),
+    })) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+
+    expect(
+      result.current.error.map((error) => ({
+        reason: error.reason,
+        hasRetry: error.retry !== undefined,
+      })),
+    ).toEqual([{ reason: 'comment rejected', hasRetry: false }]);
+  });
+
   it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
     const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
       resumeConsoleItemDetailPrefetch: jest.Mock;

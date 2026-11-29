@@ -1,3 +1,4 @@
+import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
@@ -131,6 +132,21 @@ export const useConsoleConnectivity = (options: {
       onOnlineRef.current();
     };
   });
+
+  useEffect(() => {
+    const onServerReachable = (): void => {
+      if (isOnlineRef.current) return;
+      markOnline();
+      onOnlineRef.current();
+    };
+    window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
+    return () => {
+      window.removeEventListener(
+        CONSOLE_SERVER_REACHABLE_EVENT,
+        onServerReachable,
+      );
+    };
+  }, [markOnline]);
 
   useEffect(() => {
     mountedRef.current = true;

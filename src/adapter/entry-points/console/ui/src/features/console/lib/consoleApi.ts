@@ -192,6 +192,14 @@ const storeLocalCopyJson = async (
   }
 };
 
+export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
+
+const announceServerReachable = (): void => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
+  }
+};
+
 export const readJsonWithLocalCopy = async (
   url: string,
   readFromNetwork: () => Promise<unknown>,
@@ -210,6 +218,7 @@ export const readJsonWithLocalCopy = async (
     return localCopy;
   }
   void storeLocalCopyJson(url, payload);
+  announceServerReachable();
   return payload;
 };
 

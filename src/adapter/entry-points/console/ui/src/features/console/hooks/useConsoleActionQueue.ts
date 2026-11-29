@@ -404,15 +404,16 @@ export const useConsoleActionQueue = (
       const handedBack =
         kind === 'rejected' && handBackDefinitiveRejection(action, cause);
       syncPersistedSubmits();
-      if (handedBack) return;
       appendError({
         message: action.message,
         reason: errorReason(cause),
-        retry: () => {
-          retryFailedPersistedConsoleAction(action.id);
-          syncPersistedSubmits();
-          replayRef.current();
-        },
+        retry: handedBack
+          ? undefined
+          : () => {
+              retryFailedPersistedConsoleAction(action.id);
+              syncPersistedSubmits();
+              replayRef.current();
+            },
       });
     },
     [appendError, handBackDefinitiveRejection, syncPersistedSubmits],

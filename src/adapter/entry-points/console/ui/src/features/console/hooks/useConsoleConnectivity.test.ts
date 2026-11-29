@@ -222,4 +222,26 @@ describe('useConsoleConnectivity', () => {
     );
     expect(second.result.current.lastOnlineAt).toBe(START_TIME.toISOString());
   });
+
+  it('ends the offline state and calls onOnline when a console request succeeds, without waiting for the scheduled probe', async () => {
+    const { probe } = createControlledProbe();
+    const onOnline = jest.fn();
+    const { result } = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline }),
+    );
+    act(() => {
+      result.current.reportOffline();
+    });
+    expect(result.current.isOnline).toBe(false);
+
+    act(() => {
+      window.dispatchEvent(new Event('console-server-reachable'));
+    });
+
+    expect({
+      isOnline: result.current.isOnline,
+      onOnlineCalls: onOnline.mock.calls.length,
+      probeCalls: probe.mock.calls.length,
+    }).toEqual({ isOnline: true, onOnlineCalls: 1, probeCalls: 0 });
+  });
 });
