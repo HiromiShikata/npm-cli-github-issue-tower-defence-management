@@ -7966,9 +7966,43 @@ describe('consoleOperationApi', () => {
           ok: true,
           issueUrl: originalIssueUrl,
         });
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          originalIssueUrl,
+        );
         expect(issueRepository.createNewIssue.mock.calls.length).toBe(
           createCallsAfterFirst,
         );
+      });
+
+      it('keeps the creator in the progress record, so a resubmission that fails after the duplicate check does not look it up again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Board task', 'board-retry'),
+          listedIssueAt(createdIssueUrl, 'Board task', 'board-retry'),
+        ]);
+        issueRepository.addIssueToProject.mockRejectedValueOnce(
+          new Error('board unavailable'),
+        );
+        const body = createBody('Board task', 'board-retry');
+
+        const first = await runCreate(body);
+        const lookupsAfterFirst =
+          issueRepository.getAuthenticatedUserLogin.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(
+          issueRepository.getAuthenticatedUserLogin.mock.calls.length,
+        ).toBe(lookupsAfterFirst);
+        expect(second.statusCode).toBe(200);
+        expect(second.body).toMatchObject({
+          ok: true,
+          issueUrl: originalIssueUrl,
+        });
       });
 
       it('does not create again when the recreated flag cannot be recorded after an ambiguous recreate', async () => {

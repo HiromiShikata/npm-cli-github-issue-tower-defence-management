@@ -457,7 +457,13 @@ describe('consoleDuplicateSweep', () => {
 
       expect(
         readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]?.body,
-      ).toEqual({ ok: true, issueUrl: ORIGINAL_URL });
+      ).toEqual({
+        ok: false,
+        issueCreated: true,
+        issueUrl: ORIGINAL_URL,
+        completedSteps: [],
+        duplicateCheckPending: false,
+      });
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
         KEPT_URL,
