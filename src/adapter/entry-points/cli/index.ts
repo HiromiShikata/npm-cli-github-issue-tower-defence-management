@@ -1684,12 +1684,22 @@ program
   .option(
     '--dataDir <path>',
     'Directory where console development data files are written',
-    fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
   )
-  .action(async (options: { port: string; dataDir: string }) => {
+  .action(async (options: { port: string; dataDir?: string }) => {
+    const port = Number(options.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid console development port: ${options.port}`);
+    }
+    if (port === 9980) {
+      throw new Error(
+        '9980 is the production console port and must not be used by the development environment',
+      );
+    }
+    const dataDir =
+      options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-'));
     await runConsoleDevEnvironment({
-      port: Number(options.port),
-      dataDir: options.dataDir,
+      port,
+      dataDir,
       uiDistDir: path.join(__dirname, '..', 'console', 'ui-dist'),
     });
   });

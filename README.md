@@ -938,6 +938,13 @@ Installed packages can start it with:
 github-issue-tower-defence-management serveConsoleDev
 ```
 
+The command accepts these options:
+
+```
+--port <number>      default 9981; 9980 is rejected
+--dataDir <path>     default: a new temporary directory
+```
+
 The environment replaces GitHub with an in-memory project board and issue store. The authenticated login is a fixed development login, and console lists are written from the in-memory state.
 
 It never reads `GH_TOKEN`, never calls GitHub, and never touches production data.
