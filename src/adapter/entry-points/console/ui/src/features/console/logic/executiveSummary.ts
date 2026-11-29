@@ -8,13 +8,50 @@ const EXECUTIVE_SUMMARY_HEADING =
   /##\s+(?:エグゼクティブサマリ(?:\s*\/\s*Executive\s+Summary)?|Executive\s+Summary)\s*\n/i;
 const FROM_LINE = /^From:\s+:robot:/m;
 const NEXT_SECTION_HEADING = /^##\s/m;
+const SUMMARY_KIND_LINE = /^(?:種別|Kind):/;
 
-export const extractExecutiveSummary = (body: string): string | null => {
-  const headingMatch = EXECUTIVE_SUMMARY_HEADING.exec(body);
-  if (headingMatch === null) {
+const isBlankLine = (line: string): boolean => line.trim() === '';
+
+const summaryListBlockFrom = (lines: string[], startIndex: number): string => {
+  let endIndex = startIndex + 1;
+  for (let index = startIndex + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (isBlankLine(line)) continue;
+    if (line.startsWith('- ') || /^\s/.test(line)) {
+      endIndex = index + 1;
+      continue;
+    }
+    break;
+  }
+  return lines.slice(startIndex, endIndex).join('\n');
+};
+
+const firstNonBlankLineIndex = (lines: string[], fromIndex: number): number => {
+  for (let index = fromIndex; index < lines.length; index++) {
+    if (!isBlankLine(lines[index])) return index;
+  }
+  return -1;
+};
+
+const extractHeadinglessExecutiveSummary = (body: string): string | null => {
+  const lines = body.split(/\r?\n/);
+  const fromIndex = firstNonBlankLineIndex(lines, 0);
+  if (fromIndex === -1 || !FROM_LINE.test(lines[fromIndex])) {
     return null;
   }
-  const afterHeading = body.slice(headingMatch.index + headingMatch[0].length);
+  const kindIndex = firstNonBlankLineIndex(lines, fromIndex + 1);
+  if (kindIndex === -1 || !SUMMARY_KIND_LINE.test(lines[kindIndex])) {
+    return null;
+  }
+  return summaryListBlockFrom(lines, kindIndex);
+};
+
+const extractHeadingExecutiveSummary = (
+  body: string,
+  headingLength: number,
+  headingIndex: number,
+): string | null => {
+  const afterHeading = body.slice(headingIndex + headingLength);
   const fromMatch = FROM_LINE.exec(afterHeading);
   const nextHeadingMatch = NEXT_SECTION_HEADING.exec(afterHeading);
 
@@ -23,8 +60,27 @@ export const extractExecutiveSummary = (body: string): string | null => {
   if (nextHeadingMatch !== null)
     endIndex = Math.min(endIndex, nextHeadingMatch.index);
 
-  const trimmed = afterHeading.slice(0, endIndex).trim();
+  const section = afterHeading.slice(0, endIndex);
+  const sectionLines = section.split(/\r?\n/);
+  const firstIndex = firstNonBlankLineIndex(sectionLines, 0);
+  if (firstIndex !== -1 && SUMMARY_KIND_LINE.test(sectionLines[firstIndex])) {
+    return summaryListBlockFrom(sectionLines, firstIndex);
+  }
+
+  const trimmed = section.trim();
   return trimmed.length > 0 ? trimmed : null;
+};
+
+export const extractExecutiveSummary = (body: string): string | null => {
+  const headingMatch = EXECUTIVE_SUMMARY_HEADING.exec(body);
+  if (headingMatch === null) {
+    return extractHeadinglessExecutiveSummary(body);
+  }
+  return extractHeadingExecutiveSummary(
+    body,
+    headingMatch[0].length,
+    headingMatch.index,
+  );
 };
 
 export const extractLastCommentDisplayText = (

@@ -151,6 +151,13 @@ describe('extractLastCommentDisplayText', () => {
     );
   });
 
+  it('keeps showing the whole trimmed body when a headingless comment has no 種別 line', () => {
+    const body = `From: :robot: agent (model)\n\nSome plain paragraph.\n- item one\n- item two\n`;
+    expect(extractLastCommentDisplayText([makeComment(body)])).toBe(
+      body.trim(),
+    );
+  });
+
   it('returns null when the last comment body is empty', () => {
     const comments: ConsoleComment[] = [
       makeComment(AGENT_COMMENT),
@@ -168,5 +175,60 @@ describe('extractLastCommentDisplayText', () => {
     ];
     const result = extractLastCommentDisplayText(comments);
     expect(result).toBe('タスクのゴール: new goal');
+  });
+});
+
+describe('extractExecutiveSummary for headingless comments and summary list blocks', () => {
+  it.each([
+    {
+      name: 'Japanese 種別 list ends before an unindented Report time line',
+      body: `From: :robot: agent (model)\n\n種別: 判断依頼 1 件\n- ゴール: サンプルのゴール\n- 判断 1: サンプルの判断\n  - 42% ｜ \`案A\`: 説明\n\nReport time: 2026-11-29T00:00:00Z\n\n## Loaded skills\nskill1`,
+      expected:
+        '種別: 判断依頼 1 件\n- ゴール: サンプルのゴール\n- 判断 1: サンプルの判断\n  - 42% ｜ `案A`: 説明',
+    },
+    {
+      name: 'indented markdown table after a blank line stays in the list block',
+      body: `From: :robot: agent (model)\n\n種別: 完了報告\n- 結論: 完了\n- 判断 1: 表\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n- 残作業: なし\n\n## 次のアクション\nnone`,
+      expected:
+        '種別: 完了報告\n- 結論: 完了\n- 判断 1: 表\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n- 残作業: なし',
+    },
+    {
+      name: 'English Kind list ends before a fenced JSON block',
+      body: `From: :robot: agent (model)\n\nKind: Completion report\n- Goal: sample goal\n- Remaining work: none\n\`\`\`json\n{}\n\`\`\``,
+      expected:
+        'Kind: Completion report\n- Goal: sample goal\n- Remaining work: none',
+    },
+    {
+      name: 'list block ends at an unindented paragraph line',
+      body: `From: :robot: agent (model)\n種別: 進捗報告\n- ゴール: g\nunindented paragraph\n- 残作業: なし`,
+      expected: '種別: 進捗報告\n- ゴール: g',
+    },
+    {
+      name: 'heading present and 種別 first: summary ends before a Report time line',
+      body: `From: :robot: agent (model)\n## エグゼクティブサマリ / Executive Summary\n種別: 完了報告\n- ゴール: g\n- 残作業: なし\nReport time: 2026-11-29T00:00:00Z\n## Loaded skills\nskill1`,
+      expected: '種別: 完了報告\n- ゴール: g\n- 残作業: なし',
+    },
+    {
+      name: 'heading present and 種別 first with English Kind: summary ends at the list block',
+      body: `## Executive Summary\nKind: Progress report\n- Goal: g\n- Remaining work: none\nReport time: 2026-11-29T00:00:00Z`,
+      expected: 'Kind: Progress report\n- Goal: g\n- Remaining work: none',
+    },
+    {
+      name: 'headingless body without a From line is not treated as a summary',
+      body: `種別: 完了報告\n- ゴール: g`,
+      expected: null,
+    },
+    {
+      name: 'headingless body whose first non-blank line after From is not 種別 is not treated as a summary',
+      body: `From: :robot: agent (model)\n\nSome paragraph first.\n種別: 完了報告\n- ゴール: g`,
+      expected: null,
+    },
+    {
+      name: 'headingless body with From and 種別 but no list items is trimmed to the 種別 line only',
+      body: `From: :robot: agent (model)\n種別: 完了報告\n\nReport time: 2026-11-29T00:00:00Z`,
+      expected: '種別: 完了報告',
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(extractExecutiveSummary(body)).toBe(expected);
   });
 });

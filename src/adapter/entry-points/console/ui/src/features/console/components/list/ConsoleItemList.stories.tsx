@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { extractLastCommentDisplayText } from '../../logic/executiveSummary';
 import { buildConsoleListRows } from '../../logic/grouping';
 import type { ConsoleOverlay } from '../../logic/types';
 import {
@@ -15,6 +16,32 @@ const prsExecutiveSummaries = Object.fromEntries(
     item.projectItemId,
     'タスクのゴール: awaiting quality check 一覧に OK ボタンと executive summary を表示する\n実施内容: ConsoleItemList に props を追加し ConsolePage から渡すように実装\n残りの作業と判断: なし',
   ]),
+);
+
+const headinglessAgentReportBody = [
+  'From: :robot: sample-agent (sample-model)',
+  '',
+  '種別: 判断依頼 1 件',
+  '- ゴール: サンプルのゴール',
+  '- 判断 1: サンプルの判断',
+  '  - 42% ｜ `案A`: サンプルの説明',
+  '- 残作業: なし',
+  '',
+  'Report time: 2026-11-29T00:00:00Z',
+  '',
+  '## Loaded skills',
+  'sample-skill',
+].join('\n');
+const headinglessAgentReportSummary = extractLastCommentDisplayText([
+  {
+    id: 1,
+    author: 'bot',
+    body: headinglessAgentReportBody,
+    createdAt: '2026-11-29T00:00:00.000Z',
+  },
+]);
+const headinglessAgentReportExecutiveSummaries = Object.fromEntries(
+  prsItems.map((item) => [item.projectItemId, headinglessAgentReportSummary]),
 );
 
 const meta: Meta<typeof ConsoleItemList> = {
@@ -119,6 +146,20 @@ export const PrsTabWithActions: Story = {
     error: null,
     onSelectItem: () => {},
     executiveSummaries: prsExecutiveSummaries,
+    onOkAndAwaitingWorkspace: () => {},
+  },
+};
+
+export const PrsTabWithHeadinglessAgentReport: Story = {
+  args: {
+    rows: prsRows,
+    storyColors: consoleStoryColorsFixture,
+    statusOptions: consoleStatusOptionsFixture,
+    activeItemId: null,
+    isLoading: false,
+    error: null,
+    onSelectItem: () => {},
+    executiveSummaries: headinglessAgentReportExecutiveSummaries,
     onOkAndAwaitingWorkspace: () => {},
   },
 };
