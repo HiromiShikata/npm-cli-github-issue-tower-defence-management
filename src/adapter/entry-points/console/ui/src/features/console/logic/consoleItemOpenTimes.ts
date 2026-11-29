@@ -1,8 +1,13 @@
+import {
+  type ConsoleActionRecord,
+  consoleActionRecordBodyFields,
+} from './consoleActionRecord';
+
 const consoleItemOpenedAtMs = new Map<string, number>();
 
 export type ConsoleActionTiming = {
   openedToActionMs?: number;
-  actionDescription: string;
+  actionRecord: ConsoleActionRecord;
 };
 
 export const withConsoleActionTiming = <
@@ -17,7 +22,7 @@ export const withConsoleActionTiming = <
     requestBody: {
       ...payload.requestBody,
       openedToActionMs: timing.openedToActionMs,
-      actionDescription: timing.actionDescription,
+      ...consoleActionRecordBodyFields(timing.actionRecord),
     },
   };
 };

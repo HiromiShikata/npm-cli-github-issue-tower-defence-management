@@ -19,6 +19,10 @@ import {
   postConsoleSetDependedIssueUrl,
 } from '../lib/consoleApi';
 import {
+  type ConsoleActionRecord,
+  consoleActionRecordBodyFields,
+} from '../logic/consoleActionRecord';
+import {
   buildRequestChangesBody,
   buildUnnecessaryIssueCommentBody,
   type ConsoleCloseAction,
@@ -49,63 +53,63 @@ export type ConsoleOperationsApi = {
     pendingReviewComments?: ConsolePendingReviewComment[],
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setNextActionDate: (
     item: ConsoleListItem,
     action: ConsoleNextActionDateAction,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setStory: (
     item: ConsoleListItem,
     option: ConsoleFieldOption,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<unknown>;
   setAgent: (
     item: ConsoleListItem,
     option: ConsoleFieldOption,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setStatus: (
     item: ConsoleListItem,
     option: ConsoleFieldOption,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setNextActionDateValue: (
     item: ConsoleListItem,
     nextActionDate: string,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setNextActionHourValue: (
     item: ConsoleListItem,
     nextActionHour: number | null,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   setInTmuxByHuman: (
     item: ConsoleListItem,
     option: ConsoleFieldOption,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   closeIssue: (
     item: ConsoleListItem,
     action: ConsoleCloseAction,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   okAndMoveToAwaitingWorkspace: (
     item: ConsoleListItem,
@@ -113,14 +117,14 @@ export type ConsoleOperationsApi = {
     sentStepCount?: number,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   addComment: (
     item: ConsoleListItem,
     body: string,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<ConsoleComment>;
   addCommentAndMoveToAwaitingWorkspace: (
     item: ConsoleListItem,
@@ -128,7 +132,7 @@ export type ConsoleOperationsApi = {
     option: ConsoleFieldOption,
     actionId?: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<ConsoleComment>;
   uploadAttachment: (
     item: ConsoleListItem,
@@ -156,13 +160,13 @@ export type ConsoleOperationsApi = {
     item: ConsoleListItem,
     dependedIssueUrl: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   replaceDependedIssueUrl: (
     item: ConsoleListItem,
     dependedIssueUrl: string,
     openedToActionMs?: number,
-    actionDescription?: string,
+    actionRecord?: ConsoleActionRecord,
   ) => Promise<void>;
   onAfterMoveToAwaitingWorkspace?: () => Promise<void>;
 };
@@ -175,7 +179,7 @@ export const reviewRequest = (
   pendingReviewComments: ConsolePendingReviewComment[],
   actionId?: string,
   openedToActionMs?: number,
-  actionDescription?: string,
+  actionRecord?: ConsoleActionRecord,
 ): ConsoleReviewRequest => {
   if (action === 'approve_and_merge') {
     return {
@@ -186,7 +190,7 @@ export const reviewRequest = (
       expectedStatusName: item.status,
       ...(actionId === undefined ? {} : { actionId }),
       ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-      ...(actionDescription === undefined ? {} : { actionDescription }),
+      ...consoleActionRecordBodyFields(actionRecord),
     };
   }
   if (action === 'request_changes') {
@@ -200,7 +204,7 @@ export const reviewRequest = (
       expectedStatusName: item.status,
       ...(actionId === undefined ? {} : { actionId }),
       ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-      ...(actionDescription === undefined ? {} : { actionDescription }),
+      ...consoleActionRecordBodyFields(actionRecord),
       ...(firstComment === undefined
         ? {}
         : {
@@ -221,7 +225,7 @@ export const reviewRequest = (
       expectedStatusName: item.status,
       ...(actionId === undefined ? {} : { actionId }),
       ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-      ...(actionDescription === undefined ? {} : { actionDescription }),
+      ...consoleActionRecordBodyFields(actionRecord),
     };
   }
   return {
@@ -235,7 +239,7 @@ export const reviewRequest = (
     expectedStatusName: item.status,
     ...(actionId === undefined ? {} : { actionId }),
     ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-    ...(actionDescription === undefined ? {} : { actionDescription }),
+    ...consoleActionRecordBodyFields(actionRecord),
   };
 };
 
@@ -260,7 +264,8 @@ export const buildTriageRequest = (
     commentBody?: string;
     setStatusWhenCommentFails?: boolean;
     openedToActionMs?: number;
-    actionDescription?: string;
+    elapsedAction?: string;
+    elapsedValue?: string;
   },
 ): ConsoleTriageRequest => {
   const { actionId, ...requestExtra } = extra ?? {};
@@ -280,7 +285,7 @@ export const buildIntmuxRequest = (
   item: ConsoleListItem,
   actionId?: string,
   openedToActionMs?: number,
-  actionDescription?: string,
+  actionRecord?: ConsoleActionRecord,
 ): ConsoleIntmuxRequest => ({
   pjcode,
   action: 'set_intmux',
@@ -289,7 +294,7 @@ export const buildIntmuxRequest = (
   expectedStatusName: item.status,
   ...(actionId === undefined ? {} : { actionId }),
   ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-  ...(actionDescription === undefined ? {} : { actionDescription }),
+  ...consoleActionRecordBodyFields(actionRecord),
 });
 
 export const commentRequestBuild = (
@@ -298,14 +303,14 @@ export const commentRequestBuild = (
   body: string,
   actionId?: string,
   openedToActionMs?: number,
-  actionDescription?: string,
+  actionRecord?: ConsoleActionRecord,
 ): ConsoleCommentRequest => ({
   pjcode,
   url: item.url,
   body,
   ...(actionId === undefined ? {} : { actionId }),
   ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-  ...(actionDescription === undefined ? {} : { actionDescription }),
+  ...consoleActionRecordBodyFields(actionRecord),
 });
 
 export const deleteAllCommentsRequestBuild = (
@@ -362,7 +367,7 @@ export const useConsoleOperations = (
       pendingReviewComments: ConsolePendingReviewComment[] = [],
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -377,7 +382,7 @@ export const useConsoleOperations = (
           pendingReviewComments,
           actionId,
           openedToActionMs,
-          actionDescription,
+          actionRecord,
         ),
       );
       invalidateItemContent(item);
@@ -391,7 +396,7 @@ export const useConsoleOperations = (
       action: ConsoleNextActionDateAction,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -403,7 +408,7 @@ export const useConsoleOperations = (
         projectItemId: item.projectItemId,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       };
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -417,7 +422,7 @@ export const useConsoleOperations = (
       option: ConsoleFieldOption,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -430,7 +435,7 @@ export const useConsoleOperations = (
         agentOptionId: option.id,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       };
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -444,7 +449,7 @@ export const useConsoleOperations = (
       option: ConsoleFieldOption,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -457,7 +462,7 @@ export const useConsoleOperations = (
         storyOptionId: option.id,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       };
       const response = await postConsoleOperation(
         TRIAGE_OPERATION_PATH,
@@ -475,7 +480,7 @@ export const useConsoleOperations = (
       option: ConsoleFieldOption,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -484,7 +489,7 @@ export const useConsoleOperations = (
         statusName: option.name,
         actionId: actionId ?? generateActionId(),
         openedToActionMs,
-        actionDescription,
+        ...consoleActionRecordBodyFields(actionRecord),
       });
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -498,7 +503,7 @@ export const useConsoleOperations = (
       nextActionDate: string,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -507,7 +512,7 @@ export const useConsoleOperations = (
         nextActionDate,
         actionId: actionId ?? generateActionId(),
         openedToActionMs,
-        actionDescription,
+        ...consoleActionRecordBodyFields(actionRecord),
       });
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -521,7 +526,7 @@ export const useConsoleOperations = (
       nextActionHour: number | null,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -530,7 +535,7 @@ export const useConsoleOperations = (
         nextActionHour,
         actionId: actionId ?? generateActionId(),
         openedToActionMs,
-        actionDescription,
+        ...consoleActionRecordBodyFields(actionRecord),
       });
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -544,7 +549,7 @@ export const useConsoleOperations = (
       _option: ConsoleFieldOption,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -554,7 +559,7 @@ export const useConsoleOperations = (
         item,
         actionId ?? generateActionId(),
         openedToActionMs,
-        actionDescription,
+        actionRecord,
       );
       await postConsoleOperation(INTMUX_OPERATION_PATH, request);
       invalidateItemContent(item);
@@ -568,7 +573,7 @@ export const useConsoleOperations = (
       action: ConsoleCloseAction,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -580,7 +585,7 @@ export const useConsoleOperations = (
         projectItemId: item.projectItemId,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       };
       const response = await postConsoleOperation(
         TRIAGE_OPERATION_PATH,
@@ -611,7 +616,7 @@ export const useConsoleOperations = (
       sentStepCount = 0,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) throw missingPjcodeError();
       const resolvedActionId = actionId ?? generateActionId();
@@ -625,7 +630,7 @@ export const useConsoleOperations = (
         actionId: resolvedActionId,
         setStatusWhenCommentFails: true,
         openedToActionMs,
-        actionDescription,
+        ...consoleActionRecordBodyFields(actionRecord),
       });
       const response = await postConsoleOperation(
         TRIAGE_OPERATION_PATH,
@@ -657,7 +662,7 @@ export const useConsoleOperations = (
       body: string,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -669,7 +674,7 @@ export const useConsoleOperations = (
           body,
           actionId,
           openedToActionMs,
-          actionDescription,
+          actionRecord,
         ),
       );
       if (!result.posted) {
@@ -692,7 +697,7 @@ export const useConsoleOperations = (
       option: ConsoleFieldOption,
       actionId?: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw new ConsoleOperationRejectedError(
@@ -709,7 +714,7 @@ export const useConsoleOperations = (
         commentBody: body,
         actionId: resolvedActionId,
         openedToActionMs,
-        actionDescription,
+        ...consoleActionRecordBodyFields(actionRecord),
       });
       const response = await postConsoleOperation(
         TRIAGE_OPERATION_PATH,
@@ -880,7 +885,7 @@ export const useConsoleOperations = (
       item: ConsoleListItem,
       dependedIssueUrl: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -890,7 +895,7 @@ export const useConsoleOperations = (
         issueUrl: item.url,
         dependedIssueUrl,
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       });
     },
     [pjcode],
@@ -901,7 +906,7 @@ export const useConsoleOperations = (
       item: ConsoleListItem,
       dependedIssueUrl: string,
       openedToActionMs?: number,
-      actionDescription?: string,
+      actionRecord?: ConsoleActionRecord,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -913,7 +918,7 @@ export const useConsoleOperations = (
         projectItemId: item.projectItemId,
         replaceExisting: true,
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
-        ...(actionDescription === undefined ? {} : { actionDescription }),
+        ...consoleActionRecordBodyFields(actionRecord),
       });
     },
     [pjcode],

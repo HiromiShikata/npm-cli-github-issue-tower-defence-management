@@ -20,6 +20,7 @@ import { ConsoleStoryDeleteModalDialog } from './ConsoleStoryDeleteModalDialog';
 import { ConsoleStoryDescriptionModalDialog } from './ConsoleStoryDescriptionModalDialog';
 import { ConsoleStoryRenameModalDialog } from './ConsoleStoryRenameModalDialog';
 import { ConsoleStoryRowFieldToggles } from './ConsoleStoryRowFieldToggles';
+import { ConsoleStorySortByColorButton } from './ConsoleStorySortByColorButton';
 import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
 
@@ -361,6 +362,7 @@ export type ConsoleStoryListProps = {
     storyOptionId: string,
     direction: 'up' | 'down',
   ) => Promise<void>;
+  onSortStoriesByColor: () => Promise<void>;
   onDeleteStory: (
     storyOptionId: string,
     deleteChildTasks: boolean,
@@ -407,6 +409,7 @@ export const ConsoleStoryList = ({
   onToggleHideTriggered,
   onToggleHideEmptyStories,
   onReorderStory,
+  onSortStoriesByColor,
   onDeleteStory,
   onRenameStory,
   onUpdateDescription,
@@ -449,6 +452,10 @@ export const ConsoleStoryList = ({
   const [rowReorderStates, setRowReorderStates] = useState<
     Record<string, RowReorderState>
   >({});
+  const [sortByColorState, setSortByColorState] = useState<RowReorderState>({
+    inProgress: false,
+    error: null,
+  });
   const [overflowMenuOpenId, setOverflowMenuOpenId] = useState<string | null>(
     null,
   );
@@ -495,6 +502,19 @@ export const ConsoleStoryList = ({
           error: err instanceof Error ? err.message : String(err),
         },
       }));
+    }
+  };
+
+  const handleSortStoriesByColor = async (): Promise<void> => {
+    setSortByColorState({ inProgress: true, error: null });
+    try {
+      await onSortStoriesByColor();
+      setSortByColorState({ inProgress: false, error: null });
+    } catch (err) {
+      setSortByColorState({
+        inProgress: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -635,6 +655,11 @@ export const ConsoleStoryList = ({
           label="Hide empty"
           checked={hideEmptyStories}
           onChange={onToggleHideEmptyStories}
+        />
+        <ConsoleStorySortByColorButton
+          inProgress={sortByColorState.inProgress}
+          error={sortByColorState.error}
+          onSortByColor={() => void handleSortStoriesByColor()}
         />
       </div>
       {visibleStories.length === 0 ? (

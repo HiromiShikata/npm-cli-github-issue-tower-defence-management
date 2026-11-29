@@ -68,6 +68,7 @@ const baseProps: ConsoleStoryListProps = {
   onToggleHideTriggered: () => undefined,
   onToggleHideEmptyStories: () => undefined,
   onReorderStory: () => Promise.resolve(),
+  onSortStoriesByColor: () => Promise.resolve(),
   onDeleteStory: () => Promise.resolve(),
   onRenameStory: () => Promise.resolve(),
   onUpdateDescription: () => Promise.resolve(),

@@ -33,6 +33,14 @@ describe('saveCommentDrafts then loadCommentDrafts round trip', () => {
       expect(loaded).toEqual(drafts);
     },
   );
+
+  it('loads a draft saved before a page reload again when the page loads', () => {
+    saveCommentDrafts(new Map([['PVTI_1', 'comment typed before the reload']]));
+
+    const afterReload = loadCommentDrafts({ discardInterruptedUploads: true });
+
+    expect(afterReload.get('PVTI_1')).toBe('comment typed before the reload');
+  });
 });
 
 describe('loadCommentDrafts', () => {

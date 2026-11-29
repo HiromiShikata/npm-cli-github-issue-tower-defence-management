@@ -1,3 +1,41 @@
+# [2.224.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.2...v2.224.0) (2026-11-29)
+
+
+### Features
+
+* **console:** add local development environment for the console ([#3839](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3839)) ([accc866](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/accc866d44009762e36071a0cdcec98711040930))
+
+## [2.223.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.1...v2.223.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** apply color order locally after sort stories by color ([#3842](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3842)) ([8b6a6e8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8b6a6e8fda3d9abc083ad29e63ce4cf6a249a34d))
+* **console:** keep the timer project when a task is created ([#3840](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3840)) ([7a454eb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7a454ebbacb222c847a07bae06983f19fb657d99))
+* **console:** reload a version-skewed console only while the page is hidden ([#3841](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3841)) ([d352bb6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d352bb6154deb117743fe29e65c718d306c5ac01))
+
+## [2.223.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.0...v2.223.1) (2026-11-29)
+
+
+### Performance Improvements
+
+* **console:** compress static assets and cache hashed bundles ([#3836](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3836)) ([46090cb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/46090cbb076b7651567968b169e8af6a5155ce7b))
+
+# [2.223.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.222.0...v2.223.0) (2026-11-29)
+
+
+### Features
+
+* **console:** record elapsed time as a compact JSON line ([#3838](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3838)) ([fed34e3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fed34e3e19f62a7596bf7e68eb0055e7a88e3de1))
+* **console:** sort story options by color ([#3837](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3837)) ([4cd3bf9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4cd3bf9b782edefb85e896d0c9b4863cf4007df7))
+
+# [2.222.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.12...v2.222.0) (2026-11-29)
+
+
+### Features
+
+* **dashboard:** put composed-at day and UTC time in the machine status header ([#3833](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3833)) ([2fceee3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2fceee3af279d357a2c26799f14f697bd7a2338a))
+
 ## [2.221.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.11...v2.221.12) (2026-11-29)
 
 

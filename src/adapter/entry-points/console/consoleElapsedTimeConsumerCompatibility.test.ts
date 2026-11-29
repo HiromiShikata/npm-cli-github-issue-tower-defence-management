@@ -19,6 +19,16 @@ describe('elapsed-only owner comments do not become owner replies', () => {
       body: `コンソールで開いてから 1分0秒 で「操作」を押しました${elapsedMarker}`,
       ownerCommentCount: 0,
     },
+    {
+      name: 'owner comment with appended JSON elapsed line remains an owner comment',
+      body: `owner reply\n\n{"openedToActionMs":60000,"action":"comment"}${elapsedMarker}`,
+      ownerCommentCount: 1,
+    },
+    {
+      name: 'JSON elapsed-only owner comment is not an owner reply',
+      body: `{"openedToActionMs":60000,"action":"set_status","value":"Done"}${elapsedMarker}`,
+      ownerCommentCount: 0,
+    },
   ])('$name', ({ body, ownerCommentCount }) => {
     const result = issueCommentsSplitByAuthorKind([
       {

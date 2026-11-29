@@ -2961,6 +2961,253 @@ describe('ConsolePage', () => {
     );
   });
 
+  it('sorts stories by color and refreshes the Stories tab through page wiring', async () => {
+    let storiesFetchCount = 0;
+    const fetchMock = jest.fn(
+      async (url: string, init?: RequestInit): Promise<Response> => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          if (tab !== 'stories') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => listPayload(tab),
+            } as Response;
+          }
+          storiesFetchCount += 1;
+          const stories = [
+            {
+              storyName: 'Blue story',
+              storyOptionId: 'st-blue',
+              color: 'BLUE',
+              openItemCount: 0,
+              storyViewUrl: null,
+            },
+            {
+              storyName: 'Red story',
+              storyOptionId: 'st-red',
+              color: 'RED',
+              openItemCount: 0,
+              storyViewUrl: null,
+            },
+          ];
+          const payload = listPayload('stories');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...payload,
+              storyOptions: [
+                { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
+                { id: 'st-red', name: 'Red story', color: 'RED' },
+              ],
+              storyColors: {
+                'Blue story': { color: 'BLUE' },
+                'Red story': { color: 'RED' },
+              },
+              stories:
+                storiesFetchCount === 1 ? stories : [...stories].reverse(),
+            }),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          } as Response;
+        }
+        if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({}),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        } as Response;
+      },
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
+    });
+    expect(storiesFetchCount).toBe(1);
+
+    fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+
+    await waitFor(() => {
+      expect(storiesFetchCount).toBe(2);
+      const storyNames = Array.from(
+        document.querySelectorAll(
+          '.console-story-list-row .console-story-name-toggle',
+        ),
+      ).map((element) => element.textContent?.trim());
+      expect(storyNames).toEqual(['Red story', 'Blue story']);
+    });
+
+    const sortCalls = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/sortstoriesbycolor' && init?.method === 'POST',
+    );
+    expect(sortCalls).toHaveLength(1);
+    expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
+      pjcode: 'acme',
+    });
+  });
+
+  it('shows stories in color order right after sort-by-color even when the stories snapshot is unchanged', async () => {
+    localStorage.setItem('console-story-show-archived', 'true');
+    const snapshotStories = [
+      {
+        storyName: 'Gray story',
+        storyOptionId: 'st-gray',
+        color: 'GRAY',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Blue story',
+        storyOptionId: 'st-blue',
+        color: 'BLUE',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Green story',
+        storyOptionId: 'st-green',
+        color: 'GREEN',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Red story A',
+        storyOptionId: 'st-red-a',
+        color: 'RED',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Yellow story',
+        storyOptionId: 'st-yellow',
+        color: 'YELLOW',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Red story B',
+        storyOptionId: 'st-red-b',
+        color: 'RED',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+    ];
+    const fetchMock = jest.fn(
+      async (url: string, init?: RequestInit): Promise<Response> => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          if (tab !== 'stories') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => listPayload(tab),
+            } as Response;
+          }
+          const payload = listPayload('stories');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...payload,
+              storyOptions: [
+                { id: 'st-gray', name: 'Gray story', color: 'GRAY' },
+                { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
+                { id: 'st-green', name: 'Green story', color: 'GREEN' },
+                { id: 'st-red-a', name: 'Red story A', color: 'RED' },
+                { id: 'st-yellow', name: 'Yellow story', color: 'YELLOW' },
+                { id: 'st-red-b', name: 'Red story B', color: 'RED' },
+              ],
+              storyColors: {
+                'Gray story': { color: 'GRAY' },
+                'Blue story': { color: 'BLUE' },
+                'Green story': { color: 'GREEN' },
+                'Red story A': { color: 'RED' },
+                'Yellow story': { color: 'YELLOW' },
+                'Red story B': { color: 'RED' },
+              },
+              stories: snapshotStories.map((story) => ({ ...story })),
+            }),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          } as Response;
+        }
+        if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({}),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        } as Response;
+      },
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+
+    await waitFor(() => {
+      const storyNames = Array.from(
+        document.querySelectorAll(
+          '.console-story-list-row .console-story-name-toggle',
+        ),
+      ).map((element) => element.textContent?.trim());
+      expect(storyNames).toEqual([
+        'Red story A',
+        'Red story B',
+        'Yellow story',
+        'Blue story',
+        'Green story',
+        'Gray story',
+      ]);
+    });
+
+    const sortCalls = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/sortstoriesbycolor' && init?.method === 'POST',
+    );
+    expect(sortCalls).toHaveLength(1);
+    expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
+      pjcode: 'acme',
+    });
+  });
+
   it('shows the detail screen for an item that exists only inside a story entry nested items array while the stories tab is active', async () => {
     window.history.replaceState(
       {},
@@ -6891,6 +7138,167 @@ describe('ConsolePage auto-advance tab', () => {
     }
   });
 
+  it('does not navigate to another project when a new task is created after the project timer elapses while a task is open, and keeps that task open', async () => {
+    localStorage.setItem(
+      'tdpm-timer-settings',
+      JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
+    );
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme', 'beta'],
+            actionableCounts: actionableCountsWithBetaTodoByHumanItem,
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/99',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    jest.useFakeTimers({ now: 0 });
+    try {
+      const { getByText, findByText, getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      jest.setSystemTime(61 * 1000);
+      const { navigatePush } = jest.requireMock<{
+        navigatePush: jest.Mock;
+      }>('../lib/navigation');
+      navigatePush.mockClear();
+      fireEvent.click(getByText('Add serveConsole subcommand'));
+      expect(await findByText('Approve & Merge')).toBeInTheDocument();
+
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      const dialog = getByRole('dialog', { name: 'Create new task' });
+      fireEvent.change(within(dialog).getByLabelText('Title'), {
+        target: { value: 'Follow-up task created from an open task' },
+      });
+      fireEvent.change(within(dialog).getByLabelText('Body'), {
+        target: { value: 'Follow-up body' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(navigatePush).not.toHaveBeenCalled();
+      expect(getByText('Approve & Merge')).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not navigate to another project when a fleet task is created after the project timer elapses while a task is open, and keeps that task open', async () => {
+    localStorage.setItem(
+      'tdpm-timer-settings',
+      JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
+    );
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme', 'beta'],
+            fleetTaskCreateUrl: 'https://github.com/example/repo/issues/new',
+            actionableCounts: actionableCountsWithBetaTodoByHumanItem,
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/99',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    jest.useFakeTimers({ now: 0 });
+    try {
+      const { getByText, findByText, getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      jest.setSystemTime(61 * 1000);
+      const { navigatePush } = jest.requireMock<{
+        navigatePush: jest.Mock;
+      }>('../lib/navigation');
+      navigatePush.mockClear();
+      fireEvent.click(getByText('Add serveConsole subcommand'));
+      expect(await findByText('Approve & Merge')).toBeInTheDocument();
+
+      fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
+      await waitFor(() => {
+        expect(getByRole('dialog')).toBeInTheDocument();
+      });
+      fireEvent.change(getByRole('textbox', { name: /title/i }), {
+        target: { value: 'Follow-up fleet task created from an open task' },
+      });
+      fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(navigatePush).not.toHaveBeenCalled();
+      expect(getByText('Approve & Merge')).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('navigates to the next project immediately when a completing action is queued after DEFAULT_TIMER_MINUTES elapses for an unconfigured project, before the undo grace period ends', async () => {
     localStorage.setItem(
       'tdpm-timer-settings',
@@ -10744,7 +11152,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'Looks good from here.',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: 'コメントを投稿しました',
+        elapsedAction: 'comment',
       },
     ]);
     expect(readStoredOfflineQueue()).toEqual([]);
@@ -10821,7 +11229,7 @@ describe('ConsolePage offline action queue', () => {
     for (const entry of entriesForAction) {
       const requestBody = entry.requestBody as Record<string, unknown>;
       expect(requestBody.openedToActionMs).toBe(2501);
-      expect(requestBody.actionDescription).toBe('コメントを投稿しました');
+      expect(requestBody.elapsedAction).toBe('comment');
     }
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -10838,7 +11246,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/comment')).toContainEqual(
       expect.objectContaining({
         openedToActionMs: 2501,
-        actionDescription: 'コメントを投稿しました',
+        elapsedAction: 'comment',
       }),
     );
   });
@@ -10865,7 +11273,7 @@ describe('ConsolePage offline action queue', () => {
           body: 'ok',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: '「OK & Close」を押しました',
+          elapsedAction: 'ok_and_close',
         },
       }),
       expect.objectContaining({
@@ -10952,7 +11360,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -10986,7 +11394,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -11019,7 +11427,7 @@ describe('ConsolePage offline action queue', () => {
           body: 'Closing in a tunnel.',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: 'コメントを投稿して閉じました',
+          elapsedAction: 'comment_and_close',
         },
       }),
       expect.objectContaining({
@@ -11114,15 +11522,15 @@ describe('ConsolePage offline action queue', () => {
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription:
-          '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        elapsedAction: 'ok_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'ok',
         openedToActionMs: 2501,
-        actionDescription:
-          '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        elapsedAction: 'ok_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
     },
     {
@@ -11140,15 +11548,15 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'Moving after the outage.',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription:
-          'コメントを投稿して「Awaiting Workspace」に変更しました',
+        elapsedAction: 'comment_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'Moving after the outage.',
         openedToActionMs: 2501,
-        actionDescription:
-          'コメントを投稿して「Awaiting Workspace」に変更しました',
+        elapsedAction: 'comment_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
     },
     {
@@ -11201,10 +11609,10 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
-                actionDescription:
+                elapsedAction:
                   expectedCommentBody === 'ok'
-                    ? '「OK & Close」を押しました'
-                    : 'コメントを投稿して閉じました',
+                    ? 'ok_and_close'
+                    : 'comment_and_close',
               },
             ],
       );
@@ -11224,10 +11632,10 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
-                actionDescription:
+                elapsedAction:
                   expectedCommentBody === 'ok'
-                    ? '「OK & Close」を押しました'
-                    : 'コメントを投稿して閉じました',
+                    ? 'ok_and_close'
+                    : 'comment_and_close',
               },
             ],
       );
@@ -11283,7 +11691,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
       {
         pjcode: 'acme',
@@ -11291,7 +11699,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([

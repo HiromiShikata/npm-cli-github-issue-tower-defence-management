@@ -37,6 +37,11 @@ import {
   parseConsoleDataRoute,
 } from './consoleDataDelivery';
 import {
+  buildStaticAssetResponseBody,
+  isCompressibleStaticAssetPath,
+  isContentHashedAssetPath,
+} from './staticAssetDelivery';
+import {
   IssueTitleStateCache,
   PullRequestStatusCache,
   handleComments,
@@ -67,6 +72,7 @@ import {
   handleIssueCommentBodyUpdate,
   handleIssueRename,
   handleReorderStory,
+  handleSortStoriesByColor,
   handleReview,
   handleReviewComment,
   handleSetDependedIssueUrl,
@@ -382,6 +388,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
@@ -525,21 +532,33 @@ const serveBootstrapIndex = (response: http.ServerResponse): void => {
 
 const serveIndexHtml = (
   options: WebServerOptions,
+  request: http.IncomingMessage,
   response: http.ServerResponse,
-): void => {
+): Promise<void> => {
   const indexFilePath = resolveStaticFilePath(options.uiDistDir, '/index.html');
   const indexContent =
     indexFilePath === null ? null : readStaticFile(indexFilePath);
-  if (indexContent === null) {
+  if (indexFilePath === null || indexContent === null) {
     serveBootstrapIndex(response);
-    return;
+    return Promise.resolve();
   }
-  response.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Referrer-Policy': 'no-referrer',
+  return buildStaticAssetResponseBody({
+    filePath: indexFilePath,
+    content: indexContent,
+    acceptEncoding: request.headers['accept-encoding'],
+  }).then((assetResponse) => {
+    response.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      Vary: 'Accept-Encoding',
+      ...(assetResponse.encoding === 'identity'
+        ? {}
+        : { 'Content-Encoding': assetResponse.encoding }),
+      'Content-Length': String(assetResponse.body.length),
+    });
+    response.end(assetResponse.body);
   });
-  response.end(indexContent);
 };
 
 const redirectStrippingToken = (
@@ -950,6 +969,8 @@ const dispatchOperation = (
       return handleCreateIssue(context, body);
     case '/api/reorderstory':
       return handleReorderStory(context, body);
+    case '/api/sortstoriesbycolor':
+      return handleSortStoriesByColor(context, body);
     case '/api/addstory':
       return handleStoryAdd(context, body);
     case '/api/storycolor':
@@ -1650,7 +1671,7 @@ export const handleWebRequest = async (
       }
       return;
     }
-    serveIndexHtml(options, response);
+    await serveIndexHtml(options, request, response);
     return;
   }
 
@@ -1665,11 +1686,33 @@ export const handleWebRequest = async (
     return;
   }
   applyStaticFileHeaders(requestPath, response);
+  const compressible = isCompressibleStaticAssetPath(staticFilePath);
+  const cacheControl = isContentHashedAssetPath(requestPath)
+    ? 'public, max-age=31536000, immutable'
+    : 'no-store';
+  if (!compressible) {
+    response.writeHead(200, {
+      'Content-Type': contentTypeForPath(staticFilePath),
+      'Cache-Control': cacheControl,
+    });
+    response.end(staticContent);
+    return;
+  }
+  const assetResponse = await buildStaticAssetResponseBody({
+    filePath: staticFilePath,
+    content: staticContent,
+    acceptEncoding: request.headers['accept-encoding'],
+  });
   response.writeHead(200, {
     'Content-Type': contentTypeForPath(staticFilePath),
-    'Cache-Control': 'no-store',
+    'Cache-Control': cacheControl,
+    Vary: 'Accept-Encoding',
+    ...(assetResponse.encoding === 'identity'
+      ? {}
+      : { 'Content-Encoding': assetResponse.encoding }),
+    'Content-Length': String(assetResponse.body.length),
   });
-  response.end(staticContent);
+  response.end(assetResponse.body);
 };
 
 const sendInternalServerError = (response: http.ServerResponse): void => {
@@ -1923,10 +1966,15 @@ export const startWebServer = async (
   const server = createWebServer(options);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(options.port, () => {
+    const onListening = (): void => {
       server.removeListener('error', reject);
       resolve();
-    });
+    };
+    if (options.listenHost === undefined) {
+      server.listen(options.port, onListening);
+    } else {
+      server.listen(options.port, options.listenHost, onListening);
+    }
   });
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {

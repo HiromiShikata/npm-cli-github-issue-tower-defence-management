@@ -209,16 +209,14 @@ describe('ConsoleItemDetailContainer', () => {
       expect(payloads?.[0]?.requestBody).toEqual(
         expect.objectContaining({
           openedToActionMs: pressedAtMs - openedAtMs,
-          actionDescription:
-            _name === 'OK & Close'
-              ? '「OK & Close」を押しました'
-              : 'コメントを投稿して閉じました',
+          elapsedAction:
+            _name === 'OK & Close' ? 'ok_and_close' : 'comment_and_close',
         }),
       );
       expect(payloads?.[1]?.requestBody).not.toEqual(
         expect.objectContaining({
           openedToActionMs: expect.anything(),
-          actionDescription: expect.anything(),
+          elapsedAction: expect.anything(),
         }),
       );
       now.mockRestore();
@@ -250,25 +248,28 @@ describe('ConsoleItemDetailContainer', () => {
     expect(onQueueAction.mock.calls[0]?.[0].offline[0].requestBody).not.toEqual(
       expect.objectContaining({
         openedToActionMs: expect.anything(),
-        actionDescription: expect.anything(),
+        elapsedAction: expect.anything(),
       }),
     );
     now.mockRestore();
   });
 
   it.each([
-    ['+1h', '+1時間', 'Next Action Hour'],
-    ['+3h', '+3時間', 'Next Action Hour'],
-    ['+6h', '+6時間', 'Next Action Hour'],
-    ['+1d', '+1日', 'Next Action Date'],
-    ['+2d', '+2日', 'Next Action Date'],
-    ['+3d', '+3日', 'Next Action Date'],
-    ['+5d', '+5日', 'Next Action Date'],
-    ['+1w skip', '+1週', 'Next Action Date'],
-    ['+1mo', '+1か月', 'Next Action Date'],
+    ['+1h', 'snooze_1hour', '13'],
+    ['+3h', 'snooze_3hours', '15'],
+    ['+6h', 'snooze_6hours', '18'],
+    ['+1d', 'snooze_1day', '2026-06-20'],
+    ['+2d', 'snooze_2days', '2026-06-21'],
+    ['+3d', 'snooze_3days', '2026-06-22'],
+    ['+5d', 'snooze_5days', '2026-06-24'],
+    ['+1w skip', 'snooze_1week', '2026-06-26'],
+    ['+1mo', 'snooze_1month', '2026-07-19'],
   ] as const)(
-    'describes the resulting value for snooze %s',
-    async (buttonText, label, fieldName) => {
+    'records the action id and resulting value for snooze %s',
+    async (buttonText, action, value) => {
+      const now = jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.parse('2026-06-19T12:00:00.000Z'));
       const operations = buildOperations();
       const onQueueAction = jest.fn();
       const view = render(
@@ -290,10 +291,10 @@ describe('ConsoleItemDetailContainer', () => {
       );
       fireEvent.click(view.getByRole('button', { name: buttonText }));
       await onQueueAction.mock.calls[0][0].commit();
-      const description = (operations.setNextActionDate as jest.Mock).mock
-        .calls[0][4] as string;
-      expect(description).toContain(`「${label}」`);
-      expect(description).toContain(fieldName);
+      const record = (operations.setNextActionDate as jest.Mock).mock
+        .calls[0][4];
+      expect(record).toEqual({ action, value });
+      now.mockRestore();
     },
   );
 
@@ -360,7 +361,7 @@ describe('ConsoleItemDetailContainer', () => {
       [],
       expect.any(String),
       expect.any(Number),
-      '「Approve & Merge」を押しました',
+      { action: 'approve_and_merge' },
     );
   });
 
@@ -572,7 +573,7 @@ describe('ConsoleItemDetailContainer', () => {
       [],
       expect.any(String),
       expect.any(Number),
-      '「Approve & Merge」を押しました',
+      { action: 'approve_and_merge' },
     );
   });
 
@@ -756,7 +757,7 @@ describe('ConsoleItemDetailContainer', () => {
       { id: 'd1c19cce', name: 'Awaiting Workspace', color: 'BLUE' },
       undefined,
       expect.any(Number),
-      'コメントを投稿して「Awaiting Workspace」に変更しました',
+      { action: 'comment_and_awaiting_workspace', value: 'Awaiting Workspace' },
     );
     expect(operations.addComment).not.toHaveBeenCalled();
     expect(operations.setStatus).not.toHaveBeenCalled();
@@ -1493,7 +1494,7 @@ describe('ConsoleItemDetailContainer', () => {
       },
       expect.any(String),
       expect.any(Number),
-      '「regular / workflow improvement」を押しました（Story を regular / workflow improvement に変更）',
+      { action: 'set_story', value: 'regular / workflow improvement' },
     );
   });
 
@@ -1632,7 +1633,7 @@ describe('ConsoleItemDetailContainer', () => {
       },
       expect.any(String),
       expect.any(Number),
-      '「developer」を押しました（Agent を developer に変更）',
+      { action: 'set_agent', value: 'developer' },
     );
   });
 
@@ -1737,7 +1738,7 @@ describe('ConsoleItemDetailContainer', () => {
         'closing comment',
         expect.any(String),
         expect.any(Number),
-        'コメントを投稿して閉じました',
+        { action: 'comment_and_close' },
       );
     });
     expect(onQueueAction).toHaveBeenCalledWith(
@@ -1801,7 +1802,7 @@ describe('ConsoleItemDetailContainer', () => {
         'ok',
         expect.any(String),
         expect.any(Number),
-        expect.any(String),
+        { action: 'ok_and_close' },
       );
     });
     expect(operations.closeIssue).not.toHaveBeenCalledWith(issueItem, 'close');
@@ -3692,7 +3693,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       'Reviewed on the train.',
       expect.any(String),
       expect.any(Number),
-      'コメントを投稿しました',
+      { action: 'comment' },
     );
     expect(onQueueAction).not.toHaveBeenCalled();
   });
@@ -3836,7 +3837,11 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     action: 'close' | 'set_status',
     extra?: { statusName: string; commentBody?: string },
     includeActionId = false,
-    timing?: { openedToActionMs: number; actionDescription: string },
+    timing?: {
+      openedToActionMs: number;
+      elapsedAction: string;
+      elapsedValue?: string;
+    },
   ): ConsoleOfflinePayload => ({
     ...offlinePayloadBaseFor(item),
     apiPath: TRIAGE_OPERATION_PATH,
@@ -3875,8 +3880,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           false,
           {
             openedToActionMs: 2500,
-            actionDescription:
-              '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+            elapsedAction: 'ok_and_awaiting_workspace',
+            elapsedValue: 'Awaiting Workspace',
           },
         ),
       ],
@@ -3909,8 +3914,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
             false,
             {
               openedToActionMs: 2500,
-              actionDescription:
-                'コメントを投稿して「Awaiting Workspace」に変更しました',
+              elapsedAction: 'comment_and_awaiting_workspace',
+              elapsedValue: 'Awaiting Workspace',
             },
           ),
           composerDraftBody: draftWrittenBeforeClosing,
@@ -4004,7 +4009,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expectedCommentBody,
           expect.any(String),
           expect.any(Number),
-          expect.any(String),
+          buttonLabel === 'OK & Close'
+            ? { action: 'ok_and_close' }
+            : { action: 'comment_and_close' },
         ],
       ]);
       expect((operations.closeIssue as jest.Mock).mock.calls).toEqual([
@@ -4075,8 +4082,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expect.any(String),
           expect.any(Number),
           buttonLabel === 'OK & Close'
-            ? '「OK & Close」を押しました'
-            : 'コメントを投稿して閉じました',
+            ? { action: 'ok_and_close' }
+            : { action: 'comment_and_close' },
         ],
       ]);
       expect((operations.closeIssue as jest.Mock).mock.calls).toEqual([
@@ -4111,8 +4118,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expect.any(String),
           expect.any(Number),
           buttonLabel === 'OK & Close'
-            ? '「OK & Close」を押しました'
-            : 'コメントを投稿して閉じました',
+            ? { action: 'ok_and_close' }
+            : { action: 'comment_and_close' },
         ],
       ]);
       expect(closeIssueMock.mock.calls).toEqual([
@@ -4620,8 +4627,8 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       projectItemId: issueItem.projectItemId,
       replaceExisting: true,
       openedToActionMs: 4000,
-      actionDescription:
-        '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/100 に設定）',
+      elapsedAction: 'set_depended_issue_url',
+      elapsedValue: 'https://github.com/owner/repo/issues/100',
     });
     expect(onQueueAction.mock.calls[1][0].offline[1].requestBody).toEqual(
       buildTriageRequest('acme', issueItem, 'set_status', {
@@ -4656,7 +4663,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
         issueItem,
         dependedIssueUrlToSubmit,
         expect.any(Number),
-        expect.any(String),
+        { action: 'set_depended_issue_url', value: dependedIssueUrlToSubmit },
       ],
     ]);
     expect(setStatusMock.mock.calls).toEqual([
@@ -4676,7 +4683,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
           issueItem,
           dependedIssueUrlToSubmit,
           expect.any(Number),
-          expect.any(String),
+          { action: 'set_depended_issue_url', value: dependedIssueUrlToSubmit },
         ],
       ],
       expectedSetStatusCalls: [
@@ -4747,7 +4754,10 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       issueItem,
       dependedIssueUrlToSubmit,
       expect.any(Number),
-      '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/99 に設定）',
+      {
+        action: 'set_depended_issue_url',
+        value: 'https://github.com/owner/repo/issues/99',
+      },
     );
   });
 
@@ -4833,8 +4843,8 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
           projectItemId: issueItem.projectItemId,
           replaceExisting: true,
           openedToActionMs: 2500,
-          actionDescription:
-            '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/99 に設定）',
+          elapsedAction: 'set_depended_issue_url',
+          elapsedValue: 'https://github.com/owner/repo/issues/99',
         },
       },
       {
@@ -4895,7 +4905,10 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
         issueItem,
         dependedIssueUrlToSubmit,
         expect.any(Number),
-        '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/99 に設定）',
+        {
+          action: 'set_depended_issue_url',
+          value: 'https://github.com/owner/repo/issues/99',
+        },
       );
     });
     expect(onQueueAction).not.toHaveBeenCalled();
@@ -4951,8 +4964,9 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       projectItemId: issueItem.projectItemId,
       replaceExisting: true,
       openedToActionMs: 2500,
-      actionDescription:
-        '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2 に設定）',
+      elapsedAction: 'set_depended_issue_url',
+      elapsedValue:
+        'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
     });
     expect(input.offline[1].requestBody).toEqual(
       buildTriageRequest('acme', issueItem, 'set_status', {
@@ -4966,7 +4980,11 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       issueItem,
       'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
       expect.any(Number),
-      '「Set Depended Issue」を押しました（Depended Issue URL を https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2 に設定）',
+      {
+        action: 'set_depended_issue_url',
+        value:
+          'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
+      },
     );
     expect(operations.setStatus).toHaveBeenCalledWith(
       issueItem,
@@ -5036,7 +5054,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
         itemWithDependedIssueUrl,
         '',
         expect.any(Number),
-        '「Set Depended Issue」を押しました（Depended Issue URL を解除）',
+        { action: 'set_depended_issue_url', value: '' },
       );
     });
     expect(onQueueAction).not.toHaveBeenCalled();

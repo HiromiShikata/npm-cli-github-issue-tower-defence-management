@@ -1588,6 +1588,25 @@ describe('useConsoleActionQueue', () => {
       expect(result.current.enqueueSequence).toBe(3);
     });
 
+    it('does not increment enqueueSequence for an action that stays on the current project, and still increments for one that does not', () => {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      act(() => {
+        result.current.enqueue(
+          makeAction({
+            message: 'Creating task — "Follow-up"',
+            color: 'blue',
+            staysOnCurrentProject: true,
+          }),
+        );
+      });
+      expect(result.current.enqueueSequence).toBe(0);
+
+      act(() => {
+        result.current.enqueue(makeAction({ message: 'Approved — PR #852' }));
+      });
+      expect(result.current.enqueueSequence).toBe(1);
+    });
+
     it.each([
       {
         writeOutcome: 'succeeds',

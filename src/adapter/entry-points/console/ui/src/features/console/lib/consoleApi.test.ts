@@ -19,10 +19,31 @@ import {
   postConsoleIssueRename,
   postConsoleOperation,
   postConsoleReviewComment,
+  postConsoleSortStoriesByColor,
   postConsoleStoryRename,
   postProjectMaxPreparingUpdate,
   STORY_RENAME_OPERATION_PATH,
 } from './consoleApi';
+
+describe('postConsoleSortStoriesByColor', () => {
+  it('posts the project code as JSON', async () => {
+    const fetchMock = mockFetchOnce({});
+    await postConsoleSortStoriesByColor({ pjcode: 'acme' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/sortstoriesbycolor', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pjcode: 'acme' }),
+    });
+  });
+
+  it('throws the operation error reason when the response fails', async () => {
+    mockFetchOnce({ error: 'Sorting failed' }, false);
+    await expect(
+      postConsoleSortStoriesByColor({ pjcode: 'acme' }),
+    ).rejects.toThrow('Sorting failed');
+  });
+});
+
 import { createIssueWithRetry } from './createIssueWithRetry';
 
 const mockFetchOnce = (body: unknown, ok = true): jest.Mock => {

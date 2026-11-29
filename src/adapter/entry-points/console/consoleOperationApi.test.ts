@@ -204,6 +204,8 @@ describe('consoleOperationApi', () => {
     'PVTI_1mo_end',
     'PVTI_1mo_dec',
     'PVTI_elapsed_description_only',
+    'PVTI_elapsed_malformed',
+    'PVTI_elapsed_invalid_opened',
     'PVTI_elapsed_1day',
     'PVTI_elapsed_2days',
     'PVTI_elapsed_3days',
@@ -1259,7 +1261,6 @@ describe('consoleOperationApi', () => {
     });
 
     it('appends elapsed time to the totally wrong review comment', async () => {
-      const actionDescription = '「Totally Wrong」を押しました';
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'close',
@@ -1268,13 +1269,13 @@ describe('consoleOperationApi', () => {
         projectItemId: 'PVTI_elapsed_totally_wrong',
         commentBody: 'totally wrong',
         openedToActionMs: 192_000,
-        actionDescription,
+        elapsedAction: 'totally_wrong',
       });
 
       expect(response.statusCode).toBe(200);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/pull/1',
-        `totally wrong\n\n${formatConsoleElapsedTimeLine(192_000, actionDescription)}`,
+        `totally wrong\n\n${formatConsoleElapsedTimeLine({ openedToActionMs: 192_000, action: 'totally_wrong' })}`,
       );
     });
 
@@ -1411,7 +1412,7 @@ describe('consoleOperationApi', () => {
         projectItemId: 'PVTI_unnecessary',
         commentBody: 'unnecessary',
         openedToActionMs: 192_000,
-        actionDescription: '「Unnecessary」を押しました',
+        elapsedAction: 'unnecessary',
       });
       expect(response.statusCode).toBe(403);
       expect(issueRepository.updateStatus).not.toHaveBeenCalled();
@@ -1427,7 +1428,6 @@ describe('consoleOperationApi', () => {
         number: 7,
         labels: [],
       });
-      const actionDescription = '「Unnecessary」を押しました';
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'unnecessary',
@@ -1436,18 +1436,18 @@ describe('consoleOperationApi', () => {
         projectItemId: 'PVTI_elapsed_unnecessary',
         commentBody: 'This pull request is unnecessary.',
         openedToActionMs: 192_000,
-        actionDescription,
+        elapsedAction: 'unnecessary',
       });
 
       expect(response.statusCode).toBe(200);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/pull/1',
-        `This pull request is unnecessary.\n\n${formatConsoleElapsedTimeLine(192_000, actionDescription)}`,
+        `This pull request is unnecessary.\n\n${formatConsoleElapsedTimeLine({ openedToActionMs: 192_000, action: 'unnecessary' })}`,
       );
-      const elapsedMarker = formatConsoleElapsedTimeLine(
-        192_000,
-        actionDescription,
-      );
+      const elapsedMarker = formatConsoleElapsedTimeLine({
+        openedToActionMs: 192_000,
+        action: 'unnecessary',
+      });
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(
         issueRepository.createCommentByUrl.mock.calls.filter(([, body]) =>
@@ -1781,20 +1781,19 @@ describe('consoleOperationApi', () => {
           ciStatusAvailability: 'AVAILABLE',
         },
       ]);
-      const description = '「Approve & Merge」を押しました';
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'approve_and_merge',
         prUrl: 'https://github.com/HiromiShikata/r/pull/1',
         projectItemId: 'PVTI_conflict',
         openedToActionMs: 192_000,
-        actionDescription: description,
+        elapsedAction: 'approve_and_merge',
       });
       expect(response.statusCode).toBe(200);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/pull/1',
-        `${AUTO_STATUS_CHECK_CONFLICT_MESSAGE}\n\n${formatConsoleElapsedTimeLine(192_000, description)}`,
+        `${AUTO_STATUS_CHECK_CONFLICT_MESSAGE}\n\n${formatConsoleElapsedTimeLine({ openedToActionMs: 192_000, action: 'approve_and_merge' })}`,
       );
     });
 
@@ -2267,7 +2266,7 @@ describe('consoleOperationApi', () => {
         issueUrl: unlinkedIssueUrl,
         projectItemId: 'PVTI_triage_close_unlinked',
         openedToActionMs: 192_000,
-        actionDescription: '「Close」を押しました',
+        elapsedAction: 'close',
       });
       expect(response.statusCode).toBe(403);
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
@@ -2321,7 +2320,7 @@ describe('consoleOperationApi', () => {
               ...(timing
                 ? {
                     openedToActionMs: 192_000,
-                    actionDescription: '「snooze」を押しました',
+                    elapsedAction: 'snooze_1day',
                   }
                 : {}),
             },
@@ -3921,21 +3920,20 @@ describe('consoleOperationApi', () => {
     ] as const)(
       '%s posts one elapsed-time comment',
       async (action, projectItemId) => {
-        const actionDescription = `「${action}」を押しました`;
         const response = await handleTriage(context, {
           pjcode: 'acme',
           action,
           issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
           projectItemId,
           openedToActionMs: 192_000,
-          actionDescription,
+          elapsedAction: action,
         });
 
         expect(response.statusCode).toBe(200);
         expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
         expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
           'https://github.com/HiromiShikata/r/issues/1',
-          formatConsoleElapsedTimeLine(192_000, actionDescription),
+          formatConsoleElapsedTimeLine({ openedToActionMs: 192_000, action }),
         );
       },
     );
@@ -3952,12 +3950,13 @@ describe('consoleOperationApi', () => {
       expectRecordedAcrossTabs('PVTI_g');
     });
 
-    it('accepts actionDescription without openedToActionMs and skips elapsed text', async () => {
+    it('performs an old-page request that carries only actionDescription and records no elapsed line', async () => {
       const response = await handleTriage(context, {
         pjcode: 'acme',
         action: 'snooze_1day',
         issueUrl: 'https://github.com/o/r/issues/1',
         projectItemId: 'PVTI_elapsed_description_only',
+        openedToActionMs: 192_000,
         actionDescription: '「+1日」を押しました',
       });
 
@@ -3965,6 +3964,55 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.updateNextActionDate).toHaveBeenCalledTimes(1);
       expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['an empty elapsedAction', { elapsedAction: '' }],
+      ['a non-string elapsedAction', { elapsedAction: 5 }],
+      [
+        'a non-string elapsedValue',
+        { elapsedAction: 'snooze_1day', elapsedValue: 5 },
+      ],
+    ])(
+      'performs the operation and records no elapsed line for %s',
+      async (_name, elapsed) => {
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          action: 'snooze_1day',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_elapsed_malformed',
+          openedToActionMs: 192_000,
+          ...elapsed,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(issueRepository.updateNextActionDate).toHaveBeenCalledTimes(1);
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative value', -1],
+      ['a fractional value', 1.5],
+      ['a string value', '5'],
+      ['NaN', Number.NaN],
+    ])(
+      'rejects %s in openedToActionMs before performing the operation',
+      async (_name, openedToActionMs) => {
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          action: 'snooze_1day',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_elapsed_invalid_opened',
+          openedToActionMs,
+          elapsedAction: 'snooze_1day',
+        });
+        expect(response.statusCode).toBe(400);
+        expect(response.body).toEqual({
+          error: 'openedToActionMs must be a finite non-negative integer',
+        });
+        expect(issueRepository.updateNextActionDate).not.toHaveBeenCalled();
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      },
+    );
 
     it('snoozes for one hour via updateNextActionHour', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00Z'));
@@ -4563,8 +4611,6 @@ describe('consoleOperationApi', () => {
           options: [],
         },
       };
-      const actionDescription =
-        '「Next Action Hour を 9時 に設定」を押しました';
       issueRepository.getAllIssues.mockResolvedValueOnce({
         issues: [
           {
@@ -4584,13 +4630,18 @@ describe('consoleOperationApi', () => {
         projectItemId: 'PVTI_nah_elapsed',
         nextActionHour: 9,
         openedToActionMs: 192_000,
-        actionDescription,
+        elapsedAction: 'snooze_1hour',
+        elapsedValue: '9',
       });
       expect(response.statusCode).toBe(200);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/issues/1',
-        formatConsoleElapsedTimeLine(192_000, actionDescription),
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'snooze_1hour',
+          value: '9',
+        }),
       );
     });
 
@@ -10215,7 +10266,8 @@ describe('consoleOperationApi', () => {
           dependedIssueUrl: 'https://github.com/o/r/issues/2',
           replaceExisting,
           openedToActionMs: 192_000,
-          actionDescription: '依存関係を設定しました',
+          elapsedAction: 'set_depended_issue_url',
+          elapsedValue: 'https://github.com/o/r/issues/2',
         });
         expect(response.statusCode).toBe(403);
         expect(response.body).toEqual({
@@ -10263,7 +10315,8 @@ describe('consoleOperationApi', () => {
             dependedIssueUrl: 'https://github.com/o/r/issues/2',
             replaceExisting,
             openedToActionMs: 192_000,
-            actionDescription: '依存関係を設定しました',
+            elapsedAction: 'set_depended_issue_url',
+            elapsedValue: 'https://github.com/o/r/issues/2',
           },
         );
         expect(response.statusCode).toBe(403);
@@ -10284,7 +10337,8 @@ describe('consoleOperationApi', () => {
           issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
           dependedIssueUrl: 'https://github.com/o/r/issues/2',
           openedToActionMs: 192_000,
-          actionDescription: '「Set Depended Issue」を押しました',
+          elapsedAction: 'set_depended_issue_url',
+          elapsedValue: 'https://github.com/o/r/issues/2',
         },
       );
       expect(issueRepository.setDependedIssueUrl).toHaveBeenCalledWith(
@@ -10294,10 +10348,11 @@ describe('consoleOperationApi', () => {
       );
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/issues/1',
-        formatConsoleElapsedTimeLine(
-          192_000,
-          '「Set Depended Issue」を押しました',
-        ),
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'set_depended_issue_url',
+          value: 'https://github.com/o/r/issues/2',
+        }),
       );
       expect(response.statusCode).toBe(200);
     });
@@ -10400,7 +10455,8 @@ describe('consoleOperationApi', () => {
           projectItemId: 'PVTI_dep',
           replaceExisting: true,
           openedToActionMs: 192_000,
-          actionDescription: '「Replace Depended Issue」を押しました',
+          elapsedAction: 'set_depended_issue_url',
+          elapsedValue: 'https://github.com/o/r/issues/3',
         },
       );
       expect(response.statusCode).toBe(200);
@@ -10414,10 +10470,11 @@ describe('consoleOperationApi', () => {
       );
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/HiromiShikata/r/issues/1',
-        formatConsoleElapsedTimeLine(
-          192_000,
-          '「Replace Depended Issue」を押しました',
-        ),
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'set_depended_issue_url',
+          value: 'https://github.com/o/r/issues/3',
+        }),
       );
       expect(issueRepository.setDependedIssueUrl).not.toHaveBeenCalled();
     });

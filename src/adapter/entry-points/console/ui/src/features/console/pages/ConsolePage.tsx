@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sortFieldOptionsByColor } from '../../../../../../../../domain/entities/FieldOptionColorOrder';
 import {
   insertUploadPlaceholder,
   removePlaceholder,
@@ -70,6 +71,7 @@ import {
   postConsoleCreateIssue,
   postConsoleDeleteStory,
   postConsoleReorderStory,
+  postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
@@ -1705,6 +1707,7 @@ export const ConsolePage = () => {
           actionQueue.enqueue({
             message: `Creating task — "${title}"`,
             color: 'blue',
+            staysOnCurrentProject: true,
             offline,
             commit: () =>
               createIssueWithAttachments(
@@ -1798,6 +1801,7 @@ export const ConsolePage = () => {
           actionQueue.enqueue({
             message: `Creating task — "${title}"`,
             color: 'blue',
+            staysOnCurrentProject: true,
             offline,
             commit: () =>
               createIssueWithAttachments(
@@ -1880,6 +1884,18 @@ export const ConsolePage = () => {
     },
     [pjcode, storyEntries, storiesSnapshot?.generatedAt],
   );
+
+  const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
+    if (pjcode === null) {
+      throw new Error('No project specified in the URL path.');
+    }
+    await postConsoleSortStoriesByColor({ pjcode });
+    setLocalStoryEntriesOverride({
+      generatedAt: storiesSnapshot?.generatedAt,
+      stories: sortFieldOptionsByColor(storyEntries),
+    });
+    await refreshSingleTab('stories');
+  }, [pjcode, storyEntries, storiesSnapshot?.generatedAt, refreshSingleTab]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string): Promise<void> => {
@@ -2491,6 +2507,7 @@ export const ConsolePage = () => {
             onToggleStatus={handleToggleStoryStatus}
             onClearStatuses={handleClearStoryStatuses}
             onReorderStory={handleReorderStory}
+            onSortStoriesByColor={handleSortStoriesByColor}
             onDeleteStory={handleStoryDelete}
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}

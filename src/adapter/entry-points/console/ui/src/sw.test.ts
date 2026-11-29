@@ -13,6 +13,8 @@ type GlobalWithMessaging = {
 
 import { Response as UndiciResponse } from 'undici';
 
+import { isContentHashedAssetPath } from '../../staticAssetDelivery';
+
 const swSourceCode = fs.readFileSync(
   path.join(__dirname, '../public/sw.js'),
   'utf-8',
@@ -37,6 +39,8 @@ type MockCacheEntry = {
   put: jest.Mock;
   match: jest.Mock;
   add: jest.Mock;
+  keys: jest.Mock;
+  delete: jest.Mock;
 };
 
 type MockCacheStorage = {
@@ -95,6 +99,26 @@ function createMockCacheStorage(): {
       add: jest.fn((key: CacheKeyable) => {
         store.set(cacheKeyFor(key), undefined);
         return Promise.resolve(undefined);
+      }),
+      keys: jest.fn(() =>
+        Promise.resolve(
+          Array.from(store.keys(), (key) => ({
+            url: new URL(key, 'http://localhost').href,
+          })),
+        ),
+      ),
+      delete: jest.fn((request: CacheKeyable) => {
+        const requestKey = cacheKeyFor(request);
+        if (store.delete(requestKey)) {
+          return Promise.resolve(true);
+        }
+        for (const storedKey of store.keys()) {
+          if (new URL(storedKey, 'http://localhost').href === requestKey) {
+            store.delete(storedKey);
+            return Promise.resolve(true);
+          }
+        }
+        return Promise.resolve(false);
       }),
     };
     namedCaches.set(cacheName, newEntry);
@@ -320,6 +344,316 @@ it('resolves to a Response.error() result for GET / when offline with nothing ca
   expect(resolvedResponse.type).toBe('error');
   expect(resolvedResponse.status).toBe(0);
   expect(resolvedResponse.ok).toBe(false);
+});
+
+it('keeps a non-hashed asset network-first when the network succeeds', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/app.js`,
+    mode: 'no-cors',
+  };
+  const cachedResponse = new UndiciResponse('cached');
+  const networkResponse = new UndiciResponse('network');
+  harness.seedCacheEntry(SHELL_CACHE_NAME, request, cachedResponse);
+  harness.mockFetch.mockResolvedValue(networkResponse);
+
+  const event = dispatchFetchEvent(harness, request);
+
+  expect(await event.respondWith.mock.calls[0][0]).toBe(networkResponse);
+  expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+});
+
+it('serves a cached hashed asset without fetching', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const cachedResponse = new UndiciResponse('cached');
+  harness.seedCacheEntry(SHELL_CACHE_NAME, request, cachedResponse);
+
+  const event = dispatchFetchEvent(harness, request);
+
+  expect(await event.respondWith.mock.calls[0][0]).toBe(cachedResponse);
+  expect(harness.mockFetch).not.toHaveBeenCalled();
+});
+
+it('fetches and caches a hashed asset on a cache miss', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const networkResponse: { ok: boolean; clone: jest.Mock } = {
+    ok: true,
+    clone: jest.fn(),
+  };
+  networkResponse.clone.mockReturnValue(networkResponse);
+  harness.mockFetch.mockResolvedValue(networkResponse);
+
+  const event = dispatchFetchEvent(harness, request);
+
+  expect(await event.respondWith.mock.calls[0][0]).toBe(networkResponse);
+  expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+  await flushMicrotasks();
+  expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.get(request.url)).toBe(
+    networkResponse,
+  );
+});
+
+it('returns a hashed asset when caching the miss fails and logs the failure', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const networkResponse = new UndiciResponse('network');
+  const failure = new Error('cache unavailable');
+  harness.mockFetch.mockResolvedValue(networkResponse);
+  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockRejectedValue(failure);
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+  const event = dispatchFetchEvent(harness, request);
+
+  await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+    networkResponse,
+  );
+  await flushMicrotasks();
+  expect(warnSpy).toHaveBeenCalledWith('Shell cache put failed:', failure);
+  warnSpy.mockRestore();
+});
+
+it('keeps a fetched hashed asset response readable after caching a miss', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const createResponse = () => {
+    let bodyUsed = false;
+    return {
+      text: jest.fn(async () => {
+        if (bodyUsed) {
+          throw new Error('body already used');
+        }
+        bodyUsed = true;
+        return 'network';
+      }),
+    };
+  };
+  const networkResponse = {
+    ok: true,
+    clone: jest.fn(createResponse),
+    ...createResponse(),
+  };
+  harness.mockFetch.mockResolvedValue(networkResponse);
+  harness
+    .getCacheEntry(SHELL_CACHE_NAME)
+    .put.mockImplementation(
+      async (_key: CacheKeyable, response: { text: () => Promise<string> }) => {
+        await response.text();
+      },
+    );
+
+  const event = dispatchFetchEvent(harness, request);
+  const resolvedResponse = await event.respondWith.mock.calls[0][0];
+
+  await expect(resolvedResponse.text()).resolves.toBe('network');
+});
+
+it('prunes stale hashed bundles when the shell document is refreshed', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', new UndiciResponse('root'));
+  harness.seedCacheEntry('console-list-v1', 'list', 'list');
+  harness.seedCacheEntry('tdpm-airplane-v1', 'airplane', 'airplane');
+  harness.mockFetch.mockResolvedValue(
+    new UndiciResponse(shellDocument, { status: 200 }),
+  );
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+  expect(harness.getCacheEntry('console-list-v1').store.has('list')).toBe(true);
+  expect(harness.getCacheEntry('tdpm-airplane-v1').store.has('airplane')).toBe(
+    true,
+  );
+});
+
+it('prunes stale bundles after the navigation response body is read', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  const createResponseClone = () => {
+    let bodyUsed = false;
+    return {
+      text: jest.fn(async () => {
+        if (bodyUsed) {
+          throw new Error('body already used');
+        }
+        bodyUsed = true;
+        return shellDocument;
+      }),
+    };
+  };
+  let bodyUsed = false;
+  const navigationResponse = {
+    ok: true,
+    clone: jest.fn(() => {
+      if (bodyUsed) {
+        throw new Error('body already used');
+      }
+      return createResponseClone();
+    }),
+    text: jest.fn(async () => {
+      if (bodyUsed) {
+        throw new Error('body already used');
+      }
+      bodyUsed = true;
+      return shellDocument;
+    }),
+  };
+  harness.mockFetch.mockResolvedValue(navigationResponse);
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  const responsePassedToPage = await event.respondWith.mock.calls[0][0];
+  await responsePassedToPage.text();
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+});
+
+it('does not prune hashed bundles for the mermaid frame navigation', async () => {
+  const harness = createSwHarness();
+  const mermaidFrameDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/mermaid-frame.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.mockFetch.mockResolvedValue(
+    new UndiciResponse(mermaidFrameDocument, { status: 200 }),
+  );
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/mermaid-frame.html`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(true);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+});
+
+it('returns a navigation response and logs when caching it fails', async () => {
+  const harness = createSwHarness();
+  const navigationResponse = new UndiciResponse('navigation');
+  const failure = new Error('cache unavailable');
+  harness.mockFetch.mockResolvedValue(navigationResponse);
+  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockRejectedValue(failure);
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/mermaid-frame.html`,
+    mode: 'navigate',
+  });
+
+  await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+    navigationResponse,
+  );
+  await flushMicrotasks();
+  expect(warnSpy).toHaveBeenCalledWith('Shell cache put failed:', failure);
+  warnSpy.mockRestore();
+});
+
+it('uses the server source of truth when classifying service-worker assets', async () => {
+  const cases = [
+    '/assets/index-DMpT3DM0.js',
+    '/assets/index-C79F4qHC.css',
+    '/assets/app.js',
+    '/assets/mermaid-frame.js',
+    '/assets/index-short.js',
+    '/assets/index-1234567.js',
+  ];
+  for (const assetPath of cases) {
+    const harness = createSwHarness();
+    const request: FakeFetchRequest = {
+      method: 'GET',
+      url: `${ORIGIN}${assetPath}`,
+      mode: 'no-cors',
+    };
+    const cachedResponse = new UndiciResponse('cached');
+    const networkResponse = new UndiciResponse('network');
+    harness.seedCacheEntry(SHELL_CACHE_NAME, request, cachedResponse);
+    harness.mockFetch.mockResolvedValue(networkResponse);
+
+    const event = dispatchFetchEvent(harness, request);
+    const resolvedResponse = await event.respondWith.mock.calls[0][0];
+
+    if (isContentHashedAssetPath(assetPath)) {
+      expect(resolvedResponse).toBe(cachedResponse);
+      expect(harness.mockFetch).not.toHaveBeenCalled();
+    } else {
+      expect(resolvedResponse).toBe(networkResponse);
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    }
+  }
 });
 
 describe('direct navigation to a /projects/ app route (bug fix acceptance criteria)', () => {
@@ -578,4 +912,50 @@ describe('sw.js install reports precache failures', () => {
     expect(warnReason.message).toBe('/assets/index-test.js responded 404');
     warnSpy.mockRestore();
   });
+});
+
+it('removes stale hashed bundles from the shell cache during install', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', new UndiciResponse('root'));
+  harness.seedCacheEntry('console-list-v1', 'list', 'list');
+  harness.seedCacheEntry('tdpm-airplane-v1', 'airplane', 'airplane');
+  harness.mockFetch.mockImplementation((input: unknown) =>
+    Promise.resolve(
+      input === '/'
+        ? new UndiciResponse(shellDocument, { status: 200 })
+        : new UndiciResponse('new', { status: 200 }),
+    ),
+  );
+  const handler = harness.listeners.install;
+  if (handler === undefined) {
+    throw new Error('sw.js did not register an install listener');
+  }
+  const event = createActivateEvent();
+
+  handler(event);
+  await event.waitUntil.mock.calls[0][0];
+
+  const shellKeys = Array.from(
+    harness.getCacheEntry(SHELL_CACHE_NAME).store.keys(),
+  );
+  expect(shellKeys).not.toContain('/assets/index-OLDHASH1.js');
+  expect(shellKeys).toEqual(
+    expect.arrayContaining(['/assets/index-NEWHASH1.js', '/']),
+  );
+  expect(harness.getCacheEntry('console-list-v1').store.has('list')).toBe(true);
+  expect(harness.getCacheEntry('tdpm-airplane-v1').store.has('airplane')).toBe(
+    true,
+  );
 });

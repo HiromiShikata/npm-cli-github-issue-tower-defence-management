@@ -2939,6 +2939,15 @@ describe('webServer flat in-tmux-by-human route integration', () => {
 
 describe('webServer dashboard /tdpm.txt route integration', () => {
   const testToken = 'integration-test-token-value';
+  const composedAtMs = Date.parse('2026-11-29T13:17:00Z');
+
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(composedAtMs);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
 
   const requestServer = (
     server: http.Server,
@@ -3058,7 +3067,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   };
 
   const expectedComposed =
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
+    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
     '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40</tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +

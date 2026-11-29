@@ -1,6 +1,6 @@
 {
   "name": "github-issue-tower-defence-management",
-  "version": "2.221.12",
+  "version": "2.224.0",
   "description": "",
   "main": "bin/index.js",
   "scripts": {
@@ -13,6 +13,7 @@
     "fmt": "npm run prettier && npm run lint-fix",
     "build:console-ui": "vite build --config src/adapter/entry-points/console/ui/vite.config.ts && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode mermaid-frame",
     "build": "tsc -p ./tsconfig.build.json",
+    "console:dev": "npm run build:console-ui && npm run build && node scripts/copyConsoleUiDist.mjs && node bin/adapter/entry-points/cli/index.js serveConsoleDev",
     "postbuild": "node scripts/copyConsoleUiDist.mjs",
     "console-ui:lint": "biome check src/adapter/entry-points/console/ui",
     "console-ui:e2e:typecheck": "tsc --noEmit -p src/adapter/entry-points/console/ui/e2e/tsconfig.json",

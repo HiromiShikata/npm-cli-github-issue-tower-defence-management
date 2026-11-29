@@ -5,6 +5,8 @@ import {
   formatMachineStatusLines,
 } from './ComposeDashboardUseCase';
 
+const composedAtMs = Date.parse('2026-11-29T13:17:00Z');
+
 const mainLoad: [number, number, number] = [5, 16, 29];
 const mainStatus = {
   memPct: 43,
@@ -26,15 +28,33 @@ const reachableWorker: ComposeDashboardRemoteMachine = {
 
 describe('formatMachineStatusLines remote machine table', () => {
   it('renders the main row with the fixed header and S disk column', () => {
-    expect(formatMachineStatusLines(mainStatus)).toEqual([
-      '            M  C  D  S cy LA',
+    expect(formatMachineStatusLines(mainStatus, null, composedAtMs)).toEqual([
+      '29 13:17    M  C  D  S cy LA',
       '🟡main     43 51 78 53  0  5 16 29',
     ]);
   });
 
+  it('pins the layout of a main-only machine status without disks', () => {
+    const mainStatusWithoutDisks = {
+      memPct: 43,
+      cpuPct: 51,
+      diskPct: 78,
+      load: mainLoad,
+      cycleMinutes: 0,
+    };
+    expect(
+      formatMachineStatusLines(mainStatusWithoutDisks, null, composedAtMs),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🟡main   43 51 78  -  0  5 16 29',
+    ]);
+  });
+
   it('renders a reachable remote row and pads names to the widest row', () => {
-    expect(formatMachineStatusLines(mainStatus, [reachableWorker])).toEqual([
-      '            M  C  D  S cy LA',
+    expect(
+      formatMachineStatusLines(mainStatus, [reachableWorker], composedAtMs),
+    ).toEqual([
+      '29 13:17    M  C  D  S cy LA',
       '🟡main     43 51 78 53  0  5 16 29',
       '🔴worker-a 23 61 69  -  - 33 78 75',
     ]);
@@ -42,18 +62,22 @@ describe('formatMachineStatusLines remote machine table', () => {
 
   it('renders an unreachable remote as a forced-red row of placeholders', () => {
     expect(
-      formatMachineStatusLines(mainStatus, [
-        {
-          ...reachableWorker,
-          reachable: false,
-          memPct: null,
-          cpuPct: null,
-          diskPct: null,
-          load: null,
-        },
-      ]),
+      formatMachineStatusLines(
+        mainStatus,
+        [
+          {
+            ...reachableWorker,
+            reachable: false,
+            memPct: null,
+            cpuPct: null,
+            diskPct: null,
+            load: null,
+          },
+        ],
+        composedAtMs,
+      ),
     ).toEqual([
-      '            M  C  D  S cy LA',
+      '29 13:17    M  C  D  S cy LA',
       '🟡main     43 51 78 53  0  5 16 29',
       '🔴worker-a  ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
@@ -61,20 +85,27 @@ describe('formatMachineStatusLines remote machine table', () => {
 
   it('applies red and yellow thresholds, rounds loads, and caps values at 99', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 100,
-        cpuPct: 80,
-        diskPct: 1,
-        load: [4.5, 1.5, 2.5],
-        cycleMinutes: null,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🔴main   99 80  1  -  -  4  2  2']);
+      formatMachineStatusLines(
+        {
+          memPct: 100,
+          cpuPct: 80,
+          diskPct: 1,
+          load: [4.5, 1.5, 2.5],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main   99 80  1  -  -  4  2  2',
+    ]);
   });
 
   it('forces all columns red when the main machine status is null', () => {
-    expect(formatMachineStatusLines(null)).toEqual([
-      '        M  C  D  S cy LA',
-      '🔴main   ?  ?  ?  ?  ?  ?  ?  ?',
+    expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
 });
@@ -86,10 +117,11 @@ describe('ComposeDashboardUseCase remote machine output', () => {
       remoteMachines: [reachableWorker],
       projects: [],
       tokens: [],
+      nowMs: composedAtMs,
     };
     expect(new ComposeDashboardUseCase().run(input)).toMatch(
       new RegExp(
-        `^<tt>${'&nbsp;'.repeat(12)}M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA<\\/tt><br>\\n<tt>`,
+        `^<tt>29&nbsp;13:17${'&nbsp;'.repeat(4)}M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA<\\/tt><br>\\n<tt>`,
       ),
     );
   });
