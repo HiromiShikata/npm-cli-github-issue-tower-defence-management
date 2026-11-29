@@ -2072,10 +2072,16 @@ const handleCreateIssueImpl = async (
   const actionStoreDir =
     context.consoleActionStoreDir ?? context.consoleDataOutputDir;
   const title = body.title;
-  const storyName = typeof body.storyName === 'string' ? body.storyName : '';
+  const storyName =
+    body.storyName === undefined || body.storyName === null
+      ? ''
+      : body.storyName;
   const nameWithOwner = body.nameWithOwner;
   if (!isNonEmptyString(title)) {
     return badRequest('title is required');
+  }
+  if (typeof storyName !== 'string') {
+    return badRequest('storyName is required');
   }
   const hasStoryName = storyName.length > 0;
   if (!isNonEmptyString(nameWithOwner)) {
