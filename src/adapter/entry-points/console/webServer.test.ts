@@ -1,7286 +1,7286 @@
-import { expect as jestExpect } from "@jest/globals";
-import { execFileSync } from "child_process";
-import * as fs from "fs";
-import * as http from "http";
-import * as https from "https";
-import * as net from "net";
-import * as os from "os";
-import * as path from "path";
-import { promisify } from "util";
-import * as zlib from "zlib";
+import { expect as jestExpect } from '@jest/globals';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as https from 'https';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
+import { promisify } from 'util';
+import * as zlib from 'zlib';
 
-jest.mock("zlib", () => ({
-	...jest.requireActual<typeof import("zlib")>("zlib"),
+jest.mock('zlib', () => ({
+  ...jest.requireActual<typeof import('zlib')>('zlib'),
 }));
 
 const gunzipAsync = promisify(zlib.gunzip);
 
 const listeningPort = (address: string | net.AddressInfo | null): number => {
-	if (address === null || typeof address === "string") {
-		throw new Error("server is not listening on a TCP port");
-	}
-	return address.port;
+  if (address === null || typeof address === 'string') {
+    throw new Error('server is not listening on a TCP port');
+  }
+  return address.port;
 };
 
 const toUnknown = <T>(value: T): unknown => value;
 const parseJsonBody = (text: string): unknown => toUnknown(JSON.parse(text));
 
-import { mock } from "jest-mock-extended";
-import { parseAllDocuments } from "yaml";
-import type { Issue } from "../../../domain/entities/Issue";
-import type { Project } from "../../../domain/entities/Project";
-import type { IssueRepository } from "../../../domain/usecases/adapter-interfaces/IssueRepository";
-import { formatProjectRowLine } from "../../../domain/usecases/dashboard/ComposeDashboardUseCase";
-import { toDashboardDisplayLabel } from "../../../domain/usecases/dashboard/DashboardProjectCode";
-import { toTmuxSessionName } from "../../../domain/usecases/intmux/InTmuxByHumanSessionReconcileUseCase";
-import { ownerCallFileRelativePath } from "../../../domain/usecases/intmux/OwnerCallFile";
-import { GraphqlRateLimitError } from "../../repositories/issue/GraphqlProjectItemRepository";
-import { GitHubRateLimitError } from "../../repositories/issue/githubRateLimitRetry";
-import { ownerCallFileAppend } from "../handlers/ownerCallFileStore";
-import { readConsoleActionRecords } from "./consoleActionResultStore";
-import { CONSOLE_VERSION_HEADER } from "./consoleBundleVersion";
-import { readDoneProjectItemIds } from "./consoleDoneStore";
+import { mock } from 'jest-mock-extended';
+import { parseAllDocuments } from 'yaml';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { formatProjectRowLine } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
+import { toDashboardDisplayLabel } from '../../../domain/usecases/dashboard/DashboardProjectCode';
+import { toTmuxSessionName } from '../../../domain/usecases/intmux/InTmuxByHumanSessionReconcileUseCase';
+import { ownerCallFileRelativePath } from '../../../domain/usecases/intmux/OwnerCallFile';
+import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { ownerCallFileAppend } from '../handlers/ownerCallFileStore';
+import { readConsoleActionRecords } from './consoleActionResultStore';
+import { CONSOLE_VERSION_HEADER } from './consoleBundleVersion';
+import { readDoneProjectItemIds } from './consoleDoneStore';
 import {
-	createActionMarkerLine,
-	DUPLICATE_SWEEP_KEY_PREFIX,
-	type DuplicateSweeper,
-} from "./consoleDuplicateSweep";
-import type { ImageFetcher } from "./consoleImageProxy";
-import { readProjectTimer } from "./consoleProjectTimerStore";
-import { IssueTitleStateCache, PullRequestStatusCache } from "./consoleReadApi";
+  createActionMarkerLine,
+  DUPLICATE_SWEEP_KEY_PREFIX,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
+import type { ImageFetcher } from './consoleImageProxy';
+import { readProjectTimer } from './consoleProjectTimerStore';
+import { IssueTitleStateCache, PullRequestStatusCache } from './consoleReadApi';
 import {
-	buildLegoChownDockerArgs,
-	buildLegoDockerArgs,
-	CERTIFICATE_RENEWAL_INTERVAL_MS,
-	LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-} from "./dockerLegoCertificate";
-import type { PreviousConsoleAccessToken } from "./previousConsoleAccessToken";
-import { injectConsoleBundleVersionMeta } from "./ui/src/features/console/lib/consoleBundleVersionMeta";
-import type { WebServerOptions } from "./webServer";
+  buildLegoChownDockerArgs,
+  buildLegoDockerArgs,
+  CERTIFICATE_RENEWAL_INTERVAL_MS,
+  LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+} from './dockerLegoCertificate';
+import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
+import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/consoleBundleVersionMeta';
+import type { WebServerOptions } from './webServer';
 import {
-	buildTokenCookie,
-	CONSOLE_TOKEN_COOKIE,
-	CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
-	CONSOLE_TOKEN_HEADER,
-	createWebServer,
-	DEFAULT_WEB_PORT,
-	extractCookieToken,
-	extractProvidedToken,
-	formatPreviousConsoleAccessTokenLog,
-	handleWebRequest,
-	hasDotSegment,
-	isConsoleAppRoute,
-	isOwnerCallFileRequestPath,
-	isTokenValid,
-	requiresToken,
-	resolveDashboardFilePath,
-	resolveFlatInTmuxFilePath,
-	startWebServer,
-	stopWebServer,
-} from "./webServer";
+  buildTokenCookie,
+  CONSOLE_TOKEN_COOKIE,
+  CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+  CONSOLE_TOKEN_HEADER,
+  createWebServer,
+  DEFAULT_WEB_PORT,
+  extractCookieToken,
+  extractProvidedToken,
+  formatPreviousConsoleAccessTokenLog,
+  handleWebRequest,
+  hasDotSegment,
+  isConsoleAppRoute,
+  isOwnerCallFileRequestPath,
+  isTokenValid,
+  requiresToken,
+  resolveDashboardFilePath,
+  resolveFlatInTmuxFilePath,
+  startWebServer,
+  stopWebServer,
+} from './webServer';
 
 const reserveHttpsPort = (): Promise<number> =>
-	new Promise<number>((resolve, reject) => {
-		const probe = net.createServer();
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (address === null || typeof address === "string") {
-				reject(new Error("HTTPS port probe did not return an address"));
-				return;
-			}
-			probe.close(() => resolve(address.port));
-		});
-		probe.on("error", reject);
-	});
+  new Promise<number>((resolve, reject) => {
+    const probe = net.createServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('HTTPS port probe did not return an address'));
+        return;
+      }
+      probe.close(() => resolve(address.port));
+    });
+    probe.on('error', reject);
+  });
 
-describe("webServer pure helpers", () => {
-	describe("DEFAULT_WEB_PORT", () => {
-		it("is 9980", () => {
-			expect(DEFAULT_WEB_PORT).toBe(9980);
-		});
-	});
+describe('webServer pure helpers', () => {
+  describe('DEFAULT_WEB_PORT', () => {
+    it('is 9980', () => {
+      expect(DEFAULT_WEB_PORT).toBe(9980);
+    });
+  });
 
-	describe("hasDotSegment", () => {
-		it("returns true for a top-level dot segment", () => {
-			expect(hasDotSegment("/.git")).toBe(true);
-			expect(hasDotSegment("/.env")).toBe(true);
-		});
+  describe('hasDotSegment', () => {
+    it('returns true for a top-level dot segment', () => {
+      expect(hasDotSegment('/.git')).toBe(true);
+      expect(hasDotSegment('/.env')).toBe(true);
+    });
 
-		it("returns true for a nested dot segment", () => {
-			expect(hasDotSegment("/foo/.bar")).toBe(true);
-			expect(hasDotSegment("/a/b/.hidden/c")).toBe(true);
-		});
+    it('returns true for a nested dot segment', () => {
+      expect(hasDotSegment('/foo/.bar')).toBe(true);
+      expect(hasDotSegment('/a/b/.hidden/c')).toBe(true);
+    });
 
-		it("returns false for paths without dot segments", () => {
-			expect(hasDotSegment("/")).toBe(false);
-			expect(hasDotSegment("/index.html")).toBe(false);
-			expect(hasDotSegment("/assets/app.js")).toBe(false);
-			expect(hasDotSegment("/api/itembody")).toBe(false);
-		});
-	});
+    it('returns false for paths without dot segments', () => {
+      expect(hasDotSegment('/')).toBe(false);
+      expect(hasDotSegment('/index.html')).toBe(false);
+      expect(hasDotSegment('/assets/app.js')).toBe(false);
+      expect(hasDotSegment('/api/itembody')).toBe(false);
+    });
+  });
 
-	describe("requiresToken", () => {
-		it("requires a token for .json paths", () => {
-			expect(requiresToken("/data/situation.json")).toBe(true);
-		});
+  describe('requiresToken', () => {
+    it('requires a token for .json paths', () => {
+      expect(requiresToken('/data/situation.json')).toBe(true);
+    });
 
-		it("requires a token for /api/* paths", () => {
-			expect(requiresToken("/api/review")).toBe(true);
-			expect(requiresToken("/api")).toBe(true);
-		});
+    it('requires a token for /api/* paths', () => {
+      expect(requiresToken('/api/review')).toBe(true);
+      expect(requiresToken('/api')).toBe(true);
+    });
 
-		it("does not require a token for bootstrap assets", () => {
-			expect(requiresToken("/")).toBe(false);
-			expect(requiresToken("/index.html")).toBe(false);
-			expect(requiresToken("/assets/app.js")).toBe(false);
-		});
+    it('does not require a token for bootstrap assets', () => {
+      expect(requiresToken('/')).toBe(false);
+      expect(requiresToken('/index.html')).toBe(false);
+      expect(requiresToken('/assets/app.js')).toBe(false);
+    });
 
-		it("does not require a token for the web app manifest or its icon files", () => {
-			expect(requiresToken("/manifest.webmanifest")).toBe(false);
-			expect(requiresToken("/icon-192.png")).toBe(false);
-		});
-	});
+    it('does not require a token for the web app manifest or its icon files', () => {
+      expect(requiresToken('/manifest.webmanifest')).toBe(false);
+      expect(requiresToken('/icon-192.png')).toBe(false);
+    });
+  });
 
-	describe("isConsoleAppRoute", () => {
-		it("matches a per-project root route", () => {
-			expect(isConsoleAppRoute("/projects/acme")).toBe(true);
-			expect(isConsoleAppRoute("/projects/acme/")).toBe(true);
-		});
+  describe('isConsoleAppRoute', () => {
+    it('matches a per-project root route', () => {
+      expect(isConsoleAppRoute('/projects/acme')).toBe(true);
+      expect(isConsoleAppRoute('/projects/acme/')).toBe(true);
+    });
 
-		it("matches a per-project tab route for every list tab", () => {
-			expect(isConsoleAppRoute("/projects/acme/workflow-blocker")).toBe(true);
-			expect(isConsoleAppRoute("/projects/acme/prs")).toBe(true);
-			expect(isConsoleAppRoute("/projects/initech/todo-by-human")).toBe(true);
-			expect(isConsoleAppRoute("/projects/umbrella/failed-preparation")).toBe(
-				true,
-			);
-			expect(isConsoleAppRoute("/projects/umbrella/todo-by-human")).toBe(true);
-		});
+    it('matches a per-project tab route for every list tab', () => {
+      expect(isConsoleAppRoute('/projects/acme/workflow-blocker')).toBe(true);
+      expect(isConsoleAppRoute('/projects/acme/prs')).toBe(true);
+      expect(isConsoleAppRoute('/projects/initech/todo-by-human')).toBe(true);
+      expect(isConsoleAppRoute('/projects/umbrella/failed-preparation')).toBe(
+        true,
+      );
+      expect(isConsoleAppRoute('/projects/umbrella/todo-by-human')).toBe(true);
+    });
 
-		it("does not match data, api, or unknown tab routes", () => {
-			expect(isConsoleAppRoute("/projects/acme/prs/list.json")).toBe(false);
-			expect(isConsoleAppRoute("/projects/acme/unknown")).toBe(false);
-			expect(isConsoleAppRoute("/projects")).toBe(false);
-			expect(isConsoleAppRoute("/api/review")).toBe(false);
-			expect(isConsoleAppRoute("/")).toBe(false);
-		});
+    it('does not match data, api, or unknown tab routes', () => {
+      expect(isConsoleAppRoute('/projects/acme/prs/list.json')).toBe(false);
+      expect(isConsoleAppRoute('/projects/acme/unknown')).toBe(false);
+      expect(isConsoleAppRoute('/projects')).toBe(false);
+      expect(isConsoleAppRoute('/api/review')).toBe(false);
+      expect(isConsoleAppRoute('/')).toBe(false);
+    });
 
-		it("does not match a dot-prefixed pjcode", () => {
-			expect(isConsoleAppRoute("/projects/.git")).toBe(false);
-		});
-	});
+    it('does not match a dot-prefixed pjcode', () => {
+      expect(isConsoleAppRoute('/projects/.git')).toBe(false);
+    });
+  });
 
-	describe("isTokenValid", () => {
-		it("accepts a matching token", () => {
-			expect(isTokenValid("expected", "expected")).toBe(true);
-		});
+  describe('isTokenValid', () => {
+    it('accepts a matching token', () => {
+      expect(isTokenValid('expected', 'expected')).toBe(true);
+    });
 
-		it("rejects a missing or mismatched token", () => {
-			expect(isTokenValid("expected", null)).toBe(false);
-			expect(isTokenValid("expected", "other")).toBe(false);
-			expect(isTokenValid("expected", "")).toBe(false);
-		});
+    it('rejects a missing or mismatched token', () => {
+      expect(isTokenValid('expected', null)).toBe(false);
+      expect(isTokenValid('expected', 'other')).toBe(false);
+      expect(isTokenValid('expected', '')).toBe(false);
+    });
 
-		it.each([
-			{ name: "equal tokens", provided: "expected", expected: true },
-			{
-				name: "same length different tokens",
-				provided: "expectef",
-				expected: false,
-			},
-			{
-				name: "different length tokens",
-				provided: "expected-longer",
-				expected: false,
-			},
-			{ name: "prefix token", provided: "expec", expected: false },
-			{ name: "missing token", provided: undefined, expected: false },
-		])("returns $expected for $name", ({ provided, expected }) => {
-			expect(isTokenValid("expected", provided ?? null)).toBe(expected);
-		});
-	});
+    it.each([
+      { name: 'equal tokens', provided: 'expected', expected: true },
+      {
+        name: 'same length different tokens',
+        provided: 'expectef',
+        expected: false,
+      },
+      {
+        name: 'different length tokens',
+        provided: 'expected-longer',
+        expected: false,
+      },
+      { name: 'prefix token', provided: 'expec', expected: false },
+      { name: 'missing token', provided: undefined, expected: false },
+    ])('returns $expected for $name', ({ provided, expected }) => {
+      expect(isTokenValid('expected', provided ?? null)).toBe(expected);
+    });
+  });
 
-	describe("extractProvidedToken", () => {
-		it("prefers the query token", () => {
-			expect(
-				extractProvidedToken("fromQuery", "fromHeader", "fromCookie"),
-			).toBe("fromQuery");
-		});
+  describe('extractProvidedToken', () => {
+    it('prefers the query token', () => {
+      expect(
+        extractProvidedToken('fromQuery', 'fromHeader', 'fromCookie'),
+      ).toBe('fromQuery');
+    });
 
-		it("falls back to the header token before the cookie token", () => {
-			expect(extractProvidedToken(null, "fromHeader", "fromCookie")).toBe(
-				"fromHeader",
-			);
-		});
+    it('falls back to the header token before the cookie token', () => {
+      expect(extractProvidedToken(null, 'fromHeader', 'fromCookie')).toBe(
+        'fromHeader',
+      );
+    });
 
-		it("falls back to the cookie token when query and header are absent", () => {
-			expect(extractProvidedToken(null, undefined, "fromCookie")).toBe(
-				"fromCookie",
-			);
-		});
+    it('falls back to the cookie token when query and header are absent', () => {
+      expect(extractProvidedToken(null, undefined, 'fromCookie')).toBe(
+        'fromCookie',
+      );
+    });
 
-		it("returns null when none is present", () => {
-			expect(extractProvidedToken(null, undefined, null)).toBeNull();
-			expect(extractProvidedToken("", undefined, "")).toBeNull();
-		});
-	});
+    it('returns null when none is present', () => {
+      expect(extractProvidedToken(null, undefined, null)).toBeNull();
+      expect(extractProvidedToken('', undefined, '')).toBeNull();
+    });
+  });
 
-	describe("extractCookieToken", () => {
-		it("reads the token cookie value from a cookie header", () => {
-			expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=cookie-value`)).toBe(
-				"cookie-value",
-			);
-		});
+  describe('extractCookieToken', () => {
+    it('reads the token cookie value from a cookie header', () => {
+      expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=cookie-value`)).toBe(
+        'cookie-value',
+      );
+    });
 
-		it("reads the token cookie when other cookies are present", () => {
-			expect(
-				extractCookieToken(
-					`other=1; ${CONSOLE_TOKEN_COOKIE}=cookie-value; a=b`,
-				),
-			).toBe("cookie-value");
-		});
+    it('reads the token cookie when other cookies are present', () => {
+      expect(
+        extractCookieToken(
+          `other=1; ${CONSOLE_TOKEN_COOKIE}=cookie-value; a=b`,
+        ),
+      ).toBe('cookie-value');
+    });
 
-		it("decodes a percent-encoded cookie value", () => {
-			expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=a%20b`)).toBe("a b");
-		});
+    it('decodes a percent-encoded cookie value', () => {
+      expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=a%20b`)).toBe('a b');
+    });
 
-		it("returns null when the token cookie is absent, empty, or undefined", () => {
-			expect(extractCookieToken("other=1")).toBeNull();
-			expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=`)).toBeNull();
-			expect(extractCookieToken(undefined)).toBeNull();
-			expect(extractCookieToken("")).toBeNull();
-		});
-	});
+    it('returns null when the token cookie is absent, empty, or undefined', () => {
+      expect(extractCookieToken('other=1')).toBeNull();
+      expect(extractCookieToken(`${CONSOLE_TOKEN_COOKIE}=`)).toBeNull();
+      expect(extractCookieToken(undefined)).toBeNull();
+      expect(extractCookieToken('')).toBeNull();
+    });
+  });
 
-	describe("token cookie naming per scheme", () => {
-		it("uses distinct cookie names for plain HTTP and HTTPS", () => {
-			expect(CONSOLE_TOKEN_COOKIE).toBe("pv_token");
-			expect(CONSOLE_TOKEN_COOKIE_PLAIN_HTTP).not.toBe(CONSOLE_TOKEN_COOKIE);
-		});
+  describe('token cookie naming per scheme', () => {
+    it('uses distinct cookie names for plain HTTP and HTTPS', () => {
+      expect(CONSOLE_TOKEN_COOKIE).toBe('pv_token');
+      expect(CONSOLE_TOKEN_COOKIE_PLAIN_HTTP).not.toBe(CONSOLE_TOKEN_COOKIE);
+    });
 
-		it.each([
-			{
-				secure: false,
-				name: CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
-				hasSecure: false,
-			},
-			{ secure: true, name: CONSOLE_TOKEN_COOKIE, hasSecure: true },
-		])(
-			"builds the cookie with the scheme-specific name (secure=$secure)",
-			({ secure, name, hasSecure }) => {
-				const cookie = buildTokenCookie("tok", secure);
-				expect(cookie.startsWith(`${name}=tok;`)).toBe(true);
-				expect(cookie).toContain("HttpOnly");
-				expect(cookie).toContain("SameSite=Strict");
-				expect(cookie).toContain("Path=/");
-				expect(cookie).toContain("Max-Age=31536000");
-				expect(cookie.includes("; Secure")).toBe(hasSecure);
-			},
-		);
+    it.each([
+      {
+        secure: false,
+        name: CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+        hasSecure: false,
+      },
+      { secure: true, name: CONSOLE_TOKEN_COOKIE, hasSecure: true },
+    ])(
+      'builds the cookie with the scheme-specific name (secure=$secure)',
+      ({ secure, name, hasSecure }) => {
+        const cookie = buildTokenCookie('tok', secure);
+        expect(cookie.startsWith(`${name}=tok;`)).toBe(true);
+        expect(cookie).toContain('HttpOnly');
+        expect(cookie).toContain('SameSite=Strict');
+        expect(cookie).toContain('Path=/');
+        expect(cookie).toContain('Max-Age=31536000');
+        expect(cookie.includes('; Secure')).toBe(hasSecure);
+      },
+    );
 
-		it.each([
-			{
-				label: "http reads its own cookie",
-				header: "pv_token_http=own",
-				secure: false,
-				expected: "own",
-			},
-			{
-				label: "http reads the legacy pv_token cookie",
-				header: "pv_token=legacy",
-				secure: false,
-				expected: "legacy",
-			},
-			{
-				label: "http prefers its own cookie over the legacy cookie",
-				header: "pv_token=legacy; pv_token_http=own",
-				secure: false,
-				expected: "own",
-			},
-			{
-				label: "https reads its own cookie",
-				header: "pv_token=own",
-				secure: true,
-				expected: "own",
-			},
-			{
-				label: "https reads the plain http cookie",
-				header: "pv_token_http=other",
-				secure: true,
-				expected: "other",
-			},
-			{
-				label: "https prefers its own cookie over the plain http cookie",
-				header: "pv_token_http=other; pv_token=own",
-				secure: true,
-				expected: "own",
-			},
-			{
-				label: "neither cookie present",
-				header: "a=b",
-				secure: true,
-				expected: null,
-			},
-		])("$label", ({ header, secure, expected }) => {
-			expect(extractCookieToken(header, secure)).toBe(expected);
-		});
-	});
+    it.each([
+      {
+        label: 'http reads its own cookie',
+        header: 'pv_token_http=own',
+        secure: false,
+        expected: 'own',
+      },
+      {
+        label: 'http reads the legacy pv_token cookie',
+        header: 'pv_token=legacy',
+        secure: false,
+        expected: 'legacy',
+      },
+      {
+        label: 'http prefers its own cookie over the legacy cookie',
+        header: 'pv_token=legacy; pv_token_http=own',
+        secure: false,
+        expected: 'own',
+      },
+      {
+        label: 'https reads its own cookie',
+        header: 'pv_token=own',
+        secure: true,
+        expected: 'own',
+      },
+      {
+        label: 'https reads the plain http cookie',
+        header: 'pv_token_http=other',
+        secure: true,
+        expected: 'other',
+      },
+      {
+        label: 'https prefers its own cookie over the plain http cookie',
+        header: 'pv_token_http=other; pv_token=own',
+        secure: true,
+        expected: 'own',
+      },
+      {
+        label: 'neither cookie present',
+        header: 'a=b',
+        secure: true,
+        expected: null,
+      },
+    ])('$label', ({ header, secure, expected }) => {
+      expect(extractCookieToken(header, secure)).toBe(expected);
+    });
+  });
 });
 
-describe("previous console access token web server behavior", () => {
-	type TestServerResponse = Omit<http.ServerResponse, "writeHead"> & {
-		writeHead: {
-			(
-				this: void,
-				statusCode: number,
-				statusMessage?: string,
-				headers?: http.OutgoingHttpHeaders,
-			): http.ServerResponse;
-			(
-				this: void,
-				statusCode: number,
-				headers?: http.OutgoingHttpHeaders,
-			): http.ServerResponse;
-		};
-	};
-	const currentToken = "current-console-token";
-	const previousToken = "previous-console-token";
-	const previousAccessToken: PreviousConsoleAccessToken = {
-		token: previousToken,
-		expiresAt: new Date("2026-12-01T00:00:00.000Z"),
-	};
+describe('previous console access token web server behavior', () => {
+  type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
+    writeHead: {
+      (
+        this: void,
+        statusCode: number,
+        statusMessage?: string,
+        headers?: http.OutgoingHttpHeaders,
+      ): http.ServerResponse;
+      (
+        this: void,
+        statusCode: number,
+        headers?: http.OutgoingHttpHeaders,
+      ): http.ServerResponse;
+    };
+  };
+  const currentToken = 'current-console-token';
+  const previousToken = 'previous-console-token';
+  const previousAccessToken: PreviousConsoleAccessToken = {
+    token: previousToken,
+    expiresAt: new Date('2026-12-01T00:00:00.000Z'),
+  };
 
-	const requestFor = (url: string, headers: Record<string, string> = {}) => {
-		const request = mock<http.IncomingMessage>();
-		request.method = "GET";
-		request.url = url;
-		request.headers = headers;
-		return request;
-	};
+  const requestFor = (url: string, headers: Record<string, string> = {}) => {
+    const request = mock<http.IncomingMessage>();
+    request.method = 'GET';
+    request.url = url;
+    request.headers = headers;
+    return request;
+  };
 
-	const responseFor = (): TestServerResponse => {
-		const response = mock<TestServerResponse>();
-		return response;
-	};
+  const responseFor = (): TestServerResponse => {
+    const response = mock<TestServerResponse>();
+    return response;
+  };
 
-	const optionsFor = (
-		overrides: Partial<{
-			previousAccessToken: PreviousConsoleAccessToken | null;
-			dashboardDir: string | null;
-		}> = {},
-	) => ({
-		accessToken: currentToken,
-		uiDistDir: os.tmpdir(),
-		consoleDataOutputDir: null,
-		inTmuxDataDir: null,
-		dashboardDir: overrides.dashboardDir ?? null,
-		dashboardDataDir: null,
-		dashboardProjectNames: [],
-		previousAccessToken:
-			overrides.previousAccessToken === undefined
-				? previousAccessToken
-				: overrides.previousAccessToken,
-	});
+  const optionsFor = (
+    overrides: Partial<{
+      previousAccessToken: PreviousConsoleAccessToken | null;
+      dashboardDir: string | null;
+    }> = {},
+  ) => ({
+    accessToken: currentToken,
+    uiDistDir: os.tmpdir(),
+    consoleDataOutputDir: null,
+    inTmuxDataDir: null,
+    dashboardDir: overrides.dashboardDir ?? null,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+    previousAccessToken:
+      overrides.previousAccessToken === undefined
+        ? previousAccessToken
+        : overrides.previousAccessToken,
+  });
 
-	it.each([
-		{
-			name: "truncates a long user agent",
-			pathname: "/api/review",
-			via: "header" as const,
-			userAgent: "u".repeat(121),
-			expectedUserAgent: "u".repeat(120),
-		},
-		{
-			name: "uses an empty value for an absent user agent",
-			pathname: "/tdpm.txt",
-			via: "cookie" as const,
-			userAgent: undefined,
-			expectedUserAgent: "",
-		},
-	])(
-		"$name in the previous-token log",
-		({ pathname, via, userAgent, expectedUserAgent }) => {
-			expect(
-				formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
-			).toBe(
-				`consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
-			);
-		},
-	);
+  it.each([
+    {
+      name: 'truncates a long user agent',
+      pathname: '/api/review',
+      via: 'header' as const,
+      userAgent: 'u'.repeat(121),
+      expectedUserAgent: 'u'.repeat(120),
+    },
+    {
+      name: 'uses an empty value for an absent user agent',
+      pathname: '/tdpm.txt',
+      via: 'cookie' as const,
+      userAgent: undefined,
+      expectedUserAgent: '',
+    },
+  ])(
+    '$name in the previous-token log',
+    ({ pathname, via, userAgent, expectedUserAgent }) => {
+      expect(
+        formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
+      ).toBe(
+        `consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
+      );
+    },
+  );
 
-	it("authorizes a previous token on HTTPS and refreshes the cookie to the current token", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		fs.writeFileSync(path.join(staticDir, "tdpm.txt"), "dashboard");
-		const request = requestFor("/tdpm.txt?k=" + previousToken, {
-			"user-agent": "test-agent",
-		});
-		const response = responseFor();
-		try {
-			await handleWebRequest(
-				optionsFor({ dashboardDir: staticDir }),
-				request,
-				response,
-				true,
-			);
+  it('authorizes a previous token on HTTPS and refreshes the cookie to the current token', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+    const request = requestFor('/tdpm.txt?k=' + previousToken, {
+      'user-agent': 'test-agent',
+    });
+    const response = responseFor();
+    try {
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        request,
+        response,
+        true,
+      );
 
-			expect(response.writeHead).toHaveBeenCalledWith(
-				200,
-				expect.objectContaining({
-					"Set-Cookie": buildTokenCookie(currentToken, true),
-				}),
-			);
-		} finally {
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+      expect(response.writeHead).toHaveBeenCalledWith(
+        200,
+        expect.objectContaining({
+          'Set-Cookie': buildTokenCookie(currentToken, true),
+        }),
+      );
+    } finally {
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it.each([{ pathname: "/data/situation.json" }, { pathname: "/api/review" }])(
-		"authorizes the previous token for $pathname and refreshes the cookie and log",
-		async ({ pathname }) => {
-			const consoleInfoSpy = jest
-				.spyOn(console, "info")
-				.mockImplementation(() => {});
-			const response = responseFor();
+  it.each([{ pathname: '/data/situation.json' }, { pathname: '/api/review' }])(
+    'authorizes the previous token for $pathname and refreshes the cookie and log',
+    async ({ pathname }) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
 
-			try {
-				await handleWebRequest(
-					optionsFor(),
-					requestFor(`${pathname}?k=${previousToken}`),
-					response,
-					true,
-				);
+      try {
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(`${pathname}?k=${previousToken}`),
+          response,
+          true,
+        );
 
-				expect(response.writeHead).not.toHaveBeenCalledWith(
-					401,
-					expect.anything(),
-				);
-				expect(response.setHeader).toHaveBeenCalledWith(
-					"Set-Cookie",
-					buildTokenCookie(currentToken, true),
-				);
-				expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
-				const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
-				expect(previousLog).toEqual(
-					expect.stringContaining(
-						`consoleAuth: accepted previous access token path=${pathname}`,
-					),
-				);
-				expect(previousLog).not.toContain(previousToken);
-				expect(previousLog).not.toContain(currentToken);
-			} finally {
-				consoleInfoSpy.mockRestore();
-			}
-		},
-	);
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          401,
+          expect.anything(),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
+        expect(previousLog).toEqual(
+          expect.stringContaining(
+            `consoleAuth: accepted previous access token path=${pathname}`,
+          ),
+        );
+        expect(previousLog).not.toContain(previousToken);
+        expect(previousLog).not.toContain(currentToken);
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
 
-	it("rejects a previous token on plain HTTP at handler level", async () => {
-		const request = requestFor("/tdpm.txt?k=" + previousToken);
-		const response = responseFor();
+  it('rejects a previous token on plain HTTP at handler level', async () => {
+    const request = requestFor('/tdpm.txt?k=' + previousToken);
+    const response = responseFor();
 
-		await handleWebRequest(optionsFor(), request, response, false);
+    await handleWebRequest(optionsFor(), request, response, false);
 
-		expect(response.writeHead).toHaveBeenCalledWith(
-			401,
-			expect.objectContaining({ "Cache-Control": "no-store" }),
-		);
-	});
+    expect(response.writeHead).toHaveBeenCalledWith(
+      401,
+      expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
+  });
 
-	const consoleBundleVersionForHeaderTest = "9.9.9-header-test";
-	const uiDistDirWithBundleVersion = (): string => {
-		const uiDistDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-ui-dist-"),
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			injectConsoleBundleVersionMeta(
-				"<html><head></head><body></body></html>",
-				consoleBundleVersionForHeaderTest,
-			),
-		);
-		return uiDistDir;
-	};
+  const consoleBundleVersionForHeaderTest = '9.9.9-header-test';
+  const uiDistDirWithBundleVersion = (): string => {
+    const uiDistDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-ui-dist-'),
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      injectConsoleBundleVersionMeta(
+        '<html><head></head><body></body></html>',
+        consoleBundleVersionForHeaderTest,
+      ),
+    );
+    return uiDistDir;
+  };
 
-	it.each(["/"] as const)(
-		"adds the console version header to the shell response",
-		async (pathname) => {
-			const response = responseFor();
+  it.each(['/'] as const)(
+    'adds the console version header to the shell response',
+    async (pathname) => {
+      const response = responseFor();
 
-			await handleWebRequest(
-				{ ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
-				requestFor(pathname),
-				response,
-				true,
-			);
+      await handleWebRequest(
+        { ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
+        requestFor(pathname),
+        response,
+        true,
+      );
 
-			expect(response.setHeader).toHaveBeenCalledWith(
-				CONSOLE_VERSION_HEADER,
-				consoleBundleVersionForHeaderTest,
-			);
-		},
-	);
+      expect(response.setHeader).toHaveBeenCalledWith(
+        CONSOLE_VERSION_HEADER,
+        consoleBundleVersionForHeaderTest,
+      );
+    },
+  );
 
-	it("adds the console version header to an api response", async () => {
-		const response = responseFor();
+  it('adds the console version header to an api response', async () => {
+    const response = responseFor();
 
-		await handleWebRequest(
-			{ ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
-			requestFor("/api/not-found?k=" + currentToken),
-			response,
-			true,
-		);
+    await handleWebRequest(
+      { ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
+      requestFor('/api/not-found?k=' + currentToken),
+      response,
+      true,
+    );
 
-		expect(response.setHeader).toHaveBeenCalledWith(
-			CONSOLE_VERSION_HEADER,
-			consoleBundleVersionForHeaderTest,
-		);
-	});
+    expect(response.setHeader).toHaveBeenCalledWith(
+      CONSOLE_VERSION_HEADER,
+      consoleBundleVersionForHeaderTest,
+    );
+  });
 
-	it.each([
-		{
-			name: "previous token",
-			token: previousToken,
-			expectedCookie: currentToken,
-		},
-		{
-			name: "current token",
-			token: currentToken,
-			expectedCookie: currentToken,
-		},
-		{
-			name: "unrecognized token",
-			token: "other-token",
-			expectedCookie: "other-token",
-		},
-	])(
-		"redirects / with the $name and stores the expected cookie",
-		async ({ token, expectedCookie }) => {
-			const request = requestFor(`/?k=${token}`);
-			const response = responseFor();
+  it.each([
+    {
+      name: 'previous token',
+      token: previousToken,
+      expectedCookie: currentToken,
+    },
+    {
+      name: 'current token',
+      token: currentToken,
+      expectedCookie: currentToken,
+    },
+    {
+      name: 'unrecognized token',
+      token: 'other-token',
+      expectedCookie: 'other-token',
+    },
+  ])(
+    'redirects / with the $name and stores the expected cookie',
+    async ({ token, expectedCookie }) => {
+      const request = requestFor(`/?k=${token}`);
+      const response = responseFor();
 
-			await handleWebRequest(optionsFor(), request, response, true);
+      await handleWebRequest(optionsFor(), request, response, true);
 
-			expect(response.writeHead).toHaveBeenCalledWith(
-				302,
-				expect.objectContaining({
-					Location: "/",
-					"Set-Cookie": buildTokenCookie(expectedCookie, true),
-				}),
-			);
-		},
-	);
+      expect(response.writeHead).toHaveBeenCalledWith(
+        302,
+        expect.objectContaining({
+          Location: '/',
+          'Set-Cookie': buildTokenCookie(expectedCookie, true),
+        }),
+      );
+    },
+  );
 
-	it("logs exactly one token-free line for a previous-token request and none for a current-token request", async () => {
-		const consoleInfoSpy = jest
-			.spyOn(console, "info")
-			.mockImplementation(() => {});
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		fs.writeFileSync(path.join(staticDir, "tdpm.txt"), "dashboard");
-		try {
-			await handleWebRequest(
-				optionsFor({ dashboardDir: staticDir }),
-				requestFor("/tdpm.txt?k=" + previousToken, {
-					"user-agent": "test-agent",
-				}),
-				responseFor(),
-				true,
-			);
-			expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
-			const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
-			expect(previousLog).toBe(
-				formatPreviousConsoleAccessTokenLog({
-					pathname: "/tdpm.txt",
-					via: "query",
-					userAgent: "test-agent",
-				}),
-			);
-			expect(previousLog).not.toContain(previousToken);
-			expect(previousLog).not.toContain(currentToken);
-			expect(previousLog).not.toContain("?");
+  it('logs exactly one token-free line for a previous-token request and none for a current-token request', async () => {
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+    try {
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        requestFor('/tdpm.txt?k=' + previousToken, {
+          'user-agent': 'test-agent',
+        }),
+        responseFor(),
+        true,
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+      const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
+      expect(previousLog).toBe(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: '/tdpm.txt',
+          via: 'query',
+          userAgent: 'test-agent',
+        }),
+      );
+      expect(previousLog).not.toContain(previousToken);
+      expect(previousLog).not.toContain(currentToken);
+      expect(previousLog).not.toContain('?');
 
-			const currentResponse = responseFor();
-			await handleWebRequest(
-				optionsFor({ dashboardDir: staticDir }),
-				requestFor("/tdpm.txt?k=" + currentToken),
-				currentResponse,
-				true,
-			);
-			expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
-			const anythingMatcher: unknown = expect.anything();
-			const noSetCookieMatcher: unknown = expect.not.objectContaining({
-				"Set-Cookie": anythingMatcher,
-			});
-			expect(currentResponse.writeHead).toHaveBeenCalledWith(
-				200,
-				noSetCookieMatcher,
-			);
-		} finally {
-			consoleInfoSpy.mockRestore();
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+      const currentResponse = responseFor();
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        requestFor('/tdpm.txt?k=' + currentToken),
+        currentResponse,
+        true,
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+      const anythingMatcher: unknown = expect.anything();
+      const noSetCookieMatcher: unknown = expect.not.objectContaining({
+        'Set-Cookie': anythingMatcher,
+      });
+      expect(currentResponse.writeHead).toHaveBeenCalledWith(
+        200,
+        noSetCookieMatcher,
+      );
+    } finally {
+      consoleInfoSpy.mockRestore();
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer integration", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer integration', () => {
+  const testToken = 'integration-test-token-value';
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		headers: http.OutgoingHttpHeaders = {},
-	): Promise<{
-		statusCode: number;
-		body: string;
-		cacheControl: string | undefined;
-		contentType: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const request = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, headers },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							cacheControl: response.headers["cache-control"],
-							contentType: response.headers["content-type"],
-						});
-					});
-				},
-			);
-			request.on("error", reject);
-			request.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    cacheControl: string | undefined;
+    contentType: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const request = http.request(
+        { host: '127.0.0.1', port, path: requestPath, headers },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              cacheControl: response.headers['cache-control'],
+              contentType: response.headers['content-type'],
+            });
+          });
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+  };
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	it("starts on an ephemeral port and closes gracefully", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		const address = server.address();
-		expect(address).not.toBeNull();
-		expect(typeof address).not.toBe("string");
-		await closeServer(server);
-		fs.rmSync(tmpDir, { recursive: true, force: true });
-	});
+  it('starts on an ephemeral port and closes gracefully', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    const address = server.address();
+    expect(address).not.toBeNull();
+    expect(typeof address).not.toBe('string');
+    await closeServer(server);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 
-	it("stopWebServer resolves even when a connection has an incomplete in-progress request", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		const serverReceivedPartialRequestBytes = new Promise<void>((resolve) => {
-			server.once("connection", (serverSideSocket: net.Socket) => {
-				serverSideSocket.once("data", () => resolve());
-			});
-		});
-		const socket = net.connect(port, "127.0.0.1");
-		try {
-			await new Promise<void>((resolve, reject) => {
-				socket.once("connect", () => resolve());
-				socket.once("error", reject);
-			});
-			socket.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n");
-			await serverReceivedPartialRequestBytes;
+  it('stopWebServer resolves even when a connection has an incomplete in-progress request', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    const serverReceivedPartialRequestBytes = new Promise<void>((resolve) => {
+      server.once('connection', (serverSideSocket: net.Socket) => {
+        serverSideSocket.once('data', () => resolve());
+      });
+    });
+    const socket = net.connect(port, '127.0.0.1');
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', () => resolve());
+        socket.once('error', reject);
+      });
+      socket.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+      await serverReceivedPartialRequestBytes;
 
-			const result = await Promise.race([
-				stopWebServer(server).then(() => "stopped"),
-				new Promise<string>((resolve) =>
-					setTimeout(() => resolve("timed out"), 2000),
-				),
-			]);
+      const result = await Promise.race([
+        stopWebServer(server).then(() => 'stopped'),
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve('timed out'), 2000),
+        ),
+      ]);
 
-			expect(result).toBe("stopped");
-		} finally {
-			socket.destroy();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      expect(result).toBe('stopped');
+    } finally {
+      socket.destroy();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the placeholder index without a token when ui-dist is absent", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "missing-ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const root = await requestServer(server, "/");
-			expect(root.statusCode).toBe(200);
-			expect(root.body).toContain("TDPM Console");
-			expect(root.cacheControl).toBe("no-store");
-			expect(root.contentType).toContain("text/html");
+  it('serves the placeholder index without a token when ui-dist is absent', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const root = await requestServer(server, '/');
+      expect(root.statusCode).toBe(200);
+      expect(root.body).toContain('TDPM Console');
+      expect(root.cacheControl).toBe('no-store');
+      expect(root.contentType).toContain('text/html');
 
-			const indexHtml = await requestServer(server, "/index.html");
-			expect(indexHtml.statusCode).toBe(200);
-			expect(indexHtml.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const indexHtml = await requestServer(server, '/index.html');
+      expect(indexHtml.statusCode).toBe(200);
+      expect(indexHtml.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for a missing non-index file when ui-dist is absent", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "missing-ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const missing = await requestServer(server, "/assets/app.js");
-			expect(missing.statusCode).toBe(404);
-			expect(missing.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for a missing non-index file when ui-dist is absent', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const missing = await requestServer(server, '/assets/app.js');
+      expect(missing.statusCode).toBe(404);
+      expect(missing.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves built bootstrap assets without a token", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(path.join(uiDistDir, "assets"), { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			"<!DOCTYPE html><title>built</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "assets", "app.js"),
-			'console.log("app");',
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const index = await requestServer(server, "/");
-			expect(index.statusCode).toBe(200);
-			expect(index.body).toContain("built");
+  it('serves built bootstrap assets without a token', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!DOCTYPE html><title>built</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'assets', 'app.js'),
+      'console.log("app");',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const index = await requestServer(server, '/');
+      expect(index.statusCode).toBe(200);
+      expect(index.body).toContain('built');
 
-			const appJs = await requestServer(server, "/assets/app.js");
-			expect(appJs.statusCode).toBe(200);
-			expect(appJs.body).toContain("app");
-			expect(appJs.contentType).toContain("text/javascript");
-			expect(appJs.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const appJs = await requestServer(server, '/assets/app.js');
+      expect(appJs.statusCode).toBe(200);
+      expect(appJs.body).toContain('app');
+      expect(appJs.contentType).toContain('text/javascript');
+      expect(appJs.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the SPA index for per-project app routes without a token", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			'<!DOCTYPE html><title>spa</title><div id="root"></div>',
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const projectRoot = await requestServer(server, "/projects/acme");
-			expect(projectRoot.statusCode).toBe(200);
-			expect(projectRoot.body).toContain("spa");
-			expect(projectRoot.contentType).toContain("text/html");
-			expect(projectRoot.cacheControl).toBe("no-store");
+  it('serves the SPA index for per-project app routes without a token', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!DOCTYPE html><title>spa</title><div id="root"></div>',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const projectRoot = await requestServer(server, '/projects/acme');
+      expect(projectRoot.statusCode).toBe(200);
+      expect(projectRoot.body).toContain('spa');
+      expect(projectRoot.contentType).toContain('text/html');
+      expect(projectRoot.cacheControl).toBe('no-store');
 
-			const projectTab = await requestServer(server, "/projects/globex/prs");
-			expect(projectTab.statusCode).toBe(200);
-			expect(projectTab.body).toContain("spa");
+      const projectTab = await requestServer(server, '/projects/globex/prs');
+      expect(projectTab.statusCode).toBe(200);
+      expect(projectTab.body).toContain('spa');
 
-			const unknownTab = await requestServer(
-				server,
-				"/projects/globex/unknown",
-			);
-			expect(unknownTab.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const unknownTab = await requestServer(
+        server,
+        '/projects/globex/unknown',
+      );
+      expect(unknownTab.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the placeholder index for per-project routes when ui-dist is absent", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "missing-ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const projectRoot = await requestServer(server, "/projects/acme/prs");
-			expect(projectRoot.statusCode).toBe(200);
-			expect(projectRoot.body).toContain("TDPM Console");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves the placeholder index for per-project routes when ui-dist is absent', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const projectRoot = await requestServer(server, '/projects/acme/prs');
+      expect(projectRoot.statusCode).toBe(200);
+      expect(projectRoot.body).toContain('TDPM Console');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects dot-prefixed paths with 404", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(path.join(uiDistDir, ".env"), "SECRET=should-not-serve");
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const dotEnv = await requestServer(server, "/.env");
-			expect(dotEnv.statusCode).toBe(404);
-			expect(dotEnv.body).not.toContain("SECRET");
+  it('rejects dot-prefixed paths with 404', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(path.join(uiDistDir, '.env'), 'SECRET=should-not-serve');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const dotEnv = await requestServer(server, '/.env');
+      expect(dotEnv.statusCode).toBe(404);
+      expect(dotEnv.body).not.toContain('SECRET');
 
-			const dotGit = await requestServer(server, "/.git/config");
-			expect(dotGit.statusCode).toBe(404);
+      const dotGit = await requestServer(server, '/.git/config');
+      expect(dotGit.statusCode).toBe(404);
 
-			const nestedDot = await requestServer(server, "/foo/.bar");
-			expect(nestedDot.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const nestedDot = await requestServer(server, '/foo/.bar');
+      expect(nestedDot.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects .json and /api/* without a token and passes the gate with a valid token", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const jsonNoToken = await requestServer(server, "/data/situation.json");
-			expect(jsonNoToken.statusCode).toBe(401);
-			expect(jsonNoToken.cacheControl).toBe("no-store");
+  it('rejects .json and /api/* without a token and passes the gate with a valid token', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const jsonNoToken = await requestServer(server, '/data/situation.json');
+      expect(jsonNoToken.statusCode).toBe(401);
+      expect(jsonNoToken.cacheControl).toBe('no-store');
 
-			const apiNoToken = await requestServer(server, "/api/review");
-			expect(apiNoToken.statusCode).toBe(401);
+      const apiNoToken = await requestServer(server, '/api/review');
+      expect(apiNoToken.statusCode).toBe(401);
 
-			const jsonWithQueryToken = await requestServer(
-				server,
-				`/data/situation.json?k=${testToken}`,
-			);
-			expect(jsonWithQueryToken.statusCode).toBe(404);
+      const jsonWithQueryToken = await requestServer(
+        server,
+        `/data/situation.json?k=${testToken}`,
+      );
+      expect(jsonWithQueryToken.statusCode).toBe(404);
 
-			const apiWithQueryToken = await requestServer(
-				server,
-				`/api/review?k=${testToken}`,
-			);
-			expect(apiWithQueryToken.statusCode).toBe(404);
+      const apiWithQueryToken = await requestServer(
+        server,
+        `/api/review?k=${testToken}`,
+      );
+      expect(apiWithQueryToken.statusCode).toBe(404);
 
-			const apiWithHeaderToken = await requestServer(server, "/api/review", {
-				[CONSOLE_TOKEN_HEADER]: testToken,
-			});
-			expect(apiWithHeaderToken.statusCode).toBe(404);
+      const apiWithHeaderToken = await requestServer(server, '/api/review', {
+        [CONSOLE_TOKEN_HEADER]: testToken,
+      });
+      expect(apiWithHeaderToken.statusCode).toBe(404);
 
-			const apiWithWrongToken = await requestServer(
-				server,
-				"/api/review?k=wrong-token",
-			);
-			expect(apiWithWrongToken.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const apiWithWrongToken = await requestServer(
+        server,
+        '/api/review?k=wrong-token',
+      );
+      expect(apiWithWrongToken.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves favicon.svg without a token and returns image/svg+xml", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "favicon.svg"),
-			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#0f172a"/></svg>',
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await requestServer(server, "/favicon.svg");
-			expect(response.statusCode).toBe(200);
-			expect(response.contentType).toBe("image/svg+xml");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves favicon.svg without a token and returns image/svg+xml', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'favicon.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#0f172a"/></svg>',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(server, '/favicon.svg');
+      expect(response.statusCode).toBe(200);
+      expect(response.contentType).toBe('image/svg+xml');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves manifest.webmanifest without a token and returns application/manifest+json; charset=utf-8", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "manifest.webmanifest"),
-			'{"name":"x"}',
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await requestServer(server, "/manifest.webmanifest");
-			expect(response.statusCode).toBe(200);
-			expect(response.contentType).toBe(
-				"application/manifest+json; charset=utf-8",
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves manifest.webmanifest without a token and returns application/manifest+json; charset=utf-8', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'manifest.webmanifest'),
+      '{"name":"x"}',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(server, '/manifest.webmanifest');
+      expect(response.statusCode).toBe(200);
+      expect(response.contentType).toBe(
+        'application/manifest+json; charset=utf-8',
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves an icon-192.png file without a token and returns image/png", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "icon-192.png"),
-			Buffer.from([0x89, 0x50, 0x4e, 0x47]),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await requestServer(server, "/icon-192.png");
-			expect(response.statusCode).toBe(200);
-			expect(response.contentType).toBe("image/png");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves an icon-192.png file without a token and returns image/png', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'icon-192.png'),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(server, '/icon-192.png');
+      expect(response.statusCode).toBe(200);
+      expect(response.contentType).toBe('image/png');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer new routes integration", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer new routes integration', () => {
+  const testToken = 'integration-test-token-value';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const request = (
-		server: http.Server,
-		method: string,
-		requestPath: string,
-		body?: unknown,
-	): Promise<{
-		statusCode: number;
-		body: string;
-		contentType: string | undefined;
-		cacheControl: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		const payload = body === undefined ? null : JSON.stringify(body);
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{
-					host: "127.0.0.1",
-					port,
-					path: requestPath,
-					method,
-					headers:
-						payload === null
-							? {}
-							: {
-									"Content-Type": "application/json",
-									"Content-Length": Buffer.byteLength(payload),
-								},
-				},
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							contentType: response.headers["content-type"],
-							cacheControl: response.headers["cache-control"],
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			if (payload !== null) {
-				httpRequest.write(payload);
-			}
-			httpRequest.end();
-		});
-	};
+  const request = (
+    server: http.Server,
+    method: string,
+    requestPath: string,
+    body?: unknown,
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    contentType: string | undefined;
+    cacheControl: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    const payload = body === undefined ? null : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: requestPath,
+          method,
+          headers:
+            payload === null
+              ? {}
+              : {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                },
+        },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              contentType: response.headers['content-type'],
+              cacheControl: response.headers['cache-control'],
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      if (payload !== null) {
+        httpRequest.write(payload);
+      }
+      httpRequest.end();
+    });
+  };
 
-	it("returns a plain 400 response without reporting unparseable request targets", async () => {
-		const malformedTargets = [
-			"//[bad",
-			String.raw`/\^[]8;;https://interact.sh"/onmouseover="alert(1)\^Gexample\^[]8;;\^G`,
-		];
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			for (const requestTarget of malformedTargets) {
-				const response = await request(server, "GET", requestTarget);
-				expect(response.statusCode).toBe(400);
-				expect(response.contentType).toBe("text/plain; charset=utf-8");
-				expect(response.cacheControl).toBe("no-store");
-				expect(response.body).not.toContain("<html");
-				await new Promise<void>((resolve) => setTimeout(resolve, 100));
-				expect(consoleErrorReporter).not.toHaveBeenCalled();
-			}
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns a plain 400 response without reporting unparseable request targets', async () => {
+    const malformedTargets = [
+      '//[bad',
+      String.raw`/\^[]8;;https://interact.sh"/onmouseover="alert(1)\^Gexample\^[]8;;\^G`,
+    ];
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      for (const requestTarget of malformedTargets) {
+        const response = await request(server, 'GET', requestTarget);
+        expect(response.statusCode).toBe(400);
+        expect(response.contentType).toBe('text/plain; charset=utf-8');
+        expect(response.cacheControl).toBe('no-store');
+        expect(response.body).not.toContain('<html');
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        expect(consoleErrorReporter).not.toHaveBeenCalled();
+      }
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("keeps the existing projects route response", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				pjcodes: [],
-				projectUrls: null,
-				fleetTaskCreateUrl: null,
-				nameWithOwnerByPjcode: null,
-				disabledPjcodes: [],
-				workflowStoryEntries: null,
-				workflowAgentOptions: null,
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps the existing projects route response', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        pjcodes: [],
+        projectUrls: null,
+        fleetTaskCreateUrl: null,
+        nameWithOwnerByPjcode: null,
+        disabledPjcodes: [],
+        workflowStoryEntries: null,
+        workflowAgentOptions: null,
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	const buildProject = (): Project => ({
-		...mock<Project>(),
-		id: "PVT_1",
-		status: {
-			name: "Status",
-			fieldId: "statusField",
-			statuses: [
-				{
-					id: "status_aw",
-					name: "Awaiting workspace",
-					color: "GRAY",
-					description: "",
-				},
-			],
-		},
-	});
+  const buildProject = (): Project => ({
+    ...mock<Project>(),
+    id: 'PVT_1',
+    status: {
+      name: 'Status',
+      fieldId: 'statusField',
+      statuses: [
+        {
+          id: 'status_aw',
+          name: 'Awaiting workspace',
+          color: 'GRAY',
+          description: '',
+        },
+      ],
+    },
+  });
 
-	it("serves a data list file through the token gate without done filtering", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const listDir = path.join(dataDir, "acme", "prs");
-		fs.mkdirSync(listDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(listDir, "list.json"),
-			JSON.stringify({
-				pjcode: "acme",
-				items: [
-					{ projectItemId: "PVTI_keep" },
-					{ projectItemId: "PVTI_also_keep" },
-				],
-			}),
-		);
-		fs.writeFileSync(
-			path.join(listDir, ".done.json"),
-			JSON.stringify({ projectItemIds: ["PVTI_also_keep"] }),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const unauthorized = await request(
-				server,
-				"GET",
-				"/projects/acme/prs/list.json",
-			);
-			expect(unauthorized.statusCode).toBe(401);
+  it('serves a data list file through the token gate without done filtering', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const listDir = path.join(dataDir, 'acme', 'prs');
+    fs.mkdirSync(listDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(listDir, 'list.json'),
+      JSON.stringify({
+        pjcode: 'acme',
+        items: [
+          { projectItemId: 'PVTI_keep' },
+          { projectItemId: 'PVTI_also_keep' },
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(listDir, '.done.json'),
+      JSON.stringify({ projectItemIds: ['PVTI_also_keep'] }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const unauthorized = await request(
+        server,
+        'GET',
+        '/projects/acme/prs/list.json',
+      );
+      expect(unauthorized.statusCode).toBe(401);
 
-			const authorized = await request(
-				server,
-				"GET",
-				`/projects/acme/prs/list.json?k=${testToken}`,
-			);
-			expect(authorized.statusCode).toBe(200);
-			const parsed: unknown = JSON.parse(authorized.body);
-			expect(parsed).toEqual({
-				pjcode: "acme",
-				items: [
-					{ projectItemId: "PVTI_keep" },
-					{ projectItemId: "PVTI_also_keep" },
-				],
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const authorized = await request(
+        server,
+        'GET',
+        `/projects/acme/prs/list.json?k=${testToken}`,
+      );
+      expect(authorized.statusCode).toBe(200);
+      const parsed: unknown = JSON.parse(authorized.body);
+      expect(parsed).toEqual({
+        pjcode: 'acme',
+        items: [
+          { projectItemId: 'PVTI_keep' },
+          { projectItemId: 'PVTI_also_keep' },
+        ],
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves a read api response when an issue repository is injected", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.getIssueOrPullRequestBody.mockResolvedValue("body text");
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			issueTitleStateCache: new IssueTitleStateCache(),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ body: "body text" });
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves a read api response when an issue repository is injected', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueOrPullRequestBody.mockResolvedValue('body text');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      issueTitleStateCache: new IssueTitleStateCache(),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ body: 'body text' });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("reads through the issue repository resolved from the requested url", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const defaultIssueRepository = mock<IssueRepository>();
-		defaultIssueRepository.getIssueOrPullRequestBody.mockResolvedValue(
-			"default token body",
-		);
-		const ownerIssueRepository = mock<IssueRepository>();
-		ownerIssueRepository.getIssueOrPullRequestBody.mockResolvedValue(
-			"owner token body",
-		);
-		const resolvedUrls: string[] = [];
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository: defaultIssueRepository,
-			resolveIssueRepository: (issueOrPullRequestUrl: string) => {
-				resolvedUrls.push(issueOrPullRequestUrl);
-				return ownerIssueRepository;
-			},
-			issueTitleStateCache: new IssueTitleStateCache(),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/itembody?k=${testToken}&url=https://github.com/acme-labs/acme-portal-mock/issues/178`,
-			);
-			expect(JSON.parse(response.body)).toEqual({ body: "owner token body" });
-			expect(resolvedUrls).toEqual([
-				"https://github.com/acme-labs/acme-portal-mock/issues/178",
-			]);
-			expect(
-				defaultIssueRepository.getIssueOrPullRequestBody,
-			).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('reads through the issue repository resolved from the requested url', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const defaultIssueRepository = mock<IssueRepository>();
+    defaultIssueRepository.getIssueOrPullRequestBody.mockResolvedValue(
+      'default token body',
+    );
+    const ownerIssueRepository = mock<IssueRepository>();
+    ownerIssueRepository.getIssueOrPullRequestBody.mockResolvedValue(
+      'owner token body',
+    );
+    const resolvedUrls: string[] = [];
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: defaultIssueRepository,
+      resolveIssueRepository: (issueOrPullRequestUrl: string) => {
+        resolvedUrls.push(issueOrPullRequestUrl);
+        return ownerIssueRepository;
+      },
+      issueTitleStateCache: new IssueTitleStateCache(),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/itembody?k=${testToken}&url=https://github.com/acme-labs/acme-portal-mock/issues/178`,
+      );
+      expect(JSON.parse(response.body)).toEqual({ body: 'owner token body' });
+      expect(resolvedUrls).toEqual([
+        'https://github.com/acme-labs/acme-portal-mock/issues/178',
+      ]);
+      expect(
+        defaultIssueRepository.getIssueOrPullRequestBody,
+      ).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 429 with the rate limit error message instead of 500 when the repository throws a GitHub rate limit error", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const rateLimitMessage =
-			"Failed to fetch body for https://github.com/o/r/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2026-01-01T01:00:00.000Z)";
-		issueRepository.getIssueOrPullRequestBody.mockRejectedValue(
-			new GitHubRateLimitError(rateLimitMessage),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			issueTitleStateCache: new IssueTitleStateCache(),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
-			);
-			expect(response.statusCode).toBe(429);
-			expect(JSON.parse(response.body)).toEqual({ error: rateLimitMessage });
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 429 with the rate limit error message instead of 500 when the repository throws a GitHub rate limit error', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const rateLimitMessage =
+      'Failed to fetch body for https://github.com/o/r/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2026-01-01T01:00:00.000Z)';
+    issueRepository.getIssueOrPullRequestBody.mockRejectedValue(
+      new GitHubRateLimitError(rateLimitMessage),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      issueTitleStateCache: new IssueTitleStateCache(),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
+      );
+      expect(response.statusCode).toBe(429);
+      expect(JSON.parse(response.body)).toEqual({ error: rateLimitMessage });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the pull request status read api when a status cache is injected", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.getOpenPullRequestCiStatus.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: "feature-branch",
-			createdAt: "2024-01-01T00:00:00Z",
-			isDraft: false,
-			isConflicted: true,
-			mergeable: "CONFLICTING",
-			isPassedAllCiJob: false,
-			isCiStateSuccess: false,
-			isBranchOutOfDate: true,
-			missingRequiredCheckNames: ["build"],
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			issueTitleStateCache: new IssueTitleStateCache(),
-			pullRequestStatusCache: new PullRequestStatusCache(),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/pullrequeststatus?k=${testToken}&url=https://github.com/o/r/pull/1`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				found: true,
-				status: {
-					isConflicted: true,
-					mergeableStatus: "CONFLICTING",
-					isPassedAllCiJob: false,
-					isCiStateSuccess: false,
-					isBranchOutOfDate: true,
-					missingRequiredCheckNames: ["build"],
-				},
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves the pull request status read api when a status cache is injected', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getOpenPullRequestCiStatus.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: 'feature-branch',
+      createdAt: '2024-01-01T00:00:00Z',
+      isDraft: false,
+      isConflicted: true,
+      mergeable: 'CONFLICTING',
+      isPassedAllCiJob: false,
+      isCiStateSuccess: false,
+      isBranchOutOfDate: true,
+      missingRequiredCheckNames: ['build'],
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      issueTitleStateCache: new IssueTitleStateCache(),
+      pullRequestStatusCache: new PullRequestStatusCache(),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/pullrequeststatus?k=${testToken}&url=https://github.com/o/r/pull/1`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        found: true,
+        status: {
+          isConflicted: true,
+          mergeableStatus: 'CONFLICTING',
+          isPassedAllCiJob: false,
+          isCiStateSuccess: false,
+          isBranchOutOfDate: true,
+          missingRequiredCheckNames: ['build'],
+        },
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("posts a comment through the comment operation api", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.createCommentByUrl.mockResolvedValue({
-			id: 1,
-			author: "HiromiShikata",
-			body: "Thanks, this resolves the parity gap.",
-			createdAt: new Date("2026-06-18T03:21:00.000Z"),
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			isRepositoryConfigured: () => true,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/comment?k=${testToken}`,
-				{
-					pjcode: "acme",
-					url: "https://github.com/o/r/issues/1",
-					body: "Thanks, this resolves the parity gap.",
-				},
-			);
-			expect(response.statusCode).toBe(200);
-			expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
-				"https://github.com/o/r/issues/1",
-				"Thanks, this resolves the parity gap.",
-			);
-			expect(
-				issueRepository.getIssueOrPullRequestComments,
-			).not.toHaveBeenCalled();
-			expect(JSON.parse(response.body)).toEqual({
-				ok: true,
-				comment: {
-					id: 1,
-					author: "HiromiShikata",
-					body: "Thanks, this resolves the parity gap.",
-					createdAt: "2026-06-18T03:21:00.000Z",
-				},
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('posts a comment through the comment operation api', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.createCommentByUrl.mockResolvedValue({
+      id: 1,
+      author: 'HiromiShikata',
+      body: 'Thanks, this resolves the parity gap.',
+      createdAt: new Date('2026-06-18T03:21:00.000Z'),
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      isRepositoryConfigured: () => true,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/comment?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          body: 'Thanks, this resolves the parity gap.',
+        },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        'https://github.com/o/r/issues/1',
+        'Thanks, this resolves the parity gap.',
+      );
+      expect(
+        issueRepository.getIssueOrPullRequestComments,
+      ).not.toHaveBeenCalled();
+      expect(JSON.parse(response.body)).toEqual({
+        ok: true,
+        comment: {
+          id: 1,
+          author: 'HiromiShikata',
+          body: 'Thanks, this resolves the parity gap.',
+          createdAt: '2026-06-18T03:21:00.000Z',
+        },
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("runs an operation api and records the done exclusion", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(200);
-			expect(issueRepository.approvePullRequest).toHaveBeenCalledWith(
-				"https://github.com/o/r/pull/1",
-			);
-			expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
-				"https://github.com/o/r/pull/1",
-			);
-			expect(readDoneProjectItemIds(dataDir, "acme", "prs")).toContain(
-				"PVTI_op",
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('runs an operation api and records the done exclusion', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.approvePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+      );
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+      );
+      expect(readDoneProjectItemIds(dataDir, 'acme', 'prs')).toContain(
+        'PVTI_op',
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("merges the pull request and returns 200 when approvePullRequest returns HTTP 422", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue(null);
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		issueRepository.approvePullRequest.mockRejectedValue(
-			new Error(
-				"Failed to approve PR https://github.com/o/r/pull/1: HTTP 422 Review Can not approve your own pull request",
-			),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(200);
-			expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
-				"https://github.com/o/r/pull/1",
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('merges the pull request and returns 200 when approvePullRequest returns HTTP 422', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue(null);
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    issueRepository.approvePullRequest.mockRejectedValue(
+      new Error(
+        'Failed to approve PR https://github.com/o/r/pull/1: HTTP 422 Review Can not approve your own pull request',
+      ),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the underlying error message when an operation rejects", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		issueRepository.mergePullRequest.mockRejectedValue(
-			new Error("Failed to merge PR https://github.com/o/r/pull/1: HTTP 405"),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: "Failed to merge PR https://github.com/o/r/pull/1: HTTP 405",
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the underlying error message when an operation rejects', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    issueRepository.mergePullRequest.mockRejectedValue(
+      new Error('Failed to merge PR https://github.com/o/r/pull/1: HTTP 405'),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: 'Failed to merge PR https://github.com/o/r/pull/1: HTTP 405',
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("calls consoleErrorReporter with error and request path when an operation rejects", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		const operationError = new Error(
-			"Failed to merge PR https://github.com/o/r/pull/1: HTTP 405",
-		);
-		issueRepository.mergePullRequest.mockRejectedValue(operationError);
-		const reportedErrors: {
-			error: unknown;
-			requestPath: string;
-			requestBody: Record<string, unknown> | undefined;
-		}[] = [];
-		const consoleErrorReporter = jest.fn(
-			async (
-				error: unknown,
-				requestPath: string,
-				requestBody?: Record<string, unknown>,
-			) => {
-				reportedErrors.push({ error, requestPath, requestBody });
-			},
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(502);
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
-			expect(reportedErrors[0].error).toBe(operationError);
-			expect(reportedErrors[0].requestPath).toBe("/api/review");
-			expect(reportedErrors[0].requestBody).toMatchObject({
-				pjcode: "acme",
-				action: "approve_and_merge",
-				prUrl: "https://github.com/o/r/pull/1",
-				projectItemId: "PVTI_op",
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('calls consoleErrorReporter with error and request path when an operation rejects', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    const operationError = new Error(
+      'Failed to merge PR https://github.com/o/r/pull/1: HTTP 405',
+    );
+    issueRepository.mergePullRequest.mockRejectedValue(operationError);
+    const reportedErrors: {
+      error: unknown;
+      requestPath: string;
+      requestBody: Record<string, unknown> | undefined;
+    }[] = [];
+    const consoleErrorReporter = jest.fn(
+      async (
+        error: unknown,
+        requestPath: string,
+        requestBody?: Record<string, unknown>,
+      ) => {
+        reportedErrors.push({ error, requestPath, requestBody });
+      },
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(502);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
+      expect(reportedErrors[0].error).toBe(operationError);
+      expect(reportedErrors[0].requestPath).toBe('/api/review');
+      expect(reportedErrors[0].requestBody).toMatchObject({
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_op',
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the error message and calls consoleErrorReporter when /api/createworkflowissue fails with a plain Error", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const operationError = new Error("Failed to create issue in o/r: HTTP 500");
-		issueRepository.createNewIssue.mockRejectedValue(operationError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			isRepositoryConfigured: () => true,
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/createworkflowissue?k=${testToken}`,
-				{ nameWithOwner: "o/r", title: "New workflow issue" },
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: operationError.message,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the error message and calls consoleErrorReporter when /api/createworkflowissue fails with a plain Error', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const operationError = new Error('Failed to create issue in o/r: HTTP 500');
+    issueRepository.createNewIssue.mockRejectedValue(operationError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      isRepositoryConfigured: () => true,
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createworkflowissue?k=${testToken}`,
+        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: operationError.message,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the error message and does not report /api/createworkflowissue GraphqlRateLimitError", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const operationError = new GraphqlRateLimitError(
-			"GraphQL quota exhausted while creating the issue",
-		);
-		issueRepository.createNewIssue.mockRejectedValue(operationError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			isRepositoryConfigured: () => true,
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/createworkflowissue?k=${testToken}`,
-				{ nameWithOwner: "o/r", title: "New workflow issue" },
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: operationError.message,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the error message and does not report /api/createworkflowissue GraphqlRateLimitError', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const operationError = new GraphqlRateLimitError(
+      'GraphQL quota exhausted while creating the issue',
+    );
+    issueRepository.createNewIssue.mockRejectedValue(operationError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      isRepositoryConfigured: () => true,
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createworkflowissue?k=${testToken}`,
+        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: operationError.message,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when /api/createworkflowissue fails with GitHubRateLimitError", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const rateLimitResetAt = "2026-01-01T01:00:00.000Z";
-		const rateLimitError = new GitHubRateLimitError(
-			"Failed to create issue in o/r: HTTP 403 GitHub rate limit exceeded",
-			rateLimitResetAt,
-		);
-		issueRepository.createNewIssue.mockRejectedValue(rateLimitError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			isRepositoryConfigured: () => true,
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/createworkflowissue?k=${testToken}`,
-				{ nameWithOwner: "o/r", title: "New workflow issue" },
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toMatchObject({
-				rateLimitResetAt,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when /api/createworkflowissue fails with GitHubRateLimitError', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const rateLimitResetAt = '2026-01-01T01:00:00.000Z';
+    const rateLimitError = new GitHubRateLimitError(
+      'Failed to create issue in o/r: HTTP 403 GitHub rate limit exceeded',
+      rateLimitResetAt,
+    );
+    issueRepository.createNewIssue.mockRejectedValue(rateLimitError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      isRepositoryConfigured: () => true,
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createworkflowissue?k=${testToken}`,
+        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toMatchObject({
+        rateLimitResetAt,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the error message and calls consoleErrorReporter when a dispatched operation rejects with a plain Error", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		const operationError = new Error(
-			"Failed to merge PR https://github.com/o/r/pull/1: HTTP 405",
-		);
-		issueRepository.mergePullRequest.mockRejectedValue(operationError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: operationError.message,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the error message and calls consoleErrorReporter when a dispatched operation rejects with a plain Error', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    const operationError = new Error(
+      'Failed to merge PR https://github.com/o/r/pull/1: HTTP 405',
+    );
+    issueRepository.mergePullRequest.mockRejectedValue(operationError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: operationError.message,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the error message and does not report a dispatched GraphqlRateLimitError", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		const operationError = new GraphqlRateLimitError(
-			"GraphQL quota exhausted while merging the pull request",
-		);
-		issueRepository.mergePullRequest.mockRejectedValue(operationError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: operationError.message,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the error message and does not report a dispatched GraphqlRateLimitError', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    const operationError = new GraphqlRateLimitError(
+      'GraphQL quota exhausted while merging the pull request',
+    );
+    issueRepository.mergePullRequest.mockRejectedValue(operationError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: operationError.message,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when a dispatched operation rejects with GitHubRateLimitError", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			itemId: "PVTI_loaded",
-		});
-		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [
-				{
-					...mock<Issue>(),
-					itemId: "PVTI_op",
-					url: "https://github.com/o/r/pull/1",
-					isPr: true,
-				},
-			],
-			project: buildProject(),
-			cacheUsed: false,
-		});
-		issueRepository.getOpenPullRequest.mockResolvedValue({
-			url: "https://github.com/o/r/pull/1",
-			branchName: null,
-			createdAt: new Date(0),
-			isDraft: false,
-			isConflicted: false,
-			mergeable: "MERGEABLE",
-			isPassedAllCiJob: true,
-			isCiStateSuccess: true,
-			isResolvedAllReviewComments: true,
-			isBranchOutOfDate: false,
-			missingRequiredCheckNames: [],
-			ciStatusAvailability: "AVAILABLE",
-			reviewDecision: null,
-		});
-		issueRepository.getPullRequestDetail.mockResolvedValue({
-			title: "Test PR",
-			state: "open",
-			merged: false,
-			isDraft: false,
-			additions: 0,
-			deletions: 0,
-			changedFiles: 0,
-			headRefName: "feature",
-			baseRefName: "main",
-			author: "other-user",
-			files: [],
-		});
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-			"authenticated-user",
-		);
-		const rateLimitResetAt = "2026-01-01T01:00:00.000Z";
-		const rateLimitError = new GitHubRateLimitError(
-			"Failed to merge PR https://github.com/o/r/pull/1: HTTP 403 GitHub rate limit exceeded",
-			rateLimitResetAt,
-		);
-		issueRepository.mergePullRequest.mockRejectedValue(rateLimitError);
-		const consoleErrorReporter = jest.fn(async () => {});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			consoleErrorReporter,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/review?k=${testToken}`,
-				{
-					pjcode: "acme",
-					action: "approve_and_merge",
-					prUrl: "https://github.com/o/r/pull/1",
-					projectItemId: "PVTI_op",
-				},
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toMatchObject({
-				rateLimitResetAt,
-			});
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when a dispatched operation rejects with GitHubRateLimitError', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      itemId: 'PVTI_loaded',
+    });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          itemId: 'PVTI_op',
+          url: 'https://github.com/o/r/pull/1',
+          isPr: true,
+        },
+      ],
+      project: buildProject(),
+      cacheUsed: false,
+    });
+    issueRepository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/o/r/pull/1',
+      branchName: null,
+      createdAt: new Date(0),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      ciStatusAvailability: 'AVAILABLE',
+      reviewDecision: null,
+    });
+    issueRepository.getPullRequestDetail.mockResolvedValue({
+      title: 'Test PR',
+      state: 'open',
+      merged: false,
+      isDraft: false,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      author: 'other-user',
+      files: [],
+    });
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'authenticated-user',
+    );
+    const rateLimitResetAt = '2026-01-01T01:00:00.000Z';
+    const rateLimitError = new GitHubRateLimitError(
+      'Failed to merge PR https://github.com/o/r/pull/1: HTTP 403 GitHub rate limit exceeded',
+      rateLimitResetAt,
+    );
+    issueRepository.mergePullRequest.mockRejectedValue(rateLimitError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/review?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_op',
+        },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toMatchObject({
+        rateLimitResetAt,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects an operation api with a malformed json body", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const address = server.address();
-			if (address === null || typeof address === "string") {
-				throw new Error("server is not listening on a TCP port");
-			}
-			const malformed = await new Promise<{ statusCode: number }>(
-				(resolve, reject) => {
-					const payload = "{ not json";
-					const httpRequest = http.request(
-						{
-							host: "127.0.0.1",
-							port: address.port,
-							path: `/api/review?k=${testToken}`,
-							method: "POST",
-							headers: {
-								"Content-Type": "application/json",
-								"Content-Length": Buffer.byteLength(payload),
-							},
-						},
-						(response) => {
-							response.on("data", () => undefined);
-							response.on("end", () =>
-								resolve({ statusCode: response.statusCode ?? 0 }),
-							);
-						},
-					);
-					httpRequest.on("error", reject);
-					httpRequest.write(payload);
-					httpRequest.end();
-				},
-			);
-			expect(malformed.statusCode).toBe(400);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects an operation api with a malformed json body', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('server is not listening on a TCP port');
+      }
+      const malformed = await new Promise<{ statusCode: number }>(
+        (resolve, reject) => {
+          const payload = '{ not json';
+          const httpRequest = http.request(
+            {
+              host: '127.0.0.1',
+              port: address.port,
+              path: `/api/review?k=${testToken}`,
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payload),
+              },
+            },
+            (response) => {
+              response.on('data', () => undefined);
+              response.on('end', () =>
+                resolve({ statusCode: response.statusCode ?? 0 }),
+              );
+            },
+          );
+          httpRequest.on('error', reject);
+          httpRequest.write(payload);
+          httpRequest.end();
+        },
+      );
+      expect(malformed.statusCode).toBe(400);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for a read api when no repository is injected", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
-			);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for a read api when no repository is injected', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/itembody?k=${testToken}&url=https://github.com/o/r/issues/1`,
+      );
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("routes POST /api/addstory to handleStoryAdd and calls updateStoryList", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const updateStoryList = jest.fn().mockResolvedValue([]);
-		const projectWithStory: Project = {
-			...mock<Project>(),
-			id: "PVT_1",
-			url: "https://github.com/orgs/acme-labs/projects/1",
-			status: {
-				name: "Status",
-				fieldId: "statusField",
-				statuses: [
-					{
-						id: "status_aw",
-						name: "Awaiting workspace",
-						color: "GRAY",
-						description: "",
-					},
-				],
-			},
-			story: {
-				name: "Story",
-				fieldId: "storyField",
-				databaseId: 1,
-				stories: [
-					{
-						id: "opt_blue",
-						name: "Existing story",
-						color: "BLUE",
-						description: "",
-					},
-				],
-				workflowManagementStory: { id: "wms", name: "workflow" },
-			},
-		};
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: projectWithStory } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			resolveProjectRepository: () => ({
-				updateStoryList,
-				getProject: jest.fn().mockResolvedValue(projectWithStory),
-			}),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/addstory?k=${testToken}`,
-				{ pjcode: "acme", storyName: "My new story" },
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ ok: true, stories: [] });
-			expect(updateStoryList).toHaveBeenCalledWith(projectWithStory, [
-				{
-					id: "opt_blue",
-					name: "Existing story",
-					color: "BLUE",
-					description: "",
-				},
-				{ id: null, name: "My new story", color: "RED", description: "" },
-			]);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('routes POST /api/addstory to handleStoryAdd and calls updateStoryList', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const updateStoryList = jest.fn().mockResolvedValue([]);
+    const projectWithStory: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [
+          {
+            id: 'status_aw',
+            name: 'Awaiting workspace',
+            color: 'GRAY',
+            description: '',
+          },
+        ],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_blue',
+            name: 'Existing story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithStory } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithStory),
+      }),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/addstory?k=${testToken}`,
+        { pjcode: 'acme', storyName: 'My new story' },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, stories: [] });
+      expect(updateStoryList).toHaveBeenCalledWith(projectWithStory, [
+        {
+          id: 'opt_blue',
+          name: 'Existing story',
+          color: 'BLUE',
+          description: '',
+        },
+        { id: null, name: 'My new story', color: 'RED', description: '' },
+      ]);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("routes POST /api/reorderstory to handleReorderStory and calls resolveProjectRepository.updateStoryList", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const updateStoryList = jest.fn().mockResolvedValue([]);
-		const projectWithTwoStories: Project = {
-			...mock<Project>(),
-			id: "PVT_1",
-			url: "https://github.com/orgs/acme-labs/projects/1",
-			status: {
-				name: "Status",
-				fieldId: "statusField",
-				statuses: [
-					{
-						id: "status_aw",
-						name: "Awaiting workspace",
-						color: "GRAY",
-						description: "",
-					},
-				],
-			},
-			story: {
-				name: "Story",
-				fieldId: "storyField",
-				databaseId: 1,
-				stories: [
-					{
-						id: "opt_first",
-						name: "First story",
-						color: "BLUE",
-						description: "",
-					},
-					{
-						id: "opt_second",
-						name: "Second story",
-						color: "GREEN",
-						description: "",
-					},
-				],
-				workflowManagementStory: { id: "wms", name: "workflow" },
-			},
-		};
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: projectWithTwoStories } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			resolveProjectRepository: () => ({
-				updateStoryList,
-				getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
-			}),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/reorderstory?k=${testToken}`,
-				{ pjcode: "acme", storyOptionId: "opt_first", direction: "down" },
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ ok: true });
-			expect(updateStoryList).toHaveBeenCalledWith(projectWithTwoStories, [
-				{
-					id: "opt_second",
-					name: "Second story",
-					color: "GREEN",
-					description: "",
-				},
-				{
-					id: "opt_first",
-					name: "First story",
-					color: "BLUE",
-					description: "",
-				},
-			]);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('routes POST /api/reorderstory to handleReorderStory and calls resolveProjectRepository.updateStoryList', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const updateStoryList = jest.fn().mockResolvedValue([]);
+    const projectWithTwoStories: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [
+          {
+            id: 'status_aw',
+            name: 'Awaiting workspace',
+            color: 'GRAY',
+            description: '',
+          },
+        ],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+          {
+            id: 'opt_second',
+            name: 'Second story',
+            color: 'GREEN',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithTwoStories } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
+      }),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/reorderstory?k=${testToken}`,
+        { pjcode: 'acme', storyOptionId: 'opt_first', direction: 'down' },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true });
+      expect(updateStoryList).toHaveBeenCalledWith(projectWithTwoStories, [
+        {
+          id: 'opt_second',
+          name: 'Second story',
+          color: 'GREEN',
+          description: '',
+        },
+        {
+          id: 'opt_first',
+          name: 'First story',
+          color: 'BLUE',
+          description: '',
+        },
+      ]);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 with the GitHub error message when reorderstory receives a GraphQL response without data", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const gitHubMessage = "API rate limit already exceeded for user ID 1.";
-		const updateStoryList = jest
-			.fn()
-			.mockRejectedValue(
-				new Error(
-					`GitHub GraphQL API returned no data for updateStoryList: ${gitHubMessage}`,
-				),
-			);
-		const projectWithTwoStories: Project = {
-			...mock<Project>(),
-			id: "PVT_1",
-			url: "https://github.com/orgs/acme-labs/projects/1",
-			status: {
-				name: "Status",
-				fieldId: "statusField",
-				statuses: [],
-			},
-			story: {
-				name: "Story",
-				fieldId: "storyField",
-				databaseId: 1,
-				stories: [
-					{
-						id: "opt_first",
-						name: "First story",
-						color: "BLUE",
-						description: "",
-					},
-					{
-						id: "opt_second",
-						name: "Second story",
-						color: "GREEN",
-						description: "",
-					},
-				],
-				workflowManagementStory: { id: "wms", name: "workflow" },
-			},
-		};
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository: mock<IssueRepository>(),
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: projectWithTwoStories } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			resolveProjectRepository: () => ({
-				updateStoryList,
-				getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
-			}),
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/reorderstory?k=${testToken}`,
-				{ pjcode: "acme", storyOptionId: "opt_first", direction: "down" },
-			);
-			expect(response.statusCode).toBe(502);
-			expect(JSON.parse(response.body)).toEqual({
-				error: `GitHub GraphQL API returned no data for updateStoryList: ${gitHubMessage}`,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 with the GitHub error message when reorderstory receives a GraphQL response without data', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const gitHubMessage = 'API rate limit already exceeded for user ID 1.';
+    const updateStoryList = jest
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          `GitHub GraphQL API returned no data for updateStoryList: ${gitHubMessage}`,
+        ),
+      );
+    const projectWithTwoStories: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+          {
+            id: 'opt_second',
+            name: 'Second story',
+            color: 'GREEN',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithTwoStories } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
+      }),
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/reorderstory?k=${testToken}`,
+        { pjcode: 'acme', storyOptionId: 'opt_first', direction: 'down' },
+      );
+      expect(response.statusCode).toBe(502);
+      expect(JSON.parse(response.body)).toEqual({
+        error: `GitHub GraphQL API returned no data for updateStoryList: ${gitHubMessage}`,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("RED rejects a comment when its repository is not configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: buildProject() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			isRepositoryConfigured: () => false,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/comment?k=${testToken}`,
-				{
-					pjcode: "acme",
-					url: "https://github.com/o/r/issues/1",
-					body: "comment",
-				},
-			);
-			expect(response.statusCode).toBe(403);
-			const parsedBody = parseJsonBody(response.body);
-			{
-				const expect = Object.assign(
-					(value: unknown) => ({
-						toEqual: (expected: unknown): void => {
-							jestExpect(value).toEqual(expected);
-						},
-					}),
-					{
-						any: (constructor: unknown): unknown =>
-							toUnknown(jestExpect.any(constructor)),
-					},
-				);
-				expect(parsedBody).toEqual({ error: expect.any(String) });
-			}
-			expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('RED rejects a comment when its repository is not configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: buildProject() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      isRepositoryConfigured: () => false,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/comment?k=${testToken}`,
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          body: 'comment',
+        },
+      );
+      expect(response.statusCode).toBe(403);
+      const parsedBody = parseJsonBody(response.body);
+      {
+        const expect = Object.assign(
+          (value: unknown) => ({
+            toEqual: (expected: unknown): void => {
+              jestExpect(value).toEqual(expected);
+            },
+          }),
+          {
+            any: (constructor: unknown): unknown =>
+              toUnknown(jestExpect.any(constructor)),
+          },
+        );
+        expect(parsedBody).toEqual({ error: expect.any(String) });
+      }
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("resolveFlatInTmuxFilePath", () => {
-	const baseDir = path.join(os.tmpdir(), "in-tmux-data");
+describe('resolveFlatInTmuxFilePath', () => {
+  const baseDir = path.join(os.tmpdir(), 'in-tmux-data');
 
-	it("resolves a flat .json file under the in-tmux data dir", () => {
-		const resolved = resolveFlatInTmuxFilePath(
-			baseDir,
-			"/in-tmux-by-human/index.v4.json",
-		);
-		expect(resolved).toBe(path.join(path.resolve(baseDir), "index.v4.json"));
-	});
+  it('resolves a flat .json file under the in-tmux data dir', () => {
+    const resolved = resolveFlatInTmuxFilePath(
+      baseDir,
+      '/in-tmux-by-human/index.v4.json',
+    );
+    expect(resolved).toBe(path.join(path.resolve(baseDir), 'index.v4.json'));
+  });
 
-	it("returns null for paths outside the flat in-tmux prefix", () => {
-		expect(resolveFlatInTmuxFilePath(baseDir, "/index.v4.json")).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/projects/acme/in-tmux-by-human/x"),
-		).toBeNull();
-	});
+  it('returns null for paths outside the flat in-tmux prefix', () => {
+    expect(resolveFlatInTmuxFilePath(baseDir, '/index.v4.json')).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/projects/acme/in-tmux-by-human/x'),
+    ).toBeNull();
+  });
 
-	it("returns null for non-json or nested file names", () => {
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/index.txt"),
-		).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/sub/index.json"),
-		).toBeNull();
-		expect(resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/")).toBeNull();
-	});
+  it('returns null for non-json or nested file names', () => {
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/index.txt'),
+    ).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/sub/index.json'),
+    ).toBeNull();
+    expect(resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/')).toBeNull();
+  });
 
-	it("returns null for path traversal attempts", () => {
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/../secret.json"),
-		).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/..%2fsecret.json"),
-		).toBeNull();
-	});
+  it('returns null for path traversal attempts', () => {
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/../secret.json'),
+    ).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/..%2fsecret.json'),
+    ).toBeNull();
+  });
 
-	it("resolves an owner call file that sits one directory deep", () => {
-		expect(
-			resolveFlatInTmuxFilePath(
-				baseDir,
-				"/in-tmux-by-human/call-to-user/umino/secretary.yaml",
-			),
-		).toBe(
-			path.join(
-				path.resolve(baseDir),
-				"call-to-user",
-				"umino",
-				"secretary.yaml",
-			),
-		);
-	});
+  it('resolves an owner call file that sits one directory deep', () => {
+    expect(
+      resolveFlatInTmuxFilePath(
+        baseDir,
+        '/in-tmux-by-human/call-to-user/umino/secretary.yaml',
+      ),
+    ).toBe(
+      path.join(
+        path.resolve(baseDir),
+        'call-to-user',
+        'umino',
+        'secretary.yaml',
+      ),
+    );
+  });
 
-	it("returns null for a yaml file outside the owner call directory shape", () => {
-		expect(
-			resolveFlatInTmuxFilePath(baseDir, "/in-tmux-by-human/secretary.yaml"),
-		).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(
-				baseDir,
-				"/in-tmux-by-human/other-directory/umino/secretary.yaml",
-			),
-		).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(
-				baseDir,
-				"/in-tmux-by-human/call-to-user/umino/nested/secretary.yaml",
-			),
-		).toBeNull();
-		expect(
-			resolveFlatInTmuxFilePath(
-				baseDir,
-				"/in-tmux-by-human/call-to-user/umino/secretary.json",
-			),
-		).toBeNull();
-	});
+  it('returns null for a yaml file outside the owner call directory shape', () => {
+    expect(
+      resolveFlatInTmuxFilePath(baseDir, '/in-tmux-by-human/secretary.yaml'),
+    ).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(
+        baseDir,
+        '/in-tmux-by-human/other-directory/umino/secretary.yaml',
+      ),
+    ).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(
+        baseDir,
+        '/in-tmux-by-human/call-to-user/umino/nested/secretary.yaml',
+      ),
+    ).toBeNull();
+    expect(
+      resolveFlatInTmuxFilePath(
+        baseDir,
+        '/in-tmux-by-human/call-to-user/umino/secretary.json',
+      ),
+    ).toBeNull();
+  });
 });
 
-describe("resolveDashboardFilePath", () => {
-	const baseDir = path.join(os.tmpdir(), "dashboard-static");
+describe('resolveDashboardFilePath', () => {
+  const baseDir = path.join(os.tmpdir(), 'dashboard-static');
 
-	it("resolves /tdpm.txt under the dashboard dir", () => {
-		expect(resolveDashboardFilePath(baseDir, "/tdpm.txt")).toBe(
-			path.join(path.resolve(baseDir), "tdpm.txt"),
-		);
-	});
+  it('resolves /tdpm.txt under the dashboard dir', () => {
+    expect(resolveDashboardFilePath(baseDir, '/tdpm.txt')).toBe(
+      path.join(path.resolve(baseDir), 'tdpm.txt'),
+    );
+  });
 
-	it("returns null for any other path", () => {
-		expect(resolveDashboardFilePath(baseDir, "/tdpm.html")).toBeNull();
-		expect(resolveDashboardFilePath(baseDir, "/other.txt")).toBeNull();
-		expect(resolveDashboardFilePath(baseDir, "/")).toBeNull();
-		expect(resolveDashboardFilePath(baseDir, "/sub/tdpm.txt")).toBeNull();
-	});
+  it('returns null for any other path', () => {
+    expect(resolveDashboardFilePath(baseDir, '/tdpm.html')).toBeNull();
+    expect(resolveDashboardFilePath(baseDir, '/other.txt')).toBeNull();
+    expect(resolveDashboardFilePath(baseDir, '/')).toBeNull();
+    expect(resolveDashboardFilePath(baseDir, '/sub/tdpm.txt')).toBeNull();
+  });
 });
 
-describe("webServer flat in-tmux-by-human route integration", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer flat in-tmux-by-human route integration', () => {
+  const testToken = 'integration-test-token-value';
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		headers: http.OutgoingHttpHeaders = {},
-	): Promise<{
-		statusCode: number;
-		body: string;
-		cacheControl: string | undefined;
-		contentType: string | undefined;
-		contentLength: string | undefined;
-		transferEncoding: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, headers },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							cacheControl: response.headers["cache-control"],
-							contentType: response.headers["content-type"],
-							contentLength: response.headers["content-length"],
-							transferEncoding: response.headers["transfer-encoding"],
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    cacheControl: string | undefined;
+    contentType: string | undefined;
+    contentLength: string | undefined;
+    transferEncoding: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        { host: '127.0.0.1', port, path: requestPath, headers },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              cacheControl: response.headers['cache-control'],
+              contentType: response.headers['content-type'],
+              contentLength: response.headers['content-length'],
+              transferEncoding: response.headers['transfer-encoding'],
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end();
+    });
+  };
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const indexV4Raw =
-		'{"version":4,"projects":[{"name":"acme","path":"/in-tmux-by-human/acme.v4.json?k=secret"}]}\n';
-	const indexV3Raw = '{"version":3,"projects":["acme"]}\n';
+  const indexV4Raw =
+    '{"version":4,"projects":[{"name":"acme","path":"/in-tmux-by-human/acme.v4.json?k=secret"}]}\n';
+  const indexV3Raw = '{"version":3,"projects":["acme"]}\n';
 
-	const startWithFixture = async (): Promise<{
-		server: http.Server;
-		tmpDir: string;
-		inTmuxDataDir: string;
-	}> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const inTmuxDataDir = path.join(tmpDir, "in-tmux-by-human");
-		fs.mkdirSync(inTmuxDataDir, { recursive: true });
-		fs.writeFileSync(path.join(inTmuxDataDir, "index.v4.json"), indexV4Raw);
-		fs.writeFileSync(path.join(inTmuxDataDir, "index.v3.json"), indexV3Raw);
-		fs.writeFileSync(path.join(tmpDir, "secret.json"), '{"secret":true}');
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		return { server, tmpDir, inTmuxDataDir };
-	};
+  const startWithFixture = async (): Promise<{
+    server: http.Server;
+    tmpDir: string;
+    inTmuxDataDir: string;
+  }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const inTmuxDataDir = path.join(tmpDir, 'in-tmux-by-human');
+    fs.mkdirSync(inTmuxDataDir, { recursive: true });
+    fs.writeFileSync(path.join(inTmuxDataDir, 'index.v4.json'), indexV4Raw);
+    fs.writeFileSync(path.join(inTmuxDataDir, 'index.v3.json'), indexV3Raw);
+    fs.writeFileSync(path.join(tmpDir, 'secret.json'), '{"secret":true}');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    return { server, tmpDir, inTmuxDataDir };
+  };
 
-	it("serves the flat index.v4.json byte-for-byte with a valid token", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const response = await requestServer(
-				server,
-				`/in-tmux-by-human/index.v4.json?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(indexV4Raw);
-			expect(response.contentType).toContain("application/json");
-			expect(response.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves the flat index.v4.json byte-for-byte with a valid token', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const response = await requestServer(
+        server,
+        `/in-tmux-by-human/index.v4.json?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(indexV4Raw);
+      expect(response.contentType).toContain('application/json');
+      expect(response.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("sends an explicit Content-Length and no chunked encoding for the flat index.v4.json", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const response = await requestServer(
-				server,
-				`/in-tmux-by-human/index.v4.json?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(response.contentLength).toBe(
-				String(Buffer.byteLength(indexV4Raw)),
-			);
-			expect(response.transferEncoding).toBeUndefined();
-			expect(response.body).toBe(indexV4Raw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('sends an explicit Content-Length and no chunked encoding for the flat index.v4.json', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const response = await requestServer(
+        server,
+        `/in-tmux-by-human/index.v4.json?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.contentLength).toBe(
+        String(Buffer.byteLength(indexV4Raw)),
+      );
+      expect(response.transferEncoding).toBeUndefined();
+      expect(response.body).toBe(indexV4Raw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects the flat route without a token", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const response = await requestServer(
-				server,
-				"/in-tmux-by-human/index.v4.json",
-			);
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects the flat route without a token', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const response = await requestServer(
+        server,
+        '/in-tmux-by-human/index.v4.json',
+      );
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves a v3 file for backward compatibility", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const response = await requestServer(
-				server,
-				`/in-tmux-by-human/index.v3.json?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(indexV3Raw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves a v3 file for backward compatibility', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const response = await requestServer(
+        server,
+        `/in-tmux-by-human/index.v3.json?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(indexV3Raw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects path traversal attempts with 404 and does not disclose files", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const traversal = await requestServer(
-				server,
-				`/in-tmux-by-human/../secret.json?k=${testToken}`,
-			);
-			expect(traversal.statusCode).toBe(404);
-			expect(traversal.body).not.toContain("secret");
+  it('rejects path traversal attempts with 404 and does not disclose files', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const traversal = await requestServer(
+        server,
+        `/in-tmux-by-human/../secret.json?k=${testToken}`,
+      );
+      expect(traversal.statusCode).toBe(404);
+      expect(traversal.body).not.toContain('secret');
 
-			const encodedTraversal = await requestServer(
-				server,
-				`/in-tmux-by-human/..%2fsecret.json?k=${testToken}`,
-			);
-			expect(encodedTraversal.statusCode).toBe(404);
-			expect(encodedTraversal.body).not.toContain("secret");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const encodedTraversal = await requestServer(
+        server,
+        `/in-tmux-by-human/..%2fsecret.json?k=${testToken}`,
+      );
+      expect(encodedTraversal.statusCode).toBe(404);
+      expect(encodedTraversal.body).not.toContain('secret');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for a non-existent flat file", async () => {
-		const { server, tmpDir } = await startWithFixture();
-		try {
-			const response = await requestServer(
-				server,
-				`/in-tmux-by-human/missing.v4.json?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for a non-existent flat file', async () => {
+    const { server, tmpDir } = await startWithFixture();
+    try {
+      const response = await requestServer(
+        server,
+        `/in-tmux-by-human/missing.v4.json?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for the flat route when inTmuxDataDir is null", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await requestServer(
-				server,
-				`/in-tmux-by-human/index.v4.json?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for the flat route when inTmuxDataDir is null', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/in-tmux-by-human/index.v4.json?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer dashboard /tdpm.txt route integration", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer dashboard /tdpm.txt route integration', () => {
+  const testToken = 'integration-test-token-value';
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		method = "GET",
-		headers?: Record<string, string>,
-	): Promise<{
-		statusCode: number;
-		body: string;
-		cacheControl: string | undefined;
-		contentType: string | undefined;
-		contentLength: string | undefined;
-		transferEncoding: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, method, headers },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							cacheControl: response.headers["cache-control"],
-							contentType: response.headers["content-type"],
-							contentLength: response.headers["content-length"],
-							transferEncoding: response.headers["transfer-encoding"],
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    method = 'GET',
+    headers?: Record<string, string>,
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    cacheControl: string | undefined;
+    contentType: string | undefined;
+    contentLength: string | undefined;
+    transferEncoding: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        { host: '127.0.0.1', port, path: requestPath, method, headers },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              cacheControl: response.headers['cache-control'],
+              contentType: response.headers['content-type'],
+              contentLength: response.headers['content-length'],
+              transferEncoding: response.headers['transfer-encoding'],
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end();
+    });
+  };
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const writeDataFiles = (dataDir: string): void => {
-		fs.mkdirSync(path.join(dataDir, "projects"), { recursive: true });
-		fs.writeFileSync(
-			path.join(dataDir, "projects", "acme.json"),
-			JSON.stringify({
-				pjcode: "acme",
-				capturedAt: "2026-06-26T00:00:00.000Z",
-				todo: 1,
-				qc: 2,
-				fail: 0,
-				pr: 0,
-				ws: 4,
-				dep: 1,
-				blocker: 0,
-				consoleTodoByHumanCount: 0,
-				consoleAwaitingOwnerCount: 0,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "projects", "initech.json"),
-			JSON.stringify({
-				pjcode: "initech",
-				capturedAt: "2026-06-26T00:00:00.000Z",
-				todo: 0,
-				qc: 0,
-				fail: 0,
-				pr: 0,
-				ws: 2,
-				dep: 0,
-				blocker: 0,
-				consoleTodoByHumanCount: 0,
-				consoleAwaitingOwnerCount: 0,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "machine-status.json"),
-			JSON.stringify({
-				memPct: 55,
-				cpuPct: 62,
-				diskPct: 89,
-				load: [16, 23, 40],
-				cycleMinutes: 14,
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "token-status.json"),
-			JSON.stringify({
-				tokens: [
-					{
-						name: "alice",
-						fiveHourUtilizationPercent: 10,
-						fiveHourResetSeconds: 3600,
-						sevenDayUtilizationPercent: 12,
-						sevenDayResetSeconds: 432000,
-						color: "G",
-						prep: 2,
-						hum: 1,
-					},
-				],
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-	};
+  const writeDataFiles = (dataDir: string): void => {
+    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        pjcode: 'acme',
+        capturedAt: '2026-06-26T00:00:00.000Z',
+        todo: 1,
+        qc: 2,
+        fail: 0,
+        pr: 0,
+        ws: 4,
+        dep: 1,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'initech.json'),
+      JSON.stringify({
+        pjcode: 'initech',
+        capturedAt: '2026-06-26T00:00:00.000Z',
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 2,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'machine-status.json'),
+      JSON.stringify({
+        memPct: 55,
+        cpuPct: 62,
+        diskPct: 89,
+        load: [16, 23, 40],
+        cycleMinutes: 14,
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'token-status.json'),
+      JSON.stringify({
+        tokens: [
+          {
+            name: 'alice',
+            fiveHourUtilizationPercent: 10,
+            fiveHourResetSeconds: 3600,
+            sevenDayUtilizationPercent: 12,
+            sevenDayResetSeconds: 432000,
+            color: 'G',
+            prep: 2,
+            hum: 1,
+          },
+        ],
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+  };
 
-	const expectedComposed =
-		"<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n" +
-		"<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40</tt><br>\n" +
-		"<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n" +
-		"<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n" +
-		"<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n" +
-		"<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n" +
-		"<tt></tt><br>\n" +
-		"<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n" +
-		"<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n" +
-		"<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n";
+  const expectedComposed =
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
+    '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt></tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n' +
+    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n';
 
-	const staticDashboardRaw =
-		"<tt>STATIC&nbsp;DASHBOARD</tt><br>\n<tt>pj&nbsp;unr&nbsp;tdo</tt><br>\n";
+  const staticDashboardRaw =
+    '<tt>STATIC&nbsp;DASHBOARD</tt><br>\n<tt>pj&nbsp;unr&nbsp;tdo</tt><br>\n';
 
-	const writeStaticDashboard = (staticDir: string): void => {
-		fs.writeFileSync(path.join(staticDir, "tdpm.txt"), staticDashboardRaw);
-	};
+  const writeStaticDashboard = (staticDir: string): void => {
+    fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), staticDashboardRaw);
+  };
 
-	const startServer = async (overrides: {
-		dashboardDir: string | null;
-		dashboardDataDir: string | null;
-	}): Promise<{ server: http.Server; tmpDir: string }> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: overrides.dashboardDir,
-			dashboardDataDir: overrides.dashboardDataDir,
-			dashboardProjectNames: ["acme", "initech"],
-			port: 0,
-		});
-		return { server, tmpDir };
-	};
+  const startServer = async (overrides: {
+    dashboardDir: string | null;
+    dashboardDataDir: string | null;
+  }): Promise<{ server: http.Server; tmpDir: string }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: overrides.dashboardDir,
+      dashboardDataDir: overrides.dashboardDataDir,
+      dashboardProjectNames: ['acme', 'initech'],
+      port: 0,
+    });
+    return { server, tmpDir };
+  };
 
-	it("composes /tdpm.txt from the data files when dashboardDataDir is set and every file is present", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeDataFiles(dataDir);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(expectedComposed);
-			expect(response.contentType).toBe("text/html; charset=utf-8");
-			expect(response.contentLength).toBe(
-				String(Buffer.byteLength(expectedComposed)),
-			);
-			expect(response.transferEncoding).toBeUndefined();
-			expect(response.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('composes /tdpm.txt from the data files when dashboardDataDir is set and every file is present', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeDataFiles(dataDir);
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(expectedComposed);
+      expect(response.contentType).toBe('text/html; charset=utf-8');
+      expect(response.contentLength).toBe(
+        String(Buffer.byteLength(expectedComposed)),
+      );
+      expect(response.transferEncoding).toBeUndefined();
+      expect(response.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("composes /tdpm.txt live when some but not all configured projects have a data file", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		fs.mkdirSync(path.join(dataDir, "projects"), { recursive: true });
-		fs.writeFileSync(
-			path.join(dataDir, "projects", "acme.json"),
-			JSON.stringify({
-				pjcode: "acme",
-				capturedAt: "2026-06-26T00:00:00.000Z",
-				todo: 1,
-				qc: 2,
-				fail: 0,
-				pr: 0,
-				ws: 4,
-				dep: 1,
-				blocker: 0,
-				consoleTodoByHumanCount: 0,
-				consoleAwaitingOwnerCount: 0,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "machine-status.json"),
-			JSON.stringify({
-				memPct: 55,
-				cpuPct: 62,
-				diskPct: 89,
-				load: [16, 23, 40],
-				cycleMinutes: 14,
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "token-status.json"),
-			JSON.stringify({
-				tokens: [
-					{
-						name: "alice",
-						fiveHourUtilizationPercent: 10,
-						fiveHourResetSeconds: 3600,
-						sevenDayUtilizationPercent: 12,
-						sevenDayResetSeconds: 432000,
-						color: "G",
-						prep: 2,
-						hum: 1,
-					},
-				],
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).not.toBe(staticDashboardRaw);
-			const presentProjectRowLine =
-				"<tt>" +
-				formatProjectRowLine({
-					code: toDashboardDisplayLabel("acme"),
-					row: {
-						todo: 1,
-						qc: 2,
-						fail: 0,
-						pr: 0,
-						ws: 4,
-						dep: 1,
-						blocker: 0,
-						humanPendingRed: 0,
-						humanPendingYellow: 0,
-						consoleTodoByHumanCount: 0,
-						consoleAwaitingOwnerCount: 0,
-					},
-					closeEventCounts: { h1: 0, h3: 0, h5: 0 },
-				}).replace(/ /g, "&nbsp;") +
-				"</tt><br>";
-			const absentProjectRowLine =
-				"<tt>" +
-				formatProjectRowLine({
-					code: toDashboardDisplayLabel("initech"),
-					row: null,
-					closeEventCounts: { h1: 0, h3: 0, h5: 0 },
-				}).replace(/ /g, "&nbsp;") +
-				"</tt><br>";
-			expect(response.body).toContain(presentProjectRowLine);
-			expect(response.body).toContain(absentProjectRowLine);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('composes /tdpm.txt live when some but not all configured projects have a data file', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        pjcode: 'acme',
+        capturedAt: '2026-06-26T00:00:00.000Z',
+        todo: 1,
+        qc: 2,
+        fail: 0,
+        pr: 0,
+        ws: 4,
+        dep: 1,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'machine-status.json'),
+      JSON.stringify({
+        memPct: 55,
+        cpuPct: 62,
+        diskPct: 89,
+        load: [16, 23, 40],
+        cycleMinutes: 14,
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'token-status.json'),
+      JSON.stringify({
+        tokens: [
+          {
+            name: 'alice',
+            fiveHourUtilizationPercent: 10,
+            fiveHourResetSeconds: 3600,
+            sevenDayUtilizationPercent: 12,
+            sevenDayResetSeconds: 432000,
+            color: 'G',
+            prep: 2,
+            hum: 1,
+          },
+        ],
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toBe(staticDashboardRaw);
+      const presentProjectRowLine =
+        '<tt>' +
+        formatProjectRowLine({
+          code: toDashboardDisplayLabel('acme'),
+          row: {
+            todo: 1,
+            qc: 2,
+            fail: 0,
+            pr: 0,
+            ws: 4,
+            dep: 1,
+            blocker: 0,
+            humanPendingRed: 0,
+            humanPendingYellow: 0,
+            consoleTodoByHumanCount: 0,
+            consoleAwaitingOwnerCount: 0,
+          },
+          closeEventCounts: { h1: 0, h3: 0, h5: 0 },
+        }).replace(/ /g, '&nbsp;') +
+        '</tt><br>';
+      const absentProjectRowLine =
+        '<tt>' +
+        formatProjectRowLine({
+          code: toDashboardDisplayLabel('initech'),
+          row: null,
+          closeEventCounts: { h1: 0, h3: 0, h5: 0 },
+        }).replace(/ /g, '&nbsp;') +
+        '</tt><br>';
+      expect(response.body).toContain(presentProjectRowLine);
+      expect(response.body).toContain(absentProjectRowLine);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("composes /tdpm.txt live when every project file is present but machine-status.json is absent", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		fs.mkdirSync(path.join(dataDir, "projects"), { recursive: true });
-		fs.writeFileSync(
-			path.join(dataDir, "projects", "acme.json"),
-			JSON.stringify({
-				pjcode: "acme",
-				capturedAt: "2026-06-26T00:00:00.000Z",
-				todo: 1,
-				qc: 2,
-				fail: 0,
-				pr: 0,
-				ws: 4,
-				dep: 1,
-				blocker: 0,
-				consoleTodoByHumanCount: 0,
-				consoleAwaitingOwnerCount: 0,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "projects", "initech.json"),
-			JSON.stringify({
-				pjcode: "initech",
-				capturedAt: "2026-06-26T00:00:00.000Z",
-				todo: 0,
-				qc: 0,
-				fail: 0,
-				pr: 0,
-				ws: 2,
-				dep: 0,
-				blocker: 0,
-				consoleTodoByHumanCount: 0,
-				consoleAwaitingOwnerCount: 0,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "token-status.json"),
-			JSON.stringify({
-				tokens: [
-					{
-						name: "alice",
-						fiveHourUtilizationPercent: 10,
-						fiveHourResetSeconds: 3600,
-						sevenDayUtilizationPercent: 12,
-						sevenDayResetSeconds: 432000,
-						color: "G",
-						prep: 2,
-						hum: 1,
-					},
-				],
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).not.toBe(staticDashboardRaw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('composes /tdpm.txt live when every project file is present but machine-status.json is absent', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        pjcode: 'acme',
+        capturedAt: '2026-06-26T00:00:00.000Z',
+        todo: 1,
+        qc: 2,
+        fail: 0,
+        pr: 0,
+        ws: 4,
+        dep: 1,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'initech.json'),
+      JSON.stringify({
+        pjcode: 'initech',
+        capturedAt: '2026-06-26T00:00:00.000Z',
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 2,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'token-status.json'),
+      JSON.stringify({
+        tokens: [
+          {
+            name: 'alice',
+            fiveHourUtilizationPercent: 10,
+            fiveHourResetSeconds: 3600,
+            sevenDayUtilizationPercent: 12,
+            sevenDayResetSeconds: 432000,
+            color: 'G',
+            prep: 2,
+            hum: 1,
+          },
+        ],
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toBe(staticDashboardRaw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the static tdpm.txt unchanged when dashboardDataDir is unset", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(staticDashboardRaw);
-			expect(response.contentType).toBe("text/html; charset=utf-8");
-			expect(response.contentLength).toBe(
-				String(Buffer.byteLength(staticDashboardRaw)),
-			);
-			expect(response.cacheControl).toBe("no-store");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('serves the static tdpm.txt unchanged when dashboardDataDir is unset', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(staticDashboardRaw);
+      expect(response.contentType).toBe('text/html; charset=utf-8');
+      expect(response.contentLength).toBe(
+        String(Buffer.byteLength(staticDashboardRaw)),
+      );
+      expect(response.cacheControl).toBe('no-store');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("falls back to the static tdpm.txt when dashboardDataDir is set but the data files are absent", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(staticDashboardRaw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('falls back to the static tdpm.txt when dashboardDataDir is set but the data files are absent', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(staticDashboardRaw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("falls back to the static tdpm.txt when only some data files are present", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		fs.writeFileSync(
-			path.join(dataDir, "machine-status.json"),
-			JSON.stringify({
-				memPct: 55,
-				cpuPct: 62,
-				diskPct: 89,
-				load: [16, 23, 40],
-				cycleMinutes: 14,
-				capturedAt: "2026-06-26T00:00:00.000Z",
-			}),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(staticDashboardRaw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('falls back to the static tdpm.txt when only some data files are present', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'machine-status.json'),
+      JSON.stringify({
+        memPct: 55,
+        cpuPct: 62,
+        diskPct: 89,
+        load: [16, 23, 40],
+        cycleMinutes: 14,
+        capturedAt: '2026-06-26T00:00:00.000Z',
+      }),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(staticDashboardRaw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for /tdpm.txt when the static file is absent and compose mode is inactive", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for /tdpm.txt when the static file is absent and compose mode is inactive', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 404 for /tdpm.txt when both dashboardDir and dashboardDataDir are null", async () => {
-		const { server, tmpDir } = await startServer({
-			dashboardDir: null,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 404 for /tdpm.txt when both dashboardDir and dashboardDataDir are null', async () => {
+    const { server, tmpDir } = await startServer({
+      dashboardDir: null,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, `/tdpm.txt?k=${testToken}`);
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a non-GET method on /tdpm.txt with 404", async () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-data-"));
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeDataFiles(dataDir);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: dataDir,
-		});
-		try {
-			const response = await requestServer(server, "/tdpm.txt", "POST");
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(dataDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects a non-GET method on /tdpm.txt with 404', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeDataFiles(dataDir);
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: dataDir,
+    });
+    try {
+      const response = await requestServer(server, '/tdpm.txt', 'POST');
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 401 for GET /tdpm.txt without a token", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, "/tdpm.txt");
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 401 for GET /tdpm.txt without a token', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, '/tdpm.txt');
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 401 for GET /tdpm.txt with wrong token via query param", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, "/tdpm.txt?k=wrong-token");
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 401 for GET /tdpm.txt with wrong token via query param', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, '/tdpm.txt?k=wrong-token');
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 200 for GET /tdpm.txt with valid token via x-pv-token header", async () => {
-		const staticDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "dashboard-static-"),
-		);
-		writeStaticDashboard(staticDir);
-		const { server, tmpDir } = await startServer({
-			dashboardDir: staticDir,
-			dashboardDataDir: null,
-		});
-		try {
-			const response = await requestServer(server, "/tdpm.txt", "GET", {
-				[CONSOLE_TOKEN_HEADER]: testToken,
-			});
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toBe(staticDashboardRaw);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-			fs.rmSync(staticDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 200 for GET /tdpm.txt with valid token via x-pv-token header', async () => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, '/tdpm.txt', 'GET', {
+        [CONSOLE_TOKEN_HEADER]: testToken,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe(staticDashboardRaw);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
-	it.each<{
-		name: string;
-		requestPath: string;
-		headers: Record<string, string>;
-	}>([
-		{
-			name: "query parameter",
-			requestPath: `/tdpm.txt?k=${testToken}`,
-			headers: {},
-		},
-		{
-			name: "header",
-			requestPath: "/tdpm.txt",
-			headers: { [CONSOLE_TOKEN_HEADER]: testToken },
-		},
-		{
-			name: "cookie",
-			requestPath: "/tdpm.txt",
-			headers: {
-				Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
-			},
-		},
-	])(
-		"returns 200 for GET /tdpm.txt with the current token via $name",
-		async ({ requestPath, headers }) => {
-			const staticDir = fs.mkdtempSync(
-				path.join(os.tmpdir(), "dashboard-static-"),
-			);
-			writeStaticDashboard(staticDir);
-			const { server, tmpDir } = await startServer({
-				dashboardDir: staticDir,
-				dashboardDataDir: null,
-			});
-			try {
-				const response = await requestServer(
-					server,
-					requestPath,
-					"GET",
-					headers,
-				);
-				expect(response.statusCode).toBe(200);
-			} finally {
-				await closeServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-				fs.rmSync(staticDir, { recursive: true, force: true });
-			}
-		},
-	);
+  it.each<{
+    name: string;
+    requestPath: string;
+    headers: Record<string, string>;
+  }>([
+    {
+      name: 'query parameter',
+      requestPath: `/tdpm.txt?k=${testToken}`,
+      headers: {},
+    },
+    {
+      name: 'header',
+      requestPath: '/tdpm.txt',
+      headers: { [CONSOLE_TOKEN_HEADER]: testToken },
+    },
+    {
+      name: 'cookie',
+      requestPath: '/tdpm.txt',
+      headers: {
+        Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+      },
+    },
+  ])(
+    'returns 200 for GET /tdpm.txt with the current token via $name',
+    async ({ requestPath, headers }) => {
+      const staticDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'dashboard-static-'),
+      );
+      writeStaticDashboard(staticDir);
+      const { server, tmpDir } = await startServer({
+        dashboardDir: staticDir,
+        dashboardDataDir: null,
+      });
+      try {
+        const response = await requestServer(
+          server,
+          requestPath,
+          'GET',
+          headers,
+        );
+        expect(response.statusCode).toBe(200);
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        fs.rmSync(staticDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
-describe("webServer image proxy", () => {
-	const testToken = "image-proxy-token-value";
-	const githubToken = "gh-token-value";
-	const allowedUrl = "https://github.com/user-attachments/assets/abc-123";
-	const itemUrl = "https://github.com/owner-name/repo-name/issues/12";
-	const itemUrlParam = `&itemUrl=${encodeURIComponent(itemUrl)}`;
+describe('webServer image proxy', () => {
+  const testToken = 'image-proxy-token-value';
+  const githubToken = 'gh-token-value';
+  const allowedUrl = 'https://github.com/user-attachments/assets/abc-123';
+  const itemUrl = 'https://github.com/owner-name/repo-name/issues/12';
+  const itemUrlParam = `&itemUrl=${encodeURIComponent(itemUrl)}`;
 
-	const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
 
-	const stubFetcher: ImageFetcher = async () => ({
-		status: 200,
-		contentType: "image/png",
-		body: pngBytes,
-	});
+  const stubFetcher: ImageFetcher = async () => ({
+    status: 200,
+    contentType: 'image/png',
+    body: pngBytes,
+  });
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const requestImage = (
-		server: http.Server,
-		requestPath: string,
-	): Promise<{
-		statusCode: number;
-		contentType: string | undefined;
-		contentLength: string | undefined;
-		cacheControl: string | undefined;
-		body: Buffer;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const request = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, method: "GET" },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							contentType: response.headers["content-type"],
-							contentLength: response.headers["content-length"],
-							cacheControl: response.headers["cache-control"],
-							body: Buffer.concat(chunks),
-						});
-					});
-				},
-			);
-			request.on("error", reject);
-			request.end();
-		});
-	};
+  const requestImage = (
+    server: http.Server,
+    requestPath: string,
+  ): Promise<{
+    statusCode: number;
+    contentType: string | undefined;
+    contentLength: string | undefined;
+    cacheControl: string | undefined;
+    body: Buffer;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const request = http.request(
+        { host: '127.0.0.1', port, path: requestPath, method: 'GET' },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              contentType: response.headers['content-type'],
+              contentLength: response.headers['content-length'],
+              cacheControl: response.headers['cache-control'],
+              body: Buffer.concat(chunks),
+            });
+          });
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+  };
 
-	const startProxyServer = (
-		fetcher: ImageFetcher | null = stubFetcher,
-		token: string | null = githubToken,
-	): Promise<{ server: http.Server; tmpDir: string }> =>
-		(async () => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: null,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: [],
-				resolveGithubToken: token === null ? null : (): string => token,
-				imageFetcher: fetcher,
-				port: 0,
-			});
-			return { server, tmpDir };
-		})();
+  const startProxyServer = (
+    fetcher: ImageFetcher | null = stubFetcher,
+    token: string | null = githubToken,
+  ): Promise<{ server: http.Server; tmpDir: string }> =>
+    (async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        resolveGithubToken: token === null ? null : (): string => token,
+        imageFetcher: fetcher,
+        port: 0,
+      });
+      return { server, tmpDir };
+    })();
 
-	it("returns image bytes for an allow-listed url with a valid token", async () => {
-		const { server, tmpDir } = await startProxyServer();
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(response.contentType).toBe("image/png");
-			expect(response.contentLength).toBe(String(pngBytes.length));
-			expect(response.cacheControl).toBe("private, max-age=300");
-			expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns image bytes for an allow-listed url with a valid token', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.contentType).toBe('image/png');
+      expect(response.contentLength).toBe(String(pngBytes.length));
+      expect(response.cacheControl).toBe('private, max-age=300');
+      expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a non-allow-listed url with 400", async () => {
-		const { server, tmpDir } = await startProxyServer();
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent("https://example.com/x.png")}${itemUrlParam}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(400);
-			expect(response.body.toString("utf-8")).toContain(
-				"not in allowed domain",
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects a non-allow-listed url with 400', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent('https://example.com/x.png')}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.body.toString('utf-8')).toContain(
+        'not in allowed domain',
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a request without a token with 401", async () => {
-		const { server, tmpDir } = await startProxyServer();
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}`,
-			);
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects a request without a token with 401', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}`,
+      );
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a request with an invalid token with 401", async () => {
-		const { server, tmpDir } = await startProxyServer();
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}&k=wrong-token`,
-			);
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects a request with an invalid token with 401', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&k=wrong-token`,
+      );
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 when the github token is not configured", async () => {
-		const { server, tmpDir } = await startProxyServer(stubFetcher, null);
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(502);
-			expect(response.body.toString("utf-8")).toContain(
-				"github token is not configured",
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 when the github token is not configured', async () => {
+    const { server, tmpDir } = await startProxyServer(stubFetcher, null);
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(502);
+      expect(response.body.toString('utf-8')).toContain(
+        'github token is not configured',
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("fetches the image with the token resolved for the repository owner of the item", async () => {
-		const receivedHeaders: Record<string, string>[] = [];
-		const recordingFetcher: ImageFetcher = async (_url, headers) => {
-			receivedHeaders.push(headers);
-			return { status: 200, contentType: "image/png", body: pngBytes };
-		};
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			resolveGithubToken: (repositoryOwner: string): string =>
-				repositoryOwner === "acme" ? "acme-token" : githubToken,
-			imageFetcher: recordingFetcher,
-			port: 0,
-		});
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}&itemUrl=${encodeURIComponent("https://github.com/acme/repo/issues/7")}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(receivedHeaders).toHaveLength(1);
-			expect(receivedHeaders[0]["Authorization"]).toBe("token acme-token");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('fetches the image with the token resolved for the repository owner of the item', async () => {
+    const receivedHeaders: Record<string, string>[] = [];
+    const recordingFetcher: ImageFetcher = async (_url, headers) => {
+      receivedHeaders.push(headers);
+      return { status: 200, contentType: 'image/png', body: pngBytes };
+    };
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      resolveGithubToken: (repositoryOwner: string): string =>
+        repositoryOwner === 'acme' ? 'acme-token' : githubToken,
+      imageFetcher: recordingFetcher,
+      port: 0,
+    });
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&itemUrl=${encodeURIComponent('https://github.com/acme/repo/issues/7')}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(receivedHeaders).toHaveLength(1);
+      expect(receivedHeaders[0]['Authorization']).toBe('token acme-token');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects an image request whose item url is missing with 400", async () => {
-		const { server, tmpDir } = await startProxyServer();
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(400);
-			expect(response.body.toString("utf-8")).toContain("itemUrl");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects an image request whose item url is missing with 400', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.body.toString('utf-8')).toContain('itemUrl');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 502 when the upstream image fetch fails", async () => {
-		const failingFetcher: ImageFetcher = async () => ({
-			status: 404,
-			contentType: null,
-			body: Buffer.alloc(0),
-		});
-		const { server, tmpDir } = await startProxyServer(failingFetcher);
-		try {
-			const response = await requestImage(
-				server,
-				`/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(502);
-			expect(response.body.toString("utf-8")).toContain("upstream 404");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 502 when the upstream image fetch fails', async () => {
+    const failingFetcher: ImageFetcher = async () => ({
+      status: 404,
+      contentType: null,
+      body: Buffer.alloc(0),
+    });
+    const { server, tmpDir } = await startProxyServer(failingFetcher);
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(502);
+      expect(response.body.toString('utf-8')).toContain('upstream 404');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer token cookie redirect", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer token cookie redirect', () => {
+  const testToken = 'integration-test-token-value';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		headers: http.OutgoingHttpHeaders = {},
-	): Promise<{
-		statusCode: number;
-		body: string;
-		location: string | undefined;
-		setCookie: string[] | undefined;
-		referrerPolicy: string | string[] | undefined;
-		cacheControl: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, headers },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							location: response.headers["location"],
-							setCookie: response.headers["set-cookie"],
-							referrerPolicy: response.headers["referrer-policy"],
-							cacheControl: response.headers["cache-control"],
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    location: string | undefined;
+    setCookie: string[] | undefined;
+    referrerPolicy: string | string[] | undefined;
+    cacheControl: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        { host: '127.0.0.1', port, path: requestPath, headers },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              location: response.headers['location'],
+              setCookie: response.headers['set-cookie'],
+              referrerPolicy: response.headers['referrer-policy'],
+              cacheControl: response.headers['cache-control'],
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end();
+    });
+  };
 
-	const startWithUiDist = async (): Promise<{
-		server: http.Server;
-		tmpDir: string;
-	}> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(uiDistDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			'<!DOCTYPE html><title>spa</title><div id="root"></div>',
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		return { server, tmpDir };
-	};
+  const startWithUiDist = async (): Promise<{
+    server: http.Server;
+    tmpDir: string;
+  }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(uiDistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!DOCTYPE html><title>spa</title><div id="root"></div>',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    return { server, tmpDir };
+  };
 
-	const firstSetCookie = (setCookie: string[] | undefined): string => {
-		expect(setCookie).toBeDefined();
-		expect(setCookie).toHaveLength(1);
-		return (setCookie ?? [""])[0];
-	};
+  const firstSetCookie = (setCookie: string[] | undefined): string => {
+    expect(setCookie).toBeDefined();
+    expect(setCookie).toHaveLength(1);
+    return (setCookie ?? [''])[0];
+  };
 
-	it("redirects a per-project app route carrying ?k= to the keyless path and sets an HttpOnly SameSite=Strict cookie", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const response = await requestServer(
-				server,
-				`/projects/acme?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(302);
-			expect(response.location).toBe("/projects/acme");
-			expect(response.body).not.toContain(testToken);
-			const cookie = firstSetCookie(response.setCookie);
-			expect(cookie).toContain(
-				`${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
-			);
-			expect(cookie).toContain("HttpOnly");
-			expect(cookie).toContain("SameSite=Strict");
-			expect(cookie).toContain("Path=/");
-			expect(response.referrerPolicy).toBe("no-referrer");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('redirects a per-project app route carrying ?k= to the keyless path and sets an HttpOnly SameSite=Strict cookie', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const response = await requestServer(
+        server,
+        `/projects/acme?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(302);
+      expect(response.location).toBe('/projects/acme');
+      expect(response.body).not.toContain(testToken);
+      const cookie = firstSetCookie(response.setCookie);
+      expect(cookie).toContain(
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
+      );
+      expect(cookie).toContain('HttpOnly');
+      expect(cookie).toContain('SameSite=Strict');
+      expect(cookie).toContain('Path=/');
+      expect(response.referrerPolicy).toBe('no-referrer');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("sets a token cookie that survives a browser restart by carrying a long Max-Age", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const response = await requestServer(
-				server,
-				`/projects/acme?k=${testToken}`,
-			);
-			const cookie = firstSetCookie(response.setCookie);
-			const maxAgeAttribute = /(?:^|;\s*)Max-Age=(\d+)\s*(?:;|$)/i.exec(cookie);
-			expect(maxAgeAttribute).not.toBeNull();
-			expect(Number((maxAgeAttribute ?? ["", "0"])[1])).toBeGreaterThanOrEqual(
-				30 * 24 * 60 * 60,
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('sets a token cookie that survives a browser restart by carrying a long Max-Age', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const response = await requestServer(
+        server,
+        `/projects/acme?k=${testToken}`,
+      );
+      const cookie = firstSetCookie(response.setCookie);
+      const maxAgeAttribute = /(?:^|;\s*)Max-Age=(\d+)\s*(?:;|$)/i.exec(cookie);
+      expect(maxAgeAttribute).not.toBeNull();
+      expect(Number((maxAgeAttribute ?? ['', '0'])[1])).toBeGreaterThanOrEqual(
+        30 * 24 * 60 * 60,
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("redirects a per-project tab route carrying ?k= and preserves other query parameters", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const response = await requestServer(
-				server,
-				`/projects/globex/prs?k=${testToken}&foo=bar`,
-			);
-			expect(response.statusCode).toBe(302);
-			expect(response.location).toBe("/projects/globex/prs?foo=bar");
-			const cookie = firstSetCookie(response.setCookie);
-			expect(cookie).toContain(
-				`${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('redirects a per-project tab route carrying ?k= and preserves other query parameters', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const response = await requestServer(
+        server,
+        `/projects/globex/prs?k=${testToken}&foo=bar`,
+      );
+      expect(response.statusCode).toBe(302);
+      expect(response.location).toBe('/projects/globex/prs?foo=bar');
+      const cookie = firstSetCookie(response.setCookie);
+      expect(cookie).toContain(
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("redirects the root and index.html routes carrying ?k= to a keyless path", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const root = await requestServer(server, `/?k=${testToken}`);
-			expect(root.statusCode).toBe(302);
-			expect(root.location).toBe("/");
-			expect(firstSetCookie(root.setCookie)).toContain(
-				`${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
-			);
+  it('redirects the root and index.html routes carrying ?k= to a keyless path', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const root = await requestServer(server, `/?k=${testToken}`);
+      expect(root.statusCode).toBe(302);
+      expect(root.location).toBe('/');
+      expect(firstSetCookie(root.setCookie)).toContain(
+        `${CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${testToken}`,
+      );
 
-			const indexHtml = await requestServer(
-				server,
-				`/index.html?k=${testToken}`,
-			);
-			expect(indexHtml.statusCode).toBe(302);
-			expect(indexHtml.location).toBe("/index.html");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const indexHtml = await requestServer(
+        server,
+        `/index.html?k=${testToken}`,
+      );
+      expect(indexHtml.statusCode).toBe(302);
+      expect(indexHtml.location).toBe('/index.html');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the app route without a token and never leaks a token in the URL", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const response = await requestServer(server, "/projects/acme");
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toContain("spa");
-			expect(response.setCookie).toBeUndefined();
-			expect(response.referrerPolicy).toBe("no-referrer");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves the app route without a token and never leaks a token in the URL', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const response = await requestServer(server, '/projects/acme');
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('spa');
+      expect(response.setCookie).toBeUndefined();
+      expect(response.referrerPolicy).toBe('no-referrer');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("sets Referrer-Policy: no-referrer on the console HTML responses", async () => {
-		const { server, tmpDir } = await startWithUiDist();
-		try {
-			const root = await requestServer(server, "/");
-			expect(root.statusCode).toBe(200);
-			expect(root.referrerPolicy).toBe("no-referrer");
+  it('sets Referrer-Policy: no-referrer on the console HTML responses', async () => {
+    const { server, tmpDir } = await startWithUiDist();
+    try {
+      const root = await requestServer(server, '/');
+      expect(root.statusCode).toBe(200);
+      expect(root.referrerPolicy).toBe('no-referrer');
 
-			const projectTab = await requestServer(server, "/projects/globex/prs");
-			expect(projectTab.statusCode).toBe(200);
-			expect(projectTab.referrerPolicy).toBe("no-referrer");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const projectTab = await requestServer(server, '/projects/globex/prs');
+      expect(projectTab.statusCode).toBe(200);
+      expect(projectTab.referrerPolicy).toBe('no-referrer');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("authenticates a data list request through the cookie without a token in the URL", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const listDir = path.join(dataDir, "acme", "prs");
-		fs.mkdirSync(listDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(listDir, "list.json"),
-			JSON.stringify({ pjcode: "acme", items: [] }),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const withCookie = await requestServer(
-				server,
-				"/projects/acme/prs/list.json",
-				{ Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}` },
-			);
-			expect(withCookie.statusCode).toBe(200);
-			expect(JSON.parse(withCookie.body)).toEqual({
-				pjcode: "acme",
-				items: [],
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('authenticates a data list request through the cookie without a token in the URL', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const listDir = path.join(dataDir, 'acme', 'prs');
+    fs.mkdirSync(listDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(listDir, 'list.json'),
+      JSON.stringify({ pjcode: 'acme', items: [] }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const withCookie = await requestServer(
+        server,
+        '/projects/acme/prs/list.json',
+        { Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}` },
+      );
+      expect(withCookie.statusCode).toBe(200);
+      expect(JSON.parse(withCookie.body)).toEqual({
+        pjcode: 'acme',
+        items: [],
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a data or api request when no token and no cookie are present", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const noToken = await requestServer(server, "/data/situation.json");
-			expect(noToken.statusCode).toBe(401);
+  it('rejects a data or api request when no token and no cookie are present', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const noToken = await requestServer(server, '/data/situation.json');
+      expect(noToken.statusCode).toBe(401);
 
-			const wrongCookie = await requestServer(server, "/api/review", {
-				Cookie: `${CONSOLE_TOKEN_COOKIE}=wrong-token`,
-			});
-			expect(wrongCookie.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const wrongCookie = await requestServer(server, '/api/review', {
+        Cookie: `${CONSOLE_TOKEN_COOKIE}=wrong-token`,
+      });
+      expect(wrongCookie.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer token cookie authentication", () => {
-	const testToken = "cookie-auth-token+with/special=chars";
-	const dataRequestPath = "/projects/acme/prs/list.json";
+describe('webServer token cookie authentication', () => {
+  const testToken = 'cookie-auth-token+with/special=chars';
+  const dataRequestPath = '/projects/acme/prs/list.json';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		headers: http.OutgoingHttpHeaders = {},
-	): Promise<{ statusCode: number; body: string }> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, headers },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{ statusCode: number; body: string }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        { host: '127.0.0.1', port, path: requestPath, headers },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end();
+    });
+  };
 
-	const startWithDataFixture = async (
-		consoleErrorReporter?: (
-			error: unknown,
-			requestPath: string,
-		) => Promise<void>,
-	): Promise<{ server: http.Server; tmpDir: string }> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const listDir = path.join(dataDir, "acme", "prs");
-		fs.mkdirSync(listDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(listDir, "list.json"),
-			JSON.stringify({ pjcode: "acme", items: [] }),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			consoleErrorReporter,
-			port: 0,
-		});
-		return { server, tmpDir };
-	};
+  const startWithDataFixture = async (
+    consoleErrorReporter?: (
+      error: unknown,
+      requestPath: string,
+    ) => Promise<void>,
+  ): Promise<{ server: http.Server; tmpDir: string }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const listDir = path.join(dataDir, 'acme', 'prs');
+    fs.mkdirSync(listDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(listDir, 'list.json'),
+      JSON.stringify({ pjcode: 'acme', items: [] }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      consoleErrorReporter,
+      port: 0,
+    });
+    return { server, tmpDir };
+  };
 
-	it("authenticates well-formed token cookies and rejects absent or wrong ones", async () => {
-		const cases = [
-			{
-				name: "percent-encoded token value",
-				cookie: `${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent(testToken)}`,
-				expectedStatus: 200,
-			},
-			{
-				name: "raw token value without percent-encoding",
-				cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
-				expectedStatus: 200,
-			},
-			{
-				name: "token cookie among other cookies",
-				cookie: `other=1; ${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent(testToken)}; a=b`,
-				expectedStatus: 200,
-			},
-			{
-				name: "well-formed but wrong token value",
-				cookie: `${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent("wrong-token")}`,
-				expectedStatus: 401,
-			},
-			{
-				name: "empty token cookie value",
-				cookie: `${CONSOLE_TOKEN_COOKIE}=`,
-				expectedStatus: 401,
-			},
-			{
-				name: "no token cookie",
-				cookie: "other=1",
-				expectedStatus: 401,
-			},
-		];
-		const { server, tmpDir } = await startWithDataFixture();
-		try {
-			for (const testCase of cases) {
-				const response = await requestServer(server, dataRequestPath, {
-					Cookie: testCase.cookie,
-				});
-				expect({
-					name: testCase.name,
-					statusCode: response.statusCode,
-				}).toEqual({
-					name: testCase.name,
-					statusCode: testCase.expectedStatus,
-				});
-				if (testCase.expectedStatus === 200) {
-					expect(JSON.parse(response.body)).toEqual({
-						pjcode: "acme",
-						items: [],
-					});
-				}
-			}
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('authenticates well-formed token cookies and rejects absent or wrong ones', async () => {
+    const cases = [
+      {
+        name: 'percent-encoded token value',
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent(testToken)}`,
+        expectedStatus: 200,
+      },
+      {
+        name: 'raw token value without percent-encoding',
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        expectedStatus: 200,
+      },
+      {
+        name: 'token cookie among other cookies',
+        cookie: `other=1; ${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent(testToken)}; a=b`,
+        expectedStatus: 200,
+      },
+      {
+        name: 'well-formed but wrong token value',
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${encodeURIComponent('wrong-token')}`,
+        expectedStatus: 401,
+      },
+      {
+        name: 'empty token cookie value',
+        cookie: `${CONSOLE_TOKEN_COOKIE}=`,
+        expectedStatus: 401,
+      },
+      {
+        name: 'no token cookie',
+        cookie: 'other=1',
+        expectedStatus: 401,
+      },
+    ];
+    const { server, tmpDir } = await startWithDataFixture();
+    try {
+      for (const testCase of cases) {
+        const response = await requestServer(server, dataRequestPath, {
+          Cookie: testCase.cookie,
+        });
+        expect({
+          name: testCase.name,
+          statusCode: response.statusCode,
+        }).toEqual({
+          name: testCase.name,
+          statusCode: testCase.expectedStatus,
+        });
+        if (testCase.expectedStatus === 200) {
+          expect(JSON.parse(response.body)).toEqual({
+            pjcode: 'acme',
+            items: [],
+          });
+        }
+      }
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("answers a malformed percent-encoded token cookie with the same 401 as a missing cookie without throwing or reporting an error", async () => {
-		const consoleErrorReporter = jest.fn(async () => {});
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => {});
-		const { server, tmpDir } = await startWithDataFixture(consoleErrorReporter);
-		try {
-			const missingCookie = await requestServer(server, dataRequestPath);
-			expect(missingCookie.statusCode).toBe(401);
+  it('answers a malformed percent-encoded token cookie with the same 401 as a missing cookie without throwing or reporting an error', async () => {
+    const consoleErrorReporter = jest.fn(async () => {});
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const { server, tmpDir } = await startWithDataFixture(consoleErrorReporter);
+    try {
+      const missingCookie = await requestServer(server, dataRequestPath);
+      expect(missingCookie.statusCode).toBe(401);
 
-			const malformedCookies = [
-				`${CONSOLE_TOKEN_COOKIE}=%E0%A4%A`,
-				`${CONSOLE_TOKEN_COOKIE}=%`,
-				`${CONSOLE_TOKEN_COOKIE}=%ZZ`,
-			];
-			for (const cookie of malformedCookies) {
-				const response = await requestServer(server, dataRequestPath, {
-					Cookie: cookie,
-				});
-				expect({ cookie, statusCode: response.statusCode }).toEqual({
-					cookie,
-					statusCode: missingCookie.statusCode,
-				});
-				expect({ cookie, body: response.body }).toEqual({
-					cookie,
-					body: missingCookie.body,
-				});
-			}
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-		} finally {
-			consoleErrorSpy.mockRestore();
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const malformedCookies = [
+        `${CONSOLE_TOKEN_COOKIE}=%E0%A4%A`,
+        `${CONSOLE_TOKEN_COOKIE}=%`,
+        `${CONSOLE_TOKEN_COOKIE}=%ZZ`,
+      ];
+      for (const cookie of malformedCookies) {
+        const response = await requestServer(server, dataRequestPath, {
+          Cookie: cookie,
+        });
+        expect({ cookie, statusCode: response.statusCode }).toEqual({
+          cookie,
+          statusCode: missingCookie.statusCode,
+        });
+        expect({ cookie, body: response.body }).toEqual({
+          cookie,
+          body: missingCookie.body,
+        });
+      }
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 const toPlainValue = (document: { toJS: () => unknown }): unknown =>
-	document.toJS();
+  document.toJS();
 
-describe("webServer owner call file route", () => {
-	const testToken = "owner-call-token-value";
-	const sessionName = toTmuxSessionName(
-		"https://github.com/OWNER/REPO/issues/1",
-	);
-	const ownerCall = {
-		sessionName,
-		calledAt: "2026-08-14T04:22:28Z",
-		body: "  the first line of the call body.\n\na later line of the call body.\n",
-	};
+describe('webServer owner call file route', () => {
+  const testToken = 'owner-call-token-value';
+  const sessionName = toTmuxSessionName(
+    'https://github.com/OWNER/REPO/issues/1',
+  );
+  const ownerCall = {
+    sessionName,
+    calledAt: '2026-08-14T04:22:28Z',
+    body: '  the first line of the call body.\n\na later line of the call body.\n',
+  };
 
-	const requestServer = (
-		server: http.Server,
-		requestPath: string,
-		method = "GET",
-	): Promise<{
-		statusCode: number;
-		body: string;
-		contentType: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{ host: "127.0.0.1", port: address.port, path: requestPath, method },
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-							contentType: response.headers["content-type"],
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end();
-		});
-	};
+  const requestServer = (
+    server: http.Server,
+    requestPath: string,
+    method = 'GET',
+  ): Promise<{
+    statusCode: number;
+    body: string;
+    contentType: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        { host: '127.0.0.1', port: address.port, path: requestPath, method },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+              contentType: response.headers['content-type'],
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end();
+    });
+  };
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const startWithOwnerCallFile = async (
-		projectCode: string | null,
-	): Promise<{
-		server: http.Server;
-		tmpDir: string;
-		inTmuxDataDir: string;
-		requestPath: string;
-	}> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-call-server-"));
-		const inTmuxDataDir = path.join(tmpDir, "in-tmux-by-human");
-		fs.mkdirSync(inTmuxDataDir, { recursive: true });
-		fs.writeFileSync(path.join(tmpDir, "secret.yaml"), "secret: true\n");
-		ownerCallFileAppend({ dataDir: inTmuxDataDir, projectCode, ownerCall });
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		return {
-			server,
-			tmpDir,
-			inTmuxDataDir,
-			requestPath: `/in-tmux-by-human/${ownerCallFileRelativePath(
-				projectCode,
-				sessionName,
-			)}`,
-		};
-	};
+  const startWithOwnerCallFile = async (
+    projectCode: string | null,
+  ): Promise<{
+    server: http.Server;
+    tmpDir: string;
+    inTmuxDataDir: string;
+    requestPath: string;
+  }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-call-server-'));
+    const inTmuxDataDir = path.join(tmpDir, 'in-tmux-by-human');
+    fs.mkdirSync(inTmuxDataDir, { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'secret.yaml'), 'secret: true\n');
+    ownerCallFileAppend({ dataDir: inTmuxDataDir, projectCode, ownerCall });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    return {
+      server,
+      tmpDir,
+      inTmuxDataDir,
+      requestPath: `/in-tmux-by-human/${ownerCallFileRelativePath(
+        projectCode,
+        sessionName,
+      )}`,
+    };
+  };
 
-	it("requires a token for the owner call file path", () => {
-		expect(
-			requiresToken(
-				`/in-tmux-by-human/${ownerCallFileRelativePath("umino", sessionName)}`,
-			),
-		).toBe(true);
-	});
+  it('requires a token for the owner call file path', () => {
+    expect(
+      requiresToken(
+        `/in-tmux-by-human/${ownerCallFileRelativePath('umino', sessionName)}`,
+      ),
+    ).toBe(true);
+  });
 
-	it("recognizes only the owner call file path as deletable", () => {
-		expect(
-			isOwnerCallFileRequestPath(
-				`/in-tmux-by-human/${ownerCallFileRelativePath("umino", sessionName)}`,
-			),
-		).toBe(true);
-		expect(isOwnerCallFileRequestPath("/in-tmux-by-human/index.v4.json")).toBe(
-			false,
-		);
-		expect(
-			isOwnerCallFileRequestPath("/in-tmux-by-human/call-to-user/umino.yaml"),
-		).toBe(false);
-	});
+  it('recognizes only the owner call file path as deletable', () => {
+    expect(
+      isOwnerCallFileRequestPath(
+        `/in-tmux-by-human/${ownerCallFileRelativePath('umino', sessionName)}`,
+      ),
+    ).toBe(true);
+    expect(isOwnerCallFileRequestPath('/in-tmux-by-human/index.v4.json')).toBe(
+      false,
+    );
+    expect(
+      isOwnerCallFileRequestPath('/in-tmux-by-human/call-to-user/umino.yaml'),
+    ).toBe(false);
+  });
 
-	it("resolves the owner call file the append entry point writes, without a hardcoded path", () => {
-		const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-call-path-"));
-		try {
-			ownerCallFileAppend({
-				dataDir,
-				projectCode: "umino",
-				ownerCall,
-			});
-			const relativePath = ownerCallFileRelativePath("umino", sessionName);
+  it('resolves the owner call file the append entry point writes, without a hardcoded path', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-call-path-'));
+    try {
+      ownerCallFileAppend({
+        dataDir,
+        projectCode: 'umino',
+        ownerCall,
+      });
+      const relativePath = ownerCallFileRelativePath('umino', sessionName);
 
-			const resolved = resolveFlatInTmuxFilePath(
-				dataDir,
-				`/in-tmux-by-human/${relativePath}`,
-			);
+      const resolved = resolveFlatInTmuxFilePath(
+        dataDir,
+        `/in-tmux-by-human/${relativePath}`,
+      );
 
-			expect(resolved).not.toBeNull();
-			expect(fs.readFileSync(String(resolved), "utf-8")).toBe(
-				fs.readFileSync(path.join(dataDir, relativePath), "utf-8"),
-			);
-		} finally {
-			fs.rmSync(dataDir, { recursive: true, force: true });
-		}
-	});
+      expect(resolved).not.toBeNull();
+      expect(fs.readFileSync(String(resolved), 'utf-8')).toBe(
+        fs.readFileSync(path.join(dataDir, relativePath), 'utf-8'),
+      );
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves, then deletes, the file the append entry point wrote", async () => {
-		const { server, tmpDir, requestPath } =
-			await startWithOwnerCallFile("umino");
-		try {
-			const fetched = await requestServer(
-				server,
-				`${requestPath}?k=${testToken}`,
-			);
-			expect(fetched.statusCode).toBe(200);
-			expect(fetched.contentType).toContain("text/yaml");
-			const documents = parseAllDocuments(fetched.body);
-			expect(documents).toHaveLength(1);
-			expect(documents[0].toJS()).toEqual(ownerCall);
+  it('serves, then deletes, the file the append entry point wrote', async () => {
+    const { server, tmpDir, requestPath } =
+      await startWithOwnerCallFile('umino');
+    try {
+      const fetched = await requestServer(
+        server,
+        `${requestPath}?k=${testToken}`,
+      );
+      expect(fetched.statusCode).toBe(200);
+      expect(fetched.contentType).toContain('text/yaml');
+      const documents = parseAllDocuments(fetched.body);
+      expect(documents).toHaveLength(1);
+      expect(documents[0].toJS()).toEqual(ownerCall);
 
-			const deleted = await requestServer(
-				server,
-				`${requestPath}?k=${testToken}`,
-				"DELETE",
-			);
-			expect(deleted.statusCode).toBe(204);
+      const deleted = await requestServer(
+        server,
+        `${requestPath}?k=${testToken}`,
+        'DELETE',
+      );
+      expect(deleted.statusCode).toBe(204);
 
-			const refetched = await requestServer(
-				server,
-				`${requestPath}?k=${testToken}`,
-			);
-			expect(refetched.statusCode).toBe(404);
+      const refetched = await requestServer(
+        server,
+        `${requestPath}?k=${testToken}`,
+      );
+      expect(refetched.statusCode).toBe(404);
 
-			const deletedAgain = await requestServer(
-				server,
-				`${requestPath}?k=${testToken}`,
-				"DELETE",
-			);
-			expect(deletedAgain.statusCode).toBe(204);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const deletedAgain = await requestServer(
+        server,
+        `${requestPath}?k=${testToken}`,
+        'DELETE',
+      );
+      expect(deletedAgain.statusCode).toBe(204);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves two appended documents oldest first", async () => {
-		const { server, tmpDir, inTmuxDataDir, requestPath } =
-			await startWithOwnerCallFile(null);
-		try {
-			ownerCallFileAppend({
-				dataDir: inTmuxDataDir,
-				projectCode: null,
-				ownerCall: {
-					sessionName,
-					calledAt: "2026-08-14T05:00:00Z",
-					body: "the newer call\n",
-				},
-			});
+  it('serves two appended documents oldest first', async () => {
+    const { server, tmpDir, inTmuxDataDir, requestPath } =
+      await startWithOwnerCallFile(null);
+    try {
+      ownerCallFileAppend({
+        dataDir: inTmuxDataDir,
+        projectCode: null,
+        ownerCall: {
+          sessionName,
+          calledAt: '2026-08-14T05:00:00Z',
+          body: 'the newer call\n',
+        },
+      });
 
-			const fetched = await requestServer(
-				server,
-				`${requestPath}?k=${testToken}`,
-			);
-			expect(fetched.statusCode).toBe(200);
-			expect(parseAllDocuments(fetched.body).map(toPlainValue)).toEqual([
-				ownerCall,
-				{
-					sessionName,
-					calledAt: "2026-08-14T05:00:00Z",
-					body: "the newer call\n",
-				},
-			]);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const fetched = await requestServer(
+        server,
+        `${requestPath}?k=${testToken}`,
+      );
+      expect(fetched.statusCode).toBe(200);
+      expect(parseAllDocuments(fetched.body).map(toPlainValue)).toEqual([
+        ownerCall,
+        {
+          sessionName,
+          calledAt: '2026-08-14T05:00:00Z',
+          body: 'the newer call\n',
+        },
+      ]);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a request that carries no access token", async () => {
-		const { server, tmpDir, requestPath } =
-			await startWithOwnerCallFile("umino");
-		try {
-			expect((await requestServer(server, requestPath)).statusCode).toBe(401);
-			expect(
-				(await requestServer(server, requestPath, "DELETE")).statusCode,
-			).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('rejects a request that carries no access token', async () => {
+    const { server, tmpDir, requestPath } =
+      await startWithOwnerCallFile('umino');
+    try {
+      expect((await requestServer(server, requestPath)).statusCode).toBe(401);
+      expect(
+        (await requestServer(server, requestPath, 'DELETE')).statusCode,
+      ).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("rejects a request whose path escapes the data directory and leaves the outside file untouched", async () => {
-		const { server, tmpDir } = await startWithOwnerCallFile("umino");
-		const escapingPath = "/in-tmux-by-human/call-to-user/../../secret.yaml";
-		try {
-			const fetched = await requestServer(
-				server,
-				`${escapingPath}?k=${testToken}`,
-			);
-			expect(fetched.statusCode).toBe(404);
-			expect(fetched.body).not.toContain("secret: true");
+  it('rejects a request whose path escapes the data directory and leaves the outside file untouched', async () => {
+    const { server, tmpDir } = await startWithOwnerCallFile('umino');
+    const escapingPath = '/in-tmux-by-human/call-to-user/../../secret.yaml';
+    try {
+      const fetched = await requestServer(
+        server,
+        `${escapingPath}?k=${testToken}`,
+      );
+      expect(fetched.statusCode).toBe(404);
+      expect(fetched.body).not.toContain('secret: true');
 
-			const deleted = await requestServer(
-				server,
-				`${escapingPath}?k=${testToken}`,
-				"DELETE",
-			);
-			expect(deleted.statusCode).toBe(404);
-			expect(fs.existsSync(path.join(tmpDir, "secret.yaml"))).toBe(true);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const deleted = await requestServer(
+        server,
+        `${escapingPath}?k=${testToken}`,
+        'DELETE',
+      );
+      expect(deleted.statusCode).toBe(404);
+      expect(fs.existsSync(path.join(tmpDir, 'secret.yaml'))).toBe(true);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("refuses to delete a flat in-tmux json file through the owner call route", async () => {
-		const { server, tmpDir, inTmuxDataDir } =
-			await startWithOwnerCallFile("umino");
-		fs.writeFileSync(
-			path.join(inTmuxDataDir, "index.v4.json"),
-			'{"version":4,"projects":[]}\n',
-		);
-		try {
-			const deleted = await requestServer(
-				server,
-				`/in-tmux-by-human/index.v4.json?k=${testToken}`,
-				"DELETE",
-			);
-			expect(deleted.statusCode).toBe(404);
-			expect(fs.existsSync(path.join(inTmuxDataDir, "index.v4.json"))).toBe(
-				true,
-			);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('refuses to delete a flat in-tmux json file through the owner call route', async () => {
+    const { server, tmpDir, inTmuxDataDir } =
+      await startWithOwnerCallFile('umino');
+    fs.writeFileSync(
+      path.join(inTmuxDataDir, 'index.v4.json'),
+      '{"version":4,"projects":[]}\n',
+    );
+    try {
+      const deleted = await requestServer(
+        server,
+        `/in-tmux-by-human/index.v4.json?k=${testToken}`,
+        'DELETE',
+      );
+      expect(deleted.statusCode).toBe(404);
+      expect(fs.existsSync(path.join(inTmuxDataDir, 'index.v4.json'))).toBe(
+        true,
+      );
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer GET /api/projects", () => {
-	const testToken = "integration-test-token-value";
+describe('webServer GET /api/projects', () => {
+  const testToken = 'integration-test-token-value';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const request = (
-		server: http.Server,
-		method: string,
-		requestPath: string,
-		body?: unknown,
-	): Promise<{ statusCode: number; body: string }> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const port = address.port;
-		const payload = body === undefined ? null : JSON.stringify(body);
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{
-					host: "127.0.0.1",
-					port,
-					path: requestPath,
-					method,
-					headers:
-						payload === null
-							? {}
-							: {
-									"Content-Type": "application/json",
-									"Content-Length": Buffer.byteLength(payload),
-								},
-				},
-				(response) => {
-					const chunks: Uint8Array[] = [];
-					response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					response.on("end", () => {
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							body: Buffer.concat(chunks).toString("utf-8"),
-						});
-					});
-				},
-			);
-			httpRequest.on("error", reject);
-			if (payload !== null) {
-				httpRequest.write(payload);
-			}
-			httpRequest.end();
-		});
-	};
+  const request = (
+    server: http.Server,
+    method: string,
+    requestPath: string,
+    body?: unknown,
+  ): Promise<{ statusCode: number; body: string }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const port = address.port;
+    const payload = body === undefined ? null : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: requestPath,
+          method,
+          headers:
+            payload === null
+              ? {}
+              : {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                },
+        },
+        (response) => {
+          const chunks: Uint8Array[] = [];
+          response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          response.on('end', () => {
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf-8'),
+            });
+          });
+        },
+      );
+      httpRequest.on('error', reject);
+      if (payload !== null) {
+        httpRequest.write(payload);
+      }
+      httpRequest.end();
+    });
+  };
 
-	it("returns the dashboardProjectNames with a valid token", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha", "beta", "gamma"],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				pjcodes: ["alpha", "beta", "gamma"],
-				projectUrls: null,
-				fleetTaskCreateUrl: null,
-				nameWithOwnerByPjcode: null,
-				disabledPjcodes: [],
-				workflowStoryEntries: null,
-				workflowAgentOptions: null,
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns the dashboardProjectNames with a valid token', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha', 'beta', 'gamma'],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        pjcodes: ['alpha', 'beta', 'gamma'],
+        projectUrls: null,
+        fleetTaskCreateUrl: null,
+        nameWithOwnerByPjcode: null,
+        disabledPjcodes: [],
+        workflowStoryEntries: null,
+        workflowAgentOptions: null,
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns the fleetTaskCreateUrl when configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha"],
-			fleetTaskCreateUrl: "https://github.com/myorg/myrepo/issues/new",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				pjcodes: ["alpha"],
-				projectUrls: null,
-				fleetTaskCreateUrl: "https://github.com/myorg/myrepo/issues/new",
-				nameWithOwnerByPjcode: null,
-				disabledPjcodes: [],
-				workflowStoryEntries: null,
-				workflowAgentOptions: null,
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns the fleetTaskCreateUrl when configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha'],
+      fleetTaskCreateUrl: 'https://github.com/myorg/myrepo/issues/new',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        pjcodes: ['alpha'],
+        projectUrls: null,
+        fleetTaskCreateUrl: 'https://github.com/myorg/myrepo/issues/new',
+        nameWithOwnerByPjcode: null,
+        disabledPjcodes: [],
+        workflowStoryEntries: null,
+        workflowAgentOptions: null,
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns the projectUrls map when dashboardProjectUrls is configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha", "beta"],
-			dashboardProjectUrls: {
-				alpha: "https://github.com/users/owner/projects/1",
-				beta: "https://github.com/orgs/org/projects/2",
-			},
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				pjcodes: ["alpha", "beta"],
-				projectUrls: {
-					alpha: "https://github.com/users/owner/projects/1",
-					beta: "https://github.com/orgs/org/projects/2",
-				},
-				fleetTaskCreateUrl: null,
-				nameWithOwnerByPjcode: null,
-				disabledPjcodes: [],
-				workflowStoryEntries: null,
-				workflowAgentOptions: null,
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns the projectUrls map when dashboardProjectUrls is configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha', 'beta'],
+      dashboardProjectUrls: {
+        alpha: 'https://github.com/users/owner/projects/1',
+        beta: 'https://github.com/orgs/org/projects/2',
+      },
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        pjcodes: ['alpha', 'beta'],
+        projectUrls: {
+          alpha: 'https://github.com/users/owner/projects/1',
+          beta: 'https://github.com/orgs/org/projects/2',
+        },
+        fleetTaskCreateUrl: null,
+        nameWithOwnerByPjcode: null,
+        disabledPjcodes: [],
+        workflowStoryEntries: null,
+        workflowAgentOptions: null,
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns nameWithOwnerByPjcode populated from stories list.json when consoleDataOutputDir is set", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const storiesDir = path.join(dataDir, "alpha", "stories");
-		fs.mkdirSync(storiesDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(storiesDir, "list.json"),
-			JSON.stringify({
-				pjcode: "alpha",
-				generatedAt: "2026-01-01T00:00:00Z",
-				stories: [],
-				storyOrder: [],
-				storyColors: {},
-				defaultNameWithOwner: "HiromiShikata/umino-corporait-operation",
-			}),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha", "beta"],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({
-				pjcodes: ["alpha", "beta"],
-				projectUrls: null,
-				fleetTaskCreateUrl: null,
-				nameWithOwnerByPjcode: {
-					alpha: "HiromiShikata/umino-corporait-operation",
-				},
-				disabledPjcodes: [],
-				workflowStoryEntries: null,
-				workflowAgentOptions: null,
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns nameWithOwnerByPjcode populated from stories list.json when consoleDataOutputDir is set', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const storiesDir = path.join(dataDir, 'alpha', 'stories');
+    fs.mkdirSync(storiesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(storiesDir, 'list.json'),
+      JSON.stringify({
+        pjcode: 'alpha',
+        generatedAt: '2026-01-01T00:00:00Z',
+        stories: [],
+        storyOrder: [],
+        storyColors: {},
+        defaultNameWithOwner: 'HiromiShikata/umino-corporait-operation',
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha', 'beta'],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        pjcodes: ['alpha', 'beta'],
+        projectUrls: null,
+        fleetTaskCreateUrl: null,
+        nameWithOwnerByPjcode: {
+          alpha: 'HiromiShikata/umino-corporait-operation',
+        },
+        disabledPjcodes: [],
+        workflowStoryEntries: null,
+        workflowAgentOptions: null,
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	describe("workflow-owning project story and agent options", () => {
-		const buildWorkflowOwningProject = (): Project => ({
-			...mock<Project>(),
-			id: "PVT_workflow_owner",
-			story: {
-				name: "Story",
-				fieldId: "workflowStoryField",
-				databaseId: 2,
-				stories: [
-					{
-						id: "opt_fleet_task",
-						name: "Fleet task",
-						color: "GREEN",
-						description: "Fleet task story description",
-					},
-				],
-				workflowManagementStory: { id: "wms", name: "workflow" },
-			},
-			agent: {
-				name: "Agent",
-				fieldId: "workflowAgentField",
-				options: [
-					{
-						id: "agent_opt_developer",
-						name: "developer",
-						color: "BLUE",
-						description: "",
-					},
-				],
-			},
-		});
+  describe('workflow-owning project story and agent options', () => {
+    const buildWorkflowOwningProject = (): Project => ({
+      ...mock<Project>(),
+      id: 'PVT_workflow_owner',
+      story: {
+        name: 'Story',
+        fieldId: 'workflowStoryField',
+        databaseId: 2,
+        stories: [
+          {
+            id: 'opt_fleet_task',
+            name: 'Fleet task',
+            color: 'GREEN',
+            description: 'Fleet task story description',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+      agent: {
+        name: 'Agent',
+        fieldId: 'workflowAgentField',
+        options: [
+          {
+            id: 'agent_opt_developer',
+            name: 'developer',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+      },
+    });
 
-		const writeDefaultNameWithOwner = (
-			dataDir: string,
-			pjcode: string,
-			defaultNameWithOwner: string,
-		): void => {
-			const storiesDir = path.join(dataDir, pjcode, "stories");
-			fs.mkdirSync(storiesDir, { recursive: true });
-			fs.writeFileSync(
-				path.join(storiesDir, "list.json"),
-				JSON.stringify({
-					pjcode,
-					generatedAt: "2026-01-01T00:00:00Z",
-					stories: [],
-					storyOrder: [],
-					storyColors: {},
-					defaultNameWithOwner,
-				}),
-			);
-		};
+    const writeDefaultNameWithOwner = (
+      dataDir: string,
+      pjcode: string,
+      defaultNameWithOwner: string,
+    ): void => {
+      const storiesDir = path.join(dataDir, pjcode, 'stories');
+      fs.mkdirSync(storiesDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(storiesDir, 'list.json'),
+        JSON.stringify({
+          pjcode,
+          generatedAt: '2026-01-01T00:00:00Z',
+          stories: [],
+          storyOrder: [],
+          storyColors: {},
+          defaultNameWithOwner,
+        }),
+      );
+    };
 
-		it("returns workflowStoryEntries and workflowAgentOptions resolved from the project owning the configured fleet repository", async () => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-			const dataDir = path.join(tmpDir, "data");
-			writeDefaultNameWithOwner(dataDir, "fleet", "fleet-org/fleet-repo");
-			const workflowOwningProject = buildWorkflowOwningProject();
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: dataDir,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: ["fleet", "other"],
-				fleetTaskCreateUrl:
-					"https://github.com/fleet-org/fleet-repo/issues/new",
-				resolveProject: async (pjcode) =>
-					pjcode === "fleet"
-						? { pjcode, project: workflowOwningProject }
-						: null,
-				isPjcodeConfigured: (pjcode) =>
-					pjcode === "fleet" || pjcode === "other",
-				port: 0,
-			});
-			try {
-				const response = await request(
-					server,
-					"GET",
-					`/api/projects?k=${testToken}`,
-				);
-				expect(response.statusCode).toBe(200);
-				expect(JSON.parse(response.body)).toEqual({
-					pjcodes: ["fleet", "other"],
-					projectUrls: null,
-					fleetTaskCreateUrl:
-						"https://github.com/fleet-org/fleet-repo/issues/new",
-					nameWithOwnerByPjcode: { fleet: "fleet-org/fleet-repo" },
-					disabledPjcodes: [],
-					workflowStoryEntries: [
-						{
-							storyName: "Fleet task",
-							storyOptionId: "opt_fleet_task",
-							color: "GREEN",
-							description: "Fleet task story description",
-							openItemCount: 0,
-							storyViewUrl: null,
-							items: [],
-						},
-					],
-					workflowAgentOptions: [
-						{ id: "agent_opt_developer", name: "developer", color: "BLUE" },
-					],
-					actionableCounts: null,
-				});
-			} finally {
-				await closeServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		});
+    it('returns workflowStoryEntries and workflowAgentOptions resolved from the project owning the configured fleet repository', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const dataDir = path.join(tmpDir, 'data');
+      writeDefaultNameWithOwner(dataDir, 'fleet', 'fleet-org/fleet-repo');
+      const workflowOwningProject = buildWorkflowOwningProject();
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: dataDir,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: ['fleet', 'other'],
+        fleetTaskCreateUrl:
+          'https://github.com/fleet-org/fleet-repo/issues/new',
+        resolveProject: async (pjcode) =>
+          pjcode === 'fleet'
+            ? { pjcode, project: workflowOwningProject }
+            : null,
+        isPjcodeConfigured: (pjcode) =>
+          pjcode === 'fleet' || pjcode === 'other',
+        port: 0,
+      });
+      try {
+        const response = await request(
+          server,
+          'GET',
+          `/api/projects?k=${testToken}`,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toEqual({
+          pjcodes: ['fleet', 'other'],
+          projectUrls: null,
+          fleetTaskCreateUrl:
+            'https://github.com/fleet-org/fleet-repo/issues/new',
+          nameWithOwnerByPjcode: { fleet: 'fleet-org/fleet-repo' },
+          disabledPjcodes: [],
+          workflowStoryEntries: [
+            {
+              storyName: 'Fleet task',
+              storyOptionId: 'opt_fleet_task',
+              color: 'GREEN',
+              description: 'Fleet task story description',
+              openItemCount: 0,
+              storyViewUrl: null,
+              items: [],
+            },
+          ],
+          workflowAgentOptions: [
+            { id: 'agent_opt_developer', name: 'developer', color: 'BLUE' },
+          ],
+          actionableCounts: null,
+        });
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
 
-		it("returns workflowStoryEntries and workflowAgentOptions as null when no configured pjcode owns the fleet repository", async () => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-			const dataDir = path.join(tmpDir, "data");
-			writeDefaultNameWithOwner(dataDir, "alpha", "alpha-org/alpha-repo");
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: dataDir,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: ["alpha"],
-				fleetTaskCreateUrl:
-					"https://github.com/fleet-org/fleet-repo/issues/new",
-				resolveProject: async () => null,
-				isPjcodeConfigured: () => false,
-				port: 0,
-			});
-			try {
-				const response = await request(
-					server,
-					"GET",
-					`/api/projects?k=${testToken}`,
-				);
-				expect(response.statusCode).toBe(200);
-				expect(JSON.parse(response.body)).toMatchObject({
-					workflowStoryEntries: null,
-					workflowAgentOptions: null,
-				});
-			} finally {
-				await closeServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		});
+    it('returns workflowStoryEntries and workflowAgentOptions as null when no configured pjcode owns the fleet repository', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const dataDir = path.join(tmpDir, 'data');
+      writeDefaultNameWithOwner(dataDir, 'alpha', 'alpha-org/alpha-repo');
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: dataDir,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: ['alpha'],
+        fleetTaskCreateUrl:
+          'https://github.com/fleet-org/fleet-repo/issues/new',
+        resolveProject: async () => null,
+        isPjcodeConfigured: () => false,
+        port: 0,
+      });
+      try {
+        const response = await request(
+          server,
+          'GET',
+          `/api/projects?k=${testToken}`,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toMatchObject({
+          workflowStoryEntries: null,
+          workflowAgentOptions: null,
+        });
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
 
-		it("returns workflowStoryEntries and workflowAgentOptions as null when no fleet repository is configured", async () => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-			const dataDir = path.join(tmpDir, "data");
-			writeDefaultNameWithOwner(dataDir, "fleet", "fleet-org/fleet-repo");
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: dataDir,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: ["fleet"],
-				fleetTaskCreateUrl: null,
-				resolveProject: async (pjcode) =>
-					pjcode === "fleet"
-						? { pjcode, project: buildWorkflowOwningProject() }
-						: null,
-				isPjcodeConfigured: (pjcode) => pjcode === "fleet",
-				port: 0,
-			});
-			try {
-				const response = await request(
-					server,
-					"GET",
-					`/api/projects?k=${testToken}`,
-				);
-				expect(response.statusCode).toBe(200);
-				expect(JSON.parse(response.body)).toMatchObject({
-					workflowStoryEntries: null,
-					workflowAgentOptions: null,
-				});
-			} finally {
-				await closeServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		});
-	});
+    it('returns workflowStoryEntries and workflowAgentOptions as null when no fleet repository is configured', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const dataDir = path.join(tmpDir, 'data');
+      writeDefaultNameWithOwner(dataDir, 'fleet', 'fleet-org/fleet-repo');
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: dataDir,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: ['fleet'],
+        fleetTaskCreateUrl: null,
+        resolveProject: async (pjcode) =>
+          pjcode === 'fleet'
+            ? { pjcode, project: buildWorkflowOwningProject() }
+            : null,
+        isPjcodeConfigured: (pjcode) => pjcode === 'fleet',
+        port: 0,
+      });
+      try {
+        const response = await request(
+          server,
+          'GET',
+          `/api/projects?k=${testToken}`,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toMatchObject({
+          workflowStoryEntries: null,
+          workflowAgentOptions: null,
+        });
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+  });
 
-	it("keeps /api/projects at 200 when one project cache makes its row computation throw", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const projectsDir = path.join(dataDir, "projects");
-		const cacheDir = path.join(tmpDir, "cache-alpha");
-		fs.mkdirSync(projectsDir, { recursive: true });
-		fs.mkdirSync(cacheDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(projectsDir, "alpha.json"),
-			JSON.stringify({
-				pjcode: "alpha",
-				capturedAt: "2026-01-01T00:00:00Z",
-				todo: 1,
-				qc: 0,
-				fail: 0,
-				pr: 0,
-				ws: 0,
-				dep: 0,
-				blocker: 0,
-				consoleTodoByHumanCount: 5,
-				consoleAwaitingOwnerCount: 3,
-				assigneeLogin: "me",
-				allIssuesCacheDir: cacheDir,
-			}),
-		);
-		fs.writeFileSync(
-			path.join(cacheDir, "latest.json"),
-			JSON.stringify({
-				lastFetchedAt: "2026-06-01T00:00:00Z",
-				issues: [{ nameWithOwner: "o/r", isClosed: false }],
-			}),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: dataDir,
-			dashboardProjectNames: ["alpha"],
-			port: 0,
-		});
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toMatchObject({
-				pjcodes: ["alpha"],
-				actionableCounts: {
-					todoByHumanCounts: { alpha: 0 },
-					awaitingOwnerCounts: { alpha: 0 },
-				},
-			});
-		} finally {
-			consoleErrorSpy.mockRestore();
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps /api/projects at 200 when one project cache makes its row computation throw', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const projectsDir = path.join(dataDir, 'projects');
+    const cacheDir = path.join(tmpDir, 'cache-alpha');
+    fs.mkdirSync(projectsDir, { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectsDir, 'alpha.json'),
+      JSON.stringify({
+        pjcode: 'alpha',
+        capturedAt: '2026-01-01T00:00:00Z',
+        todo: 1,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 5,
+        consoleAwaitingOwnerCount: 3,
+        assigneeLogin: 'me',
+        allIssuesCacheDir: cacheDir,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'latest.json'),
+      JSON.stringify({
+        lastFetchedAt: '2026-06-01T00:00:00Z',
+        issues: [{ nameWithOwner: 'o/r', isClosed: false }],
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: dataDir,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({
+        pjcodes: ['alpha'],
+        actionableCounts: {
+          todoByHumanCounts: { alpha: 0 },
+          awaitingOwnerCounts: { alpha: 0 },
+        },
+      });
+    } finally {
+      consoleErrorSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns actionableCounts computed from a configured pjcode's own dashboard row file", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const projectsDir = path.join(dataDir, "projects");
-		fs.mkdirSync(projectsDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(projectsDir, "alpha.json"),
-			JSON.stringify({
-				pjcode: "alpha",
-				capturedAt: "x",
-				todo: 1,
-				qc: 2,
-				fail: 0,
-				pr: 0,
-				ws: 0,
-				dep: 0,
-				blocker: 0,
-				consoleTodoByHumanCount: 5,
-				consoleAwaitingOwnerCount: 3,
-			}),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: dataDir,
-			dashboardProjectNames: ["alpha"],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toMatchObject({
-				actionableCounts: {
-					todoByHumanCounts: { alpha: 5 },
-					awaitingOwnerCounts: { alpha: 3 },
-				},
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it("returns actionableCounts computed from a configured pjcode's own dashboard row file", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const projectsDir = path.join(dataDir, 'projects');
+    fs.mkdirSync(projectsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectsDir, 'alpha.json'),
+      JSON.stringify({
+        pjcode: 'alpha',
+        capturedAt: 'x',
+        todo: 1,
+        qc: 2,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 5,
+        consoleAwaitingOwnerCount: 3,
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: dataDir,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({
+        actionableCounts: {
+          todoByHumanCounts: { alpha: 5 },
+          awaitingOwnerCounts: { alpha: 3 },
+        },
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns zero actionableCounts for a configured pjcode with no dashboard row file", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const dataDir = path.join(tmpDir, "data");
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: dataDir,
-			dashboardProjectNames: ["alpha"],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toMatchObject({
-				actionableCounts: {
-					todoByHumanCounts: { alpha: 0 },
-					awaitingOwnerCounts: { alpha: 0 },
-				},
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns zero actionableCounts for a configured pjcode with no dashboard row file', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: dataDir,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({
+        actionableCounts: {
+          todoByHumanCounts: { alpha: 0 },
+          awaitingOwnerCounts: { alpha: 0 },
+        },
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns actionableCounts as null when dashboardDataDir is not configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha"],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toMatchObject({
-				actionableCounts: null,
-			});
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns actionableCounts as null when dashboardDataDir is not configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({
+        actionableCounts: null,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	const disabledPjcodesTestCases: {
-		name: string;
-		configured: boolean;
-		pjcodes: string[];
-		fileContents: Record<string, string>;
-		expectedDisabledPjcodes: string[];
-	}[] = [
-		{
-			name: "consoleProjectConfigDirectory is not configured (table row 1)",
-			configured: false,
-			pjcodes: ["acme", "beta"],
-			fileContents: {},
-			expectedDisabledPjcodes: [],
-		},
-		{
-			name: "consoleProjectConfigDirectory is configured with one disabled project (table rows 2 and 3)",
-			configured: true,
-			pjcodes: ["acme", "beta", "sandbox"],
-			fileContents: {
-				acme: "disabled: false\n",
-				beta: "disabled: false\n",
-				sandbox: "disabled: true\n",
-			},
-			expectedDisabledPjcodes: ["sandbox"],
-		},
-		{
-			name: "consoleProjectConfigDirectory is configured with two disabled projects (table row 4)",
-			configured: true,
-			pjcodes: ["acme", "beta", "sandbox"],
-			fileContents: {
-				acme: "disabled: true\n",
-				beta: "disabled: false\n",
-				sandbox: "disabled: true\n",
-			},
-			expectedDisabledPjcodes: ["acme", "sandbox"],
-		},
-		{
-			name: "consoleProjectConfigDirectory is configured but no document exists on disk for either project (table row 5)",
-			configured: true,
-			pjcodes: ["acme", "beta"],
-			fileContents: {},
-			expectedDisabledPjcodes: [],
-		},
-		{
-			name: "the disabled key is omitted from the document (completion criterion 2)",
-			configured: true,
-			pjcodes: ["acme"],
-			fileContents: { acme: "someOtherKey: value\n" },
-			expectedDisabledPjcodes: [],
-		},
-	];
+  const disabledPjcodesTestCases: {
+    name: string;
+    configured: boolean;
+    pjcodes: string[];
+    fileContents: Record<string, string>;
+    expectedDisabledPjcodes: string[];
+  }[] = [
+    {
+      name: 'consoleProjectConfigDirectory is not configured (table row 1)',
+      configured: false,
+      pjcodes: ['acme', 'beta'],
+      fileContents: {},
+      expectedDisabledPjcodes: [],
+    },
+    {
+      name: 'consoleProjectConfigDirectory is configured with one disabled project (table rows 2 and 3)',
+      configured: true,
+      pjcodes: ['acme', 'beta', 'sandbox'],
+      fileContents: {
+        acme: 'disabled: false\n',
+        beta: 'disabled: false\n',
+        sandbox: 'disabled: true\n',
+      },
+      expectedDisabledPjcodes: ['sandbox'],
+    },
+    {
+      name: 'consoleProjectConfigDirectory is configured with two disabled projects (table row 4)',
+      configured: true,
+      pjcodes: ['acme', 'beta', 'sandbox'],
+      fileContents: {
+        acme: 'disabled: true\n',
+        beta: 'disabled: false\n',
+        sandbox: 'disabled: true\n',
+      },
+      expectedDisabledPjcodes: ['acme', 'sandbox'],
+    },
+    {
+      name: 'consoleProjectConfigDirectory is configured but no document exists on disk for either project (table row 5)',
+      configured: true,
+      pjcodes: ['acme', 'beta'],
+      fileContents: {},
+      expectedDisabledPjcodes: [],
+    },
+    {
+      name: 'the disabled key is omitted from the document (completion criterion 2)',
+      configured: true,
+      pjcodes: ['acme'],
+      fileContents: { acme: 'someOtherKey: value\n' },
+      expectedDisabledPjcodes: [],
+    },
+  ];
 
-	it.each(disabledPjcodesTestCases)(
-		"returns disabledPjcodes=$expectedDisabledPjcodes when $name",
-		async ({ configured, pjcodes, fileContents, expectedDisabledPjcodes }) => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-			let configDir: string | null = null;
-			if (configured) {
-				configDir = path.join(tmpDir, "project-config");
-				fs.mkdirSync(configDir, { recursive: true });
-				for (const [pjcode, content] of Object.entries(fileContents)) {
-					fs.writeFileSync(
-						path.join(configDir, `${pjcode}.config.yaml`),
-						content,
-					);
-				}
-			}
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: null,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: pjcodes,
-				dashboardProjectConfigDirectory: configDir,
-				port: 0,
-			});
-			try {
-				const response = await request(
-					server,
-					"GET",
-					`/api/projects?k=${testToken}`,
-				);
-				expect(response.statusCode).toBe(200);
-				expect(JSON.parse(response.body)).toMatchObject({
-					disabledPjcodes: expectedDisabledPjcodes,
-				});
-			} finally {
-				await closeServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		},
-	);
+  it.each(disabledPjcodesTestCases)(
+    'returns disabledPjcodes=$expectedDisabledPjcodes when $name',
+    async ({ configured, pjcodes, fileContents, expectedDisabledPjcodes }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      let configDir: string | null = null;
+      if (configured) {
+        configDir = path.join(tmpDir, 'project-config');
+        fs.mkdirSync(configDir, { recursive: true });
+        for (const [pjcode, content] of Object.entries(fileContents)) {
+          fs.writeFileSync(
+            path.join(configDir, `${pjcode}.config.yaml`),
+            content,
+          );
+        }
+      }
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: pjcodes,
+        dashboardProjectConfigDirectory: configDir,
+        port: 0,
+      });
+      try {
+        const response = await request(
+          server,
+          'GET',
+          `/api/projects?k=${testToken}`,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toMatchObject({
+          disabledPjcodes: expectedDisabledPjcodes,
+        });
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 
-	it("treats a scheduling-configuration document that fails to parse as not disabled, with no error (completion criterion 6)", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const configDir = path.join(tmpDir, "project-config");
-		fs.mkdirSync(configDir, { recursive: true });
-		fs.writeFileSync(path.join(configDir, "acme.config.yaml"), "foo: [1, 2,\n");
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["acme"],
-			dashboardProjectConfigDirectory: configDir,
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/projects?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toMatchObject({ disabledPjcodes: [] });
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('treats a scheduling-configuration document that fails to parse as not disabled, with no error (completion criterion 6)', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const configDir = path.join(tmpDir, 'project-config');
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'foo: [1, 2,\n');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      dashboardProjectConfigDirectory: configDir,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({ disabledPjcodes: [] });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("returns 401 without a valid token", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: ["alpha"],
-			port: 0,
-		});
-		try {
-			const response = await request(server, "GET", "/api/projects");
-			expect(response.statusCode).toBe(401);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('returns 401 without a valid token', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['alpha'],
+      port: 0,
+    });
+    try {
+      const response = await request(server, 'GET', '/api/projects');
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("GET /api/features always returns { airplaneMode: true }", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/features?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ airplaneMode: true });
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('GET /api/features always returns { airplaneMode: true }', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/features?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ airplaneMode: true });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("GET /api/airplanesync returns 404 when issueRepository is not configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"GET",
-				`/api/airplanesync?k=${testToken}`,
-			);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('GET /api/airplanesync returns 404 when issueRepository is not configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'GET',
+        `/api/airplanesync?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("POST /api/airplanesync returns 400 when targetUrls is not an array", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/airplanesync?k=${testToken}`,
-				{ targetUrls: "not-an-array" },
-			);
-			expect(response.statusCode).toBe(400);
-			expect(response.body).toContain("array");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('POST /api/airplanesync returns 400 when targetUrls is not an array', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/airplanesync?k=${testToken}`,
+        { targetUrls: 'not-an-array' },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toContain('array');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("POST /api/airplanesync returns 400 when a URL hostname is not github.com", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/airplanesync?k=${testToken}`,
-				{ targetUrls: ["https://example.com/not-github"] },
-			);
-			expect(response.statusCode).toBe(400);
-			expect(response.body).toContain("github.com");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('POST /api/airplanesync returns 400 when a URL hostname is not github.com', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/airplanesync?k=${testToken}`,
+        { targetUrls: ['https://example.com/not-github'] },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toContain('github.com');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("POST /api/airplanesync returns 400 when github.com appears only in query params not hostname", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/airplanesync?k=${testToken}`,
-				{ targetUrls: ["https://evil.com/path?host=github.com"] },
-			);
-			expect(response.statusCode).toBe(400);
-			expect(response.body).toContain("github.com");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('POST /api/airplanesync returns 400 when github.com appears only in query params not hostname', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/airplanesync?k=${testToken}`,
+        { targetUrls: ['https://evil.com/path?host=github.com'] },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toContain('github.com');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("POST /api/airplanesync returns 404 when issueRepository is not configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/airplanesync?k=${testToken}`,
-				{ targetUrls: ["https://github.com/o/r/issues/1"] },
-			);
-			expect(response.statusCode).toBe(404);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('POST /api/airplanesync returns 404 when issueRepository is not configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/airplanesync?k=${testToken}`,
+        { targetUrls: ['https://github.com/o/r/issues/1'] },
+      );
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("routes POST /api/timer to start a project timer and writes timer.json", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: tmpDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: mock<Project>() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/timer?k=${testToken}`,
-				{ pjcode: "acme", durationSeconds: 1800 },
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ ok: true });
-			const timerPath = path.join(tmpDir, "acme", "timer.json");
-			expect(fs.existsSync(timerPath)).toBe(true);
-			const written = readProjectTimer(tmpDir, "acme");
-			expect(written).not.toBeNull();
-			expect(written?.durationSeconds).toBe(1800);
-			expect(typeof written?.startedAt).toBe("string");
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('routes POST /api/timer to start a project timer and writes timer.json', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: tmpDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: mock<Project>() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/timer?k=${testToken}`,
+        { pjcode: 'acme', durationSeconds: 1800 },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true });
+      const timerPath = path.join(tmpDir, 'acme', 'timer.json');
+      expect(fs.existsSync(timerPath)).toBe(true);
+      const written = readProjectTimer(tmpDir, 'acme');
+      expect(written).not.toBeNull();
+      expect(written?.durationSeconds).toBe(1800);
+      expect(typeof written?.startedAt).toBe('string');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("routes POST /api/timer with action=stop to delete the timer file", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const timerDir = path.join(tmpDir, "acme");
-		fs.mkdirSync(timerDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(timerDir, "timer.json"),
-			JSON.stringify({
-				startedAt: "2026-08-30T10:00:00.000Z",
-				durationSeconds: 1800,
-			}),
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: tmpDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: mock<Project>() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/timer?k=${testToken}`,
-				{ pjcode: "acme", action: "stop" },
-			);
-			expect(response.statusCode).toBe(200);
-			expect(JSON.parse(response.body)).toEqual({ ok: true });
-			expect(fs.existsSync(path.join(timerDir, "timer.json"))).toBe(false);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('routes POST /api/timer with action=stop to delete the timer file', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const timerDir = path.join(tmpDir, 'acme');
+    fs.mkdirSync(timerDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(timerDir, 'timer.json'),
+      JSON.stringify({
+        startedAt: '2026-08-30T10:00:00.000Z',
+        durationSeconds: 1800,
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: tmpDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: mock<Project>() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/timer?k=${testToken}`,
+        { pjcode: 'acme', action: 'stop' },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true });
+      expect(fs.existsSync(path.join(timerDir, 'timer.json'))).toBe(false);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("logs console.warn with validation failure details when operation returns 4xx", async () => {
-		const consoleWarnSpy = jest
-			.spyOn(console, "warn")
-			.mockImplementation(() => {});
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const issueRepository = mock<IssueRepository>();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: mock<Project>() } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
-		try {
-			const response = await request(
-				server,
-				"POST",
-				`/api/createissue?k=${testToken}`,
-				{ pjcode: "acme", storyName: "my-story", nameWithOwner: "org/repo" },
-			);
-			expect(response.statusCode).toBe(400);
-			expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
-			const warnMsg = String(consoleWarnSpy.mock.calls[0]?.[0]);
-			expect(warnMsg).toMatch(
-				/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console operation validation failure: path=\/api\/createissue status=400 error=title is required$/,
-			);
-		} finally {
-			consoleWarnSpy.mockRestore();
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('logs console.warn with validation failure details when operation returns 4xx', async () => {
+    const consoleWarnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => {});
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: mock<Project>() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createissue?k=${testToken}`,
+        { pjcode: 'acme', storyName: 'my-story', nameWithOwner: 'org/repo' },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+      const warnMsg = String(consoleWarnSpy.mock.calls[0]?.[0]);
+      expect(warnMsg).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console operation validation failure: path=\/api\/createissue status=400 error=title is required$/,
+      );
+    } finally {
+      consoleWarnSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer client disconnect handling", () => {
-	const testToken = "client-disconnect-test-token";
+describe('webServer client disconnect handling', () => {
+  const testToken = 'client-disconnect-test-token';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => {
-				if (error) {
-					reject(error);
-					return;
-				}
-				resolve();
-			});
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
 
-	const assertEconnresetLogsAtInfoLevel = async (
-		server: http.Server,
-	): Promise<void> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("unexpected server address");
-		}
-		const { port } = address;
-		const consoleSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => {});
-		const consoleInfoSpy = jest
-			.spyOn(console, "info")
-			.mockImplementation(() => {});
-		try {
-			const socket = net.createConnection(port, "127.0.0.1");
-			await new Promise<void>((resolve, reject) => {
-				socket.on("connect", resolve);
-				socket.on("error", reject);
-			});
-			const rawRequest = [
-				`POST /api/createissue?k=${testToken} HTTP/1.1`,
-				"Host: 127.0.0.1",
-				"Content-Type: application/json",
-				"Content-Length: 1000",
-				"",
-				'{"pjcode"',
-			].join("\r\n");
-			socket.write(rawRequest);
-			await new Promise<void>((resolve) => setTimeout(resolve, 50));
-			socket.destroy();
-			socket.on("error", () => {});
-			await new Promise<void>((resolve) => setTimeout(resolve, 200));
-			expect(consoleSpy).not.toHaveBeenCalledWith(
-				"console request failed",
-				expect.anything(),
-			);
-			expect(consoleInfoSpy).toHaveBeenCalledWith(
-				"console request: client disconnected (ECONNRESET)",
-				expect.anything(),
-			);
-		} finally {
-			consoleSpy.mockRestore();
-			consoleInfoSpy.mockRestore();
-		}
-	};
+  const assertEconnresetLogsAtInfoLevel = async (
+    server: http.Server,
+  ): Promise<void> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('unexpected server address');
+    }
+    const { port } = address;
+    const consoleSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    try {
+      const socket = net.createConnection(port, '127.0.0.1');
+      await new Promise<void>((resolve, reject) => {
+        socket.on('connect', resolve);
+        socket.on('error', reject);
+      });
+      const rawRequest = [
+        `POST /api/createissue?k=${testToken} HTTP/1.1`,
+        'Host: 127.0.0.1',
+        'Content-Type: application/json',
+        'Content-Length: 1000',
+        '',
+        '{"pjcode"',
+      ].join('\r\n');
+      socket.write(rawRequest);
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      socket.destroy();
+      socket.on('error', () => {});
+      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+      expect(consoleSpy).not.toHaveBeenCalledWith(
+        'console request failed',
+        expect.anything(),
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledWith(
+        'console request: client disconnected (ECONNRESET)',
+        expect.anything(),
+      );
+    } finally {
+      consoleSpy.mockRestore();
+      consoleInfoSpy.mockRestore();
+    }
+  };
 
-	it('does not log "console request failed" when the client disconnects while the request body is being read on a configured endpoint', async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
+  it('does not log "console request failed" when the client disconnects while the request body is being read on a configured endpoint', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
 
-		const issueRepository = mock<IssueRepository>();
-		issueRepository.createNewIssue.mockResolvedValue(42);
-		issueRepository.addIssueToProject.mockResolvedValue("PVTI_added");
-		issueRepository.get.mockResolvedValue(null);
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue("test-user");
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.createNewIssue.mockResolvedValue(42);
+    issueRepository.addIssueToProject.mockResolvedValue('PVTI_added');
+    issueRepository.get.mockResolvedValue(null);
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue('test-user');
 
-		const projectWithStory: Project = {
-			...mock<Project>(),
-			id: "PVT_1",
-			status: {
-				name: "Status",
-				fieldId: "statusField",
-				statuses: [],
-			},
-			story: {
-				name: "Story",
-				fieldId: "storyField",
-				databaseId: 1,
-				stories: [
-					{
-						id: "opt_test",
-						name: "Test Story",
-						color: "BLUE",
-						description: "",
-					},
-				],
-				workflowManagementStory: { id: "wms", name: "workflow" },
-			},
-		};
+    const projectWithStory: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_test',
+            name: 'Test Story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
 
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository,
-			resolveProject: async (pjcode) =>
-				pjcode === "acme" ? { pjcode, project: projectWithStory } : null,
-			isPjcodeConfigured: (pjcode) => pjcode === "acme",
-			port: 0,
-		});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithStory } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
 
-		try {
-			await assertEconnresetLogsAtInfoLevel(server);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+    try {
+      await assertEconnresetLogsAtInfoLevel(server);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it('does not log "console request failed" when the client disconnects while the request body is being read', async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
+  it('does not log "console request failed" when the client disconnects while the request body is being read', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
 
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			issueRepository: mock<IssueRepository>(),
-			resolveProject: async () => null,
-			isPjcodeConfigured: () => false,
-			port: 0,
-		});
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+      port: 0,
+    });
 
-		try {
-			await assertEconnresetLogsAtInfoLevel(server);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+    try {
+      await assertEconnresetLogsAtInfoLevel(server);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer aborted error without ECONNRESET code", () => {
-	const testToken = "aborted-no-econnreset-test-token";
+describe('webServer aborted error without ECONNRESET code', () => {
+  const testToken = 'aborted-no-econnreset-test-token';
 
-	it("does not call consoleErrorReporter when request body read is aborted without ECONNRESET code", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-server-"));
-		const consoleErrorReporter = jest.fn(async () => {});
-		const consoleSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => {});
-		const consoleInfoSpy = jest
-			.spyOn(console, "info")
-			.mockImplementation(() => {});
-		const server = createWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			consoleErrorReporter,
-		});
+  it('does not call consoleErrorReporter when request body read is aborted without ECONNRESET code', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const consoleErrorReporter = jest.fn(async () => {});
+    const consoleSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    const server = createWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      consoleErrorReporter,
+    });
 
-		try {
-			const mockSocket = new net.Socket();
-			const mockReq = new http.IncomingMessage(mockSocket);
-			mockReq.method = "POST";
-			mockReq.url = `/api/review?k=${testToken}`;
+    try {
+      const mockSocket = new net.Socket();
+      const mockReq = new http.IncomingMessage(mockSocket);
+      mockReq.method = 'POST';
+      mockReq.url = `/api/review?k=${testToken}`;
 
-			const mockRes = new http.ServerResponse(mockReq);
+      const mockRes = new http.ServerResponse(mockReq);
 
-			server.emit("request", mockReq, mockRes);
+      server.emit('request', mockReq, mockRes);
 
-			await new Promise<void>((resolve) => setImmediate(resolve));
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
-			const abortedError = new Error("aborted");
-			mockReq.emit("error", abortedError);
+      const abortedError = new Error('aborted');
+      mockReq.emit('error', abortedError);
 
-			await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
 
-			expect(consoleErrorReporter).not.toHaveBeenCalled();
-			expect(consoleInfoSpy).toHaveBeenCalledWith(
-				"console request: client disconnected (aborted)",
-				mockReq.url,
-			);
-		} finally {
-			consoleSpy.mockRestore();
-			consoleInfoSpy.mockRestore();
-			server.close();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+      expect(consoleInfoSpy).toHaveBeenCalledWith(
+        'console request: client disconnected (aborted)',
+        mockReq.url,
+      );
+    } finally {
+      consoleSpy.mockRestore();
+      consoleInfoSpy.mockRestore();
+      server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer sendDataResponse gzip compression", () => {
-	const testToken = "gzip-test-token";
+describe('webServer sendDataResponse gzip compression', () => {
+  const testToken = 'gzip-test-token';
 
-	const closeServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((err) => (err ? reject(err) : resolve()));
-		});
+  const closeServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
 
-	const requestRaw = (
-		server: http.Server,
-		requestPath: string,
-		headers: Record<string, string> = {},
-	): Promise<{
-		statusCode: number;
-		rawBuffer: Buffer;
-		contentEncoding: string | undefined;
-		contentType: string | undefined;
-	}> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const { port } = address;
-		return new Promise((resolve, reject) => {
-			const req = http.request(
-				{ host: "127.0.0.1", port, path: requestPath, headers },
-				(res) => {
-					const chunks: Uint8Array[] = [];
-					res.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-					res.on("end", () => {
-						resolve({
-							statusCode: res.statusCode ?? 0,
-							rawBuffer: Buffer.concat(chunks),
-							contentEncoding: res.headers["content-encoding"],
-							contentType: res.headers["content-type"],
-						});
-					});
-				},
-			);
-			req.on("error", reject);
-			req.end();
-		});
-	};
+  const requestRaw = (
+    server: http.Server,
+    requestPath: string,
+    headers: Record<string, string> = {},
+  ): Promise<{
+    statusCode: number;
+    rawBuffer: Buffer;
+    contentEncoding: string | undefined;
+    contentType: string | undefined;
+  }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const { port } = address;
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port, path: requestPath, headers },
+        (res) => {
+          const chunks: Uint8Array[] = [];
+          res.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+          res.on('end', () => {
+            resolve({
+              statusCode: res.statusCode ?? 0,
+              rawBuffer: Buffer.concat(chunks),
+              contentEncoding: res.headers['content-encoding'],
+              contentType: res.headers['content-type'],
+            });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  };
 
-	const smallBodyJson = JSON.stringify({
-		pjcode: "acme",
-		items: [{ projectItemId: "PVTI_1" }],
-	});
+  const smallBodyJson = JSON.stringify({
+    pjcode: 'acme',
+    items: [{ projectItemId: 'PVTI_1' }],
+  });
 
-	const setupServer = async (
-		bodyJson: string,
-	): Promise<{ server: http.Server; tmpDir: string }> => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-gz-"));
-		const dataDir = path.join(tmpDir, "data");
-		const listDir = path.join(dataDir, "acme", "prs");
-		fs.mkdirSync(listDir, { recursive: true });
-		fs.writeFileSync(path.join(listDir, "list.json"), bodyJson);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: dataDir,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		return { server, tmpDir };
-	};
+  const setupServer = async (
+    bodyJson: string,
+  ): Promise<{ server: http.Server; tmpDir: string }> => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-gz-'));
+    const dataDir = path.join(tmpDir, 'data');
+    const listDir = path.join(dataDir, 'acme', 'prs');
+    fs.mkdirSync(listDir, { recursive: true });
+    fs.writeFileSync(path.join(listDir, 'list.json'), bodyJson);
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: dataDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    return { server, tmpDir };
+  };
 
-	const dataPath = `/projects/acme/prs/list.json?k=${testToken}`;
+  const dataPath = `/projects/acme/prs/list.json?k=${testToken}`;
 
-	const compressionCases: Array<{
-		acceptEncoding: string | undefined;
-		expectGzip: boolean;
-	}> = [
-		{ acceptEncoding: "gzip", expectGzip: true },
-		{ acceptEncoding: "gzip, deflate", expectGzip: true },
-		{ acceptEncoding: "deflate", expectGzip: false },
-		{ acceptEncoding: undefined, expectGzip: false },
-	];
+  const compressionCases: Array<{
+    acceptEncoding: string | undefined;
+    expectGzip: boolean;
+  }> = [
+    { acceptEncoding: 'gzip', expectGzip: true },
+    { acceptEncoding: 'gzip, deflate', expectGzip: true },
+    { acceptEncoding: 'deflate', expectGzip: false },
+    { acceptEncoding: undefined, expectGzip: false },
+  ];
 
-	it("compresses with gzip when requested and serves uncompressed otherwise", async () => {
-		const { server, tmpDir } = await setupServer(smallBodyJson);
-		try {
-			for (const { acceptEncoding, expectGzip } of compressionCases) {
-				const headers: Record<string, string> = {};
-				if (acceptEncoding !== undefined) {
-					headers["accept-encoding"] = acceptEncoding;
-				}
-				const response = await requestRaw(server, dataPath, headers);
-				expect(response.statusCode).toBe(200);
-				if (expectGzip) {
-					expect(response.contentEncoding).toBe("gzip");
-					const decompressed = await gunzipAsync(response.rawBuffer);
-					expect(decompressed.toString("utf-8")).toBe(smallBodyJson);
-				} else {
-					expect(response.contentEncoding).toBeUndefined();
-					expect(response.rawBuffer.toString("utf-8")).toBe(smallBodyJson);
-				}
-			}
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('compresses with gzip when requested and serves uncompressed otherwise', async () => {
+    const { server, tmpDir } = await setupServer(smallBodyJson);
+    try {
+      for (const { acceptEncoding, expectGzip } of compressionCases) {
+        const headers: Record<string, string> = {};
+        if (acceptEncoding !== undefined) {
+          headers['accept-encoding'] = acceptEncoding;
+        }
+        const response = await requestRaw(server, dataPath, headers);
+        expect(response.statusCode).toBe(200);
+        if (expectGzip) {
+          expect(response.contentEncoding).toBe('gzip');
+          const decompressed = await gunzipAsync(response.rawBuffer);
+          expect(decompressed.toString('utf-8')).toBe(smallBodyJson);
+        } else {
+          expect(response.contentEncoding).toBeUndefined();
+          expect(response.rawBuffer.toString('utf-8')).toBe(smallBodyJson);
+        }
+      }
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("compresses a large body and decompresses to original content", async () => {
-		const largeItems = Array.from({ length: 3200 }, (_, i) => ({
-			projectItemId: `PVTI_${String(i).padStart(10, "0")}`,
-			padding: "x".repeat(100),
-		}));
-		const largeBodyJson = JSON.stringify({ pjcode: "acme", items: largeItems });
-		expect(largeBodyJson.length).toBeGreaterThan(400 * 1024);
+  it('compresses a large body and decompresses to original content', async () => {
+    const largeItems = Array.from({ length: 3200 }, (_, i) => ({
+      projectItemId: `PVTI_${String(i).padStart(10, '0')}`,
+      padding: 'x'.repeat(100),
+    }));
+    const largeBodyJson = JSON.stringify({ pjcode: 'acme', items: largeItems });
+    expect(largeBodyJson.length).toBeGreaterThan(400 * 1024);
 
-		const { server, tmpDir } = await setupServer(largeBodyJson);
-		try {
-			const response = await requestRaw(server, dataPath, {
-				"accept-encoding": "gzip",
-			});
-			expect(response.statusCode).toBe(200);
-			expect(response.contentEncoding).toBe("gzip");
-			expect(response.rawBuffer.length).toBeLessThan(largeBodyJson.length);
-			const decompressed = await gunzipAsync(response.rawBuffer);
-			expect(decompressed.toString("utf-8")).toBe(largeBodyJson);
-		} finally {
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+    const { server, tmpDir } = await setupServer(largeBodyJson);
+    try {
+      const response = await requestRaw(server, dataPath, {
+        'accept-encoding': 'gzip',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.contentEncoding).toBe('gzip');
+      expect(response.rawBuffer.length).toBeLessThan(largeBodyJson.length);
+      const decompressed = await gunzipAsync(response.rawBuffer);
+      expect(decompressed.toString('utf-8')).toBe(largeBodyJson);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("falls back to uncompressed response when gzip compression fails", async () => {
-		const consoleSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => {});
-		const zlibMock = jest.requireMock<typeof import("zlib")>("zlib");
-		const originalDescriptor = Object.getOwnPropertyDescriptor(
-			zlibMock,
-			"gzip",
-		);
-		Object.defineProperty(zlibMock, "gzip", {
-			value: (_buf: zlib.InputType, callback: zlib.CompressCallback): void => {
-				callback(new Error("test gzip failure"), Buffer.alloc(0));
-			},
-			writable: true,
-			configurable: true,
-		});
-		const { server, tmpDir } = await setupServer(smallBodyJson);
-		try {
-			const response = await requestRaw(server, dataPath, {
-				"accept-encoding": "gzip",
-			});
-			expect(response.statusCode).toBe(200);
-			expect(response.contentEncoding).toBeUndefined();
-			expect(response.rawBuffer.toString("utf-8")).toBe(smallBodyJson);
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"gzip compression failed",
-				expect.any(Error),
-			);
-		} finally {
-			if (originalDescriptor) {
-				Object.defineProperty(zlibMock, "gzip", originalDescriptor);
-			}
-			consoleSpy.mockRestore();
-			await closeServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('falls back to uncompressed response when gzip compression fails', async () => {
+    const consoleSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const zlibMock = jest.requireMock<typeof import('zlib')>('zlib');
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      zlibMock,
+      'gzip',
+    );
+    Object.defineProperty(zlibMock, 'gzip', {
+      value: (_buf: zlib.InputType, callback: zlib.CompressCallback): void => {
+        callback(new Error('test gzip failure'), Buffer.alloc(0));
+      },
+      writable: true,
+      configurable: true,
+    });
+    const { server, tmpDir } = await setupServer(smallBodyJson);
+    try {
+      const response = await requestRaw(server, dataPath, {
+        'accept-encoding': 'gzip',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.contentEncoding).toBeUndefined();
+      expect(response.rawBuffer.toString('utf-8')).toBe(smallBodyJson);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'gzip compression failed',
+        expect.any(Error),
+      );
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(zlibMock, 'gzip', originalDescriptor);
+      }
+      consoleSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer HTTPS certificate handling", () => {
-	const testToken = "https-test-token";
-	let certificateDirectory: string;
-	let privateKey: string;
-	let certificate: string;
+describe('webServer HTTPS certificate handling', () => {
+  const testToken = 'https-test-token';
+  let certificateDirectory: string;
+  let privateKey: string;
+  let certificate: string;
 
-	beforeAll(() => {
-		certificateDirectory = fs.mkdtempSync(
-			path.join(os.tmpdir(), "serve-web-tls-"),
-		);
-		const keyPath = path.join(certificateDirectory, "key.pem");
-		const certificatePath = path.join(certificateDirectory, "cert.pem");
-		execFileSync("openssl", [
-			"req",
-			"-x509",
-			"-newkey",
-			"rsa:2048",
-			"-nodes",
-			"-keyout",
-			keyPath,
-			"-out",
-			certificatePath,
-			"-days",
-			"1",
-			"-subj",
-			"/CN=127.0.0.1",
-			"-addext",
-			"subjectAltName=IP:127.0.0.1",
-		]);
-		privateKey = fs.readFileSync(keyPath, "utf8");
-		certificate = fs.readFileSync(certificatePath, "utf8");
-	});
+  beforeAll(() => {
+    certificateDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'serve-web-tls-'),
+    );
+    const keyPath = path.join(certificateDirectory, 'key.pem');
+    const certificatePath = path.join(certificateDirectory, 'cert.pem');
+    execFileSync('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      keyPath,
+      '-out',
+      certificatePath,
+      '-days',
+      '1',
+      '-subj',
+      '/CN=127.0.0.1',
+      '-addext',
+      'subjectAltName=IP:127.0.0.1',
+    ]);
+    privateKey = fs.readFileSync(keyPath, 'utf8');
+    certificate = fs.readFileSync(certificatePath, 'utf8');
+  });
 
-	afterAll(() => {
-		fs.rmSync(certificateDirectory, { recursive: true, force: true });
-	});
+  afterAll(() => {
+    fs.rmSync(certificateDirectory, { recursive: true, force: true });
+  });
 
-	const writeCertificateFiles = (directory: string): void => {
-		const certificateDirectory = path.join(directory, "certificates");
-		fs.mkdirSync(certificateDirectory, { recursive: true });
-		fs.writeFileSync(
-			path.join(certificateDirectory, "127.0.0.1.crt"),
-			certificate,
-		);
-		fs.writeFileSync(
-			path.join(certificateDirectory, "127.0.0.1.key"),
-			privateKey,
-		);
-	};
+  const writeCertificateFiles = (directory: string): void => {
+    const certificateDirectory = path.join(directory, 'certificates');
+    fs.mkdirSync(certificateDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(certificateDirectory, '127.0.0.1.crt'),
+      certificate,
+    );
+    fs.writeFileSync(
+      path.join(certificateDirectory, '127.0.0.1.key'),
+      privateKey,
+    );
+  };
 
-	const requestPlainServer = (
-		server: http.Server,
-		requestPath: string,
-	): Promise<number> =>
-		new Promise((resolve, reject) => {
-			const address = server.address();
-			if (address === null || typeof address === "string") {
-				reject(new Error("server is not listening on a TCP port"));
-				return;
-			}
-			const request = http.request(
-				{ host: "127.0.0.1", port: address.port, path: requestPath },
-				(response) => {
-					const location = response.headers.location;
-					const cookie = response.headers["set-cookie"]?.[0];
-					if (response.statusCode === 302 && location && cookie) {
-						response.resume();
-						response.on("end", () => {
-							const redirectedRequest = http.request(
-								{
-									host: "127.0.0.1",
-									port: address.port,
-									path: location,
-									headers: { Cookie: cookie.split(";", 1)[0] },
-								},
-								(redirectedResponse) => {
-									redirectedResponse.resume();
-									redirectedResponse.on("end", () =>
-										resolve(redirectedResponse.statusCode ?? 0),
-									);
-								},
-							);
-							redirectedRequest.on("error", reject);
-							redirectedRequest.end();
-						});
-						return;
-					}
-					response.resume();
-					response.on("end", () => resolve(response.statusCode ?? 0));
-				},
-			);
-			request.on("error", reject);
-			request.end();
-		});
+  const requestPlainServer = (
+    server: http.Server,
+    requestPath: string,
+  ): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('server is not listening on a TCP port'));
+        return;
+      }
+      const request = http.request(
+        { host: '127.0.0.1', port: address.port, path: requestPath },
+        (response) => {
+          const location = response.headers.location;
+          const cookie = response.headers['set-cookie']?.[0];
+          if (response.statusCode === 302 && location && cookie) {
+            response.resume();
+            response.on('end', () => {
+              const redirectedRequest = http.request(
+                {
+                  host: '127.0.0.1',
+                  port: address.port,
+                  path: location,
+                  headers: { Cookie: cookie.split(';', 1)[0] },
+                },
+                (redirectedResponse) => {
+                  redirectedResponse.resume();
+                  redirectedResponse.on('end', () =>
+                    resolve(redirectedResponse.statusCode ?? 0),
+                  );
+                },
+              );
+              redirectedRequest.on('error', reject);
+              redirectedRequest.end();
+            });
+            return;
+          }
+          response.resume();
+          response.on('end', () => resolve(response.statusCode ?? 0));
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
 
-	it("keeps the plain HTTP response and cookie unchanged when HTTPS is not configured", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-http-"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await new Promise<http.IncomingMessage>(
-				(resolve, reject) => {
-					const request = http.request(
-						{
-							host: "127.0.0.1",
-							port: listeningPort(server.address()),
-							path: `/?k=${testToken}`,
-						},
-						resolve,
-					);
-					request.on("error", reject);
-					request.end();
-				},
-			);
-			expect(response.headers["strict-transport-security"]).toBeUndefined();
-			expect(response.headers["x-content-type-options"]).toBe("nosniff");
-			expect(response.headers["x-frame-options"]).toBe("DENY");
-			expect(response.headers["x-permitted-cross-domain-policies"]).toBe(
-				"none",
-			);
-			expect(response.headers["set-cookie"]?.[0]).not.toContain("Secure");
-		} finally {
-			await stopWebServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps the plain HTTP response and cookie unchanged when HTTPS is not configured', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-http-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await new Promise<http.IncomingMessage>(
+        (resolve, reject) => {
+          const request = http.request(
+            {
+              host: '127.0.0.1',
+              port: listeningPort(server.address()),
+              path: `/?k=${testToken}`,
+            },
+            resolve,
+          );
+          request.on('error', reject);
+          request.end();
+        },
+      );
+      expect(response.headers['strict-transport-security']).toBeUndefined();
+      expect(response.headers['x-content-type-options']).toBe('nosniff');
+      expect(response.headers['x-frame-options']).toBe('DENY');
+      expect(response.headers['x-permitted-cross-domain-policies']).toBe(
+        'none',
+      );
+      expect(response.headers['set-cookie']?.[0]).not.toContain('Secure');
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it.each([
-		{
-			name: "after a successful lego run",
-			legoResult: { exitCode: 0, output: "" },
-		},
-		{
-			name: "after a failed lego run",
-			legoResult: { exitCode: 1, output: "run failed" },
-		},
-	])(
-		"hands the acme data directory back to the console user $name",
-		async ({ legoResult }) => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-chown-"));
-			const acmeDataDirectory = path.join(tmpDir, "acme");
-			const runLegoCommand = jest
-				.fn()
-				.mockResolvedValueOnce(legoResult)
-				.mockResolvedValueOnce({ exitCode: 0, output: "" });
-			const httpsPort = await reserveHttpsPort();
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: null,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: [],
-				port: 0,
-				httpsPort,
-				acmeIpAddress: "127.0.0.1",
-				acmeDataDirectory,
-				runLegoCommand,
-			});
-			try {
-				expect(runLegoCommand).toHaveBeenCalledTimes(2);
-				expect(runLegoCommand).toHaveBeenLastCalledWith(
-					buildLegoChownDockerArgs({
-						acmeDataDirectory,
-						hostUserId: process.getuid?.() ?? 0,
-						hostGroupId: process.getgid?.() ?? 0,
-					}),
-				);
-			} finally {
-				await stopWebServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		},
-	);
+  it.each([
+    {
+      name: 'after a successful lego run',
+      legoResult: { exitCode: 0, output: '' },
+    },
+    {
+      name: 'after a failed lego run',
+      legoResult: { exitCode: 1, output: 'run failed' },
+    },
+  ])(
+    'hands the acme data directory back to the console user $name',
+    async ({ legoResult }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-chown-'));
+      const acmeDataDirectory = path.join(tmpDir, 'acme');
+      const runLegoCommand = jest
+        .fn()
+        .mockResolvedValueOnce(legoResult)
+        .mockResolvedValueOnce({ exitCode: 0, output: '' });
+      const httpsPort = await reserveHttpsPort();
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        port: 0,
+        httpsPort,
+        acmeIpAddress: '127.0.0.1',
+        acmeDataDirectory,
+        runLegoCommand,
+      });
+      try {
+        expect(runLegoCommand).toHaveBeenCalledTimes(2);
+        expect(runLegoCommand).toHaveBeenLastCalledWith(
+          buildLegoChownDockerArgs({
+            acmeDataDirectory,
+            hostUserId: process.getuid?.() ?? 0,
+            hostGroupId: process.getgid?.() ?? 0,
+          }),
+        );
+      } finally {
+        await stopWebServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 
-	it.each([
-		{
-			name: "the ownership command exits non-zero",
-			chownResult: { exitCode: 1, output: "chown denied" },
-			expectedLog: "chown denied",
-		},
-		{
-			name: "the ownership command cannot be started",
-			chownResult: new Error("docker not found"),
-			expectedLog: "docker not found",
-		},
-	])(
-		"logs and keeps running when $name",
-		async ({ chownResult, expectedLog }) => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-chown-"));
-			const acmeDataDirectory = path.join(tmpDir, "acme");
-			writeCertificateFiles(acmeDataDirectory);
-			const runLegoCommand = jest
-				.fn()
-				.mockResolvedValueOnce({ exitCode: 0, output: "" })
-				.mockImplementationOnce(() =>
-					chownResult instanceof Error
-						? Promise.reject(chownResult)
-						: Promise.resolve(chownResult),
-				);
-			const consoleErrorSpy = jest
-				.spyOn(console, "error")
-				.mockImplementation(() => undefined);
-			const httpsPort = await reserveHttpsPort();
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: null,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: [],
-				port: 0,
-				httpsPort,
-				acmeIpAddress: "127.0.0.1",
-				acmeDataDirectory,
-				runLegoCommand,
-			});
-			try {
-				expect(runLegoCommand).toHaveBeenCalledTimes(2);
-				expect(consoleErrorSpy).toHaveBeenCalledWith(
-					expect.stringContaining(expectedLog),
-				);
-			} finally {
-				consoleErrorSpy.mockRestore();
-				await stopWebServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		},
-	);
+  it.each([
+    {
+      name: 'the ownership command exits non-zero',
+      chownResult: { exitCode: 1, output: 'chown denied' },
+      expectedLog: 'chown denied',
+    },
+    {
+      name: 'the ownership command cannot be started',
+      chownResult: new Error('docker not found'),
+      expectedLog: 'docker not found',
+    },
+  ])(
+    'logs and keeps running when $name',
+    async ({ chownResult, expectedLog }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-chown-'));
+      const acmeDataDirectory = path.join(tmpDir, 'acme');
+      writeCertificateFiles(acmeDataDirectory);
+      const runLegoCommand = jest
+        .fn()
+        .mockResolvedValueOnce({ exitCode: 0, output: '' })
+        .mockImplementationOnce(() =>
+          chownResult instanceof Error
+            ? Promise.reject(chownResult)
+            : Promise.resolve(chownResult),
+        );
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const httpsPort = await reserveHttpsPort();
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        port: 0,
+        httpsPort,
+        acmeIpAddress: '127.0.0.1',
+        acmeDataDirectory,
+        runLegoCommand,
+      });
+      try {
+        expect(runLegoCommand).toHaveBeenCalledTimes(2);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(expectedLog),
+        );
+      } finally {
+        consoleErrorSpy.mockRestore();
+        await stopWebServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 
-	it("serves HTTPS with security headers and a Secure token cookie", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-https-"));
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValue({ exitCode: 0, output: "" });
-		const httpsPort = await new Promise<number>((resolve, reject) => {
-			const probe = net.createServer();
-			probe.listen(0, "127.0.0.1", () => {
-				const address = probe.address();
-				if (address === null || typeof address === "string") {
-					reject(new Error("HTTPS port probe did not return an address"));
-					return;
-				}
-				probe.close(() => resolve(address.port));
-			});
-			probe.on("error", reject);
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			const response = await new Promise<http.IncomingMessage>(
-				(resolve, reject) => {
-					const request = https.request(
-						{
-							host: "127.0.0.1",
-							port: httpsPort,
-							path: `/?k=${testToken}`,
-							ca: certificate,
-						},
-						resolve,
-					);
-					request.on("error", reject);
-					request.end();
-				},
-			);
-			expect(response.headers["strict-transport-security"]).toBe(
-				"max-age=31536000",
-			);
-			expect(response.headers["x-content-type-options"]).toBe("nosniff");
-			expect(response.headers["x-frame-options"]).toBe("DENY");
-			expect(response.headers["x-permitted-cross-domain-policies"]).toBe(
-				"none",
-			);
-			expect(response.headers["content-security-policy"]).toContain(
-				"frame-ancestors 'none'",
-			);
-			expect(response.headers["set-cookie"]?.[0]).toContain("Secure");
-			expect(runLegoCommand).toHaveBeenCalledWith(
-				buildLegoDockerArgs({
-					mode: "renew",
-					acmeDataDirectory,
-					acmeServerUrl: LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-					acmeIpAddress: "127.0.0.1",
-					hostUserId: process.getuid?.() ?? 0,
-					hostGroupId: process.getgid?.() ?? 0,
-				}),
-			);
-		} finally {
-			await stopWebServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('serves HTTPS with security headers and a Secure token cookie', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-https-'));
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValue({ exitCode: 0, output: '' });
+    const httpsPort = await new Promise<number>((resolve, reject) => {
+      const probe = net.createServer();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('HTTPS port probe did not return an address'));
+          return;
+        }
+        probe.close(() => resolve(address.port));
+      });
+      probe.on('error', reject);
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      const response = await new Promise<http.IncomingMessage>(
+        (resolve, reject) => {
+          const request = https.request(
+            {
+              host: '127.0.0.1',
+              port: httpsPort,
+              path: `/?k=${testToken}`,
+              ca: certificate,
+            },
+            resolve,
+          );
+          request.on('error', reject);
+          request.end();
+        },
+      );
+      expect(response.headers['strict-transport-security']).toBe(
+        'max-age=31536000',
+      );
+      expect(response.headers['x-content-type-options']).toBe('nosniff');
+      expect(response.headers['x-frame-options']).toBe('DENY');
+      expect(response.headers['x-permitted-cross-domain-policies']).toBe(
+        'none',
+      );
+      expect(response.headers['content-security-policy']).toContain(
+        "frame-ancestors 'none'",
+      );
+      expect(response.headers['set-cookie']?.[0]).toContain('Secure');
+      expect(runLegoCommand).toHaveBeenCalledWith(
+        buildLegoDockerArgs({
+          mode: 'renew',
+          acmeDataDirectory,
+          acmeServerUrl: LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+          acmeIpAddress: '127.0.0.1',
+          hostUserId: process.getuid?.() ?? 0,
+          hostGroupId: process.getgid?.() ?? 0,
+        }),
+      );
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("schedules renewal with the required interval and renew arguments", async () => {
-		jest.useFakeTimers();
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-renew-"));
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValue({ exitCode: 1, output: "renewal failed" });
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		const intervalSpy = jest.spyOn(global, "setInterval");
-		const httpsPort = await new Promise<number>((resolve, reject) => {
-			const probe = net.createServer();
-			probe.listen(0, "127.0.0.1", () => {
-				const address = probe.address();
-				if (address === null || typeof address === "string") {
-					reject(new Error("HTTPS port probe did not return an address"));
-					return;
-				}
-				probe.close(() => resolve(address.port));
-			});
-			probe.on("error", reject);
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			expect(intervalSpy).toHaveBeenCalledWith(
-				expect.any(Function),
-				CERTIFICATE_RENEWAL_INTERVAL_MS,
-			);
-			jest.advanceTimersByTime(CERTIFICATE_RENEWAL_INTERVAL_MS);
-			await Promise.resolve();
-			expect(runLegoCommand).toHaveBeenNthCalledWith(
-				3,
-				expect.arrayContaining(["--renew-days", "3"]),
-			);
-			expect(consoleErrorSpy).toHaveBeenCalledWith("renewal failed");
-		} finally {
-			await stopWebServer(server);
-			consoleErrorSpy.mockRestore();
-			intervalSpy.mockRestore();
-			jest.useRealTimers();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('schedules renewal with the required interval and renew arguments', async () => {
+    jest.useFakeTimers();
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-renew-'));
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValue({ exitCode: 1, output: 'renewal failed' });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const intervalSpy = jest.spyOn(global, 'setInterval');
+    const httpsPort = await new Promise<number>((resolve, reject) => {
+      const probe = net.createServer();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('HTTPS port probe did not return an address'));
+          return;
+        }
+        probe.close(() => resolve(address.port));
+      });
+      probe.on('error', reject);
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      expect(intervalSpy).toHaveBeenCalledWith(
+        expect.any(Function),
+        CERTIFICATE_RENEWAL_INTERVAL_MS,
+      );
+      jest.advanceTimersByTime(CERTIFICATE_RENEWAL_INTERVAL_MS);
+      await Promise.resolve();
+      expect(runLegoCommand).toHaveBeenNthCalledWith(
+        3,
+        expect.arrayContaining(['--renew-days', '3']),
+      );
+      expect(consoleErrorSpy).toHaveBeenCalledWith('renewal failed');
+    } finally {
+      await stopWebServer(server);
+      consoleErrorSpy.mockRestore();
+      intervalSpy.mockRestore();
+      jest.useRealTimers();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("creates the ACME data directory before running Lego", async () => {
-		const tmpDir = path.join(
-			os.tmpdir(),
-			`console-missing-acme-${Date.now()}-${Math.random()}`,
-		);
-		const acmeDataDirectory = path.join(tmpDir, "nested", "acme");
-		const directoryExistsAtCommand = jest.fn(() =>
-			fs.existsSync(acmeDataDirectory),
-		);
-		const runLegoCommand = jest.fn().mockImplementation(() => {
-			directoryExistsAtCommand();
-			return Promise.resolve({ exitCode: 1, output: "" });
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			expect(directoryExistsAtCommand).toHaveBeenCalledWith();
-			expect(directoryExistsAtCommand).toHaveReturnedWith(true);
-		} finally {
-			await stopWebServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('creates the ACME data directory before running Lego', async () => {
+    const tmpDir = path.join(
+      os.tmpdir(),
+      `console-missing-acme-${Date.now()}-${Math.random()}`,
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'nested', 'acme');
+    const directoryExistsAtCommand = jest.fn(() =>
+      fs.existsSync(acmeDataDirectory),
+    );
+    const runLegoCommand = jest.fn().mockImplementation(() => {
+      directoryExistsAtCommand();
+      return Promise.resolve({ exitCode: 1, output: '' });
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      expect(directoryExistsAtCommand).toHaveBeenCalledWith();
+      expect(directoryExistsAtCommand).toHaveReturnedWith(true);
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("reloads TLS credentials after successful renewal", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-reload-"));
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValue({ exitCode: 0, output: "" });
-		const intervalSpy = jest.spyOn(global, "setInterval");
-		const setSecureContextSpy = jest.spyOn(
-			https.Server.prototype,
-			"setSecureContext",
-		);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			setSecureContextSpy.mockClear();
-			const renewalCallback = intervalSpy.mock.calls[0][0];
-			if (typeof renewalCallback !== "function") {
-				throw new Error("renewal callback was not registered");
-			}
-			renewalCallback();
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			expect(setSecureContextSpy).toHaveBeenCalledTimes(1);
-			expect(setSecureContextSpy).toHaveBeenCalledWith({
-				key: fs.readFileSync(
-					path.join(acmeDataDirectory, "certificates", "127.0.0.1.key"),
-				),
-				cert: fs.readFileSync(
-					path.join(acmeDataDirectory, "certificates", "127.0.0.1.crt"),
-				),
-			});
-			expect(runLegoCommand).toHaveBeenCalledTimes(4);
-			expect(runLegoCommand).toHaveBeenNthCalledWith(
-				3,
-				expect.arrayContaining(["--renew-days", "3"]),
-			);
-			expect(runLegoCommand).toHaveBeenNthCalledWith(
-				4,
-				buildLegoChownDockerArgs({
-					acmeDataDirectory,
-					hostUserId: process.getuid?.() ?? 0,
-					hostGroupId: process.getgid?.() ?? 0,
-				}),
-			);
-		} finally {
-			await stopWebServer(server);
-			setSecureContextSpy.mockRestore();
-			intervalSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('reloads TLS credentials after successful renewal', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-reload-'));
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValue({ exitCode: 0, output: '' });
+    const intervalSpy = jest.spyOn(global, 'setInterval');
+    const setSecureContextSpy = jest.spyOn(
+      https.Server.prototype,
+      'setSecureContext',
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      setSecureContextSpy.mockClear();
+      const renewalCallback = intervalSpy.mock.calls[0][0];
+      if (typeof renewalCallback !== 'function') {
+        throw new Error('renewal callback was not registered');
+      }
+      renewalCallback();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(setSecureContextSpy).toHaveBeenCalledTimes(1);
+      expect(setSecureContextSpy).toHaveBeenCalledWith({
+        key: fs.readFileSync(
+          path.join(acmeDataDirectory, 'certificates', '127.0.0.1.key'),
+        ),
+        cert: fs.readFileSync(
+          path.join(acmeDataDirectory, 'certificates', '127.0.0.1.crt'),
+        ),
+      });
+      expect(runLegoCommand).toHaveBeenCalledTimes(4);
+      expect(runLegoCommand).toHaveBeenNthCalledWith(
+        3,
+        expect.arrayContaining(['--renew-days', '3']),
+      );
+      expect(runLegoCommand).toHaveBeenNthCalledWith(
+        4,
+        buildLegoChownDockerArgs({
+          acmeDataDirectory,
+          hostUserId: process.getuid?.() ?? 0,
+          hostGroupId: process.getgid?.() ?? 0,
+        }),
+      );
+    } finally {
+      await stopWebServer(server);
+      setSecureContextSpy.mockRestore();
+      intervalSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("keeps HTTP answering after renewal failure", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-http-renew-"),
-		);
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValue({ exitCode: 1, output: "renewal failed" });
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		const intervalSpy = jest.spyOn(global, "setInterval");
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			const renewalCallback = intervalSpy.mock.calls[0][0];
-			if (typeof renewalCallback !== "function") {
-				throw new Error("renewal callback was not registered");
-			}
-			renewalCallback();
-			await Promise.resolve();
-			await Promise.resolve();
-			const responseStatusCode = await requestPlainServer(
-				server,
-				`/?k=${testToken}`,
-			);
-			expect(responseStatusCode).toBe(200);
-			expect(consoleErrorSpy).toHaveBeenCalledWith(
-				expect.stringContaining("renewal failed"),
-			);
-		} finally {
-			await stopWebServer(server);
-			consoleErrorSpy.mockRestore();
-			intervalSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps HTTP answering after renewal failure', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-http-renew-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValue({ exitCode: 1, output: 'renewal failed' });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const intervalSpy = jest.spyOn(global, 'setInterval');
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      const renewalCallback = intervalSpy.mock.calls[0][0];
+      if (typeof renewalCallback !== 'function') {
+        throw new Error('renewal callback was not registered');
+      }
+      renewalCallback();
+      await Promise.resolve();
+      await Promise.resolve();
+      const responseStatusCode = await requestPlainServer(
+        server,
+        `/?k=${testToken}`,
+      );
+      expect(responseStatusCode).toBe(200);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('renewal failed'),
+      );
+    } finally {
+      await stopWebServer(server);
+      consoleErrorSpy.mockRestore();
+      intervalSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("unrefs the renewal timer", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-unref-"));
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const intervalSpy = jest.mocked(jest.spyOn(global, "setInterval"));
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 1, output: "" }),
-		});
-		try {
-			const timerResult = intervalSpy.mock.results[0];
-			if (timerResult.type !== "return") {
-				throw new Error("renewal timer was not returned");
-			}
-			const timer = timerResult.value;
-			expect(timer.hasRef()).toBe(false);
-		} finally {
-			await stopWebServer(server);
-			intervalSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('unrefs the renewal timer', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-unref-'));
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const intervalSpy = jest.mocked(jest.spyOn(global, 'setInterval'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 1, output: '' }),
+    });
+    try {
+      const timerResult = intervalSpy.mock.results[0];
+      if (timerResult.type !== 'return') {
+        throw new Error('renewal timer was not returned');
+      }
+      const timer = timerResult.value;
+      expect(timer.hasRef()).toBe(false);
+    } finally {
+      await stopWebServer(server);
+      intervalSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("starts HTTPS with existing certificates when startup renewal fails", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-startup-failure-"),
-		);
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValue({ exitCode: 1, output: "startup failed" });
-		const httpsPort = await new Promise<number>((resolve, reject) => {
-			const probe = net.createServer();
-			probe.listen(0, "127.0.0.1", () => {
-				const address = probe.address();
-				if (address === null || typeof address === "string") {
-					reject(new Error("HTTPS port probe did not return an address"));
-					return;
-				}
-				probe.close(() => resolve(address.port));
-			});
-			probe.on("error", reject);
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			expect(consoleErrorSpy).toHaveBeenCalledWith("startup failed");
-			const httpsResponse = await new Promise<http.IncomingMessage>(
-				(resolve, reject) => {
-					const request = https.request(
-						{
-							host: "127.0.0.1",
-							port: httpsPort,
-							path: `/?k=${testToken}`,
-							ca: certificate,
-						},
-						resolve,
-					);
-					request.on("error", reject);
-					request.end();
-				},
-			);
-			expect(httpsResponse.statusCode).toBe(302);
-			expect(httpsResponse.headers["set-cookie"]).toBeDefined();
-			expect(httpsResponse.headers["set-cookie"]?.[0]).toContain("Secure");
-			httpsResponse.resume();
-		} finally {
-			await stopWebServer(server);
-			consoleErrorSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('starts HTTPS with existing certificates when startup renewal fails', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-startup-failure-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValue({ exitCode: 1, output: 'startup failed' });
+    const httpsPort = await new Promise<number>((resolve, reject) => {
+      const probe = net.createServer();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('HTTPS port probe did not return an address'));
+          return;
+        }
+        probe.close(() => resolve(address.port));
+      });
+      probe.on('error', reject);
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      expect(consoleErrorSpy).toHaveBeenCalledWith('startup failed');
+      const httpsResponse = await new Promise<http.IncomingMessage>(
+        (resolve, reject) => {
+          const request = https.request(
+            {
+              host: '127.0.0.1',
+              port: httpsPort,
+              path: `/?k=${testToken}`,
+              ca: certificate,
+            },
+            resolve,
+          );
+          request.on('error', reject);
+          request.end();
+        },
+      );
+      expect(httpsResponse.statusCode).toBe(302);
+      expect(httpsResponse.headers['set-cookie']).toBeDefined();
+      expect(httpsResponse.headers['set-cookie']?.[0]).toContain('Secure');
+      httpsResponse.resume();
+    } finally {
+      await stopWebServer(server);
+      consoleErrorSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it.each([
-		{ name: "obtaining", filesPresent: false, renewArguments: false },
-		{ name: "renewing", filesPresent: true, renewArguments: true },
-	])(
-		"selects $name arguments at startup based on certificate files",
-		async ({ filesPresent, renewArguments }) => {
-			const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "console-mode-"));
-			const acmeDataDirectory = path.join(tmpDir, "acme");
-			if (filesPresent) writeCertificateFiles(acmeDataDirectory);
-			const runLegoCommand = jest
-				.fn()
-				.mockResolvedValue({ exitCode: 1, output: "" });
-			const server = await startWebServer({
-				accessToken: testToken,
-				uiDistDir: path.join(tmpDir, "ui-dist"),
-				consoleDataOutputDir: null,
-				inTmuxDataDir: null,
-				dashboardDir: null,
-				dashboardDataDir: null,
-				dashboardProjectNames: [],
-				port: 0,
-				httpsPort: 0,
-				acmeIpAddress: "127.0.0.1",
-				acmeDataDirectory,
-				runLegoCommand,
-			});
-			try {
-				if (renewArguments) {
-					expect(runLegoCommand).toHaveBeenCalledWith(
-						expect.arrayContaining(["--renew-days", "3"]),
-					);
-				} else {
-					expect(runLegoCommand).toHaveBeenCalledWith(
-						expect.not.arrayContaining(["--renew-days"]),
-					);
-				}
-			} finally {
-				await stopWebServer(server);
-				fs.rmSync(tmpDir, { recursive: true, force: true });
-			}
-		},
-	);
+  it.each([
+    { name: 'obtaining', filesPresent: false, renewArguments: false },
+    { name: 'renewing', filesPresent: true, renewArguments: true },
+  ])(
+    'selects $name arguments at startup based on certificate files',
+    async ({ filesPresent, renewArguments }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-mode-'));
+      const acmeDataDirectory = path.join(tmpDir, 'acme');
+      if (filesPresent) writeCertificateFiles(acmeDataDirectory);
+      const runLegoCommand = jest
+        .fn()
+        .mockResolvedValue({ exitCode: 1, output: '' });
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        port: 0,
+        httpsPort: 0,
+        acmeIpAddress: '127.0.0.1',
+        acmeDataDirectory,
+        runLegoCommand,
+      });
+      try {
+        if (renewArguments) {
+          expect(runLegoCommand).toHaveBeenCalledWith(
+            expect.arrayContaining(['--renew-days', '3']),
+          );
+        } else {
+          expect(runLegoCommand).toHaveBeenCalledWith(
+            expect.not.arrayContaining(['--renew-days']),
+          );
+        }
+      } finally {
+        await stopWebServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 
-	it("starts HTTPS after the first successful renewal tick", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-first-issuance-"),
-		);
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		const runLegoCommand = jest
-			.fn()
-			.mockResolvedValueOnce({ exitCode: 1, output: "startup failed" })
-			.mockImplementationOnce(() => {
-				writeCertificateFiles(acmeDataDirectory);
-				return Promise.resolve({ exitCode: 0, output: "" });
-			});
-		const intervalSpy = jest.spyOn(global, "setInterval");
-		const httpsPort = await new Promise<number>((resolve, reject) => {
-			const probe = net.createServer();
-			probe.listen(0, "127.0.0.1", () => {
-				const address = probe.address();
-				if (address === null || typeof address === "string") {
-					reject(new Error("HTTPS port probe did not return an address"));
-					return;
-				}
-				probe.close(() => resolve(address.port));
-			});
-			probe.on("error", reject);
-		});
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			const renewalCallback = intervalSpy.mock.calls[0][0];
-			if (typeof renewalCallback !== "function") {
-				throw new Error("renewal callback was not registered");
-			}
-			renewalCallback();
-			await Promise.resolve();
-			await Promise.resolve();
-			const httpsResponse = await new Promise<http.IncomingMessage>(
-				(resolve, reject) => {
-					const request = https.request(
-						{
-							host: "127.0.0.1",
-							port: httpsPort,
-							path: "/",
-							ca: certificate,
-						},
-						resolve,
-					);
-					request.on("error", reject);
-					request.end();
-				},
-			);
-			expect(httpsResponse.statusCode).toBe(200);
-			httpsResponse.resume();
-		} finally {
-			await stopWebServer(server);
-			intervalSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('starts HTTPS after the first successful renewal tick', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-first-issuance-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    const runLegoCommand = jest
+      .fn()
+      .mockResolvedValueOnce({ exitCode: 1, output: 'startup failed' })
+      .mockImplementationOnce(() => {
+        writeCertificateFiles(acmeDataDirectory);
+        return Promise.resolve({ exitCode: 0, output: '' });
+      });
+    const intervalSpy = jest.spyOn(global, 'setInterval');
+    const httpsPort = await new Promise<number>((resolve, reject) => {
+      const probe = net.createServer();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('HTTPS port probe did not return an address'));
+          return;
+        }
+        probe.close(() => resolve(address.port));
+      });
+      probe.on('error', reject);
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      const renewalCallback = intervalSpy.mock.calls[0][0];
+      if (typeof renewalCallback !== 'function') {
+        throw new Error('renewal callback was not registered');
+      }
+      renewalCallback();
+      await Promise.resolve();
+      await Promise.resolve();
+      const httpsResponse = await new Promise<http.IncomingMessage>(
+        (resolve, reject) => {
+          const request = https.request(
+            {
+              host: '127.0.0.1',
+              port: httpsPort,
+              path: '/',
+              ca: certificate,
+            },
+            resolve,
+          );
+          request.on('error', reject);
+          request.end();
+        },
+      );
+      expect(httpsResponse.statusCode).toBe(200);
+      httpsResponse.resume();
+    } finally {
+      await stopWebServer(server);
+      intervalSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("keeps HTTP working when the HTTPS listener cannot listen", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-listen-failure-"),
-		);
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		writeCertificateFiles(acmeDataDirectory);
-		const occupiedServer = net.createServer();
-		await new Promise<void>((resolve, reject) => {
-			occupiedServer.listen(0, "127.0.0.1", () => resolve());
-			occupiedServer.on("error", reject);
-		});
-		const occupiedPort = listeningPort(occupiedServer.address());
-		const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: occupiedPort,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 1, output: "" }),
-		});
-		try {
-			expect(consoleErrorSpy).toHaveBeenCalled();
-			expect(await requestPlainServer(server, `/?k=${testToken}`)).toBe(200);
-		} finally {
-			await stopWebServer(server);
-			await new Promise<void>((resolve, reject) =>
-				occupiedServer.close((error) => (error ? reject(error) : resolve())),
-			);
-			consoleErrorSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps HTTP working when the HTTPS listener cannot listen', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-listen-failure-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const occupiedServer = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      occupiedServer.listen(0, '127.0.0.1', () => resolve());
+      occupiedServer.on('error', reject);
+    });
+    const occupiedPort = listeningPort(occupiedServer.address());
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: occupiedPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 1, output: '' }),
+    });
+    try {
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(await requestPlainServer(server, `/?k=${testToken}`)).toBe(200);
+    } finally {
+      await stopWebServer(server);
+      await new Promise<void>((resolve, reject) =>
+        occupiedServer.close((error) => (error ? reject(error) : resolve())),
+      );
+      consoleErrorSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("keeps HTTP working when the ACME data directory cannot be created", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-mkdir-failure-"),
-		);
-		const parentFile = path.join(tmpDir, "acme-parent");
-		fs.writeFileSync(parentFile, "not a directory");
-		const acmeDataDirectory = path.join(parentFile, "acme");
-		const runLegoCommand = jest.fn();
-		const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation();
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand,
-		});
-		try {
-			expect(runLegoCommand).not.toHaveBeenCalled();
-			expect(consoleErrorSpy).toHaveBeenCalled();
-			expect(await requestPlainServer(server, `/?k=${testToken}`)).toBe(200);
-		} finally {
-			await stopWebServer(server);
-			consoleErrorSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps HTTP working when the ACME data directory cannot be created', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-mkdir-failure-'),
+    );
+    const parentFile = path.join(tmpDir, 'acme-parent');
+    fs.writeFileSync(parentFile, 'not a directory');
+    const acmeDataDirectory = path.join(parentFile, 'acme');
+    const runLegoCommand = jest.fn();
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand,
+    });
+    try {
+      expect(runLegoCommand).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(await requestPlainServer(server, `/?k=${testToken}`)).toBe(200);
+    } finally {
+      await stopWebServer(server);
+      consoleErrorSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("keeps HTTP working when certificate files cannot be read", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-read-failure-"),
-		);
-		const acmeDataDirectory = path.join(tmpDir, "acme");
-		fs.mkdirSync(path.join(acmeDataDirectory, "certificates"), {
-			recursive: true,
-		});
-		fs.writeFileSync(
-			path.join(acmeDataDirectory, "certificates", "127.0.0.1.crt"),
-			certificate,
-		);
-		const consoleErrorSpy = jest
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		const server = await startWebServer({
-			accessToken: testToken,
-			uiDistDir: path.join(tmpDir, "ui-dist"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-			httpsPort: 0,
-			acmeIpAddress: "127.0.0.1",
-			acmeDataDirectory,
-			runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 0, output: "" }),
-		});
-		try {
-			const responseStatusCode = await requestPlainServer(
-				server,
-				`/?k=${testToken}`,
-			);
-			expect(responseStatusCode).toBe(200);
-			expect(consoleErrorSpy).toHaveBeenCalled();
-		} finally {
-			await stopWebServer(server);
-			consoleErrorSpy.mockRestore();
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('keeps HTTP working when certificate files cannot be read', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-read-failure-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    fs.mkdirSync(path.join(acmeDataDirectory, 'certificates'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(acmeDataDirectory, 'certificates', '127.0.0.1.crt'),
+      certificate,
+    );
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort: 0,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand: jest.fn().mockResolvedValue({ exitCode: 0, output: '' }),
+    });
+    try {
+      const responseStatusCode = await requestPlainServer(
+        server,
+        `/?k=${testToken}`,
+      );
+      expect(responseStatusCode).toBe(200);
+      expect(consoleErrorSpy).toHaveBeenCalled();
+    } finally {
+      await stopWebServer(server);
+      consoleErrorSpy.mockRestore();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
-describe("webServer security headers", () => {
-	const securityHeaderToken = "security-header-test-token";
+describe('webServer security headers', () => {
+  const securityHeaderToken = 'security-header-test-token';
 
-	const expectedSecurityHeaders = {
-		contentSecurityPolicyDirectives: [
-			"default-src 'self'",
-			"script-src 'self' https://cdn.jsdelivr.net",
-			"style-src 'self'",
-			"img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
-			"media-src 'self' blob: https://github.com https://*.githubusercontent.com",
-			"font-src 'self' data:",
-			"connect-src 'self'",
-			"worker-src 'self'",
-			"manifest-src 'self'",
-			"object-src 'none'",
-			"base-uri 'self'",
-			"form-action 'self'",
-			"frame-ancestors 'none'",
-		],
-		xContentTypeOptions: "nosniff",
-		xFrameOptions: "DENY",
-		xPermittedCrossDomainPolicies: "none",
-		permissionsPolicy:
-			"camera=(), geolocation=(), microphone=(), payment=(), usb=(), serial=(), accelerometer=(), gyroscope=(), magnetometer=()",
-		crossOriginOpenerPolicy: "same-origin",
-		crossOriginEmbedderPolicy: "credentialless",
-		crossOriginResourcePolicy: "same-origin",
-		strictTransportSecurity: undefined,
-	};
+  const expectedSecurityHeaders = {
+    contentSecurityPolicyDirectives: [
+      "default-src 'self'",
+      "script-src 'self' https://cdn.jsdelivr.net",
+      "style-src 'self'",
+      "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
+      "media-src 'self' blob: https://github.com https://*.githubusercontent.com",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ],
+    xContentTypeOptions: 'nosniff',
+    xFrameOptions: 'DENY',
+    xPermittedCrossDomainPolicies: 'none',
+    permissionsPolicy:
+      'camera=(), geolocation=(), microphone=(), payment=(), usb=(), serial=(), accelerometer=(), gyroscope=(), magnetometer=()',
+    crossOriginOpenerPolicy: 'same-origin',
+    crossOriginEmbedderPolicy: 'credentialless',
+    crossOriginResourcePolicy: 'same-origin',
+    strictTransportSecurity: undefined,
+  };
 
-	const requestWithHeaders = (
-		server: http.Server,
-		requestPath: string,
-	): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders }> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		return new Promise((resolve, reject) => {
-			const request = http.request(
-				{ host: "127.0.0.1", port: address.port, path: requestPath },
-				(response) => {
-					response.on("end", () =>
-						resolve({
-							statusCode: response.statusCode ?? 0,
-							headers: response.headers,
-						}),
-					);
-					response.resume();
-				},
-			);
-			request.on("error", reject);
-			request.end();
-		});
-	};
+  const requestWithHeaders = (
+    server: http.Server,
+    requestPath: string,
+  ): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders }> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    return new Promise((resolve, reject) => {
+      const request = http.request(
+        { host: '127.0.0.1', port: address.port, path: requestPath },
+        (response) => {
+          response.on('end', () =>
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              headers: response.headers,
+            }),
+          );
+          response.resume();
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+  };
 
-	const observeSecurityHeaders = (
-		name: string,
-		response: { statusCode: number; headers: http.IncomingHttpHeaders },
-	) => {
-		const contentSecurityPolicy = response.headers["content-security-policy"];
-		return {
-			name,
-			statusCode: response.statusCode,
-			contentType: response.headers["content-type"],
-			contentSecurityPolicyDirectives:
-				typeof contentSecurityPolicy === "string"
-					? contentSecurityPolicy.split(";").map((d) => d.trim())
-					: null,
-			xContentTypeOptions: response.headers["x-content-type-options"],
-			xFrameOptions: response.headers["x-frame-options"],
-			xPermittedCrossDomainPolicies:
-				response.headers["x-permitted-cross-domain-policies"],
-			permissionsPolicy: response.headers["permissions-policy"],
-			crossOriginOpenerPolicy: response.headers["cross-origin-opener-policy"],
-			crossOriginEmbedderPolicy:
-				response.headers["cross-origin-embedder-policy"],
-			crossOriginResourcePolicy:
-				response.headers["cross-origin-resource-policy"],
-			strictTransportSecurity: response.headers["strict-transport-security"],
-		};
-	};
+  const observeSecurityHeaders = (
+    name: string,
+    response: { statusCode: number; headers: http.IncomingHttpHeaders },
+  ) => {
+    const contentSecurityPolicy = response.headers['content-security-policy'];
+    return {
+      name,
+      statusCode: response.statusCode,
+      contentType: response.headers['content-type'],
+      contentSecurityPolicyDirectives:
+        typeof contentSecurityPolicy === 'string'
+          ? contentSecurityPolicy.split(';').map((d) => d.trim())
+          : null,
+      xContentTypeOptions: response.headers['x-content-type-options'],
+      xFrameOptions: response.headers['x-frame-options'],
+      xPermittedCrossDomainPolicies:
+        response.headers['x-permitted-cross-domain-policies'],
+      permissionsPolicy: response.headers['permissions-policy'],
+      crossOriginOpenerPolicy: response.headers['cross-origin-opener-policy'],
+      crossOriginEmbedderPolicy:
+        response.headers['cross-origin-embedder-policy'],
+      crossOriginResourcePolicy:
+        response.headers['cross-origin-resource-policy'],
+      strictTransportSecurity: response.headers['strict-transport-security'],
+    };
+  };
 
-	const closeTestServer = (server: http.Server): Promise<void> =>
-		new Promise((resolve, reject) => {
-			server.close((error) => (error ? reject(error) : resolve()));
-		});
+  const closeTestServer = (server: http.Server): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
 
-	it("sends the browser security headers on every response type of the HTTP console", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-security-headers-"),
-		);
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		const dashboardDir = path.join(tmpDir, "dashboard");
-		fs.mkdirSync(path.join(uiDistDir, "assets"), { recursive: true });
-		fs.mkdirSync(dashboardDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			"<!doctype html><title>TDPM Console</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "assets", "app.js"),
-			'console.log("app");',
-		);
-		fs.writeFileSync(path.join(dashboardDir, "tdpm.txt"), "dashboard");
-		const server = await startWebServer({
-			accessToken: securityHeaderToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const cases: ReadonlyArray<{
-				name: string;
-				requestPath: string;
-				expectedStatusCode: number;
-				expectedContentType: string | undefined;
-			}> = [
-				{
-					name: "HTML document",
-					requestPath: "/",
-					expectedStatusCode: 200,
-					expectedContentType: "text/html; charset=utf-8",
-				},
-				{
-					name: "static asset",
-					requestPath: "/assets/app.js",
-					expectedStatusCode: 200,
-					expectedContentType: "text/javascript; charset=utf-8",
-				},
-				{
-					name: "dashboard fragment",
-					requestPath: `/tdpm.txt?k=${securityHeaderToken}`,
-					expectedStatusCode: 200,
-					expectedContentType: "text/html; charset=utf-8",
-				},
-				{
-					name: "JSON API response",
-					requestPath: `/api/projects?k=${securityHeaderToken}`,
-					expectedStatusCode: 200,
-					expectedContentType: "application/json; charset=utf-8",
-				},
-				{
-					name: "unauthorized error",
-					requestPath: "/api/review",
-					expectedStatusCode: 401,
-					expectedContentType: "text/plain; charset=utf-8",
-				},
-				{
-					name: "not found error",
-					requestPath: "/assets/missing.js",
-					expectedStatusCode: 404,
-					expectedContentType: "text/plain; charset=utf-8",
-				},
-				{
-					name: "token redirect",
-					requestPath: `/?k=${securityHeaderToken}`,
-					expectedStatusCode: 302,
-					expectedContentType: undefined,
-				},
-			];
-			const observed = [];
-			for (const testCase of cases) {
-				const response = await requestWithHeaders(server, testCase.requestPath);
-				observed.push(observeSecurityHeaders(testCase.name, response));
-			}
-			expect(observed).toEqual(
-				cases.map((testCase) => ({
-					name: testCase.name,
-					statusCode: testCase.expectedStatusCode,
-					contentType: testCase.expectedContentType,
-					...expectedSecurityHeaders,
-				})),
-			);
-		} finally {
-			await closeTestServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('sends the browser security headers on every response type of the HTTP console', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-security-headers-'),
+    );
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    const dashboardDir = path.join(tmpDir, 'dashboard');
+    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
+    fs.mkdirSync(dashboardDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!doctype html><title>TDPM Console</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'assets', 'app.js'),
+      'console.log("app");',
+    );
+    fs.writeFileSync(path.join(dashboardDir, 'tdpm.txt'), 'dashboard');
+    const server = await startWebServer({
+      accessToken: securityHeaderToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const cases: ReadonlyArray<{
+        name: string;
+        requestPath: string;
+        expectedStatusCode: number;
+        expectedContentType: string | undefined;
+      }> = [
+        {
+          name: 'HTML document',
+          requestPath: '/',
+          expectedStatusCode: 200,
+          expectedContentType: 'text/html; charset=utf-8',
+        },
+        {
+          name: 'static asset',
+          requestPath: '/assets/app.js',
+          expectedStatusCode: 200,
+          expectedContentType: 'text/javascript; charset=utf-8',
+        },
+        {
+          name: 'dashboard fragment',
+          requestPath: `/tdpm.txt?k=${securityHeaderToken}`,
+          expectedStatusCode: 200,
+          expectedContentType: 'text/html; charset=utf-8',
+        },
+        {
+          name: 'JSON API response',
+          requestPath: `/api/projects?k=${securityHeaderToken}`,
+          expectedStatusCode: 200,
+          expectedContentType: 'application/json; charset=utf-8',
+        },
+        {
+          name: 'unauthorized error',
+          requestPath: '/api/review',
+          expectedStatusCode: 401,
+          expectedContentType: 'text/plain; charset=utf-8',
+        },
+        {
+          name: 'not found error',
+          requestPath: '/assets/missing.js',
+          expectedStatusCode: 404,
+          expectedContentType: 'text/plain; charset=utf-8',
+        },
+        {
+          name: 'token redirect',
+          requestPath: `/?k=${securityHeaderToken}`,
+          expectedStatusCode: 302,
+          expectedContentType: undefined,
+        },
+      ];
+      const observed = [];
+      for (const testCase of cases) {
+        const response = await requestWithHeaders(server, testCase.requestPath);
+        observed.push(observeSecurityHeaders(testCase.name, response));
+      }
+      expect(observed).toEqual(
+        cases.map((testCase) => ({
+          name: testCase.name,
+          statusCode: testCase.expectedStatusCode,
+          contentType: testCase.expectedContentType,
+          ...expectedSecurityHeaders,
+        })),
+      );
+    } finally {
+      await closeTestServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("serves the Mermaid frame with its own policy and keeps the console policy strict", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-mermaid-frame-"),
-		);
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(path.join(uiDistDir, "assets"), { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			"<!doctype html><title>TDPM Console</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "mermaid-frame.html"),
-			"<!doctype html><title>Mermaid diagram</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "assets", "mermaid-frame.js"),
-			"void 0;",
-		);
-		const server = await startWebServer({
-			accessToken: securityHeaderToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const frameResponse = await requestWithHeaders(
-				server,
-				"/mermaid-frame.html",
-			);
-			expect(frameResponse.statusCode).toBe(200);
-			expect(frameResponse.headers["content-type"]).toBe(
-				"text/html; charset=utf-8",
-			);
-			expect(frameResponse.headers["content-security-policy"]).toBe(
-				[
-					"default-src 'none'",
-					"script-src 'self' https://cdn.jsdelivr.net",
-					"style-src 'self'",
-					"style-src-attr 'unsafe-inline'",
-					"img-src data:",
-					"connect-src 'none'",
-					"base-uri 'none'",
-					"form-action 'none'",
-					"frame-ancestors 'self'",
-				].join("; "),
-			);
-			expect(frameResponse.headers["x-frame-options"]).toBe("SAMEORIGIN");
-			expect(frameResponse.headers["x-content-type-options"]).toBe("nosniff");
+  it('serves the Mermaid frame with its own policy and keeps the console policy strict', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-mermaid-frame-'),
+    );
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!doctype html><title>TDPM Console</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'mermaid-frame.html'),
+      '<!doctype html><title>Mermaid diagram</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'assets', 'mermaid-frame.js'),
+      'void 0;',
+    );
+    const server = await startWebServer({
+      accessToken: securityHeaderToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const frameResponse = await requestWithHeaders(
+        server,
+        '/mermaid-frame.html',
+      );
+      expect(frameResponse.statusCode).toBe(200);
+      expect(frameResponse.headers['content-type']).toBe(
+        'text/html; charset=utf-8',
+      );
+      expect(frameResponse.headers['content-security-policy']).toBe(
+        [
+          "default-src 'none'",
+          "script-src 'self' https://cdn.jsdelivr.net",
+          "style-src 'self'",
+          "style-src-attr 'unsafe-inline'",
+          'img-src data:',
+          "connect-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+          "frame-ancestors 'self'",
+        ].join('; '),
+      );
+      expect(frameResponse.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(frameResponse.headers['x-content-type-options']).toBe('nosniff');
 
-			const frameScriptResponse = await requestWithHeaders(
-				server,
-				"/assets/mermaid-frame.js",
-			);
-			expect(frameScriptResponse.statusCode).toBe(200);
-			expect(
-				frameScriptResponse.headers["access-control-allow-origin"],
-			).toBeUndefined();
-			expect(frameScriptResponse.headers["cross-origin-resource-policy"]).toBe(
-				"cross-origin",
-			);
+      const frameScriptResponse = await requestWithHeaders(
+        server,
+        '/assets/mermaid-frame.js',
+      );
+      expect(frameScriptResponse.statusCode).toBe(200);
+      expect(
+        frameScriptResponse.headers['access-control-allow-origin'],
+      ).toBeUndefined();
+      expect(frameScriptResponse.headers['cross-origin-resource-policy']).toBe(
+        'cross-origin',
+      );
 
-			const consoleResponse = await requestWithHeaders(server, "/");
-			const consolePolicy = String(
-				consoleResponse.headers["content-security-policy"],
-			);
-			expect(consolePolicy).toContain("style-src 'self';");
-			expect(consolePolicy).not.toContain("unsafe-inline");
-			expect(consoleResponse.headers["x-frame-options"]).toBe("DENY");
-		} finally {
-			await closeTestServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+      const consoleResponse = await requestWithHeaders(server, '/');
+      const consolePolicy = String(
+        consoleResponse.headers['content-security-policy'],
+      );
+      expect(consolePolicy).toContain("style-src 'self';");
+      expect(consolePolicy).not.toContain('unsafe-inline');
+      expect(consoleResponse.headers['x-frame-options']).toBe('DENY');
+    } finally {
+      await closeTestServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("sends the same shared security headers on the console page, the Mermaid frame page, and the frame script", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-frame-headers-"),
-		);
-		const uiDistDir = path.join(tmpDir, "ui-dist");
-		fs.mkdirSync(path.join(uiDistDir, "assets"), { recursive: true });
-		fs.writeFileSync(
-			path.join(uiDistDir, "index.html"),
-			"<!doctype html><title>TDPM Console</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "mermaid-frame.html"),
-			"<!doctype html><title>Mermaid diagram</title>",
-		);
-		fs.writeFileSync(
-			path.join(uiDistDir, "assets", "mermaid-frame.js"),
-			"void 0;",
-		);
-		const server = await startWebServer({
-			accessToken: securityHeaderToken,
-			uiDistDir,
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const sharedHeaderNames = [
-				"referrer-policy",
-				"x-content-type-options",
-				"permissions-policy",
-				"cross-origin-opener-policy",
-				"cross-origin-embedder-policy",
-				"x-permitted-cross-domain-policies",
-			];
-			const pick = (headers: http.IncomingHttpHeaders) =>
-				Object.fromEntries(
-					sharedHeaderNames.map((name) => [name, headers[name]]),
-				);
-			const consoleResponse = await requestWithHeaders(server, "/");
-			const frameResponse = await requestWithHeaders(
-				server,
-				"/mermaid-frame.html",
-			);
-			const frameScriptResponse = await requestWithHeaders(
-				server,
-				"/assets/mermaid-frame.js",
-			);
-			expect(pick(consoleResponse.headers)["referrer-policy"]).toBe(
-				"no-referrer",
-			);
-			expect(pick(frameResponse.headers)).toEqual(
-				pick(consoleResponse.headers),
-			);
-			expect(pick(frameScriptResponse.headers)).toEqual(
-				pick(consoleResponse.headers),
-			);
-			expect(frameResponse.headers["x-frame-options"]).toBe("SAMEORIGIN");
-			expect(frameScriptResponse.headers["cross-origin-resource-policy"]).toBe(
-				"cross-origin",
-			);
-		} finally {
-			await closeTestServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('sends the same shared security headers on the console page, the Mermaid frame page, and the frame script', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-frame-headers-'),
+    );
+    const uiDistDir = path.join(tmpDir, 'ui-dist');
+    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      '<!doctype html><title>TDPM Console</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'mermaid-frame.html'),
+      '<!doctype html><title>Mermaid diagram</title>',
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'assets', 'mermaid-frame.js'),
+      'void 0;',
+    );
+    const server = await startWebServer({
+      accessToken: securityHeaderToken,
+      uiDistDir,
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const sharedHeaderNames = [
+        'referrer-policy',
+        'x-content-type-options',
+        'permissions-policy',
+        'cross-origin-opener-policy',
+        'cross-origin-embedder-policy',
+        'x-permitted-cross-domain-policies',
+      ];
+      const pick = (headers: http.IncomingHttpHeaders) =>
+        Object.fromEntries(
+          sharedHeaderNames.map((name) => [name, headers[name]]),
+        );
+      const consoleResponse = await requestWithHeaders(server, '/');
+      const frameResponse = await requestWithHeaders(
+        server,
+        '/mermaid-frame.html',
+      );
+      const frameScriptResponse = await requestWithHeaders(
+        server,
+        '/assets/mermaid-frame.js',
+      );
+      expect(pick(consoleResponse.headers)['referrer-policy']).toBe(
+        'no-referrer',
+      );
+      expect(pick(frameResponse.headers)).toEqual(
+        pick(consoleResponse.headers),
+      );
+      expect(pick(frameScriptResponse.headers)).toEqual(
+        pick(consoleResponse.headers),
+      );
+      expect(frameResponse.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(frameScriptResponse.headers['cross-origin-resource-policy']).toBe(
+        'cross-origin',
+      );
+    } finally {
+      await closeTestServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
-	it("sends the browser security headers on the bootstrap placeholder page when no UI bundle is built", async () => {
-		const tmpDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "console-security-headers-"),
-		);
-		const server = await startWebServer({
-			accessToken: securityHeaderToken,
-			uiDistDir: path.join(tmpDir, "ui-dist-not-built"),
-			consoleDataOutputDir: null,
-			inTmuxDataDir: null,
-			dashboardDir: null,
-			dashboardDataDir: null,
-			dashboardProjectNames: [],
-			port: 0,
-		});
-		try {
-			const response = await requestWithHeaders(server, "/");
-			expect(observeSecurityHeaders("bootstrap placeholder", response)).toEqual(
-				{
-					name: "bootstrap placeholder",
-					statusCode: 200,
-					contentType: "text/html; charset=utf-8",
-					...expectedSecurityHeaders,
-				},
-			);
-		} finally {
-			await closeTestServer(server);
-			fs.rmSync(tmpDir, { recursive: true, force: true });
-		}
-	});
+  it('sends the browser security headers on the bootstrap placeholder page when no UI bundle is built', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-security-headers-'),
+    );
+    const server = await startWebServer({
+      accessToken: securityHeaderToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist-not-built'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    try {
+      const response = await requestWithHeaders(server, '/');
+      expect(observeSecurityHeaders('bootstrap placeholder', response)).toEqual(
+        {
+          name: 'bootstrap placeholder',
+          statusCode: 200,
+          contentType: 'text/html; charset=utf-8',
+          ...expectedSecurityHeaders,
+        },
+      );
+    } finally {
+      await closeTestServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 type ResolveDuplicateSweeper = (
-	options: WebServerOptions,
+  options: WebServerOptions,
 ) => DuplicateSweeper | null;
 
 const exportedResolveDuplicateSweeperOf = (
-	loadedWebServer: object,
+  loadedWebServer: object,
 ): ResolveDuplicateSweeper => {
-	const exported: Partial<{
-		resolveDuplicateSweeper: ResolveDuplicateSweeper;
-	}> = { ...loadedWebServer };
-	const { resolveDuplicateSweeper } = exported;
-	if (resolveDuplicateSweeper === undefined) {
-		throw new TypeError("webServer does not export resolveDuplicateSweeper");
-	}
-	return resolveDuplicateSweeper;
+  const exported: Partial<{
+    resolveDuplicateSweeper: ResolveDuplicateSweeper;
+  }> = { ...loadedWebServer };
+  const { resolveDuplicateSweeper } = exported;
+  if (resolveDuplicateSweeper === undefined) {
+    throw new TypeError('webServer does not export resolveDuplicateSweeper');
+  }
+  return resolveDuplicateSweeper;
 };
 
-describe("duplicate sweep production wiring across a process restart", () => {
-	const restartToken = "duplicate-sweep-restart-token";
-	const actionId = "restart-adopt-action";
-	const originalIssueUrl = "https://github.com/acme-labs/portal/issues/90";
-	const storyOptionId = "story-one";
-	const agentOptionId = "agent-dev";
-	const minuteMs = 60_000;
-	let dataDir: string;
-	let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+describe('duplicate sweep production wiring across a process restart', () => {
+  const restartToken = 'duplicate-sweep-restart-token';
+  const actionId = 'restart-adopt-action';
+  const originalIssueUrl = 'https://github.com/acme-labs/portal/issues/90';
+  const storyOptionId = 'story-one';
+  const agentOptionId = 'agent-dev';
+  const minuteMs = 60_000;
+  let dataDir: string;
+  let issueRepository: ReturnType<typeof mock<IssueRepository>>;
 
-	const acmeProject = (): Project => ({
-		...mock<Project>(),
-		id: "PVT_acme",
-		url: "https://github.com/orgs/acme-labs/projects/1",
-		status: {
-			name: "Status",
-			fieldId: "statusField",
-			statuses: [
-				{ id: "status_todo", name: "Todo", color: "BLUE", description: "" },
-			],
-		},
-		story: {
-			name: "Story",
-			fieldId: "storyField",
-			databaseId: 1,
-			stories: [
-				{
-					id: storyOptionId,
-					name: "Story one",
-					color: "BLUE",
-					description: "",
-				},
-			],
-			workflowManagementStory: { id: "workflow", name: "Workflow" },
-		},
-		agent: {
-			name: "Agent",
-			fieldId: "agentField",
-			options: [
-				{
-					id: agentOptionId,
-					name: "developer",
-					color: "GRAY",
-					description: "",
-				},
-			],
-		},
-	});
+  const acmeProject = (): Project => ({
+    ...mock<Project>(),
+    id: 'PVT_acme',
+    url: 'https://github.com/orgs/acme-labs/projects/1',
+    status: {
+      name: 'Status',
+      fieldId: 'statusField',
+      statuses: [
+        { id: 'status_todo', name: 'Todo', color: 'BLUE', description: '' },
+      ],
+    },
+    story: {
+      name: 'Story',
+      fieldId: 'storyField',
+      databaseId: 1,
+      stories: [
+        {
+          id: storyOptionId,
+          name: 'Story one',
+          color: 'BLUE',
+          description: '',
+        },
+      ],
+      workflowManagementStory: { id: 'workflow', name: 'Workflow' },
+    },
+    agent: {
+      name: 'Agent',
+      fieldId: 'agentField',
+      options: [
+        {
+          id: agentOptionId,
+          name: 'developer',
+          color: 'GRAY',
+          description: '',
+        },
+      ],
+    },
+  });
 
-	const serverOptions = (): WebServerOptions & { port: number } => ({
-		accessToken: restartToken,
-		uiDistDir: path.join(dataDir, "ui-dist"),
-		consoleDataOutputDir: dataDir,
-		consoleActionStoreDir: dataDir,
-		inTmuxDataDir: null,
-		dashboardDir: null,
-		dashboardDataDir: null,
-		dashboardProjectNames: [],
-		issueRepository,
-		resolveProject: async (pjcode: string) =>
-			pjcode === "acme" ? { pjcode, project: acmeProject() } : null,
-		isPjcodeConfigured: (pjcode: string) => pjcode === "acme",
-		isRepositoryConfigured: () => true,
-		resolveProjectRepository: () => ({
-			getProject: jest.fn().mockResolvedValue(acmeProject()),
-			updateStoryList: jest.fn(),
-		}),
-		createdIssueListingDelaysMs: [],
-		port: 0,
-	});
+  const serverOptions = (): WebServerOptions & { port: number } => ({
+    accessToken: restartToken,
+    uiDistDir: path.join(dataDir, 'ui-dist'),
+    consoleDataOutputDir: dataDir,
+    consoleActionStoreDir: dataDir,
+    inTmuxDataDir: null,
+    dashboardDir: null,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+    issueRepository,
+    resolveProject: async (pjcode: string) =>
+      pjcode === 'acme' ? { pjcode, project: acmeProject() } : null,
+    isPjcodeConfigured: (pjcode: string) => pjcode === 'acme',
+    isRepositoryConfigured: () => true,
+    resolveProjectRepository: () => ({
+      getProject: jest.fn().mockResolvedValue(acmeProject()),
+      updateStoryList: jest.fn(),
+    }),
+    createdIssueListingDelaysMs: [],
+    port: 0,
+  });
 
-	const postCreateIssue = (
-		server: http.Server,
-		body: Record<string, unknown>,
-	): Promise<number> => {
-		const address = server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("server is not listening on a TCP port");
-		}
-		const payload = JSON.stringify(body);
-		return new Promise((resolve, reject) => {
-			const httpRequest = http.request(
-				{
-					host: "127.0.0.1",
-					port: address.port,
-					path: `/api/createissue?k=${restartToken}`,
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"Content-Length": Buffer.byteLength(payload),
-					},
-				},
-				(response) => {
-					response.on("data", () => undefined);
-					response.on("end", () => resolve(response.statusCode ?? 0));
-				},
-			);
-			httpRequest.on("error", reject);
-			httpRequest.end(payload);
-		});
-	};
+  const postCreateIssue = (
+    server: http.Server,
+    body: Record<string, unknown>,
+  ): Promise<number> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const payload = JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        {
+          host: '127.0.0.1',
+          port: address.port,
+          path: `/api/createissue?k=${restartToken}`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          },
+        },
+        (response) => {
+          response.on('data', () => undefined);
+          response.on('end', () => resolve(response.statusCode ?? 0));
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end(payload);
+    });
+  };
 
-	beforeEach(() => {
-		dataDir = fs.mkdtempSync(
-			path.join(os.tmpdir(), "duplicate-sweep-restart-"),
-		);
-		issueRepository = mock<IssueRepository>();
-		issueRepository.getAuthenticatedUserLogin.mockResolvedValue("alice");
-		issueRepository.get.mockResolvedValue({
-			...mock<Issue>(),
-			url: originalIssueUrl,
-			itemId: "PVTI_adopted",
-		});
-	});
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'duplicate-sweep-restart-'),
+    );
+    issueRepository = mock<IssueRepository>();
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      url: originalIssueUrl,
+      itemId: 'PVTI_adopted',
+    });
+  });
 
-	afterEach(() => {
-		jest.useRealTimers();
-		fs.rmSync(dataDir, { recursive: true, force: true });
-	});
+  afterEach(() => {
+    jest.useRealTimers();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
 
-	it("completes placement, Story and Agent once for the adopted issue after a restart, with no second create, and records the success", async () => {
-		issueRepository.createNewIssue.mockRejectedValueOnce(
-			new Error("response lost"),
-		);
-		issueRepository.listIssuesCreatedSince
-			.mockRejectedValueOnce(new Error("network unreachable"))
-			.mockResolvedValue([
-				{
-					url: originalIssueUrl,
-					title: "Adopted task",
-					number: "90",
-					body: `Task body\n\n${createActionMarkerLine(actionId)}`,
-					state: "open",
-				},
-			]);
+  it('completes placement, Story and Agent once for the adopted issue after a restart, with no second create, and records the success', async () => {
+    issueRepository.createNewIssue.mockRejectedValueOnce(
+      new Error('response lost'),
+    );
+    issueRepository.listIssuesCreatedSince
+      .mockRejectedValueOnce(new Error('network unreachable'))
+      .mockResolvedValue([
+        {
+          url: originalIssueUrl,
+          title: 'Adopted task',
+          number: '90',
+          body: `Task body\n\n${createActionMarkerLine(actionId)}`,
+          state: 'open',
+        },
+      ]);
 
-		let firstStatusCode = 0;
-		await jest.isolateModulesAsync(async () => {
-			const firstProcess = await import("./webServer");
-			const resolveDuplicateSweeper =
-				exportedResolveDuplicateSweeperOf(firstProcess);
-			expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
-			const server = await firstProcess.startWebServer(serverOptions());
-			try {
-				firstStatusCode = await postCreateIssue(server, {
-					pjcode: "acme",
-					title: "Adopted task",
-					storyName: "Story one",
-					nameWithOwner: "acme-labs/portal",
-					actionId,
-					agentOptionId,
-				});
-			} finally {
-				await firstProcess.stopWebServer(server);
-			}
-		});
+    let firstStatusCode = 0;
+    await jest.isolateModulesAsync(async () => {
+      const firstProcess = await import('./webServer');
+      const resolveDuplicateSweeper =
+        exportedResolveDuplicateSweeperOf(firstProcess);
+      expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
+      const server = await firstProcess.startWebServer(serverOptions());
+      try {
+        firstStatusCode = await postCreateIssue(server, {
+          pjcode: 'acme',
+          title: 'Adopted task',
+          storyName: 'Story one',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+          agentOptionId,
+        });
+      } finally {
+        await firstProcess.stopWebServer(server);
+      }
+    });
 
-		expect(firstStatusCode).toBe(500);
-		expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-		expect(
-			readConsoleActionRecords(dataDir, Date.now())[
-				`${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`
-			]?.body.duplicateSweep,
-		).toMatchObject({ creationRequest: { pjcode: "acme" } });
+    expect(firstStatusCode).toBe(500);
+    expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(
+      readConsoleActionRecords(dataDir, Date.now())[
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`
+      ]?.body.duplicateSweep,
+    ).toMatchObject({ creationRequest: { pjcode: 'acme' } });
 
-		jest.useFakeTimers({ now: Date.now() });
-		await jest.isolateModulesAsync(async () => {
-			const restartedProcess = await import("./webServer");
-			const resolveDuplicateSweeper =
-				exportedResolveDuplicateSweeperOf(restartedProcess);
-			expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
-		});
-		await jest.advanceTimersByTimeAsync(minuteMs);
+    jest.useFakeTimers({ now: Date.now() });
+    await jest.isolateModulesAsync(async () => {
+      const restartedProcess = await import('./webServer');
+      const resolveDuplicateSweeper =
+        exportedResolveDuplicateSweeperOf(restartedProcess);
+      expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
+    });
+    await jest.advanceTimersByTimeAsync(minuteMs);
 
-		expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-		expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
-		expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
-			expect.anything(),
-			originalIssueUrl,
-		);
-		expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
-		expect(issueRepository.updateStory).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.anything(),
-			storyOptionId,
-		);
-		expect(issueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
-		expect(issueRepository.setIssueAgentField).toHaveBeenCalledWith(
-			originalIssueUrl,
-			expect.anything(),
-			agentOptionId,
-		);
-		const record = readConsoleActionRecords(dataDir, Date.now())[actionId];
-		expect(record?.statusCode).toBeGreaterThanOrEqual(200);
-		expect(record?.statusCode).toBeLessThan(300);
-		expect(record?.body).toMatchObject({ ok: true });
-	});
+    expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+    expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+      expect.anything(),
+      originalIssueUrl,
+    );
+    expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+    expect(issueRepository.updateStory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      storyOptionId,
+    );
+    expect(issueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(issueRepository.setIssueAgentField).toHaveBeenCalledWith(
+      originalIssueUrl,
+      expect.anything(),
+      agentOptionId,
+    );
+    const record = readConsoleActionRecords(dataDir, Date.now())[actionId];
+    expect(record?.statusCode).toBeGreaterThanOrEqual(200);
+    expect(record?.statusCode).toBeLessThan(300);
+    expect(record?.body).toMatchObject({ ok: true });
+  });
 });

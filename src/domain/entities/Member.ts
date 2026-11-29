@@ -1,3 +1,3 @@
 export type Member = {
-	name: string;
+  name: string;
 };

@@ -1,1 +1,1 @@
-export * from "../../../domain/usecases/consoleElapsedTimeComment";
+export * from '../../../domain/usecases/consoleElapsedTimeComment';

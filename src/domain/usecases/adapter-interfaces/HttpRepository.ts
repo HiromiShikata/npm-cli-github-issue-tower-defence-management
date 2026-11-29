@@ -1,3 +1,3 @@
 export interface HttpRepository {
-	get: (url: string) => Promise<string>;
+  get: (url: string) => Promise<string>;
 }

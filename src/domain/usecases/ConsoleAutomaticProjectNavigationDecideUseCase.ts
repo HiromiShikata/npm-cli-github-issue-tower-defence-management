@@ -1,146 +1,146 @@
 export const DEFAULT_TIMER_MINUTES = 15;
 
 export const findNextPjcodeWithMinutes = (
-	pjcodes: string[],
-	currentPjcode: string | null,
-	projectMinutes: Record<string, number>,
-	projectTodoByHumanCounts: Record<string, number>,
-	projectAwaitingOwnerCounts: Record<string, number>,
+  pjcodes: string[],
+  currentPjcode: string | null,
+  projectMinutes: Record<string, number>,
+  projectTodoByHumanCounts: Record<string, number>,
+  projectAwaitingOwnerCounts: Record<string, number>,
 ): string | null => {
-	if (pjcodes.length === 0) {
-		return null;
-	}
-	const currentIndex =
-		currentPjcode !== null ? pjcodes.indexOf(currentPjcode) : -1;
-	const startIndex =
-		currentIndex === -1 ? 0 : (currentIndex + 1) % pjcodes.length;
-	const count = currentIndex === -1 ? pjcodes.length : pjcodes.length - 1;
-	for (let i = 0; i < count; i++) {
-		const index = (startIndex + i) % pjcodes.length;
-		const pjcode = pjcodes[index];
-		if (
-			(projectMinutes[pjcode] ?? DEFAULT_TIMER_MINUTES) > 0 &&
-			((projectTodoByHumanCounts[pjcode] ?? 0) > 0 ||
-				(projectAwaitingOwnerCounts[pjcode] ?? 0) > 0)
-		) {
-			return pjcode;
-		}
-	}
-	return null;
+  if (pjcodes.length === 0) {
+    return null;
+  }
+  const currentIndex =
+    currentPjcode !== null ? pjcodes.indexOf(currentPjcode) : -1;
+  const startIndex =
+    currentIndex === -1 ? 0 : (currentIndex + 1) % pjcodes.length;
+  const count = currentIndex === -1 ? pjcodes.length : pjcodes.length - 1;
+  for (let i = 0; i < count; i++) {
+    const index = (startIndex + i) % pjcodes.length;
+    const pjcode = pjcodes[index];
+    if (
+      (projectMinutes[pjcode] ?? DEFAULT_TIMER_MINUTES) > 0 &&
+      ((projectTodoByHumanCounts[pjcode] ?? 0) > 0 ||
+        (projectAwaitingOwnerCounts[pjcode] ?? 0) > 0)
+    ) {
+      return pjcode;
+    }
+  }
+  return null;
 };
 
 export type ConsoleAutomaticProjectNavigationDecideInput = {
-	actionNewlyEnqueued: boolean;
-	timerElapsed: boolean;
-	remainingCountIsZero: boolean;
-	snapshotsReady: boolean;
-	explicitlySelectedPjcodeMatchesCurrent: boolean;
-	taskOpen?: boolean;
-	dialogOpen?: boolean;
-	aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated?: boolean;
-	pjcode: string;
-	pjcodes: string[];
-	projectMinutes: Record<string, number>;
-	skipCount: number;
-	evaluatedPjcode: string | null;
-	projectTodoByHumanCounts: Record<string, number>;
-	projectAwaitingOwnerCounts: Record<string, number>;
+  actionNewlyEnqueued: boolean;
+  timerElapsed: boolean;
+  remainingCountIsZero: boolean;
+  snapshotsReady: boolean;
+  explicitlySelectedPjcodeMatchesCurrent: boolean;
+  taskOpen?: boolean;
+  dialogOpen?: boolean;
+  aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated?: boolean;
+  pjcode: string;
+  pjcodes: string[];
+  projectMinutes: Record<string, number>;
+  skipCount: number;
+  evaluatedPjcode: string | null;
+  projectTodoByHumanCounts: Record<string, number>;
+  projectAwaitingOwnerCounts: Record<string, number>;
 };
 
 export type ConsoleAutomaticProjectNavigationDecideResult = {
-	targetPjcode: string | null;
-	nextSkipCount: number;
-	nextEvaluatedPjcode: string | null;
+  targetPjcode: string | null;
+  nextSkipCount: number;
+  nextEvaluatedPjcode: string | null;
 };
 
 export const consoleAutomaticProjectNavigationDecide = (
-	input: ConsoleAutomaticProjectNavigationDecideInput,
+  input: ConsoleAutomaticProjectNavigationDecideInput,
 ): ConsoleAutomaticProjectNavigationDecideResult => {
-	if (input.actionNewlyEnqueued && input.timerElapsed) {
-		return {
-			targetPjcode: findNextPjcodeWithMinutes(
-				input.pjcodes,
-				input.pjcode,
-				input.projectMinutes,
-				input.projectTodoByHumanCounts,
-				input.projectAwaitingOwnerCounts,
-			),
-			nextSkipCount: input.skipCount,
-			nextEvaluatedPjcode: input.evaluatedPjcode,
-		};
-	}
+  if (input.actionNewlyEnqueued && input.timerElapsed) {
+    return {
+      targetPjcode: findNextPjcodeWithMinutes(
+        input.pjcodes,
+        input.pjcode,
+        input.projectMinutes,
+        input.projectTodoByHumanCounts,
+        input.projectAwaitingOwnerCounts,
+      ),
+      nextSkipCount: input.skipCount,
+      nextEvaluatedPjcode: input.evaluatedPjcode,
+    };
+  }
 
-	const unchanged: ConsoleAutomaticProjectNavigationDecideResult = {
-		targetPjcode: null,
-		nextSkipCount: input.skipCount,
-		nextEvaluatedPjcode: input.evaluatedPjcode,
-	};
+  const unchanged: ConsoleAutomaticProjectNavigationDecideResult = {
+    targetPjcode: null,
+    nextSkipCount: input.skipCount,
+    nextEvaluatedPjcode: input.evaluatedPjcode,
+  };
 
-	if (!input.snapshotsReady) {
-		return unchanged;
-	}
-	const currentProjectHasPositiveMinutes =
-		(input.projectMinutes[input.pjcode] ?? DEFAULT_TIMER_MINUTES) > 0;
-	if (
-		input.evaluatedPjcode === input.pjcode &&
-		!input.aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated &&
-		!input.explicitlySelectedPjcodeMatchesCurrent &&
-		currentProjectHasPositiveMinutes
-	) {
-		return unchanged;
-	}
+  if (!input.snapshotsReady) {
+    return unchanged;
+  }
+  const currentProjectHasPositiveMinutes =
+    (input.projectMinutes[input.pjcode] ?? DEFAULT_TIMER_MINUTES) > 0;
+  if (
+    input.evaluatedPjcode === input.pjcode &&
+    !input.aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated &&
+    !input.explicitlySelectedPjcodeMatchesCurrent &&
+    currentProjectHasPositiveMinutes
+  ) {
+    return unchanged;
+  }
 
-	if (currentProjectHasPositiveMinutes && !input.remainingCountIsZero) {
-		return { targetPjcode: null, nextSkipCount: 0, nextEvaluatedPjcode: null };
-	}
-	if (input.taskOpen || input.dialogOpen) {
-		return unchanged;
-	}
-	if (input.pjcodes.length === 0) {
-		return unchanged;
-	}
+  if (currentProjectHasPositiveMinutes && !input.remainingCountIsZero) {
+    return { targetPjcode: null, nextSkipCount: 0, nextEvaluatedPjcode: null };
+  }
+  if (input.taskOpen || input.dialogOpen) {
+    return unchanged;
+  }
+  if (input.pjcodes.length === 0) {
+    return unchanged;
+  }
 
-	const pjcodesWithMinutes = input.pjcodes.filter(
-		(code) =>
-			(input.projectMinutes[code] ?? DEFAULT_TIMER_MINUTES) > 0 &&
-			((input.projectTodoByHumanCounts[code] ?? 0) > 0 ||
-				(input.projectAwaitingOwnerCounts[code] ?? 0) > 0),
-	);
-	const otherPjcodesWithMinutesCount = pjcodesWithMinutes.filter(
-		(code) => code !== input.pjcode,
-	).length;
-	const skipCountForThisReEvaluation =
-		(input.evaluatedPjcode === input.pjcode &&
-			input.aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated) ||
-		input.explicitlySelectedPjcodeMatchesCurrent
-			? 0
-			: input.skipCount;
+  const pjcodesWithMinutes = input.pjcodes.filter(
+    (code) =>
+      (input.projectMinutes[code] ?? DEFAULT_TIMER_MINUTES) > 0 &&
+      ((input.projectTodoByHumanCounts[code] ?? 0) > 0 ||
+        (input.projectAwaitingOwnerCounts[code] ?? 0) > 0),
+  );
+  const otherPjcodesWithMinutesCount = pjcodesWithMinutes.filter(
+    (code) => code !== input.pjcode,
+  ).length;
+  const skipCountForThisReEvaluation =
+    (input.evaluatedPjcode === input.pjcode &&
+      input.aProjectGainedRemainingMinutesSinceTheCurrentProjectWasLastEvaluated) ||
+    input.explicitlySelectedPjcodeMatchesCurrent
+      ? 0
+      : input.skipCount;
 
-	if (skipCountForThisReEvaluation >= otherPjcodesWithMinutesCount) {
-		return {
-			targetPjcode: null,
-			nextSkipCount: 0,
-			nextEvaluatedPjcode: input.pjcode,
-		};
-	}
+  if (skipCountForThisReEvaluation >= otherPjcodesWithMinutesCount) {
+    return {
+      targetPjcode: null,
+      nextSkipCount: 0,
+      nextEvaluatedPjcode: input.pjcode,
+    };
+  }
 
-	const nextPjcode = findNextPjcodeWithMinutes(
-		input.pjcodes,
-		input.pjcode,
-		input.projectMinutes,
-		input.projectTodoByHumanCounts,
-		input.projectAwaitingOwnerCounts,
-	);
-	if (nextPjcode !== null) {
-		return {
-			targetPjcode: nextPjcode,
-			nextSkipCount: skipCountForThisReEvaluation + 1,
-			nextEvaluatedPjcode: input.pjcode,
-		};
-	}
-	return {
-		targetPjcode: null,
-		nextSkipCount: 0,
-		nextEvaluatedPjcode: input.pjcode,
-	};
+  const nextPjcode = findNextPjcodeWithMinutes(
+    input.pjcodes,
+    input.pjcode,
+    input.projectMinutes,
+    input.projectTodoByHumanCounts,
+    input.projectAwaitingOwnerCounts,
+  );
+  if (nextPjcode !== null) {
+    return {
+      targetPjcode: nextPjcode,
+      nextSkipCount: skipCountForThisReEvaluation + 1,
+      nextEvaluatedPjcode: input.pjcode,
+    };
+  }
+  return {
+    targetPjcode: null,
+    nextSkipCount: 0,
+    nextEvaluatedPjcode: input.pjcode,
+  };
 };
