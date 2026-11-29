@@ -1,3 +1,10 @@
+## [2.221.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.8...v2.221.9) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** retry project list and show error state in Settings ([#3827](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3827)) ([4f0527b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4f0527b79e5c70ce8e99d74c5dcd7d66c1873a42))
+
 ## [2.221.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.7...v2.221.8) (2026-11-29)
 
 
