@@ -41,6 +41,7 @@ describe('postConsoleSortStoriesByColor', () => {
     await expect(postConsoleSortStoriesByColor({ pjcode: 'acme' })).rejects.toThrow('Sorting failed');
   });
 });
+
 import { createIssueWithRetry } from './createIssueWithRetry';
 
 const mockFetchOnce = (body: unknown, ok = true): jest.Mock => {
