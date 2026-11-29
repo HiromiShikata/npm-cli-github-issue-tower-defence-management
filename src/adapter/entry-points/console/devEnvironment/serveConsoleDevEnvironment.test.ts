@@ -328,9 +328,21 @@ describe('served console development environment', () => {
 
     try {
       expect(environmentUrl.hostname).toBe('127.0.0.1');
-      await expect(requestWithNodeHttp(environment.url)).resolves.toEqual(
-        expect.objectContaining({ status: 200 }),
-      );
+      const redirectResponse = await requestWithNodeHttp(environment.url);
+      expect(redirectResponse.status).toBe(302);
+      const location = redirectResponse.headers.location;
+      const setCookie = redirectResponse.headers['set-cookie']?.[0];
+      expect(location).toEqual(expect.any(String));
+      expect(setCookie).toEqual(expect.any(String));
+      if (location === undefined || setCookie === undefined) {
+        throw new Error('development environment redirect headers are missing');
+      }
+      const cookie = setCookie.split(';', 1)[0];
+      await expect(
+        requestWithNodeHttp(new URL(location, environment.url).toString(), {
+          headers: { Cookie: cookie },
+        }),
+      ).resolves.toEqual(expect.objectContaining({ status: 200 }));
       await expect(
         requestWithNodeHttp(nonLoopbackUrl.toString()),
       ).rejects.toThrow();
