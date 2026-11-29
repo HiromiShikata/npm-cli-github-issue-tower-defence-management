@@ -22,6 +22,7 @@ Commands:
   selectLlmLaunchFlags [options]        Print the --effort and --autocompact launch flags for a worker session, derived from the defaultLlmEffortLevel and defaultLlmAutocompactMode fields of the config file at --configFilePath. Writes "--effort <value>" using defaultLlmEffortLevel, falling back to "xhigh" when defaultLlmEffortLevel is unset or empty. Writes "--autocompact <value>" after it on the same stdout line only when defaultLlmAutocompactMode is set to a non-empty value. The launcher decides no value itself and only forwards these flags to claude-agent, the same split as the selectLiveSessionOauthToken command.
   checkIssueReviewReadiness [options]   Check whether an issue is review-ready (read-only; does not change Status or post any comment)
   serveWeb [options]                    Start the local TDPM web server (console tabs, dashboard, and in-tmux session list)
+  serveConsoleDev [options]             Start a local development server using in-memory stand-ins
   serveConsole [options]                Deprecated alias for serveWeb. Use serveWeb instead.
   selectOauthToken [options]            Print one rate-limit-aware Claude Code OAuth token to stdout (pipeable; read-only)
   selectLiveSessionOauthToken [options] Print one Claude Code OAuth token chosen for a new live interactive session (7d reset soonest first, with the sessions needed to drain the 7d window deciding among tokens under their limit; read-only)

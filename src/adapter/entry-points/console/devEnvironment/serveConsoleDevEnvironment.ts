@@ -92,6 +92,35 @@ export function formatConsoleDevStartupLines(url: string): string[] {
   ];
 }
 
+export function makeConsoleDevDataDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-'));
+}
+
+export function waitForConsoleDevShutdown(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    process.once('SIGINT', () => resolve());
+  });
+}
+
+export async function runServeConsoleDevCommand(
+  options: { port: string },
+  dependencies?: {
+    makeDataDir: () => string;
+    waitForShutdown: () => Promise<void>;
+    log: (line: string) => void;
+    exit: (code: number) => void;
+  },
+): Promise<void> {
+  const port = resolveConsoleDevPort(options.port);
+  await runConsoleDevEnvironment(
+    {
+      port,
+      uiDistDir: path.join(__dirname, '..', 'ui-dist'),
+    },
+    dependencies,
+  );
+}
+
 export const runConsoleDevEnvironment = async (
   options: {
     port: number;
@@ -105,11 +134,8 @@ export const runConsoleDevEnvironment = async (
   },
 ): Promise<void> => {
   const resolvedDependencies = {
-    makeDataDir: () => fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
-    waitForShutdown: () =>
-      new Promise<void>((resolve) => {
-        process.once('SIGINT', () => resolve());
-      }),
+    makeDataDir: makeConsoleDevDataDir,
+    waitForShutdown: waitForConsoleDevShutdown,
     log: (line: string) => console.log(line),
     exit: (code: number) => process.exit(code),
     ...dependencies,
