@@ -25,9 +25,11 @@ import {
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   setAttachmentTaskDeliverer,
+  updatePersistedRequestBody,
 } from '../hooks/consoleActionDelivery';
 import {
   type ConsoleOfflinePayload,
+  type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
@@ -199,12 +201,54 @@ const isSameNavigationPosition = (
 const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
-setAttachmentTaskDeliverer(async (action) => {
+type AttachmentProgressSnapshot = {
+  issueUrl: string | null;
+  uploaded: Record<string, string>;
+  commented: string[];
+};
+
+const progressSnapshotOf = (
+  progress: AttachmentSubmissionProgress,
+): AttachmentProgressSnapshot => ({
+  issueUrl: progress.issueUrl,
+  uploaded: Object.fromEntries(progress.uploadedMarkdownByFileName),
+  commented: Array.from(progress.commentedFileNames),
+});
+
+const progressFromSnapshot = (
+  actionId: string,
+  value: unknown,
+): AttachmentSubmissionProgress => {
+  const snapshot = (value ?? {}) as Partial<AttachmentProgressSnapshot>;
+  return {
+    actionId,
+    issueUrl: typeof snapshot.issueUrl === 'string' ? snapshot.issueUrl : null,
+    uploadedMarkdownByFileName: new Map(
+      Object.entries(snapshot.uploaded ?? {}).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    ),
+    commentedFileNames: new Set(
+      Array.isArray(snapshot.commented)
+        ? snapshot.commented.filter((name) => typeof name === 'string')
+        : [],
+    ),
+  };
+};
+
+export const replayCreateTaskWithAttachments = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
   const body = action.requestBody;
-  const files = await attachmentBlobStore.loadAttachments(
-    action.id,
-    typeof body.attachmentCount === 'number' ? body.attachmentCount : 0,
-  );
+  const count =
+    typeof body.attachmentCount === 'number' ? body.attachmentCount : 0;
+  const files = await attachmentBlobStore.loadAttachments(action.id, count);
+  const progress = progressFromSnapshot(action.id, body.progress);
+  progress.onProgress = (current) => {
+    updatePersistedRequestBody(action.id, {
+      progress: progressSnapshotOf(current),
+    });
+  };
   const notices: string[] = [];
   await createIssueWithAttachments(
     String(body.pjcode),
@@ -217,20 +261,20 @@ setAttachmentTaskDeliverer(async (action) => {
       body: typeof body.body === 'string' ? body.body : null,
       files,
     },
-    {
-      actionId: action.id,
-      issueUrl: null,
-      uploadedMarkdownByFileName: new Map(),
-      commentedFileNames: new Set(),
-    },
+    progress,
     (message) => {
       notices.push(message);
     },
   );
   if (notices.length > 0) {
-    throw new Error(notices.join(' '));
+    const message = notices.join(' ');
+    throw progress.networkFailed === true
+      ? new ConsoleNetworkError(message)
+      : new Error(message);
   }
-});
+};
+
+setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
 
 export const createTaskOfflinePayloads = (
   pjcode: string,
@@ -270,6 +314,8 @@ export type AttachmentSubmissionProgress = {
   postCreationStepsIncomplete?: boolean;
   uploadedMarkdownByFileName: Map<string, string>;
   commentedFileNames: Set<string>;
+  networkFailed?: boolean;
+  onProgress?: (progress: AttachmentSubmissionProgress) => void;
 };
 
 const resumedProgress = (
@@ -322,6 +368,9 @@ export const attachmentSubmissionParamsChanged = (
   previous.body !== current.body ||
   previous.storyName !== current.storyName ||
   previous.agentOptionId !== current.agentOptionId;
+
+const isTransportFailure = (cause: unknown): boolean =>
+  cause instanceof TypeError || cause instanceof ConsoleNetworkError;
 
 export const createIssueWithAttachments = async (
   pjcode: string,
@@ -454,6 +503,7 @@ export const createIssueWithAttachments = async (
         progress.postCreationStepsIncomplete = false;
       }
       progress.issueUrl = issueUrl;
+      progress.onProgress?.(progress);
     }
 
     const filesStillPending = files.filter(
@@ -483,8 +533,12 @@ export const createIssueWithAttachments = async (
         );
       } else {
         failedFileNames.push(filesStillPending[index].name);
+        if (isTransportFailure(result.reason)) {
+          progress.networkFailed = true;
+        }
       }
     });
+    progress.onProgress?.(progress);
 
     const notYetCommentedFileNames = Array.from(
       progress.uploadedMarkdownByFileName.keys(),
@@ -506,11 +560,15 @@ export const createIssueWithAttachments = async (
           for (const fileName of notYetCommentedFileNames) {
             progress.commentedFileNames.add(fileName);
           }
+          progress.onProgress?.(progress);
         } else {
           commentPostError = commentResult.error;
         }
       } catch (cause: unknown) {
         console.error('createIssueWithAttachments: comment post threw', cause);
+        if (isTransportFailure(cause)) {
+          progress.networkFailed = true;
+        }
         commentPostError = 'posting the summary comment failed unexpectedly';
       }
     }

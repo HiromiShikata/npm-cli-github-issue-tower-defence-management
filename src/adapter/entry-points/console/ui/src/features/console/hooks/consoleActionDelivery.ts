@@ -55,6 +55,27 @@ export const persistConsoleAction = (
   savePersistedConsoleActions([...existing, action]);
 };
 
+export const markPersistedSubmitFailed = (id: string, reason: string): void => {
+  savePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) =>
+      action.id === id ? { ...action, failedReason: reason } : action,
+    ),
+  );
+};
+
+export const updatePersistedRequestBody = (
+  id: string,
+  patch: Record<string, unknown>,
+): void => {
+  savePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) =>
+      action.id === id
+        ? { ...action, requestBody: { ...action.requestBody, ...patch } }
+        : action,
+    ),
+  );
+};
+
 export const removePersistedConsoleAction = (id: string): void => {
   savePersistedConsoleActions(
     loadPersistedConsoleActions().filter((action) => action.id !== id),

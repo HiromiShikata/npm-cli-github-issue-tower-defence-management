@@ -4169,7 +4169,7 @@ describe('ConsolePage comment draft reload persistence', () => {
     installDraftReloadFetch();
   });
 
-  it('keeps the comment of a rejected Comment & Awaiting Workspace in the item draft in storage when the rejection arrives after the owner has moved to another item', async () => {
+  it('keeps the rejected comment in the submit queue with its reason, and not in the composer, when the rejection arrives after the owner has moved to another item', async () => {
     const triage: { answer?: () => void } = {};
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -4244,8 +4244,15 @@ describe('ConsolePage comment draft reload persistence', () => {
 
       await waitFor(() => {
         expect(
-          JSON.parse(localStorage.getItem('console-comment-drafts') ?? '[]'),
-        ).toContainEqual(['PVTI_1', 'survives the project switch']);
+          JSON.parse(
+            localStorage.getItem('console-action-delivery-queue') ?? '[]',
+          ),
+        ).toContainEqual(
+          expect.objectContaining({
+            failedReason: expect.any(String),
+            composerDraftBody: 'survives the project switch',
+          }),
+        );
       });
 
       await act(async () => {
@@ -4253,16 +4260,14 @@ describe('ConsolePage comment draft reload persistence', () => {
         window.dispatchEvent(new Event('hashchange'));
       });
       await waitFor(() => {
-        expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-          'survives the project switch',
-        );
+        expect(getByPlaceholderText('Leave a comment…')).toHaveValue('');
       });
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('shows the restored comment in the composer when the owner is back on the acted item while the rejection is pending', async () => {
+  it('does not put the rejected comment back in the composer when the owner is back on the acted item and the rejection arrives', async () => {
     const triage: { answer?: () => void } = {};
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -4343,10 +4348,18 @@ describe('ConsolePage comment draft reload persistence', () => {
       });
 
       await waitFor(() => {
-        expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-          'shown after the rejection',
+        expect(
+          JSON.parse(
+            localStorage.getItem('console-action-delivery-queue') ?? '[]',
+          ),
+        ).toContainEqual(
+          expect.objectContaining({
+            failedReason: expect.any(String),
+            composerDraftBody: 'shown after the rejection',
+          }),
         );
       });
+      expect(getByPlaceholderText('Leave a comment…')).toHaveValue('');
     } finally {
       jest.useRealTimers();
     }

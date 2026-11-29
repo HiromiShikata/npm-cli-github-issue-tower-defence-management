@@ -28,6 +28,7 @@ import {
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
   loadPersistedConsoleActions,
+  markPersistedSubmitFailed,
   persistConsoleAction,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
@@ -531,15 +532,24 @@ export const useConsoleActionQueue = (
               notPostedByServer(unsentRequestFailure);
             const ambiguousForRetry =
               action.composerDraft !== undefined && !refusedToComposer;
+            const reason = errorReason(unsentRequestFailure);
+            const keepsPersistedEntry =
+              !ambiguousForRetry &&
+              offlinePayloads.some((payload) => payload.id !== undefined);
             if (!ambiguousForRetry) {
               for (const payload of offlinePayloads) {
                 if (payload.id !== undefined) {
-                  removePersistedConsoleAction(payload.id);
+                  markPersistedSubmitFailed(payload.id, reason);
                   removeOfflineQueueAction(payload.id);
                 }
               }
+              syncPersistedSubmits();
             }
-            if (refusedToComposer && action.composerDraft !== undefined) {
+            if (
+              refusedToComposer &&
+              action.composerDraft !== undefined &&
+              !keepsPersistedEntry
+            ) {
               restoreCommentDraftRef.current?.(
                 action.composerDraft.projectItemId,
                 action.composerDraft.body,
@@ -547,7 +557,7 @@ export const useConsoleActionQueue = (
             }
             applyError({
               message: action.message,
-              reason: errorReason(unsentRequestFailure),
+              reason,
               retry: refusedToComposer
                 ? undefined
                 : () =>

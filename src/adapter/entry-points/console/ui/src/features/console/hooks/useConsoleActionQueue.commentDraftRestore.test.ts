@@ -87,8 +87,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     });
     await flush();
 
-    expect(restoreCommentDraft).toHaveBeenCalledTimes(1);
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+    expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error).toHaveLength(1);
     expect(result.current.error[0]?.reason).toContain(
       'Status changed since this action was queued',
@@ -96,6 +95,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(
       JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]'),
     ).toHaveLength(0);
+    const kept = JSON.parse(
+      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
+    ) as Array<{ failedReason?: string; composerDraftBody?: string }>;
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.failedReason).toContain(
+      'Status changed since this action was queued',
+    );
+    expect(kept[0]?.composerDraftBody).toBe(COMMENT_BODY);
   });
 
   it('does not hand back a comment that an earlier step already posted', async () => {
@@ -389,9 +396,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
     });
     await flush();
 
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+    expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error).toHaveLength(1);
     expect(result.current.error[0]?.retry).toBeUndefined();
+    const kept = JSON.parse(
+      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
+    ) as Array<{ failedReason?: string }>;
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.failedReason).toContain('upstream failure');
   });
 
   it.each([
