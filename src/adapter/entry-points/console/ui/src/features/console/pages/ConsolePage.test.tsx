@@ -3203,7 +3203,8 @@ describe('ConsolePage', () => {
                 'Blue story': { color: 'BLUE' },
                 'Red story': { color: 'RED' },
               },
-              stories: storiesFetchCount === 1 ? stories : [...stories].reverse(),
+              stories:
+                storiesFetchCount === 1 ? stories : [...stories].reverse(),
             }),
           } as Response;
         }
@@ -3233,7 +3234,9 @@ describe('ConsolePage', () => {
 
     const view = render(<ConsolePage />);
     await waitFor(() => {
-      expect(view.getByRole('button', { name: 'Sort by color' })).toBeInTheDocument();
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
     });
     expect(storiesFetchCount).toBe(1);
 
@@ -3242,16 +3245,21 @@ describe('ConsolePage', () => {
     await waitFor(() => {
       expect(storiesFetchCount).toBe(2);
       const storyNames = Array.from(
-        document.querySelectorAll('.console-story-list-row .console-story-name-toggle'),
+        document.querySelectorAll(
+          '.console-story-list-row .console-story-name-toggle',
+        ),
       ).map((element) => element.textContent?.trim());
       expect(storyNames).toEqual(['Red story', 'Blue story']);
     });
 
     const sortCalls = fetchMock.mock.calls.filter(
-      ([url, init]) => url === '/api/sortstoriesbycolor' && init?.method === 'POST',
+      ([url, init]) =>
+        url === '/api/sortstoriesbycolor' && init?.method === 'POST',
     );
     expect(sortCalls).toHaveLength(1);
-    expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({ pjcode: 'acme' });
+    expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
+      pjcode: 'acme',
+    });
   });
 
   it('shows the detail screen for an item that exists only inside a story entry nested items array while the stories tab is active', async () => {

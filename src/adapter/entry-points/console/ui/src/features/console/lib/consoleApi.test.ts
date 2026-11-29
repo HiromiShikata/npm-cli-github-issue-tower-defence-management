@@ -38,7 +38,9 @@ describe('postConsoleSortStoriesByColor', () => {
 
   it('throws the operation error reason when the response fails', async () => {
     mockFetchOnce({ error: 'Sorting failed' }, false);
-    await expect(postConsoleSortStoriesByColor({ pjcode: 'acme' })).rejects.toThrow('Sorting failed');
+    await expect(
+      postConsoleSortStoriesByColor({ pjcode: 'acme' }),
+    ).rejects.toThrow('Sorting failed');
   });
 });
 
