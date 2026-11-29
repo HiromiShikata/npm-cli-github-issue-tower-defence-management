@@ -275,7 +275,21 @@ export const createDuplicateSweeper = (
         const resumeAdoptedCreation = adoptionResumes.get(record.actionId);
         if (resumeAdoptedCreation !== undefined) {
           try {
-            await resumeAdoptedCreation();
+            const resumeResult: unknown = await resumeAdoptedCreation();
+            if (isRecord(resumeResult) && isRecord(resumeResult.body)) {
+              const { statusCode } = resumeResult;
+              const ok = resumeResult.body.ok;
+              if (
+                typeof statusCode !== 'number' ||
+                statusCode < 200 ||
+                statusCode >= 300 ||
+                ok !== true
+              ) {
+                console.error(
+                  `[duplicateSweep] adopted creation resume returned a non-success result: actionId=${record.actionId} statusCode=${String(statusCode)} body.ok=${String(ok)}`,
+                );
+              }
+            }
           } catch (resumeError) {
             console.error(
               '[duplicateSweep] adopted creation resume failed:',

@@ -589,6 +589,9 @@ describe('consoleDuplicateSweep', () => {
         await fireArmedTimer();
 
         expect(resumeSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy.mock.calls).toContainEqual(
+          expect.arrayContaining([expect.stringContaining('[duplicateSweep]')]),
+        );
         expectAdoptedFailureKept();
       },
     );
