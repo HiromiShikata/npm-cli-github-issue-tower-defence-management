@@ -192,9 +192,13 @@ describe('static asset content delivery', () => {
       'assets/index-DMpT3DM0.js': originalBytes,
     });
     try {
-      const response = await requestServer(server, '/assets/index-DMpT3DM0.js', {
-        'accept-encoding': 'gzip',
-      });
+      const response = await requestServer(
+        server,
+        '/assets/index-DMpT3DM0.js',
+        {
+          'accept-encoding': 'gzip',
+        },
+      );
       expect(response.headers['content-encoding']).toBe('gzip');
       expect(zlib.gunzipSync(response.body)).toEqual(originalBytes);
     } finally {
