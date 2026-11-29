@@ -69,6 +69,7 @@ import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   isServerVersionSkewed,
   isVersionReloadBlocked,
+  type PendingCreateTaskInput,
   removePendingCreateTask,
   resumePendingCreateTask,
   savePendingCreateTask,
@@ -200,6 +201,14 @@ export type AttachmentSubmissionProgress = {
   commentedFileNames: Set<string>;
 };
 
+const resumedProgress = (
+  input: PendingCreateTaskInput,
+): AttachmentSubmissionProgress => {
+  const progress = createEmptyAttachmentSubmissionProgress();
+  if (input.actionId !== undefined) progress.actionId = input.actionId;
+  return progress;
+};
+
 export const createEmptyAttachmentSubmissionProgress =
   (): AttachmentSubmissionProgress => ({
     actionId: generateActionId(),
@@ -314,6 +323,7 @@ export const createIssueWithAttachments = async (
         ) {
           if (files.length === 0) {
             savePendingCreateTask(deps.storage, {
+              actionId,
               pjcode,
               nameWithOwner,
               title,
@@ -812,7 +822,7 @@ export const ConsolePage = () => {
             body: input.body,
             files: [],
           },
-          createEmptyAttachmentSubmissionProgress(),
+          resumedProgress(input),
           setCreateIssueNotice,
         ),
       (error) => error instanceof TaskCreationUnconfirmedError,

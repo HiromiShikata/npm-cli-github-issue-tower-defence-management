@@ -111,6 +111,7 @@ describe('createIssueWithAttachments stale bundle recovery', () => {
     expect(
       JSON.parse(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY) ?? ''),
     ).toEqual({
+      actionId: expect.any(String),
       pjcode: 'acme',
       nameWithOwner: 'acme/portal',
       title: 'Recovered task',

@@ -36,6 +36,7 @@ export const requestVersionReload = (
 };
 
 export type PendingCreateTaskInput = {
+  actionId?: string;
   pjcode: string;
   nameWithOwner: string;
   title: string;
@@ -72,6 +73,7 @@ const isPendingCreateTaskInput = (
     return false;
   const input = value as Record<string, unknown>;
   return (
+    (input.actionId === undefined || typeof input.actionId === 'string') &&
     typeof input.pjcode === 'string' &&
     typeof input.nameWithOwner === 'string' &&
     typeof input.title === 'string' &&

@@ -166,6 +166,20 @@ describe('console version skew helpers', () => {
     },
   );
 
+  it('resumes with the action id saved with the create task so a retry reuses it', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, {
+      ...pendingInput,
+      actionId: 'action-saved-1',
+    });
+    const submit = jest.fn().mockResolvedValue(undefined);
+
+    await expect(resumePendingCreateTask(storage, submit)).resolves.toBe(true);
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: 'action-saved-1' }),
+    );
+  });
+
   it('removes invalid pending input and reports the invalid value', () => {
     const storage = new MapStorage();
     storage.setItem(
