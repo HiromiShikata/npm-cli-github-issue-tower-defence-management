@@ -979,7 +979,6 @@ export const useConsoleActionQueue = (
     reportSubmitFailure,
     syncPersistedSubmits,
     connectivity.reportOffline,
-    connectivity.reportOnline,
   ]);
 
   return {
