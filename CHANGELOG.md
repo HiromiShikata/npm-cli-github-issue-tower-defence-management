@@ -1,3 +1,10 @@
+## [2.221.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.3...v2.221.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **security:** ignore dotenv and private key files ([#3818](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3818)) ([b2003dc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b2003dc3aba2e92ce6ff098f8f01645ac069f4d7))
+
 ## [2.221.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.2...v2.221.3) (2026-11-29)
 
 
