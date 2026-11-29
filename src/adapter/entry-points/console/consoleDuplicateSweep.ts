@@ -22,7 +22,7 @@ export const DUPLICATE_SWEEP_KEY_PREFIX = 'duplicate-sweep:';
 export type DuplicateSweepRecord = {
   actionId: string;
   nameWithOwner: string;
-  creator: string;
+  creator: string | null;
   title: string;
   keptIssueUrl: string | null;
   createdAtMs: number;
@@ -41,7 +41,7 @@ export type DuplicateSweepRegistration = Omit<
 
 export type DuplicateSweepIssueRepository = Pick<
   IssueRepository,
-  'listIssuesCreatedSince' | 'closeIssueByUrl'
+  'listIssuesCreatedSince' | 'closeIssueByUrl' | 'getAuthenticatedUserLogin'
 > & {
   createCommentByUrl: (
     issueOrPrUrl: string,
@@ -60,7 +60,10 @@ export type DuplicateSweeperOptions = {
 };
 
 export type DuplicateSweeper = {
-  schedule(registration: DuplicateSweepRegistration): void;
+  schedule(
+    registration: DuplicateSweepRegistration,
+    resumeAdoptedCreation?: () => Promise<unknown>,
+  ): void;
   resume(): void;
   stop(): void;
 };
@@ -76,7 +79,7 @@ const isDuplicateSweepRecord = (
   return (
     typeof value.actionId === 'string' &&
     typeof value.nameWithOwner === 'string' &&
-    typeof value.creator === 'string' &&
+    (value.creator === null || typeof value.creator === 'string') &&
     typeof value.title === 'string' &&
     (value.keptIssueUrl === null || typeof value.keptIssueUrl === 'string') &&
     typeof value.createdAtMs === 'number' &&
@@ -144,6 +147,7 @@ export const createDuplicateSweeper = (
       if (isNodeTimer(handle)) clearTimeout(handle);
     });
   const armedTimers = new Map<string, unknown>();
+  const adoptionResumes = new Map<string, () => Promise<unknown>>();
 
   const keyOf = (actionId: string): string =>
     `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`;
@@ -173,6 +177,7 @@ export const createDuplicateSweeper = (
     );
   };
   const removeRecord = (actionId: string): void => {
+    adoptionResumes.delete(actionId);
     deleteConsoleActionRecord(storeDir, keyOf(actionId), now());
   };
 
@@ -231,10 +236,12 @@ export const createDuplicateSweeper = (
       const issueRepository = resolveIssueRepository(
         `https://github.com/${record.nameWithOwner}/issues/0`,
       );
+      const creator =
+        record.creator ?? (await issueRepository.getAuthenticatedUserLogin());
       const listed = await issueRepository.listIssuesCreatedSince({
         owner,
         repositoryName,
-        creator: record.creator,
+        creator,
         title: record.title,
         actionId: record.actionId,
       });
@@ -265,9 +272,22 @@ export const createDuplicateSweeper = (
           now(),
         );
         if (!adopted) return record;
+        const resumeAdoptedCreation = adoptionResumes.get(record.actionId);
+        if (resumeAdoptedCreation !== undefined) {
+          try {
+            await resumeAdoptedCreation();
+          } catch (resumeError) {
+            console.error(
+              '[duplicateSweep] adopted creation resume failed:',
+              { actionId: record.actionId },
+              resumeError,
+            );
+          }
+        }
       }
       const swept: DuplicateSweepRecord & { keptIssueUrl: string } = {
         ...record,
+        creator,
         keptIssueUrl,
       };
       const duplicateUrls = openUrls.filter((url) => url !== keptIssueUrl);
@@ -304,7 +324,13 @@ export const createDuplicateSweeper = (
     arm(actionId, dueDelayMs(next, now()));
   };
 
-  const schedule = (registration: DuplicateSweepRegistration): void => {
+  const schedule = (
+    registration: DuplicateSweepRegistration,
+    resumeAdoptedCreation?: () => Promise<unknown>,
+  ): void => {
+    if (resumeAdoptedCreation !== undefined) {
+      adoptionResumes.set(registration.actionId, resumeAdoptedCreation);
+    }
     const nowAtSchedule = now();
     const existing = readRecord(registration.actionId);
     const continuing =
