@@ -924,6 +924,24 @@ startPreparation:
     - HiromiShikata
 ```
 
+## Local development environment for the console
+
+Run the local console development environment with:
+
+```sh
+npm run console:dev
+```
+
+Installed packages can start it with:
+
+```sh
+github-issue-tower-defence-management serveConsoleDev
+```
+
+The environment replaces GitHub with an in-memory project board and issue store. The authenticated login is a fixed development login, and console lists are written from the in-memory state.
+
+It never reads `GH_TOKEN`, never calls GitHub, and never touches production data.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md)

@@ -105,6 +105,7 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import { runConsoleDevEnvironment } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
@@ -1675,6 +1676,22 @@ addServeWebOptions(program.command('serveConsole'))
   .description('Deprecated alias for serveWeb. Use serveWeb instead.')
   .action(async (options: ServeWebOptions) => {
     await runServeWeb(options);
+  });
+
+program
+  .command('serveConsoleDev')
+  .option('--port <number>', 'Port for the console development server', '9981')
+  .option(
+    '--dataDir <path>',
+    'Directory where console development data files are written',
+    fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
+  )
+  .action(async (options: { port: string; dataDir: string }) => {
+    await runConsoleDevEnvironment({
+      port: Number(options.port),
+      dataDir: options.dataDir,
+      uiDistDir: path.join(__dirname, '..', 'console', 'ui-dist'),
+    });
   });
 
 program
