@@ -10,14 +10,28 @@ import { createConsoleDevIssueRepository } from './consoleDevBoard';
 import {
   createConsoleDevAccessToken,
   formatConsoleDevStartupLines,
+  makeConsoleDevDataDir,
   resolveConsoleDevPort,
+  runServeConsoleDevCommand,
   runConsoleDevEnvironment,
   startConsoleDevEnvironment,
+  waitForConsoleDevShutdown,
 } from './serveConsoleDevEnvironment';
 
 declare module './serveConsoleDevEnvironment' {
+  export function makeConsoleDevDataDir(): string;
   export function resolveConsoleDevPort(port: string): number;
   export function formatConsoleDevStartupLines(url: string): string[];
+  export function waitForConsoleDevShutdown(): Promise<void>;
+  export function runServeConsoleDevCommand(
+    options: { port: string },
+    dependencies?: {
+      makeDataDir: () => string;
+      waitForShutdown: () => Promise<void>;
+      log: (line: string) => void;
+      exit: (code: number) => void;
+    },
+  ): Promise<void>;
 }
 
 const temporaryDirectories: string[] = [];
@@ -131,6 +145,90 @@ describe('served console development environment', () => {
       'Console development environment: http://127.0.0.1:1/x',
       'Mock stand-ins only: no GitHub access, no production data.',
     ]);
+  });
+
+  test('creates a console development data directory', () => {
+    const directory = makeConsoleDevDataDir();
+
+    try {
+      expect(fs.statSync(directory).isDirectory()).toBe(true);
+      expect(path.dirname(directory)).toBe(os.tmpdir());
+      expect(path.basename(directory)).toMatch(/^console-dev-/);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('waits for the next SIGINT to shut down', async () => {
+    const listenerCount = process.listenerCount('SIGINT');
+    const shutdown = waitForConsoleDevShutdown();
+
+    process.emit('SIGINT');
+
+    await expect(shutdown).resolves.toBeUndefined();
+    expect(process.listenerCount('SIGINT')).toBe(listenerCount);
+  });
+
+  test('rejects an invalid serve console development port before starting', async () => {
+    const makeDataDir = jest.fn(() => createTemporaryDirectory());
+
+    await expect(
+      runServeConsoleDevCommand(
+        { port: '9980' },
+        {
+          makeDataDir,
+          waitForShutdown: jest.fn(async () => undefined),
+          log: jest.fn(),
+          exit: jest.fn(),
+        },
+      ),
+    ).rejects.toThrow('9980');
+    expect(makeDataDir).not.toHaveBeenCalled();
+  });
+
+  test('runs the serve console development command through shutdown', async () => {
+    const dataDirectory = createTemporaryDirectory();
+    const port = await createFreePort();
+    const loggedLines: string[] = [];
+    const exit = jest.fn<(code: number) => void>();
+    let redirectStatus = 0;
+    let redirectLocation: string | undefined;
+
+    await runServeConsoleDevCommand(
+      { port: String(port) },
+      {
+        makeDataDir: () => dataDirectory,
+        waitForShutdown: async () => {
+          const startupLine = loggedLines.find((line) =>
+            line.startsWith('Console development environment: '),
+          );
+          if (startupLine === undefined) {
+            throw new Error('console development URL was not logged');
+          }
+          const url = startupLine.replace(
+            'Console development environment: ',
+            '',
+          );
+          const response = await requestWithNodeHttp(url);
+          redirectStatus = response.status;
+          redirectLocation = response.headers.location;
+        },
+        log: (line: string) => loggedLines.push(line),
+        exit,
+      },
+    );
+
+    expect(redirectStatus).toBe(302);
+    expect(redirectLocation).toEqual(expect.any(String));
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(0);
+    expect(loggedLines[0]).toMatch(
+      /Console development environment: http:\/\/127\.0\.0\.1:\d+\/projects\/dev\?k=[0-9a-f]{48}$/,
+    );
+    expect(loggedLines[1]).toBe(
+      'Mock stand-ins only: no GitHub access, no production data.',
+    );
+    expect(loggedLines).toHaveLength(2);
   });
 
   test('runs the console development environment through shutdown', async () => {
@@ -304,6 +402,13 @@ describe('served console development environment', () => {
           }),
         },
       );
+      const startupRouteResponses = await Promise.all(
+        ['/api/airplanesync', '/api/img'].map((requestPath) =>
+          realFetch(
+            `${new URL(environment.url).origin}${requestPath}?k=console-dev-fixture-token`,
+          ),
+        ),
+      );
       const content = CONSOLE_LIST_TAB_NAMES.map((tab) =>
         fs.readFileSync(
           path.join(
@@ -318,6 +423,7 @@ describe('served console development environment', () => {
 
       expect(boardResponse.status).toBe(200);
       expect(createResponse.ok).toBe(true);
+      expect(startupRouteResponses).toHaveLength(2);
       expect(content).toContain(title);
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
