@@ -152,7 +152,7 @@ describe('useConsoleOperations', () => {
     ['totally_wrong', 'Totally Wrong', 'totally wrong'],
     ['unnecessary', 'Unnecessary', 'This pull request is unnecessary.'],
   ] as const)(
-    'forwards Japanese button text without the raw identifier for %s',
+    'forwards the button action id as elapsedAction for %s',
     (...[action]) => {
       expect(
         reviewRequest(

@@ -204,6 +204,8 @@ describe('consoleOperationApi', () => {
     'PVTI_1mo_end',
     'PVTI_1mo_dec',
     'PVTI_elapsed_description_only',
+    'PVTI_elapsed_malformed',
+    'PVTI_elapsed_invalid_opened',
     'PVTI_elapsed_1day',
     'PVTI_elapsed_2days',
     'PVTI_elapsed_3days',
@@ -3962,6 +3964,55 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.updateNextActionDate).toHaveBeenCalledTimes(1);
       expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['an empty elapsedAction', { elapsedAction: '' }],
+      ['a non-string elapsedAction', { elapsedAction: 5 }],
+      [
+        'a non-string elapsedValue',
+        { elapsedAction: 'snooze_1day', elapsedValue: 5 },
+      ],
+    ])(
+      'performs the operation and records no elapsed line for %s',
+      async (_name, elapsed) => {
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          action: 'snooze_1day',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_elapsed_malformed',
+          openedToActionMs: 192_000,
+          ...elapsed,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(issueRepository.updateNextActionDate).toHaveBeenCalledTimes(1);
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative value', -1],
+      ['a fractional value', 1.5],
+      ['a string value', '5'],
+      ['NaN', Number.NaN],
+    ])(
+      'rejects %s in openedToActionMs before performing the operation',
+      async (_name, openedToActionMs) => {
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          action: 'snooze_1day',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_elapsed_invalid_opened',
+          openedToActionMs,
+          elapsedAction: 'snooze_1day',
+        });
+        expect(response.statusCode).toBe(400);
+        expect(response.body).toEqual({
+          error: 'openedToActionMs must be a finite non-negative integer',
+        });
+        expect(issueRepository.updateNextActionDate).not.toHaveBeenCalled();
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      },
+    );
 
     it('snoozes for one hour via updateNextActionHour', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00Z'));
