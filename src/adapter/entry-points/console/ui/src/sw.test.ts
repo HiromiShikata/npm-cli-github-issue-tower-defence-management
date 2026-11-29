@@ -542,7 +542,9 @@ describe('sw.js install reports precache failures', () => {
         );
       }
       if (input === '/assets/index-test.js') {
-        return Promise.resolve(new UndiciResponse('Not Found', { status: 404 }));
+        return Promise.resolve(
+          new UndiciResponse('Not Found', { status: 404 }),
+        );
       }
       return Promise.resolve(new UndiciResponse('body { }', { status: 200 }));
     });
