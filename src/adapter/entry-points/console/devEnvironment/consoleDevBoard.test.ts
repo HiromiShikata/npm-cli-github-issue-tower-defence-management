@@ -19,6 +19,12 @@ type GeneratedList =
   | { items: { title: string }[] }
   | { stories: { items: { title: string }[] }[] };
 
+type GeneratedListItem = {
+  title: string;
+  story?: string;
+  agent?: string | null;
+};
+
 const hasGeneratedListItems = (value: unknown): value is GeneratedList => {
   if (!isRecord(value)) return false;
   if (Array.isArray(value.items)) {
@@ -38,6 +44,20 @@ const hasGeneratedListItems = (value: unknown): value is GeneratedList => {
     )
   );
 };
+
+const generatedListItems = (
+  consoleDataOutputDir: string,
+): GeneratedListItem[] =>
+  CONSOLE_LIST_TAB_NAMES.flatMap((tab) => {
+    const file = path.join(consoleDataOutputDir, 'dev', tab, 'list.json');
+    const list: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!hasGeneratedListItems(list)) {
+      throw new Error(`Generated list has invalid items: ${file}`);
+    }
+    return 'items' in list
+      ? list.items
+      : list.stories.flatMap((story) => story.items);
+  });
 
 const createTemporaryDirectory = (): string => {
   const directory = fs.mkdtempSync(
@@ -129,6 +149,86 @@ describe('console development board', () => {
     expect(generatedItems).toEqual(expect.arrayContaining([title]));
   });
 
+  test('updates the generated story when an issue is assigned to a story', async () => {
+    const consoleDataOutputDir = createTemporaryDirectory();
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir,
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    const title = 'assigned to a story';
+    const storyOption = board.project.story?.stories[0];
+    if (storyOption === undefined || board.project.story === null) {
+      throw new Error(
+        'The console development board must define a story option',
+      );
+    }
+    const projectWithStory = { ...board.project, story: board.project.story };
+    const issueNumber = await repository.createNewIssue(
+      'acme',
+      'tasks',
+      title,
+      'body',
+      [],
+      [],
+    );
+    await repository.addIssueToProject(
+      board.project,
+      `https://github.com/acme/tasks/issues/${issueNumber}`,
+    );
+    const issue = await repository.get(
+      `https://github.com/acme/tasks/issues/${issueNumber}`,
+      board.project,
+    );
+    if (issue === null) throw new Error('The created issue must exist');
+
+    await repository.updateStory(projectWithStory, issue, storyOption.id);
+
+    const item = generatedListItems(consoleDataOutputDir).find(
+      (candidate) => candidate.title === title,
+    );
+    expect(item).toEqual(expect.objectContaining({ story: storyOption.name }));
+  });
+
+  test('updates the generated agent when an issue is assigned to an agent', async () => {
+    const consoleDataOutputDir = createTemporaryDirectory();
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir,
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    const title = 'assigned to an agent';
+    const agentOption = board.project.agent?.options[0];
+    if (agentOption === undefined || board.project.agent === null) {
+      throw new Error(
+        'The console development board must define an agent option',
+      );
+    }
+    const issueNumber = await repository.createNewIssue(
+      'acme',
+      'tasks',
+      title,
+      'body',
+      [],
+      [],
+    );
+    const issueUrl = `https://github.com/acme/tasks/issues/${issueNumber}`;
+    await repository.addIssueToProject(board.project, issueUrl);
+
+    await repository.setIssueAgentField(
+      issueUrl,
+      board.project,
+      agentOption.id,
+    );
+
+    const item = generatedListItems(consoleDataOutputDir).find(
+      (candidate) => candidate.title === title,
+    );
+    expect(item).toEqual(expect.objectContaining({ agent: agentOption.name }));
+  });
+
   test('creates one issue when the real create issue handler receives the same action twice', async () => {
     const board = createConsoleDevBoard({
       pjcode: 'dev',
@@ -164,6 +264,59 @@ describe('console development board', () => {
     const result = await repository.getAllIssues(board.project.id);
 
     expect(result.issues).toHaveLength(1);
+  });
+
+  test('creates an issue with the selected story and agent through the real handler', async () => {
+    const consoleDataOutputDir = createTemporaryDirectory();
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir,
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    const context = {
+      resolveIssueRepository: () => repository,
+      resolveProject: async () => ({ pjcode: 'dev', project: board.project }),
+      isPjcodeConfigured: () => true,
+      isRepositoryConfigured: () => true,
+      consoleDataOutputDir: null,
+      createdIssueListingDelaysMs: [],
+      issueAttachmentRepository: null,
+      resolveProjectRepository: null,
+      invalidateProject: null,
+      updateProjectCacheEntry: null,
+      patchItemIntoQueuedTab: null,
+      resolveWorkflowProjectBinding: null,
+      workflowRepositoryNameWithOwner: null,
+    };
+    const storyOption = board.project.story?.stories[0];
+    const agentOption = board.project.agent?.options[0];
+    if (storyOption === undefined || agentOption === undefined) {
+      throw new Error(
+        'The console development board must define story and agent options',
+      );
+    }
+    const title = 'created with story and agent';
+    const result = await handleCreateIssue(context, {
+      actionId: 'console-dev-create-with-fields',
+      pjcode: 'dev',
+      title,
+      nameWithOwner: 'acme/tasks',
+      storyName: storyOption.name,
+      agentOptionId: agentOption.id,
+    });
+
+    expect(result.body).toEqual(expect.objectContaining({ ok: true }));
+    expect(result.body).not.toHaveProperty('failedStep');
+    const item = generatedListItems(consoleDataOutputDir).find(
+      (candidate) => candidate.title === title,
+    );
+    expect(item).toEqual(
+      expect.objectContaining({
+        story: storyOption.name,
+        agent: agentOption.name,
+      }),
+    );
   });
 
   test('returns the configured development login', async () => {
