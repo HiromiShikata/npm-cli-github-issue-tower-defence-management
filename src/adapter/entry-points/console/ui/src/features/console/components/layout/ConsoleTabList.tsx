@@ -1,7 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type {
+  AirplaneModeStatus,
+  AirplaneSyncProgress,
+} from '../../hooks/useAirplaneMode';
 import { formatSnapshotAge } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
+import { ConsoleAirplaneModeButton } from './ConsoleAirplaneModeButton';
 
 export type ConsoleTabBarProps = {
   activeTab: ConsoleTabName;
@@ -16,6 +21,15 @@ export type ConsoleTabBarProps = {
   onSelectTab: (tab: ConsoleTabName) => void;
   onSelectProject: (pjcode: string) => void;
   settingsButton?: ReactNode;
+  airplaneModeEnabled: boolean;
+  airplaneModeStatus: AirplaneModeStatus;
+  airplaneModeProgress: AirplaneSyncProgress | null;
+  airplaneModeCapturedAt: string | null;
+  airplaneModeFailures: string[];
+  airplaneModeRetryTargetUrls: string[];
+  onAirplaneModeStartSync: () => void;
+  onAirplaneModeTurnOff: () => void;
+  onAirplaneModeRetryFailed: () => void;
   projectUrl?: string | null;
   onFleetTaskCreate?: (() => void) | null;
   now: number;
@@ -34,6 +48,15 @@ export const ConsoleTabList = ({
   onSelectTab,
   onSelectProject,
   settingsButton,
+  airplaneModeEnabled,
+  airplaneModeStatus,
+  airplaneModeProgress,
+  airplaneModeCapturedAt,
+  airplaneModeFailures,
+  airplaneModeRetryTargetUrls,
+  onAirplaneModeStartSync,
+  onAirplaneModeTurnOff,
+  onAirplaneModeRetryFailed,
   projectUrl = null,
   onFleetTaskCreate = null,
   now,
@@ -175,7 +198,7 @@ export const ConsoleTabList = ({
             ⊕
           </button>
         )}
-        {generatedAt !== null && (
+        {generatedAt !== null && airplaneModeStatus !== 'on' && (
           <span
             className="console-tab-geninfo"
             data-from-cache={fromCache ? 'true' : undefined}
@@ -184,6 +207,18 @@ export const ConsoleTabList = ({
             {fromCache ? '(cached) ' : ''}snapshot:{' '}
             {formatSnapshotAge(generatedAt, now)}
           </span>
+        )}
+        {airplaneModeEnabled && (
+          <ConsoleAirplaneModeButton
+            status={airplaneModeStatus}
+            progress={airplaneModeProgress}
+            capturedAt={airplaneModeCapturedAt}
+            failures={airplaneModeFailures}
+            retryTargetUrls={airplaneModeRetryTargetUrls}
+            onStartSync={onAirplaneModeStartSync}
+            onTurnOff={onAirplaneModeTurnOff}
+            onRetryFailed={onAirplaneModeRetryFailed}
+          />
         )}
       </div>
       <div className="console-tabbar-bottom">

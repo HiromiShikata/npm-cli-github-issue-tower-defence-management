@@ -16,12 +16,7 @@ export type CreateIssueOutcome =
       reason: string;
     }
   | { kind: 'notCreated'; reason: string }
-  | {
-      kind: 'unconfirmed';
-      reason: string;
-      listingUnavailable?: boolean;
-      transport?: boolean;
-    };
+  | { kind: 'unconfirmed'; reason: string; listingUnavailable?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -138,6 +133,5 @@ export const createIssueWithRetry = async (
     reason:
       latestTransportError ??
       'The task creation could not be confirmed; it may already exist on the board.',
-    transport: latestTransportError !== null,
   };
 };

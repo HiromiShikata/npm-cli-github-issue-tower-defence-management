@@ -23,6 +23,15 @@ const baseProps = {
   tabHref: (tab: ConsoleTabName) => `/projects/acme/${tab}`,
   onSelectTab: () => {},
   onSelectProject: () => {},
+  airplaneModeEnabled: true,
+  airplaneModeStatus: 'off' as const,
+  airplaneModeProgress: null,
+  airplaneModeCapturedAt: null,
+  airplaneModeFailures: [],
+  airplaneModeRetryTargetUrls: [],
+  onAirplaneModeStartSync: () => {},
+  onAirplaneModeTurnOff: () => {},
+  onAirplaneModeRetryFailed: () => {},
   now: NOW_30S_LATER,
 };
 
@@ -360,6 +369,18 @@ describe('ConsoleTabList', () => {
     ).toBeNull();
   });
 
+  it('does not render the airplane mode button when airplaneModeEnabled is false', () => {
+    const { baseElement } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        airplaneModeEnabled={false}
+      />,
+    );
+    expect(baseElement.querySelector('.console-airplane-mode')).toBeNull();
+  });
+
   it('positions the dropdown left-anchored to the button when opened', () => {
     const { getByRole, baseElement } = render(
       <ConsoleTabList {...baseProps} activeTab="prs" counts={counts} />,
@@ -512,6 +533,36 @@ describe('ConsoleTabList', () => {
     expect(getByText('Todo by human').closest('a')).not.toHaveAttribute(
       'data-active',
     );
+  });
+
+  it('calls onAirplaneModeRetryFailed when the retry-failed button is clicked', () => {
+    const onAirplaneModeRetryFailed = jest.fn();
+    const { getByRole } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        airplaneModeStatus="on"
+        airplaneModeCapturedAt="2026-01-01T00:00:00Z"
+        airplaneModeFailures={['https://github.com/o/r/issues/1']}
+        onAirplaneModeRetryFailed={onAirplaneModeRetryFailed}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: /retry failed/i }));
+    expect(onAirplaneModeRetryFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows retry-failed button when airplaneModeStatus is error and airplaneModeRetryTargetUrls is non-empty', () => {
+    const { getByRole } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        airplaneModeStatus="error"
+        airplaneModeRetryTargetUrls={['https://github.com/o/r/issues/1']}
+      />,
+    );
+    expect(getByRole('button', { name: /retry failed/i })).not.toBeNull();
   });
 });
 

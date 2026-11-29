@@ -20,7 +20,6 @@ export type ConsoleListItem = {
   dependedIssueUrls: string[];
   labels: string[];
   createdAt: string;
-  updatedAt?: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };

@@ -4107,18 +4107,12 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
   describe('consoleTabsRepository integration', () => {
     let mockConsoleTabsRepository: {
-      patchIssueTabTransition: jest.Mock<
-        void,
-        [{ item: { updatedAt: string | null } }]
-      >;
+      patchIssueTabTransition: jest.Mock;
     };
 
     beforeEach(() => {
       mockConsoleTabsRepository = {
-        patchIssueTabTransition: jest.fn<
-          void,
-          [{ item: { updatedAt: string | null } }]
-        >(),
+        patchIssueTabTransition: jest.fn(),
       };
       useCase = new NotifyFinishedIssuePreparationUseCase(
         mockProjectRepository,
@@ -4167,43 +4161,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           targetTabName: 'prs',
         }),
       );
-    });
-
-    it('passes the issue updatedAt in the patched tab item as an ISO string', async () => {
-      const issue = createMockIssue({
-        status: 'Preparation',
-        itemId: 'item-1',
-        updatedAt: new Date('2026-06-15T10:00:00.000Z'),
-      });
-      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
-      mockIssueRepository.get.mockResolvedValue(issue);
-      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
-        createMockComment({ content: '```json\n{"nextStep": null}\n```' }),
-      ]);
-      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
-        {
-          url: 'https://github.com/user/repo/pull/1',
-          isConflicted: false,
-          isPassedAllCiJob: true,
-          isCiStateSuccess: true,
-          isResolvedAllReviewComments: true,
-          isBranchOutOfDate: false,
-          missingRequiredCheckNames: [],
-        },
-      ]);
-
-      await useCase.run({
-        projectUrl: 'https://github.com/users/user/projects/1',
-        issueUrl: 'https://github.com/user/repo/issues/1',
-        thresholdForAutoReject: 3,
-        workflowBlockerResolvedWebhookUrl: null,
-        allowedIssueAuthors: ['test-user'],
-      });
-
-      expect(
-        mockConsoleTabsRepository.patchIssueTabTransition.mock.calls[0][0].item
-          .updatedAt,
-      ).toBe('2026-06-15T10:00:00.000Z');
     });
 
     it('calls patchIssueTabTransition with null tab when issue transitions to Awaiting Workspace', async () => {

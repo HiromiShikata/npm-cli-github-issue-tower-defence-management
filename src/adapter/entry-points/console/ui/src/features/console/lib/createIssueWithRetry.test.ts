@@ -148,7 +148,6 @@ describe('createIssueWithRetry', () => {
     expect(outcome).toEqual({
       kind: 'unconfirmed',
       reason: expect.stringContaining(error.message),
-      transport: true,
     });
     expect(send).toHaveBeenCalledTimes(CREATE_ISSUE_MAX_ATTEMPTS);
   });
