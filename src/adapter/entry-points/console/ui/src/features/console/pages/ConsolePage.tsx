@@ -65,6 +65,15 @@ import {
   postConsoleUpdateStoryDescription,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
+import {
+  isServerVersionSkewed,
+  isVersionReloadBlocked,
+  type PendingCreateTaskInput,
+  removePendingCreateTask,
+  resumePendingCreateTask,
+  savePendingCreateTask,
+} from '../lib/consoleVersionSkew';
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
@@ -192,6 +201,14 @@ export type AttachmentSubmissionProgress = {
   commentedFileNames: Set<string>;
 };
 
+const resumedProgress = (
+  input: PendingCreateTaskInput,
+): AttachmentSubmissionProgress => {
+  const progress = createEmptyAttachmentSubmissionProgress();
+  if (input.actionId !== undefined) progress.actionId = input.actionId;
+  return progress;
+};
+
 export const createEmptyAttachmentSubmissionProgress =
   (): AttachmentSubmissionProgress => ({
     actionId: generateActionId(),
@@ -241,133 +258,200 @@ export const createIssueWithAttachments = async (
   { title, storyName, agentOptionId, body, files }: IssueCreateParams,
   progress: AttachmentSubmissionProgress,
   onNotice?: (message: string) => void,
+  deps: {
+    bundleVersion: string;
+    reloadPage: (serverVersion: string) => boolean;
+    storage: Storage;
+  } = {
+    bundleVersion: __CONSOLE_BUNDLE_VERSION__,
+    reloadPage: (serverVersion) => {
+      if (
+        isVersionReloadBlocked(
+          window.sessionStorage,
+          __CONSOLE_BUNDLE_VERSION__,
+          serverVersion,
+        )
+      ) {
+        console.error(
+          `Console version mismatch persists for ${__CONSOLE_BUNDLE_VERSION__}->${serverVersion}`,
+        );
+        return false;
+      }
+      consoleReloadGate.requestReload(serverVersion);
+      return true;
+    },
+    storage: window.localStorage,
+  },
 ): Promise<void> => {
-  const actionId = progress.actionId ?? generateActionId();
-  progress.actionId = actionId;
-  let issueUrl = progress.issueUrl;
-  if (issueUrl === null || progress.postCreationStepsIncomplete === true) {
-    const outcome = await createIssueWithRetry(
-      async (request) => {
-        const response: unknown = await postConsoleCreateIssue(request);
-        if (typeof response === 'string') {
-          return { httpStatus: 200, body: { ok: true, issueUrl: response } };
+  const releaseBusy = consoleReloadGate.beginBusy();
+  try {
+    const actionId = progress.actionId ?? generateActionId();
+    progress.actionId = actionId;
+    let issueUrl = progress.issueUrl;
+    if (issueUrl === null || progress.postCreationStepsIncomplete === true) {
+      let lastHttpStatus: number | null = null;
+      let lastServerVersion: string | null = null;
+      const outcome = await createIssueWithRetry(
+        async (request) => {
+          const response = await postConsoleCreateIssue(request);
+          if (typeof response === 'string') {
+            lastHttpStatus = 200;
+            lastServerVersion = null;
+            return { httpStatus: 200, body: { ok: true, issueUrl: response } };
+          }
+          lastHttpStatus = response.httpStatus;
+          lastServerVersion = response.serverVersion ?? null;
+          return { httpStatus: response.httpStatus, body: response.body };
+        },
+        {
+          pjcode,
+          title,
+          storyName: storyName ?? '',
+          nameWithOwner,
+          actionId,
+          agentOptionId: agentOptionId ?? null,
+          body: body ?? null,
+        },
+      );
+      if (outcome.kind === 'notCreated') {
+        if (
+          lastHttpStatus !== null &&
+          lastHttpStatus >= 400 &&
+          lastHttpStatus < 500 &&
+          lastServerVersion !== null &&
+          isServerVersionSkewed(lastServerVersion, deps.bundleVersion)
+        ) {
+          if (files.length === 0) {
+            savePendingCreateTask(deps.storage, {
+              actionId,
+              pjcode,
+              nameWithOwner,
+              title,
+              storyName: storyName ?? '',
+              agentOptionId: agentOptionId ?? null,
+              body: body ?? null,
+            });
+            const reloaded = deps.reloadPage(lastServerVersion);
+            if (!reloaded) {
+              removePendingCreateTask(deps.storage);
+              throw new Error(
+                'The console was updated and this page already reloaded for this version. Reload the page, then create the task again.',
+              );
+            }
+            return;
+          }
+          throw new Error(
+            'The console was updated. Reload the page, re-add attachments, and create the task again.',
+          );
         }
-        return response as { httpStatus: number; body: unknown };
-      },
-      {
-        pjcode,
-        title,
-        storyName: storyName ?? '',
-        nameWithOwner,
-        actionId,
-        agentOptionId: agentOptionId ?? null,
-        body: body ?? null,
-      },
-    );
-    if (outcome.kind === 'notCreated') {
-      console.error(
-        'createIssueWithAttachments: failed to create issue',
-        outcome.reason,
-      );
-      throw new Error('Failed to create the task. Please try again.');
-    }
-    if (outcome.kind === 'unconfirmed') {
-      console.error(
-        'createIssueWithAttachments: creation state was unconfirmed',
-        outcome.reason,
-      );
-      if (outcome.listingUnavailable === true) {
+        console.error(
+          'createIssueWithAttachments: failed to create issue',
+          outcome.reason,
+        );
+        throw new Error('Failed to create the task. Please try again.');
+      }
+      if (outcome.kind === 'unconfirmed') {
+        console.error(
+          'createIssueWithAttachments: creation state was unconfirmed',
+          outcome.reason,
+        );
+        if (outcome.listingUnavailable === true) {
+          throw new TaskCreationUnconfirmedError(
+            'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
+          );
+        }
         throw new TaskCreationUnconfirmedError(
-          'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
+          'The task creation could not be confirmed; it may already exist on the board.',
         );
       }
-      throw new TaskCreationUnconfirmedError(
-        'The task creation could not be confirmed; it may already exist on the board.',
-      );
+      issueUrl = outcome.issueUrl;
+      if (outcome.kind === 'createdWithIncompleteStep') {
+        const message = buildCreatedWithIncompleteStepMessage(
+          outcome.issueUrl,
+          outcome.failedStep,
+          outcome.reason,
+        );
+        console.error(message);
+        onNotice?.(
+          `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`,
+        );
+        progress.postCreationStepsIncomplete = true;
+      } else {
+        progress.postCreationStepsIncomplete = false;
+      }
+      progress.issueUrl = issueUrl;
     }
-    issueUrl = outcome.issueUrl;
-    if (outcome.kind === 'createdWithIncompleteStep') {
-      const message = buildCreatedWithIncompleteStepMessage(
-        outcome.issueUrl,
-        outcome.failedStep,
-        outcome.reason,
+
+    const filesStillPending = files.filter(
+      (file) => !progress.uploadedMarkdownByFileName.has(file.name),
+    );
+    const uploadResults = await Promise.allSettled(
+      filesStillPending.map(async (file) => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const contentBase64 = encodeAttachmentContent(bytes);
+        const markdown = attachmentMarkdownFromResult(
+          await postConsoleAttachment({
+            pjcode,
+            url: issueUrl as string,
+            fileName: file.name,
+            contentBase64,
+          }),
+        );
+        return { fileName: file.name, markdown };
+      }),
+    );
+    const failedFileNames: string[] = [];
+    uploadResults.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        progress.uploadedMarkdownByFileName.set(
+          result.value.fileName,
+          result.value.markdown,
+        );
+      } else {
+        failedFileNames.push(filesStillPending[index].name);
+      }
+    });
+
+    const notYetCommentedFileNames = Array.from(
+      progress.uploadedMarkdownByFileName.keys(),
+    ).filter((fileName) => !progress.commentedFileNames.has(fileName));
+
+    let commentPostError: string | null = null;
+    if (notYetCommentedFileNames.length > 0) {
+      try {
+        const commentResult = await postConsoleComment({
+          pjcode,
+          url: issueUrl,
+          body: notYetCommentedFileNames
+            .map((fileName) =>
+              progress.uploadedMarkdownByFileName.get(fileName),
+            )
+            .join('\n\n'),
+        });
+        if (commentResult.posted) {
+          for (const fileName of notYetCommentedFileNames) {
+            progress.commentedFileNames.add(fileName);
+          }
+        } else {
+          commentPostError = commentResult.error;
+        }
+      } catch (cause: unknown) {
+        console.error('createIssueWithAttachments: comment post threw', cause);
+        commentPostError = 'posting the summary comment failed unexpectedly';
+      }
+    }
+
+    if (failedFileNames.length > 0 || commentPostError !== null) {
+      const message = buildCreatedWithAttachmentFailureMessage(
+        issueUrl,
+        failedFileNames,
+        commentPostError,
       );
       console.error(message);
-      onNotice?.(
-        `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`,
-      );
-      progress.postCreationStepsIncomplete = true;
-    } else {
-      progress.postCreationStepsIncomplete = false;
+      onNotice?.(message);
     }
-    progress.issueUrl = issueUrl;
-  }
-
-  const filesStillPending = files.filter(
-    (file) => !progress.uploadedMarkdownByFileName.has(file.name),
-  );
-  const uploadResults = await Promise.allSettled(
-    filesStillPending.map(async (file) => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const contentBase64 = encodeAttachmentContent(bytes);
-      const markdown = attachmentMarkdownFromResult(
-        await postConsoleAttachment({
-          pjcode,
-          url: issueUrl as string,
-          fileName: file.name,
-          contentBase64,
-        }),
-      );
-      return { fileName: file.name, markdown };
-    }),
-  );
-  const failedFileNames: string[] = [];
-  uploadResults.forEach((result, index) => {
-    if (result.status === 'fulfilled') {
-      progress.uploadedMarkdownByFileName.set(
-        result.value.fileName,
-        result.value.markdown,
-      );
-    } else {
-      failedFileNames.push(filesStillPending[index].name);
-    }
-  });
-
-  const notYetCommentedFileNames = Array.from(
-    progress.uploadedMarkdownByFileName.keys(),
-  ).filter((fileName) => !progress.commentedFileNames.has(fileName));
-
-  let commentPostError: string | null = null;
-  if (notYetCommentedFileNames.length > 0) {
-    try {
-      const commentResult = await postConsoleComment({
-        pjcode,
-        url: issueUrl,
-        body: notYetCommentedFileNames
-          .map((fileName) => progress.uploadedMarkdownByFileName.get(fileName))
-          .join('\n\n'),
-      });
-      if (commentResult.posted) {
-        for (const fileName of notYetCommentedFileNames) {
-          progress.commentedFileNames.add(fileName);
-        }
-      } else {
-        commentPostError = commentResult.error;
-      }
-    } catch (cause: unknown) {
-      console.error('createIssueWithAttachments: comment post threw', cause);
-      commentPostError = 'posting the summary comment failed unexpectedly';
-    }
-  }
-
-  if (failedFileNames.length > 0 || commentPostError !== null) {
-    const message = buildCreatedWithAttachmentFailureMessage(
-      issueUrl,
-      failedFileNames,
-      commentPostError,
-    );
-    console.error(message);
-    onNotice?.(message);
+  } finally {
+    releaseBusy();
   }
 };
 
@@ -716,6 +800,39 @@ export const ConsolePage = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isFleetTaskCreateDialogOpen, setIsFleetTaskCreateDialogOpen] =
     useState(false);
+  useEffect(() => {
+    consoleReloadGate.setUnsentInput(
+      isDialogOpen || isFleetTaskCreateDialogOpen || createIssueNotice !== null,
+    );
+    return () => {
+      consoleReloadGate.setUnsentInput(false);
+    };
+  }, [isDialogOpen, isFleetTaskCreateDialogOpen, createIssueNotice]);
+  useEffect(() => {
+    void resumePendingCreateTask(
+      window.localStorage,
+      (input) =>
+        createIssueWithAttachments(
+          input.pjcode,
+          input.nameWithOwner,
+          {
+            title: input.title,
+            storyName: input.storyName,
+            agentOptionId: input.agentOptionId,
+            body: input.body,
+            files: [],
+          },
+          resumedProgress(input),
+          setCreateIssueNotice,
+        ),
+      (error) => error instanceof TaskCreationUnconfirmedError,
+    ).catch((error: unknown) => {
+      console.error('Failed to resume pending console create task', error);
+      setCreateIssueNotice(
+        error instanceof Error ? error.message : String(error),
+      );
+    });
+  }, []);
   const [fleetDialogDraft, setFleetDialogDraft] = useState<
     IssueCreateDraft | undefined
   >();
@@ -1466,6 +1583,7 @@ export const ConsolePage = () => {
         )
           ? storyListSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      setCreateIssueNotice(null);
       try {
         await createIssueWithAttachments(
           pjcode,
@@ -1506,6 +1624,7 @@ export const ConsolePage = () => {
         )
           ? dialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
@@ -1581,6 +1700,7 @@ export const ConsolePage = () => {
         )
           ? fleetDialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
@@ -2044,6 +2164,13 @@ export const ConsolePage = () => {
       {createIssueNotice !== null && (
         <div className="console-create-issue-notice" role="status">
           {createIssueNotice}
+          <button
+            type="button"
+            className="console-create-issue-notice-dismiss"
+            onClick={() => setCreateIssueNotice(null)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
       <ConsoleOfflinePendingActionsPanel

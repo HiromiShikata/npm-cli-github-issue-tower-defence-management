@@ -2089,6 +2089,12 @@ body {
   color: #8b949e;
 }
 
+.console-create-issue-notice-dismiss {
+  margin-left: 8px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
 .console-undo-toast,
 .console-error-toast {
   position: fixed;

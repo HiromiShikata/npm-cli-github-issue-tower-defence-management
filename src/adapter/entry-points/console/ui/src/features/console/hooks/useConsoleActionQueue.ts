@@ -12,6 +12,7 @@ import {
   postConsoleComment,
   postConsoleOperation,
 } from '../lib/consoleApi';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   ACTION_TOAST_DELAY_MS,
   type ConsoleToastColor,
@@ -55,6 +56,7 @@ export type ConsoleQueuedAction = {
   message: string;
   color: ConsoleToastColor;
   commit: (sentStepCount: number) => Promise<void>;
+  onCancel?: () => void;
   onUncommitted?: (outcome: ConsoleUncommittedOutcome) => void;
   commitWithActionId?: (
     sentStepCount: number,
@@ -66,6 +68,20 @@ export type ConsoleQueuedAction = {
   revertOptimistic?: () => void;
   offline?: ConsoleOfflinePayload[];
   composerDraft?: { projectItemId: string; body: string };
+};
+
+const reloadHoldByAction = new WeakMap<ConsoleQueuedAction, () => void>();
+
+const holdReloadFor = (action: ConsoleQueuedAction): void => {
+  if (reloadHoldByAction.has(action)) return;
+  reloadHoldByAction.set(action, consoleReloadGate.beginBusy());
+};
+
+const releaseReloadHoldFor = (action: ConsoleQueuedAction): void => {
+  const release = reloadHoldByAction.get(action);
+  if (release === undefined) return;
+  reloadHoldByAction.delete(action);
+  release();
 };
 
 export type ConsoleOfflineActionsCreateRequest = {
@@ -396,6 +412,7 @@ export const useConsoleActionQueue = (
       retryOfErrorId?: string,
     ): void => {
       const attempt = attemptRef.current + 1;
+      holdReloadFor(action);
       attemptRef.current = attempt;
       const errorId = retryOfErrorId ?? generateId();
       const applyError = (newError: {
@@ -451,6 +468,7 @@ export const useConsoleActionQueue = (
           });
           setWriteState({ status: 'failed', attempt });
         }
+        releaseReloadHoldFor(action);
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
@@ -462,6 +480,7 @@ export const useConsoleActionQueue = (
           )
       )
         .then(() => {
+          releaseReloadHoldFor(action);
           for (const payload of offlinePayloads) {
             const id = payload.id ?? '';
             removePersistedConsoleAction(id);
@@ -470,6 +489,7 @@ export const useConsoleActionQueue = (
           setWriteState({ status: 'succeeded', attempt });
         })
         .catch((cause: unknown) => {
+          releaseReloadHoldFor(action);
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -577,8 +597,10 @@ export const useConsoleActionQueue = (
       removePersistedConsoleAction(payloadId);
       removeOfflineQueueAction(payloadId);
     }
+    releaseReloadHoldFor(entry.action);
     entry.action.revertAdvance?.();
     entry.action.revertOptimistic?.();
+    entry.action.onCancel?.();
     entry.action.onUncommitted?.({ status: 'undone' });
   }, []);
 
@@ -709,6 +731,7 @@ export const useConsoleActionQueue = (
       if (persisted.length > 0) {
         saveOfflineQueue([...loadOfflineQueue(), ...persisted]);
       }
+      holdReloadFor(entryAction);
       const entryWithAction = { ...entry, action: entryAction };
       pendingEntriesRef.current.set(id, entryWithAction);
       setPending((prev) => [
@@ -771,22 +794,26 @@ export const useConsoleActionQueue = (
         const offlinePayloads = entry.action.offline ?? [];
         if (offlinePayloads.length > 0) {
           entry.action.onUncommitted?.({ status: 'held_offline' });
+          releaseReloadHoldFor(entry.action);
         } else {
-          void entry.action.commit(0).catch((cause: unknown) => {
-            if (
-              entry.action.composerDraft !== undefined &&
-              notPostedByServer(cause)
-            ) {
-              restoreCommentDraftRef.current?.(
-                entry.action.composerDraft.projectItemId,
-                entry.action.composerDraft.body,
-              );
-            }
-            appendError({
-              message: entry.action.message,
-              reason: errorReason(cause),
+          void entry.action
+            .commit(0)
+            .finally(() => releaseReloadHoldFor(entry.action))
+            .catch((cause: unknown) => {
+              if (
+                entry.action.composerDraft !== undefined &&
+                notPostedByServer(cause)
+              ) {
+                restoreCommentDraftRef.current?.(
+                  entry.action.composerDraft.projectItemId,
+                  entry.action.composerDraft.body,
+                );
+              }
+              appendError({
+                message: entry.action.message,
+                reason: errorReason(cause),
+              });
             });
-          });
         }
         for (const payload of offlinePayloads) {
           const action = loadPersistedConsoleActions().find(

@@ -116,6 +116,10 @@ import {
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
+import {
+  CONSOLE_VERSION_HEADER,
+  resolveConsoleBundleVersion,
+} from './consoleBundleVersion';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -1604,6 +1608,14 @@ export const handleWebRequest = async (
   secure = false,
   redirectQueryToken = true,
 ): Promise<void> => {
+  try {
+    response.setHeader(
+      CONSOLE_VERSION_HEADER,
+      resolveConsoleBundleVersion(options.uiDistDir),
+    );
+  } catch (error) {
+    console.error('console bundle version unavailable', error);
+  }
   let requestUrl: URL;
   try {
     requestUrl = new URL(request.url ?? '/', 'http://localhost');
