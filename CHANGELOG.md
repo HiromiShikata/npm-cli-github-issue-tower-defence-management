@@ -1,3 +1,10 @@
+## [2.221.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.9...v2.221.10) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console-offline:** precache app shell bundles during install ([#3826](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3826)) ([ea0fb37](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ea0fb376970831a334d516acd72f0c55a4779bb1))
+
 ## [2.221.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.8...v2.221.9) (2026-11-29)
 
 
