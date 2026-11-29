@@ -789,6 +789,56 @@ describe('ConsoleCommentList', () => {
     ).toBe('false');
   });
 
+  it('pre-selects the first workflow story and submits it from the comment-triggered dialog', async () => {
+    const comment = {
+      id: 1,
+      author: 'HiromiShikata',
+      body: 'Please split the token validation into its own tested function.',
+      createdAt: '2026-06-17T06:12:40.000Z',
+    };
+    const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+    const onSubmitWorkflow = jest.fn().mockResolvedValue(undefined);
+    const { container, getByRole, getByLabelText } = render(
+      <ConsoleCommentList
+        comments={[comment]}
+        isLoading={false}
+        error={null}
+        now={now}
+        storyEntries={[
+          {
+            storyName: 'TDPM Console port',
+            storyOptionId: 'st1',
+            color: 'BLUE',
+            description: '',
+            openItemCount: 0,
+            storyViewUrl: null,
+            items: [],
+          },
+        ]}
+        onCreateIssueFromComment={{ onSubmitProject, onSubmitWorkflow }}
+      />,
+    );
+    const btn = container.querySelector(
+      '.console-comment-create-workflow-issue',
+    );
+    if (!btn) throw new Error('button not found');
+    fireEvent.click(btn);
+    expect(
+      getByRole('button', { name: 'TDPM Console port' }).getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    fireEvent.change(getByLabelText('Title'), {
+      target: { value: 'Workflow task from comment' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(onSubmitWorkflow).toHaveBeenCalledWith(
+        expect.objectContaining({ storyName: 'TDPM Console port' }),
+      );
+    });
+  });
+
   it('calls onSubmitProject and not onSubmitWorkflow when Project is selected before Create is clicked in the comment-triggered dialog', async () => {
     const comment = {
       id: 1,

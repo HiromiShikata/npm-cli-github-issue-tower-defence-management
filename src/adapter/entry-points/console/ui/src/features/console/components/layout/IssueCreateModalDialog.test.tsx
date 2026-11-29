@@ -276,6 +276,99 @@ describe('IssueCreateModalDialog', () => {
     );
   });
 
+  it.each([
+    ['Project', 'project'],
+    ['Workflow', 'workflow'],
+  ] as const)(
+    'submits a task without a story for the %s destination',
+    async (_destinationName, destination: 'project' | 'workflow') => {
+      const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+      const onSubmitWorkflow = jest.fn().mockResolvedValue(undefined);
+      const { getByRole, queryByRole } = render(
+        <IssueCreateModalDialog
+          {...baseProps}
+          initialDestination={destination}
+          onSubmitProject={onSubmitProject}
+          onSubmitWorkflow={onSubmitWorkflow}
+        />,
+      );
+      fireEvent.change(getByRole('textbox', { name: /title/i }), {
+        target: { value: `${destination} task without a story` },
+      });
+      fireEvent.click(getByRole('button', { name: 'No story' }));
+      fireEvent.click(getByRole('button', { name: /^create$/i }));
+
+      const submitHandler =
+        destination === 'project' ? onSubmitProject : onSubmitWorkflow;
+      await waitFor(() =>
+        expect(submitHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ storyName: null }),
+        ),
+      );
+      expect(queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it('shows no story selected without an error after the No story option is chosen', () => {
+    const { getByRole } = render(<IssueCreateModalDialog {...baseProps} />);
+    const noStoryButton = getByRole('button', { name: 'No story' });
+    fireEvent.click(noStoryButton);
+    expect(noStoryButton).toHaveAttribute('aria-pressed', 'true');
+    for (const storyEntry of storyEntries) {
+      expect(
+        getByRole('button', { name: storyEntry.storyName }),
+      ).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps No story selected when the story entries are replaced with an equal list', async () => {
+    const { getByRole, rerender } = render(
+      <IssueCreateModalDialog {...baseProps} />,
+    );
+    fireEvent.click(getByRole('button', { name: 'No story' }));
+
+    rerender(
+      <IssueCreateModalDialog
+        {...baseProps}
+        storyEntries={[...storyEntries]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      for (const storyEntry of storyEntries) {
+        expect(
+          getByRole('button', { name: storyEntry.storyName }),
+        ).toHaveAttribute('aria-pressed', 'false');
+      }
+    });
+  });
+
+  it('submits no story after the No story option is chosen', async () => {
+    const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+    const { getByRole } = render(
+      <IssueCreateModalDialog
+        {...baseProps}
+        onSubmitProject={onSubmitProject}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'No story' }));
+    fireEvent.change(getByRole('textbox', { name: /title/i }), {
+      target: { value: 'Task after story deselection' },
+    });
+    fireEvent.click(getByRole('button', { name: /^create$/i }));
+
+    await waitFor(() =>
+      expect(onSubmitProject).toHaveBeenCalledWith(
+        expect.objectContaining({ storyName: null }),
+      ),
+    );
+  });
+
   it('calls onClose when Cancel is clicked', () => {
     const onClose = jest.fn();
     const { getByRole } = render(
@@ -525,6 +618,23 @@ describe('IssueCreateModalDialog', () => {
         name: /regular \/ workflow improvement/i,
       }).getAttribute('aria-pressed'),
     ).toBe('false');
+  });
+
+  it('keeps No story selected when the dialog is reopened with a draft that has no story', () => {
+    const draft: IssueCreateDraft = {
+      title: 'Draft without a story',
+      body: 'Draft body',
+      storyName: null,
+      agentOptionId: null,
+    };
+    const { getByRole } = render(
+      <IssueCreateModalDialog {...baseProps} initialDraft={draft} />,
+    );
+
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('shows initialSubmitError as the alert on mount without clicking Create', () => {

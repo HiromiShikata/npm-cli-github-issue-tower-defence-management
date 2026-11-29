@@ -9398,6 +9398,108 @@ describe('ConsolePage story selection auto-reset', () => {
       jest.useRealTimers();
     }
   });
+
+  it('pre-selects the first story after a previous create-task submission was reset', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.fn(async (url: string) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () =>
+              tab === 'stories'
+                ? { ...listPayload(tab), defaultNameWithOwner: 'o/r' }
+                : listPayload(tab),
+          };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        if (url === '/api/createissue') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              issueUrl: 'https://github.com/o/r/issues/100',
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole, getByLabelText } = render(<ConsolePage />);
+
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'First task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+
+      await act(async () => {
+        jest.advanceTimersByTime(5100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      const dialog = getByRole('dialog', { name: 'Create new task' });
+      expect(
+        within(dialog)
+          .getByText('TDPM Console port')
+          .closest('button')
+          ?.getAttribute('aria-pressed'),
+      ).toBe('true');
+
+      fireEvent.change(within(dialog).getByLabelText('Title'), {
+        target: { value: 'Second task' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+      await act(async () => {
+        jest.advanceTimersByTime(5100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        (call) => call[0] === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(2);
+      const secondCreateBody = JSON.parse(
+        (createIssueCalls[1] as unknown as [string, RequestInit])[1]
+          .body as string,
+      ) as { storyName: string };
+      expect(secondCreateBody.storyName).toBe('TDPM Console port');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('ConsolePage workflow issue creation', () => {

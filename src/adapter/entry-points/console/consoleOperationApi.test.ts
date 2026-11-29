@@ -6535,17 +6535,92 @@ describe('consoleOperationApi', () => {
       });
     });
 
-    it('rejects when storyName is missing', async () => {
-      const response = await handleCreateIssue(context, {
-        pjcode: 'acme',
-        title: 'Task',
-        nameWithOwner: 'acme-labs/portal',
-      });
-      expect(response).toEqual({
-        statusCode: 400,
-        body: { error: 'storyName is required' },
-      });
-    });
+    it.each([
+      {
+        caseName: 'storyName is absent with a Story field',
+        storyName: undefined,
+        projectToUse: projectWithStory(),
+      },
+      {
+        caseName: 'storyName is empty with a Story field',
+        storyName: '',
+        projectToUse: projectWithStory(),
+      },
+      {
+        caseName: 'storyName is absent without a Story field',
+        storyName: undefined,
+        projectToUse: { ...projectWithStory(), story: null },
+      },
+      {
+        caseName: 'storyName is empty without a Story field',
+        storyName: '',
+        projectToUse: { ...projectWithStory(), story: null },
+      },
+    ])(
+      'creates and adds an issue when $caseName',
+      async ({ storyName, projectToUse }) => {
+        const createdIssue: Issue = {
+          ...mock<Issue>(),
+          url: 'https://github.com/acme-labs/portal/issues/42',
+          itemId: 'PVTI_new',
+        };
+        issueRepository.get.mockResolvedValue(createdIssue);
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(
+            () => ({
+              getProject: jest.fn().mockResolvedValue(projectToUse),
+              updateStoryList: jest.fn(),
+            }),
+            projectToUse,
+          ),
+          {
+            pjcode: 'acme',
+            title: 'Task without a story',
+            ...(storyName === undefined ? {} : { storyName }),
+            nameWithOwner: 'acme-labs/portal',
+            actionId: 'create-task-without-story',
+          },
+        );
+
+        expect(response.statusCode).toBe(200);
+        await response.backgroundTask;
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          projectToUse,
+          createdIssue.url,
+        );
+        expect(issueRepository.updateStory).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      { caseName: 'numeric', storyName: 123 },
+      { caseName: 'array', storyName: ['x'] },
+      { caseName: 'boolean', storyName: true },
+    ])(
+      'rejects a non-string storyName with the existing error ($caseName)',
+      async ({ storyName }) => {
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          {
+            pjcode: 'acme',
+            title: 'Task without a story',
+            storyName,
+            nameWithOwner: 'acme-labs/portal',
+            actionId: `reject-non-string-story-name-${typeof storyName}`,
+          },
+        );
+
+        expect(response).toEqual({
+          statusCode: 400,
+          body: { error: 'storyName is required' },
+        });
+        expect(issueRepository.addIssueToProject).not.toHaveBeenCalled();
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      },
+    );
 
     it('rejects when nameWithOwner is missing', async () => {
       const response = await handleCreateIssue(context, {

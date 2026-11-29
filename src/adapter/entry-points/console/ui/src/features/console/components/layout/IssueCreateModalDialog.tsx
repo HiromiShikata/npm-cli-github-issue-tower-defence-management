@@ -15,7 +15,7 @@ export type IssueCreateParams = {
 export type IssueCreateDraft = {
   title: string;
   body: string | null;
-  storyName: string | null;
+  storyName?: string | null;
   agentOptionId: string | null;
   files?: File[];
 };
@@ -68,6 +68,9 @@ export const IssueCreateModalDialog = ({
   const [selectedStoryOptionId, setSelectedStoryOptionId] = useState<
     string | null
   >(() => {
+    if (initialDraft !== undefined && initialDraft.storyName === null) {
+      return null;
+    }
     if (initialDraft?.storyName) {
       const match = activeStoryEntries.find(
         (e) => e.storyName === initialDraft.storyName,
@@ -76,6 +79,7 @@ export const IssueCreateModalDialog = ({
     }
     return activeStoryEntries[0]?.storyOptionId ?? null;
   });
+  const storyChosenExplicitlyRef = useRef(initialDraft?.storyName === null);
   const [selectedAgentOptionId, setSelectedAgentOptionId] = useState<
     string | null
   >(initialDraft?.agentOptionId ?? null);
@@ -116,10 +120,12 @@ export const IssueCreateModalDialog = ({
     if (!storyEntriesChanged || destination !== 'project') {
       return;
     }
-    if (
-      selectedStoryOptionId === null ||
-      !storyEntries.some((e) => e.storyOptionId === selectedStoryOptionId)
-    ) {
+    if (selectedStoryOptionId === null) {
+      if (storyChosenExplicitlyRef.current) return;
+      setSelectedStoryOptionId(storyEntries[0]?.storyOptionId ?? null);
+      return;
+    }
+    if (!storyEntries.some((e) => e.storyOptionId === selectedStoryOptionId)) {
       setSelectedStoryOptionId(storyEntries[0]?.storyOptionId ?? null);
     }
   }, [storyEntries, selectedStoryOptionId, destination]);
@@ -203,10 +209,6 @@ export const IssueCreateModalDialog = ({
       return;
     }
     const storyName = resolvedStoryName();
-    if (storyName === null && activeStoryEntries.length > 0) {
-      setSubmitError('Please select a story.');
-      return;
-    }
     const trimmedBody = bodyValue.trim();
     const MAX_TITLE_LENGTH = 256;
     const finalTitle =
@@ -510,6 +512,24 @@ export const IssueCreateModalDialog = ({
                     {entry.storyName}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  className={`console-task-create-dialog-option-button${selectedStoryOptionId === null ? ' console-task-create-dialog-option-button--selected' : ''}`}
+                  aria-pressed={selectedStoryOptionId === null}
+                  onClick={() => {
+                    storyChosenExplicitlyRef.current = true;
+                    setSelectedStoryOptionId(null);
+                    onDraftChange?.({
+                      title: titleValue,
+                      body: bodyValue.trim().length > 0 ? bodyValue : null,
+                      storyName: null,
+                      agentOptionId: selectedAgentOptionId,
+                    });
+                  }}
+                  disabled={submitting}
+                >
+                  No story
+                </button>
               </div>
             </>
           )}
