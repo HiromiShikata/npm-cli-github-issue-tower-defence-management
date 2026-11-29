@@ -1,8 +1,37 @@
 const SHELL_CACHE = 'console-shell-v1';
 const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'tdpm-airplane-v1'];
+const SHELL_DOCUMENT_URL = '/';
+const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
+
+const precacheAppShell = async () => {
+  const cache = await caches.open(SHELL_CACHE);
+  const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error(`shell document responded ${response.status}`);
+  }
+  const html = await response.clone().text();
+  await cache.put(SHELL_DOCUMENT_URL, response);
+  const bundleUrls = new Set(
+    Array.from(html.matchAll(SHELL_BUNDLE_REFERENCE), (match) => match[1]),
+  );
+  const results = await Promise.allSettled(
+    Array.from(bundleUrls, async (url) => {
+      const bundle = await fetch(url, { cache: 'no-store' });
+      if (!bundle.ok) {
+        throw new Error(`${url} responded ${bundle.status}`);
+      }
+      await cache.put(url, bundle);
+    }),
+  );
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.warn('Shell bundle precache failed:', result.reason);
+    }
+  }
+};
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.add('/')));
+  event.waitUntil(precacheAppShell());
   self.skipWaiting();
 });
 
@@ -54,6 +83,12 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(event.request);
         if (cached !== undefined) {
           return cached;
+        }
+        if (
+          event.request.destination === 'script' ||
+          event.request.destination === 'style'
+        ) {
+          return Response.error();
         }
         const root = await caches.match('/');
         if (root !== undefined) {
