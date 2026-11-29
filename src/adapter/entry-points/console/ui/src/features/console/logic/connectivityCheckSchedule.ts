@@ -2,9 +2,6 @@ const MINUTE_MS = 60 * 1000;
 
 export const CONNECTIVITY_CHECK_MAX_DELAY_MS = 120 * MINUTE_MS;
 
-// Delay before the next connectivity check, given how many checks in a row
-// have failed. Index 0 (no failure yet) waits 1 minute, index 6 waits 64
-// minutes, and every later index is capped at two hours.
 const CONNECTIVITY_CHECK_BACKOFF_MS: ReadonlyArray<number> = [
   1 * MINUTE_MS,
   2 * MINUTE_MS,

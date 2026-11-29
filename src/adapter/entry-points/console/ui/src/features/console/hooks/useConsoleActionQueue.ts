@@ -18,12 +18,18 @@ import {
   type ConsoleToastColor,
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
+import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
   deliverPersistedConsoleAction,
+  flushPersistedConsoleActions,
+  hasPendingPersistedConsoleActions,
+  hasPendingPersistedConsoleActionsAhead,
   loadPersistedConsoleActions,
   persistConsoleAction,
   removePersistedConsoleAction,
+  retryFailedPersistedConsoleAction,
 } from './consoleActionDelivery';
+import { useConsoleConnectivity } from './useConsoleConnectivity';
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
 
 export type ConsoleOfflinePayload = {
@@ -45,6 +51,7 @@ export type ConsoleOfflineQueuedAction = {
   message: string;
   color: ConsoleToastColor;
   enqueuedAt: number;
+  failedReason?: string;
 } & ConsoleOfflinePayload;
 
 export type ConsoleUncommittedOutcome =
@@ -283,6 +290,10 @@ export type ConsoleActionQueue = {
   dismissError: (id: string) => void;
   confirmOfflineAction: (id: string) => Promise<void>;
   discardOfflineAction: (id: string) => void;
+  consoleOnline: boolean;
+  consoleLastOnlineAt: string | null;
+  consoleNextCheckAt: string | null;
+  consoleProbeError: string | null;
 };
 
 type ConsolePendingEntryState = {
@@ -298,6 +309,10 @@ export const useConsoleActionQueue = (
 ): ConsoleActionQueue => {
   const isAirplaneModeOnRef = useRef<boolean>(options.isAirplaneModeOn);
   isAirplaneModeOnRef.current = options.isAirplaneModeOn;
+  const replayRef = useRef<() => void>(() => undefined);
+  const connectivity = useConsoleConnectivity({
+    onOnline: () => replayRef.current(),
+  });
   const projectCodeRef = useRef(options.projectCode);
   const deliveredActionIdsRef = useRef<Set<string>>(new Set());
   const legacyPersistedAtMountRef = useRef(
@@ -469,6 +484,19 @@ export const useConsoleActionQueue = (
           setWriteState({ status: 'failed', attempt });
         }
         releaseReloadHoldFor(action);
+        return;
+      }
+      if (
+        sentStepCount === 0 &&
+        offlinePayloads.length > 0 &&
+        hasPendingPersistedConsoleActionsAhead(
+          offlinePayloads.map((payload) => String(payload.id)),
+        )
+      ) {
+        releaseReloadHoldFor(action);
+        action.onUncommitted?.({ status: 'held_offline' });
+        setWriteState({ status: 'offline', attempt });
+        replayRef.current();
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
@@ -756,33 +784,64 @@ export const useConsoleActionQueue = (
   );
 
   useLayoutEffect(() => {
+    const reportSubmitFailure = (
+      action: ConsoleOfflineQueuedAction,
+      cause: unknown,
+      kind: PersistentSubmitFailureKind,
+    ): void => {
+      if (kind === 'rejected' && handBackDefinitiveRejection(action, cause)) {
+        return;
+      }
+      appendError({
+        message: action.message,
+        reason: errorReason(cause),
+        retry: () => {
+          retryFailedPersistedConsoleAction(action.id);
+          replayRef.current();
+        },
+      });
+    };
     const replay = (): void => {
       const persistedActions = loadPersistedConsoleActions();
-      const actions =
+      if (
         persistedActions.length === 0 &&
         legacyPersistedAtMountRef.current.length === 1
-          ? legacyPersistedAtMountRef.current
-          : persistedActions;
-      for (const action of actions) {
-        if (deliveredActionIdsRef.current.has(action.id)) continue;
-        deliveredActionIdsRef.current.add(action.id);
-        void deliverPersistedConsoleAction(action)
-          .then(() => removeOfflineQueueAction(action.id))
-          .catch((cause: unknown) => {
-            const handedBack = handBackDefinitiveRejection(action, cause);
-            appendError({
-              message: action.message,
-              reason: errorReason(cause),
-              retry: handedBack
-                ? undefined
-                : () => {
-                    deliveredActionIdsRef.current.delete(action.id);
-                    replay();
-                  },
+      ) {
+        for (const action of legacyPersistedAtMountRef.current) {
+          if (deliveredActionIdsRef.current.has(action.id)) continue;
+          deliveredActionIdsRef.current.add(action.id);
+          void deliverPersistedConsoleAction(action)
+            .then(() => removeOfflineQueueAction(action.id))
+            .catch((cause: unknown) => {
+              const handedBack = handBackDefinitiveRejection(action, cause);
+              appendError({
+                message: action.message,
+                reason: errorReason(cause),
+                retry: handedBack
+                  ? undefined
+                  : () => {
+                      deliveredActionIdsRef.current.delete(action.id);
+                      replayRef.current();
+                    },
+              });
             });
-          });
+        }
+        return;
       }
+      const hadPendingSubmits = hasPendingPersistedConsoleActions();
+      void flushPersistedConsoleActions({
+        onDelivered: (action) => removeOfflineQueueAction(action.id),
+        onFailed: reportSubmitFailure,
+      }).then((outcome) => {
+        if (outcome === 'offline') {
+          connectivity.reportOffline();
+        } else if (hadPendingSubmits) {
+          connectivity.reportOnline();
+        }
+      });
     };
+    replayRef.current = replay;
+    replay();
     const deliverPending = (): void => {
       const entries = Array.from(pendingEntriesRef.current.values());
       for (const entry of entries) {
@@ -815,33 +874,17 @@ export const useConsoleActionQueue = (
               });
             });
         }
-        for (const payload of offlinePayloads) {
-          const action = loadPersistedConsoleActions().find(
-            (candidate) => candidate.id === payload.id,
-          );
-          if (action !== undefined) {
-            if (deliveredActionIdsRef.current.has(action.id)) continue;
-            deliveredActionIdsRef.current.add(action.id);
-            void deliverPersistedConsoleAction(action, true)
-              .then(() => removeOfflineQueueAction(action.id))
-              .catch((cause: unknown) => {
-                const handedBack = handBackDefinitiveRejection(action, cause);
-                appendError({
-                  message: entry.action.message,
-                  reason: errorReason(cause),
-                  retry: handedBack
-                    ? undefined
-                    : () => {
-                        deliveredActionIdsRef.current.delete(action.id);
-                        replay();
-                      },
-                });
-              });
-          }
-        }
+      }
+      if (hasPendingPersistedConsoleActions()) {
+        void flushPersistedConsoleActions({
+          keepalive: true,
+          onDelivered: (action) => removeOfflineQueueAction(action.id),
+          onFailed: reportSubmitFailure,
+        }).then((outcome) => {
+          if (outcome === 'offline') connectivity.reportOffline();
+        });
       }
     };
-    replay();
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
     };
@@ -852,7 +895,12 @@ export const useConsoleActionQueue = (
       document.removeEventListener('visibilitychange', onVisibilityChange);
       deliverPending();
     };
-  }, [appendError, handBackDefinitiveRejection]);
+  }, [
+    appendError,
+    handBackDefinitiveRejection,
+    connectivity.reportOffline,
+    connectivity.reportOnline,
+  ]);
 
   return {
     pending,
@@ -868,5 +916,9 @@ export const useConsoleActionQueue = (
     dismissError,
     confirmOfflineAction,
     discardOfflineAction,
+    consoleOnline: connectivity.isOnline,
+    consoleLastOnlineAt: connectivity.lastOnlineAt,
+    consoleNextCheckAt: connectivity.nextCheckAt,
+    consoleProbeError: connectivity.lastProbeError,
   };
 };

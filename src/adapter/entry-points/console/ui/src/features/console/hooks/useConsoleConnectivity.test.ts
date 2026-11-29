@@ -14,9 +14,11 @@ const createControlledProbe = () => {
   return { state, probe };
 };
 
-const flush = async (): Promise<void> => {
+const settle = async (): Promise<void> => {
   await act(async () => {
-    await Promise.resolve();
+    for (let tick = 0; tick < 10; tick += 1) {
+      await Promise.resolve();
+    }
   });
 };
 
@@ -24,7 +26,7 @@ const advanceMinutes = async (minutes: number): Promise<void> => {
   await act(async () => {
     jest.advanceTimersByTime(minutes * MINUTE_MS);
   });
-  await flush();
+  await settle();
 };
 
 describe('useConsoleConnectivity', () => {
@@ -36,26 +38,46 @@ describe('useConsoleConnectivity', () => {
     jest.useRealTimers();
   });
 
-  it('confirms online at mount, records the last online time and calls onOnline', async () => {
-    const { state, probe } = createControlledProbe();
-    state.online = true;
+  it('starts online and sends no probe at mount, so the startup flush is the first request', async () => {
+    const { probe } = createControlledProbe();
     const onOnline = jest.fn();
 
     const { result } = renderHook(() =>
       useConsoleConnectivity({ probeOnline: probe, onOnline }),
     );
-    await flush();
+    await settle();
 
     expect({
       isOnline: result.current.isOnline,
-      lastOnlineAt: result.current.lastOnlineAt,
       nextCheckAt: result.current.nextCheckAt,
+      probeCalls: probe.mock.calls.length,
       onOnlineCalls: onOnline.mock.calls.length,
     }).toEqual({
       isOnline: true,
-      lastOnlineAt: '2026-11-29T00:00:00.000Z',
       nextCheckAt: null,
-      onOnlineCalls: 1,
+      probeCalls: 0,
+      onOnlineCalls: 0,
+    });
+  });
+
+  it('goes offline when reportOffline is called, with the first check 1 minute later and no immediate probe', async () => {
+    const { probe } = createControlledProbe();
+    const { result } = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
+    );
+
+    act(() => {
+      result.current.reportOffline();
+    });
+
+    expect({
+      isOnline: result.current.isOnline,
+      nextCheckAt: result.current.nextCheckAt,
+      probeCalls: probe.mock.calls.length,
+    }).toEqual({
+      isOnline: false,
+      nextCheckAt: new Date(START_TIME.getTime() + 1 * MINUTE_MS).toISOString(),
+      probeCalls: 0,
     });
   });
 
@@ -64,11 +86,12 @@ describe('useConsoleConnectivity', () => {
     const { result } = renderHook(() =>
       useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
     );
-    await flush();
-    expect(result.current.isOnline).toBe(false);
+    act(() => {
+      result.current.reportOffline();
+    });
 
     const intervalsMinutes = [1, 2, 4, 8, 16, 32, 64, 120, 120];
-    const checkTimes: number[] = [];
+    const probesPerInterval: number[] = [];
     for (const minutes of intervalsMinutes) {
       const expectedNext = new Date(
         Date.now() + minutes * MINUTE_MS,
@@ -76,18 +99,20 @@ describe('useConsoleConnectivity', () => {
       expect(result.current.nextCheckAt).toBe(expectedNext);
       const callsBefore = probe.mock.calls.length;
       await advanceMinutes(minutes);
-      checkTimes.push(probe.mock.calls.length - callsBefore);
+      probesPerInterval.push(probe.mock.calls.length - callsBefore);
     }
-    expect(checkTimes).toEqual(intervalsMinutes.map(() => 1));
+    expect(probesPerInterval).toEqual(intervalsMinutes.map(() => 1));
   });
 
-  it('becomes online at the next successful check, calls onOnline, and restarts the backoff at 1 minute on the next outage', async () => {
+  it('becomes online at the next successful probe, calls onOnline once, and restarts the backoff at 1 minute on the next outage', async () => {
     const { state, probe } = createControlledProbe();
     const onOnline = jest.fn();
     const { result } = renderHook(() =>
       useConsoleConnectivity({ probeOnline: probe, onOnline }),
     );
-    await flush();
+    act(() => {
+      result.current.reportOffline();
+    });
     await advanceMinutes(1);
     await advanceMinutes(2);
     expect(result.current.isOnline).toBe(false);
@@ -98,7 +123,13 @@ describe('useConsoleConnectivity', () => {
       isOnline: result.current.isOnline,
       onOnlineCalls: onOnline.mock.calls.length,
       nextCheckAt: result.current.nextCheckAt,
-    }).toEqual({ isOnline: true, onOnlineCalls: 1, nextCheckAt: null });
+      lastOnlineAt: result.current.lastOnlineAt,
+    }).toEqual({
+      isOnline: true,
+      onOnlineCalls: 1,
+      nextCheckAt: null,
+      lastOnlineAt: new Date(Date.now()).toISOString(),
+    });
 
     state.online = false;
     act(() => {
@@ -109,36 +140,14 @@ describe('useConsoleConnectivity', () => {
     );
   });
 
-  it('goes offline when reportOffline is called while online, with the first check 1 minute later and no immediate probe', async () => {
-    const { state, probe } = createControlledProbe();
-    state.online = true;
-    const { result } = renderHook(() =>
-      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
-    );
-    await flush();
-    const callsBefore = probe.mock.calls.length;
-
-    act(() => {
-      result.current.reportOffline();
-    });
-
-    expect({
-      isOnline: result.current.isOnline,
-      nextCheckAt: result.current.nextCheckAt,
-      immediateProbeCalls: probe.mock.calls.length - callsBefore,
-    }).toEqual({
-      isOnline: false,
-      nextCheckAt: new Date(START_TIME.getTime() + 1 * MINUTE_MS).toISOString(),
-      immediateProbeCalls: 0,
-    });
-  });
-
   it('does not restart the backoff when reportOffline is called again while already offline', async () => {
     const { probe } = createControlledProbe();
     const { result } = renderHook(() =>
       useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
     );
-    await flush();
+    act(() => {
+      result.current.reportOffline();
+    });
     await advanceMinutes(1);
     const nextBefore = result.current.nextCheckAt;
 
@@ -147,5 +156,33 @@ describe('useConsoleConnectivity', () => {
     });
 
     expect(result.current.nextCheckAt).toBe(nextBefore);
+  });
+
+  it('ends the offline state on reportOnline without probing or calling onOnline, and cancels the pending check', async () => {
+    const { probe } = createControlledProbe();
+    const onOnline = jest.fn();
+    const { result } = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline }),
+    );
+    act(() => {
+      result.current.reportOffline();
+    });
+
+    act(() => {
+      result.current.reportOnline();
+    });
+    await advanceMinutes(200);
+
+    expect({
+      isOnline: result.current.isOnline,
+      nextCheckAt: result.current.nextCheckAt,
+      probeCalls: probe.mock.calls.length,
+      onOnlineCalls: onOnline.mock.calls.length,
+    }).toEqual({
+      isOnline: true,
+      nextCheckAt: null,
+      probeCalls: 0,
+      onOnlineCalls: 0,
+    });
   });
 });

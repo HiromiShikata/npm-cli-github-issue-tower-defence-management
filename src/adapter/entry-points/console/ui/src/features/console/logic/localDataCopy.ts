@@ -9,9 +9,6 @@ export type LocalDataCopySnapshot<T> = {
 };
 
 export type LocalDataCopy = {
-  // Fetches a fresh value and replaces the stored copy only after the fetch
-  // and serialisation both succeed. Any failure leaves the previous copy as is
-  // and rethrows the cause so the caller sees it.
   refresh: <T>(key: string, fetchValue: () => Promise<T>) => Promise<T>;
   read: <T>(key: string) => LocalDataCopySnapshot<T> | null;
 };

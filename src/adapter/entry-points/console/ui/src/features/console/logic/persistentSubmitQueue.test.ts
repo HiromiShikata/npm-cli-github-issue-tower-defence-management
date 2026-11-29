@@ -14,8 +14,6 @@ const isNetworkFailure = (cause: unknown): boolean =>
 const describeFailure = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
-// Simulates the browser's localStorage: one string shared by every queue
-// instance created on it, so a new instance models a reloaded page.
 const createSharedStorage = () => {
   let raw: string | null = null;
   return {
@@ -243,6 +241,40 @@ describe('persistentSubmitQueue', () => {
       outcome: 'offline',
       reports: ['b:rejected', 'c:network'],
     });
+  });
+
+  it('delivers an entry that lands while a run is finishing when a second flush was requested during that run', async () => {
+    const storage = createSharedStorage();
+    const baseStore = createStore(storage);
+    let armed = false;
+    let injected = false;
+    const delivered: string[] = [];
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store: {
+        load: () => {
+          const entries = baseStore.load();
+          if (armed && !injected && entries.length === 0) {
+            injected = true;
+            queue.enqueue(entry('b'));
+          }
+          return entries;
+        },
+        save: baseStore.save,
+      },
+      deliver: async (sent) => {
+        delivered.push(sent.id);
+      },
+      isNetworkFailure,
+      describeFailure,
+    });
+    queue.enqueue(entry('a'));
+    armed = true;
+
+    const first = queue.flush();
+    const second = queue.flush();
+
+    expect([await first, await second]).toEqual(['drained', 'drained']);
+    expect(delivered).toEqual(['a', 'b']);
   });
 
   it('shares one run between overlapping flush calls so each entry is delivered once', async () => {

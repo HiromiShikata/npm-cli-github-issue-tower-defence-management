@@ -1,4 +1,9 @@
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import {
+  createPersistentSubmitQueue,
+  type PersistentSubmitFailureKind,
+  type PersistentSubmitFlushOutcome,
+} from '../logic/persistentSubmitQueue';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
@@ -117,10 +122,63 @@ export const deliverPersistedConsoleAction = async (
   }
 };
 
+export type PersistedSubmitFlushOptions = {
+  keepalive?: boolean;
+  onDelivered?: (action: ConsoleOfflineQueuedAction) => void;
+  onFailed?: (
+    action: ConsoleOfflineQueuedAction,
+    cause: unknown,
+    kind: PersistentSubmitFailureKind,
+  ) => void;
+};
+
+let submitKeepalive = false;
+
+const persistedSubmitQueue = createPersistentSubmitQueue<ConsoleOfflineQueuedAction>(
+  {
+    store: {
+      load: loadPersistedConsoleActions,
+      save: savePersistedConsoleActions,
+    },
+    deliver: async (action) => {
+      await deliverConsoleAction(action, submitKeepalive);
+    },
+    isNetworkFailure: (cause: unknown): boolean => cause instanceof TypeError,
+    describeFailure: (cause: unknown): string =>
+      cause instanceof Error ? cause.message : String(cause),
+  },
+);
+
+export const flushPersistedConsoleActions = (
+  options: PersistedSubmitFlushOptions = {},
+): Promise<PersistentSubmitFlushOutcome> => {
+  submitKeepalive = options.keepalive ?? false;
+  return persistedSubmitQueue.flush({
+    onDelivered: options.onDelivered,
+    onFailed: options.onFailed,
+  });
+};
+
 export const deliverPersistedConsoleActions = async (): Promise<void> => {
-  await Promise.all(
+  await flushPersistedConsoleActions();
+};
+
+export const hasPendingPersistedConsoleActions = (): boolean =>
+  loadPersistedConsoleActions().some((action) => action.failedReason === undefined);
+
+export const hasPendingPersistedConsoleActionsAhead = (
+  ids: ReadonlyArray<string>,
+): boolean => {
+  const persisted = loadPersistedConsoleActions();
+  const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
+  const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
+  return ahead.some((action) => action.failedReason === undefined);
+};
+
+export const retryFailedPersistedConsoleAction = (id: string): void => {
+  savePersistedConsoleActions(
     loadPersistedConsoleActions().map((action) =>
-      deliverPersistedConsoleAction(action).catch(() => undefined),
+      action.id === id ? { ...action, failedReason: undefined } : action,
     ),
   );
 };
