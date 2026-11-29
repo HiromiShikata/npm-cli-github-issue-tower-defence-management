@@ -167,6 +167,12 @@ test.describe('console action persistence acceptance scenarios', () => {
     await expect(
       page.locator('.console-offline-bar[data-state="offline"]'),
     ).toContainText('2 queued');
+    await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole('button', { name: 'Retry', exact: true }),
+    ).toHaveCount(0);
 
     await context.setOffline(false);
     await expect
