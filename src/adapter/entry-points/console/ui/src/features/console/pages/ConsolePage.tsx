@@ -388,6 +388,8 @@ const resolveStoryStatusSelectionFromLocation = (): string[] | null => {
   return fromUrl ?? readConsoleStoryStatusSelection();
 };
 
+type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
+
 export const ConsolePage = () => {
   const pjcode = useConsolePjcode();
   const pjcodeRef = useRef(pjcode);
@@ -1471,7 +1473,7 @@ export const ConsolePage = () => {
   const handleCreateIssueFromDialog = useCallback(
     (
       { storyName, agentOptionId, title, body, files }: IssueCreateParams,
-      sourceDialog: 'header' | 'fleet' | 'comment',
+      sourceDialog: IssueCreateSourceDialog,
     ): Promise<void> => {
       if (pjcode === null || defaultNameWithOwner === null) {
         return Promise.resolve();
@@ -1542,7 +1544,7 @@ export const ConsolePage = () => {
   const handleCreateFleetTaskFromDialog = useCallback(
     (
       { title, body, storyName, agentOptionId, files }: IssueCreateParams,
-      sourceDialog: 'header' | 'fleet' | 'comment',
+      sourceDialog: IssueCreateSourceDialog,
     ): Promise<void> => {
       if (fleetTaskCreateUrl === null || pjcode === null) {
         return Promise.resolve();
