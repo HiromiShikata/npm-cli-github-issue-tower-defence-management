@@ -1,3 +1,12 @@
+## [2.223.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.1...v2.223.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** apply color order locally after sort stories by color ([#3842](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3842)) ([8b6a6e8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8b6a6e8fda3d9abc083ad29e63ce4cf6a249a34d))
+* **console:** keep the timer project when a task is created ([#3840](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3840)) ([7a454eb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7a454ebbacb222c847a07bae06983f19fb657d99))
+* **console:** reload a version-skewed console only while the page is hidden ([#3841](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3841)) ([d352bb6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d352bb6154deb117743fe29e65c718d306c5ac01))
+
 ## [2.223.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.0...v2.223.1) (2026-11-29)
 
 
