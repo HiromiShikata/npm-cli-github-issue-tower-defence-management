@@ -1,3 +1,10 @@
+## [2.221.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.0...v2.221.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console-ui:** redraw PWA icons from favicon.svg and set navy background_color ([#3815](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3815)) ([c4b8f1f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c4b8f1f6926966a64fbe94a2d933c32137cdcbda))
+
 # [2.221.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.5...v2.221.0) (2026-11-29)
 
 
