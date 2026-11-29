@@ -172,7 +172,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     {
       packageName: 'storybook',
       lockfileKey: 'node_modules/storybook',
-      requiredMinimumVersion: '10.6.3',
+      requiredMinimumVersion: '10.6.8',
     },
     {
       packageName: 'brace-expansion',
