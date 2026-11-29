@@ -902,6 +902,7 @@ export const useConsoleActionQueue = (
           connectivity.reportOffline();
         } else if (hadPendingSubmits) {
           connectivity.reportOnline();
+          resumeConsoleItemDetailPrefetch();
         }
       });
     };

@@ -395,6 +395,18 @@ describe('GenerateConsoleListsUseCase', () => {
       ]);
       expect(result.prs.items[0].createdAt).toBe('2026-06-13T08:18:45.000Z');
     });
+
+    it.each([
+      [
+        'a set updatedAt as an ISO string keeping milliseconds',
+        new Date('2026-06-14T09:00:01.250Z'),
+        '2026-06-14T09:00:01.250Z',
+      ],
+      ['an absent updatedAt as null', undefined, null],
+    ])('serializes updatedAt: %s', (_name, updatedAt, expected) => {
+      const result = run([makeIssue({ status: 'Awaiting Owner', updatedAt })]);
+      expect(result.prs.items[0].updatedAt).toBe(expected);
+    });
   });
 
   describe('story order stable sort', () => {
