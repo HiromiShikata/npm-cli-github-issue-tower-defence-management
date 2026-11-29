@@ -597,6 +597,85 @@ describe('consoleDuplicateSweep', () => {
     );
   });
 
+  describe('adoption after a process restart', () => {
+    it('completes placement, Story and Agent once for the adopted issue through the continuation the restarted sweeper gets from its options, and records the success without a second create', async () => {
+      const createIssue = jest.fn(() => ORIGINAL_URL);
+      const placeInProject = jest.fn();
+      const setStory = jest.fn();
+      const setAgent = jest.fn();
+      const firstProcessContinuation = jest.fn(() =>
+        Promise.resolve({ statusCode: 200, body: { ok: true } }),
+      );
+      const resumeAdoptedCreationFor = jest.fn(
+        (record: DuplicateSweepRecord) => (): Promise<unknown> => {
+          placeInProject({
+            projectUrl: record.requestedSettings.projectUrl,
+            issueUrl: ORIGINAL_URL,
+          });
+          setStory({
+            storyName: record.requestedSettings.storyName,
+            issueUrl: ORIGINAL_URL,
+          });
+          setAgent({
+            agentOptionId: record.requestedSettings.agentOptionId,
+            issueUrl: ORIGINAL_URL,
+          });
+          return Promise.resolve({
+            statusCode: 200,
+            body: { ok: true, issueUrl: ORIGINAL_URL },
+          });
+        },
+      );
+
+      createIssue();
+      const firstProcess = createSweeper();
+      firstProcess.schedule(
+        { ...registration, keptIssueUrl: null },
+        firstProcessContinuation,
+      );
+      firstProcess.stop();
+
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+      ]);
+      const restartedOptions = {
+        storeDir,
+        resolveIssueRepository: () => issueRepository,
+        now: () => nowMs,
+        setTimer,
+        clearTimer,
+        resumeAdoptedCreationFor,
+      };
+      const restarted = createDuplicateSweeper(restartedOptions);
+      restarted.resume();
+      await fireArmedTimer();
+
+      expect(createIssue).toHaveBeenCalledTimes(1);
+      expect(firstProcessContinuation).not.toHaveBeenCalled();
+      expect(resumeAdoptedCreationFor).toHaveBeenCalledTimes(1);
+      expect(placeInProject).toHaveBeenCalledTimes(1);
+      expect(placeInProject).toHaveBeenCalledWith({
+        projectUrl: registration.requestedSettings.projectUrl,
+        issueUrl: ORIGINAL_URL,
+      });
+      expect(setStory).toHaveBeenCalledTimes(1);
+      expect(setStory).toHaveBeenCalledWith({
+        storyName: registration.requestedSettings.storyName,
+        issueUrl: ORIGINAL_URL,
+      });
+      expect(setAgent).toHaveBeenCalledTimes(1);
+      expect(setAgent).toHaveBeenCalledWith({
+        agentOptionId: registration.requestedSettings.agentOptionId,
+        issueUrl: ORIGINAL_URL,
+      });
+      const entry = readConsoleActionRecords(storeDir, nowMs)[ACTION_ID];
+      expect(entry?.statusCode).toBeGreaterThanOrEqual(200);
+      expect(entry?.statusCode).toBeLessThan(300);
+      expect(entry?.body).toMatchObject({ ok: true });
+    });
+  });
+
   describe('creator lookup failure', () => {
     it.each([
       ['an Error instance', new Error('Bad credentials')],
@@ -649,6 +728,48 @@ describe('consoleDuplicateSweep', () => {
         expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
           ORIGINAL_URL,
           'not_planned',
+        );
+      },
+    );
+  });
+
+  describe('persistent creator lookup failure', () => {
+    it.each([
+      ['an Error instance', new Error('Bad credentials')],
+      ['a non-Error string', 'token revoked'],
+    ])(
+      'closes the duplicates and leaves the kept issue open once the retries are exhausted when the creator lookup keeps rejecting with %s',
+      async (_name, lookupError) => {
+        issueRepository.getAuthenticatedUserLogin.mockRejectedValue(
+          lookupError,
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedItem(ORIGINAL_URL, ACTION_ID),
+          listedItem(KEPT_URL, ACTION_ID),
+        ]);
+        createSweeper().schedule({ ...registration, creator: null });
+
+        for (const delayMs of DUPLICATE_SWEEP_DELAYS_MS) {
+          nowMs = T0 + delayMs;
+          await expect(fireArmedTimer()).resolves.toBeUndefined();
+        }
+
+        const lookupFailureLogs = consoleErrorSpy.mock.calls.filter(
+          (args: unknown[]) => args[2] === lookupError,
+        );
+        expect(lookupFailureLogs).toHaveLength(
+          DUPLICATE_SWEEP_DELAYS_MS.length,
+        );
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          ORIGINAL_URL,
+          'not_planned',
+        );
+        expect(
+          issueRepository.closeIssueByUrl.mock.calls.map(([url]) => url),
+        ).not.toContain(KEPT_URL);
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalledWith(
+          KEPT_URL,
+          expect.anything(),
         );
       },
     );
