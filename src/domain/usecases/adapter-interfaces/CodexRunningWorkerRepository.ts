@@ -1,8 +1,8 @@
 export type CodexRunningWorkerListResult = {
-  issueUrls: string[];
-  errorMessages: string[];
+	issueUrls: string[];
+	errorMessages: string[];
 };
 
 export type CodexRunningWorkerRepository = {
-  listRunningCodexWorkerIssueUrls: () => CodexRunningWorkerListResult;
+	listRunningCodexWorkerIssueUrls: () => CodexRunningWorkerListResult;
 };

@@ -900,6 +900,12 @@ export const fetchProjectList = async (): Promise<ProjectListResponse> => {
     async () => {
       const response = await fetchResponseOrNetworkError('/api/projects');
       if (!response.ok) {
+        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
+          throw new ConsoleUpstreamUnavailableError(
+            `HTTP ${response.status}`,
+            response.status,
+          );
+        }
         throw new Error(`HTTP ${response.status}`);
       }
       return response.json();

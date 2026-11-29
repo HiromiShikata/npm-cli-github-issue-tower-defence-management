@@ -1,6 +1,6 @@
-import { TokenExhaustionHandoverState } from '../../entities/TokenExhaustionHandoverState';
+import type { TokenExhaustionHandoverState } from "../../entities/TokenExhaustionHandoverState";
 
 export interface TokenExhaustionHandoverStateRepository {
-  load: () => TokenExhaustionHandoverState;
-  save: (state: TokenExhaustionHandoverState) => void;
+	load: () => TokenExhaustionHandoverState;
+	save: (state: TokenExhaustionHandoverState) => void;
 }

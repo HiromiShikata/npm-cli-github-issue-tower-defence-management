@@ -1,2350 +1,2349 @@
 #!/usr/bin/env node
-import { Command } from 'commander';
-import fs from 'fs';
-import os from 'os';
+import { Command } from "commander";
+import fs from "fs";
+import os from "os";
 import {
-  isIpv4Address,
-  LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-} from '../console/dockerLegoCertificate';
+	isIpv4Address,
+	LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+} from "../console/dockerLegoCertificate";
 
 export {
-  ConfigFile,
-  fetchProjectReadme,
-  loadConfigFile,
-  mergeConfigs,
-  parseProjectReadmeConfig,
-  type ProjectReadmeConfig,
-} from './projectConfig';
+	ConfigFile,
+	fetchProjectReadme,
+	loadConfigFile,
+	mergeConfigs,
+	type ProjectReadmeConfig,
+	parseProjectReadmeConfig,
+} from "./projectConfig";
 
-import * as path from 'path';
-import { workerRequestTextOf } from '../../../domain/entities/WorkerRequestText';
-import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
-import { CliErrorReportUseCase } from '../../../domain/usecases/CliErrorReportUseCase';
-import { ConsoleErrorReportUseCase } from '../../../domain/usecases/ConsoleErrorReportUseCase';
-import { assignDashboardDisplayLabels } from '../../../domain/usecases/dashboard/DashboardProjectCode';
-import { isOwnerCallCalledAtValid } from '../../../domain/usecases/intmux/OwnerCallFile';
-import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
-import { PullRequestProjectItemRemoveUseCase } from '../../../domain/usecases/PullRequestProjectItemRemoveUseCase';
-import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
-import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
-import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
-import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
-import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from '../../../domain/services/iso8601UtcDateTimePattern';
-
-import { FetchWebhookRepository } from '../../repositories/FetchWebhookRepository';
-import { OpenAiLiveSessionRepository } from '../../repositories/OpenAiLiveSessionRepository';
-import { OpenAiLiveSessionSideband } from '../../repositories/OpenAiLiveSessionSideband';
-import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
-import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
-import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
-import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
-import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
-import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
+import * as path from "path";
+import { workerRequestTextOf } from "../../../domain/entities/WorkerRequestText";
+import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from "../../../domain/services/iso8601UtcDateTimePattern";
+import { redactSecrets } from "../../../domain/services/secretRedaction";
+import type { IssueRepository } from "../../../domain/usecases/adapter-interfaces/IssueRepository";
+import { CheckIssueReviewReadinessUseCase } from "../../../domain/usecases/CheckIssueReviewReadinessUseCase";
+import { CliErrorReportUseCase } from "../../../domain/usecases/CliErrorReportUseCase";
+import { ConsoleErrorReportUseCase } from "../../../domain/usecases/ConsoleErrorReportUseCase";
+import { assignDashboardDisplayLabels } from "../../../domain/usecases/dashboard/DashboardProjectCode";
+import { isOwnerCallCalledAtValid } from "../../../domain/usecases/intmux/OwnerCallFile";
+import { NotifyFinishedIssuePreparationUseCase } from "../../../domain/usecases/NotifyFinishedIssuePreparationUseCase";
+import { PullRequestProjectItemRemoveUseCase } from "../../../domain/usecases/PullRequestProjectItemRemoveUseCase";
+import { RevertOrphanedPreparationUseCase } from "../../../domain/usecases/RevertOrphanedPreparationUseCase";
+import { RevertOrphanedWaitConditionUseCase } from "../../../domain/usecases/RevertOrphanedWaitConditionUseCase";
+import { DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP } from "../../../domain/usecases/resolveDispatchRepetition";
+import { StartPreparationUseCase } from "../../../domain/usecases/StartPreparationUseCase";
+import { WorkerSessionEndClassifyUseCase } from "../../../domain/usecases/WorkerSessionEndClassifyUseCase";
+import { AwLogIssueLatestSessionBranchRepository } from "../../repositories/AwLogIssueLatestSessionBranchRepository";
+import { CliGitHubGraphqlRateLimitRepository } from "../../repositories/CliGitHubGraphqlRateLimitRepository";
+import { sanitizeErrorForLogging } from "../../repositories/errorSanitizer";
+import { FetchWebhookRepository } from "../../repositories/FetchWebhookRepository";
 import {
-  GitHubRateLimitError,
-  realSleep,
-} from '../../repositories/issue/githubRateLimitRetry';
-import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
-import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
-import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+	FileSystemAgentDefinitionRepository,
+	resolveAgentDefinitionsDirectoryPath,
+} from "../../repositories/FileSystemAgentDefinitionRepository";
+import { FileSystemWorkerSessionFailureStreakRepository } from "../../repositories/FileSystemWorkerSessionFailureStreakRepository";
+import { FileSystemWorkerSessionLogRepository } from "../../repositories/FileSystemWorkerSessionLogRepository";
+import { GitHubIssueCommentRepository } from "../../repositories/GitHubIssueCommentRepository";
+import { GraphqlProjectRepository } from "../../repositories/GraphqlProjectRepository";
+import { ApiV3CheerioRestIssueRepository } from "../../repositories/issue/ApiV3CheerioRestIssueRepository";
+import { ApiV3IssueRepository } from "../../repositories/issue/ApiV3IssueRepository";
+import { GraphqlProjectItemRepository } from "../../repositories/issue/GraphqlProjectItemRepository";
 import {
-  projectCacheDirectory,
-  tdpmCacheDirectory,
-} from '../../repositories/localStorageCacheDirectory';
-import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
-import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
-import { NodeTmuxSessionRepository } from '../../repositories/NodeTmuxSessionRepository';
-import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
+	GitHubRateLimitError,
+	realSleep,
+} from "../../repositories/issue/githubRateLimitRetry";
+import { RestIssueRepository } from "../../repositories/issue/RestIssueRepository";
+import { LocalCommandIssueAttachmentRepository } from "../../repositories/LocalCommandIssueAttachmentRepository";
+import { LocalStorageCacheRepository } from "../../repositories/LocalStorageCacheRepository";
+import { LocalStorageRepository } from "../../repositories/LocalStorageRepository";
 import {
-  FileSystemAgentDefinitionRepository,
-  resolveAgentDefinitionsDirectoryPath,
-} from '../../repositories/FileSystemAgentDefinitionRepository';
-import { ProcTakeOwnershipSpawnRepository } from '../../repositories/ProcTakeOwnershipSpawnRepository';
-import { secretaryScopeLibPath } from '../../repositories/secretaryScopeLibPath';
-import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
-import { DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP } from '../../../domain/usecases/resolveDispatchRepetition';
-import { ProxyClaudeTokenUsageRepository } from '../../repositories/ProxyClaudeTokenUsageRepository';
-import { SystemDateRepository } from '../../repositories/SystemDateRepository';
-import { FileSystemWorkerSessionFailureStreakRepository } from '../../repositories/FileSystemWorkerSessionFailureStreakRepository';
-import { FileSystemWorkerSessionLogRepository } from '../../repositories/FileSystemWorkerSessionLogRepository';
+	projectCacheDirectory,
+	tdpmCacheDirectory,
+} from "../../repositories/localStorageCacheDirectory";
+import { NodeLocalCommandRunner } from "../../repositories/NodeLocalCommandRunner";
+import { NodeTmuxSessionRepository } from "../../repositories/NodeTmuxSessionRepository";
+import { OpenAiLiveSessionRepository } from "../../repositories/OpenAiLiveSessionRepository";
+import { OpenAiLiveSessionSideband } from "../../repositories/OpenAiLiveSessionSideband";
+import { ProcTakeOwnershipSpawnRepository } from "../../repositories/ProcTakeOwnershipSpawnRepository";
+import { ProjectIssuesCacheRepository } from "../../repositories/ProjectIssuesCacheRepository";
+import { ProxyClaudeTokenUsageRepository } from "../../repositories/ProxyClaudeTokenUsageRepository";
+import { projectRepositoryListsByPjcodeLoad } from "../../repositories/projectRepositoryListsLoad";
+import { projectRepositoryScopeLoad } from "../../repositories/projectRepositoryScopeLoad";
+import { SystemDateRepository } from "../../repositories/SystemDateRepository";
+import { secretaryScopeLibPath } from "../../repositories/secretaryScopeLibPath";
 import {
-  createConsoleGithubTokenResolver,
-  createConsoleGithubTokenResolverByProjectUrl,
-  createConsoleGithubTokenResolverByRepository,
-  createConsoleGithubTokenResolverByItemUrl,
-  createConsoleRepositoryProjectNameResolver,
-  createConsoleProjectRepositoryResolver,
-} from '../console/consoleGithubTokenResolver';
-import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
-import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
-import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
-import { buildProjectItemRepositoryFromGraphqlProjectItemRepository } from './buildProjectItemRepositoryFromGraphqlProjectItemRepository';
-import { mintReadOnlyTokensFromKeyPaths } from './githubAppTokenMinter';
-import { unresumableSessionArchive } from './unresumableSessionArchive';
-import { resumableSessionSelect } from './resumableSessionSelect';
-import { checkIssueSilentDispatchAllowed } from './checkIssueSilentDispatchAllowed';
-import { notifyFinishedIssuePreparationRunWithRetry } from './notifyFinishedIssuePreparationRetry';
+	createConsoleGithubTokenResolver,
+	createConsoleGithubTokenResolverByItemUrl,
+	createConsoleGithubTokenResolverByProjectUrl,
+	createConsoleGithubTokenResolverByRepository,
+	createConsoleProjectRepositoryResolver,
+	createConsoleRepositoryProjectNameResolver,
+} from "../console/consoleGithubTokenResolver";
 import {
-  checkStoryGate,
-  setIssueStoryIfUnset,
-  startSpecificationTask,
-  StoryGateCommandOutput,
-} from './storyGateCommands';
+	buildPjcodeToProjectUrl,
+	createConsoleProjectLoader,
+	createConsoleProjectResolver,
+	createConsoleProjectUrlToPjcodeResolver,
+	createPjcodeConfigChecker,
+	createProjectIssuesCacheRepositoryResolver,
+} from "../console/consoleProjectResolver";
 import {
-  buildPjcodeToProjectUrl,
-  createConsoleProjectLoader,
-  createConsoleProjectResolver,
-  createConsoleProjectUrlToPjcodeResolver,
-  createPjcodeConfigChecker,
-  createProjectIssuesCacheRepositoryResolver,
-} from '../console/consoleProjectResolver';
+	IssueTitleStateCache,
+	PullRequestStatusCache,
+} from "../console/consoleReadApi";
+import { ensureConsoleRunning } from "../console/ensureConsoleRunning";
+import { resolvePreviousConsoleAccessToken } from "../console/previousConsoleAccessToken";
+import { buildReadIssueRepositoryResolver } from "../console/readOnlyTokenRotator";
+import { DEFAULT_WEB_PORT, startWebServer } from "../console/webServer";
+import { FileSystemConsoleTabsRepository } from "../handlers/FileSystemConsoleTabsRepository";
+import { InTmuxByHumanSessionTokenCountHandler } from "../handlers/InTmuxByHumanSessionTokenCountHandler";
+import { LiveSessionOauthTokenSelectHandler } from "../handlers/LiveSessionOauthTokenSelectHandler";
+import { OauthTokenSelectHandler } from "../handlers/OauthTokenSelectHandler";
 import {
-  IssueTitleStateCache,
-  PullRequestStatusCache,
-} from '../console/consoleReadApi';
-import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
-import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
-import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
-import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
-import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
-import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
-import { OauthTokenSelectHandler } from '../handlers/OauthTokenSelectHandler';
+	ownerCallFileAppend,
+	ownerCallFileDeleteInEveryProject,
+	ownerCallProjectCodeInInTmuxByHumanData,
+} from "../handlers/ownerCallFileStore";
+import { writeRotationOrderFile } from "../handlers/rotationOrderFileWriter";
+import { buildProjectItemRepositoryFromGraphqlProjectItemRepository } from "./buildProjectItemRepositoryFromGraphqlProjectItemRepository";
+import { checkIssueSilentDispatchAllowed } from "./checkIssueSilentDispatchAllowed";
 import {
-  ownerCallFileAppend,
-  ownerCallFileDeleteInEveryProject,
-  ownerCallProjectCodeInInTmuxByHumanData,
-} from '../handlers/ownerCallFileStore';
-import { writeRotationOrderFile } from '../handlers/rotationOrderFileWriter';
+	loadErrorReportingRepository,
+	loadFleetTaskCreateUrl,
+	loadLiveSessionOauthTokenSelectionSettings,
+	loadPreparationWorkerSettings,
+	loadWorkflowImprovementIssueUrl,
+	resolveFleetConfigFilePath,
+} from "./fleetConfig";
+import { mintReadOnlyTokensFromKeyPaths } from "./githubAppTokenMinter";
+import { notifyFinishedIssuePreparationRunWithRetry } from "./notifyFinishedIssuePreparationRetry";
 import {
-  loadErrorReportingRepository,
-  loadFleetTaskCreateUrl,
-  loadLiveSessionOauthTokenSelectionSettings,
-  loadPreparationWorkerSettings,
-  loadWorkflowImprovementIssueUrl,
-  resolveFleetConfigFilePath,
-} from './fleetConfig';
+	type ConfigFile,
+	fetchProjectReadme,
+	loadConfigFile,
+	mergeConfigs,
+	type ProjectReadmeConfig,
+	parseProjectReadmeConfig,
+} from "./projectConfig";
+import { resumableSessionSelect } from "./resumableSessionSelect";
 import {
-  type ConfigFile,
-  fetchProjectReadme,
-  loadConfigFile,
-  mergeConfigs,
-  parseProjectReadmeConfig,
-  type ProjectReadmeConfig,
-} from './projectConfig';
-import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
-import { redactSecrets } from '../../../domain/services/secretRedaction';
+	checkStoryGate,
+	type StoryGateCommandOutput,
+	setIssueStoryIfUnset,
+	startSpecificationTask,
+} from "./storyGateCommands";
+import { unresumableSessionArchive } from "./unresumableSessionArchive";
 
 type StartDaemonOptions = {
-  projectUrl?: string;
-  manager?: string;
-  defaultAgentName?: string;
-  defaultLlmModelName?: string;
-  defaultLlmAgentName?: string;
-  maximumPreparingIssuesCount?: string;
-  utilizationPercentageThreshold?: string;
-  allowedIssueAuthors?: string;
-  preparationProcessCheckCommand?: string;
-  configFilePath: string;
-  fleetConfigFilePath?: string;
+	projectUrl?: string;
+	manager?: string;
+	defaultAgentName?: string;
+	defaultLlmModelName?: string;
+	defaultLlmAgentName?: string;
+	maximumPreparingIssuesCount?: string;
+	utilizationPercentageThreshold?: string;
+	allowedIssueAuthors?: string;
+	preparationProcessCheckCommand?: string;
+	configFilePath: string;
+	fleetConfigFilePath?: string;
 };
 
 const resolvePositiveIntegerOption = (
-  rawValue: number | string | undefined,
-  optionName: string,
-  fallback: number,
+	rawValue: number | string | undefined,
+	optionName: string,
+	fallback: number,
 ): number => {
-  if (rawValue === undefined) {
-    return fallback;
-  }
-  const parsed = Number(rawValue);
-  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed <= 0) {
-    console.error(
-      `Invalid value for --${optionName}. It must be a positive integer.`,
-    );
-    process.exit(1);
-  }
-  return parsed;
+	if (rawValue === undefined) {
+		return fallback;
+	}
+	const parsed = Number(rawValue);
+	if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed <= 0) {
+		console.error(
+			`Invalid value for --${optionName}. It must be a positive integer.`,
+		);
+		process.exit(1);
+	}
+	return parsed;
 };
 
 const UTC_TIMESTAMP_PATTERN = new RegExp(
-  `^${ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE}(\\.\\d{1,3})?Z$`,
+	`^${ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE}(\\.\\d{1,3})?Z$`,
 );
 
 const resolveUtcTimestampOption = (
-  rawValue: string | undefined,
-  optionName: string,
+	rawValue: string | undefined,
+	optionName: string,
 ): Date | null => {
-  if (rawValue === undefined) {
-    return null;
-  }
-  const parsed = new Date(rawValue);
-  if (
-    !UTC_TIMESTAMP_PATTERN.test(rawValue) ||
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 19) !== rawValue.slice(0, 19)
-  ) {
-    console.error(
-      `Invalid value for --${optionName}: "${rawValue}". It must be an ISO-8601 UTC timestamp such as 2026-01-31T09:00:00Z.`,
-    );
-    process.exit(1);
-  }
-  return parsed;
+	if (rawValue === undefined) {
+		return null;
+	}
+	const parsed = new Date(rawValue);
+	if (
+		!UTC_TIMESTAMP_PATTERN.test(rawValue) ||
+		Number.isNaN(parsed.getTime()) ||
+		parsed.toISOString().slice(0, 19) !== rawValue.slice(0, 19)
+	) {
+		console.error(
+			`Invalid value for --${optionName}: "${rawValue}". It must be an ISO-8601 UTC timestamp such as 2026-01-31T09:00:00Z.`,
+		);
+		process.exit(1);
+	}
+	return parsed;
 };
 
 type NotifyFinishedOptions = {
-  issueUrl: string;
-  projectUrl?: string;
-  thresholdForAutoReject?: string;
-  thresholdForDispatchLoop?: string;
-  workflowBlockerResolvedWebhookUrl?: string;
-  configFilePath: string;
-  fleetConfigFilePath?: string;
-  missingAgentName?: string;
-  sessionErrorLine?: string;
-  deferPreparation?: boolean;
-  rateLimitRejected?: boolean;
-  promptTooLongOnResume?: boolean;
-  moveToFailedPreparation?: boolean;
-  dispatchStartedAt?: string;
-  sessionLogFilePath?: string;
-  sessionWasResumed?: boolean;
+	issueUrl: string;
+	projectUrl?: string;
+	thresholdForAutoReject?: string;
+	thresholdForDispatchLoop?: string;
+	workflowBlockerResolvedWebhookUrl?: string;
+	configFilePath: string;
+	fleetConfigFilePath?: string;
+	missingAgentName?: string;
+	sessionErrorLine?: string;
+	deferPreparation?: boolean;
+	rateLimitRejected?: boolean;
+	promptTooLongOnResume?: boolean;
+	moveToFailedPreparation?: boolean;
+	dispatchStartedAt?: string;
+	sessionLogFilePath?: string;
+	sessionWasResumed?: boolean;
 };
 
 type NotifyFinishedSessionEndFlags = {
-  sessionErrorLine: string | null;
-  rateLimitRejected: boolean | null;
-  promptTooLongOnResume: boolean | null;
-  moveToFailedPreparation: boolean | null;
-  turnNotCompleted: boolean | null;
+	sessionErrorLine: string | null;
+	rateLimitRejected: boolean | null;
+	promptTooLongOnResume: boolean | null;
+	moveToFailedPreparation: boolean | null;
+	turnNotCompleted: boolean | null;
 };
 
 const notifyFinishedSessionEndFlagsResolve = async (
-  options: NotifyFinishedOptions,
+	options: NotifyFinishedOptions,
 ): Promise<NotifyFinishedSessionEndFlags> => {
-  const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
-    sessionErrorLine: options.sessionErrorLine ?? null,
-    rateLimitRejected: options.rateLimitRejected ?? null,
-    promptTooLongOnResume: options.promptTooLongOnResume ?? null,
-    moveToFailedPreparation: options.moveToFailedPreparation ?? null,
-    turnNotCompleted: null,
-  };
-  if (options.sessionLogFilePath === undefined) {
-    return explicitSessionEndFlags;
-  }
-  const workerSessionEndClassification =
-    await new WorkerSessionEndClassifyUseCase(
-      new FileSystemWorkerSessionLogRepository(),
-      new FileSystemWorkerSessionFailureStreakRepository(),
-    ).run({
-      issueUrl: options.issueUrl,
-      sessionLogFilePath: options.sessionLogFilePath,
-      sessionWasResumed: options.sessionWasResumed === true,
-      missingAgentNameReported:
-        options.missingAgentName !== undefined &&
-        options.missingAgentName !== '',
-    });
-  for (const diagnosticLine of workerSessionEndClassification.diagnosticLines) {
-    console.log(diagnosticLine);
-  }
-  return {
-    sessionErrorLine:
-      workerSessionEndClassification.sessionErrorLine ??
-      explicitSessionEndFlags.sessionErrorLine,
-    rateLimitRejected: workerSessionEndClassification.rateLimitRejected
-      ? true
-      : explicitSessionEndFlags.rateLimitRejected,
-    promptTooLongOnResume: workerSessionEndClassification.promptTooLongOnResume
-      ? true
-      : explicitSessionEndFlags.promptTooLongOnResume,
-    moveToFailedPreparation:
-      workerSessionEndClassification.moveToFailedPreparation
-        ? true
-        : explicitSessionEndFlags.moveToFailedPreparation,
-    turnNotCompleted: workerSessionEndClassification.turnNotCompleted
-      ? true
-      : explicitSessionEndFlags.turnNotCompleted,
-  };
+	const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
+		sessionErrorLine: options.sessionErrorLine ?? null,
+		rateLimitRejected: options.rateLimitRejected ?? null,
+		promptTooLongOnResume: options.promptTooLongOnResume ?? null,
+		moveToFailedPreparation: options.moveToFailedPreparation ?? null,
+		turnNotCompleted: null,
+	};
+	if (options.sessionLogFilePath === undefined) {
+		return explicitSessionEndFlags;
+	}
+	const workerSessionEndClassification =
+		await new WorkerSessionEndClassifyUseCase(
+			new FileSystemWorkerSessionLogRepository(),
+			new FileSystemWorkerSessionFailureStreakRepository(),
+		).run({
+			issueUrl: options.issueUrl,
+			sessionLogFilePath: options.sessionLogFilePath,
+			sessionWasResumed: options.sessionWasResumed === true,
+			missingAgentNameReported:
+				options.missingAgentName !== undefined &&
+				options.missingAgentName !== "",
+		});
+	for (const diagnosticLine of workerSessionEndClassification.diagnosticLines) {
+		console.log(diagnosticLine);
+	}
+	return {
+		sessionErrorLine:
+			workerSessionEndClassification.sessionErrorLine ??
+			explicitSessionEndFlags.sessionErrorLine,
+		rateLimitRejected: workerSessionEndClassification.rateLimitRejected
+			? true
+			: explicitSessionEndFlags.rateLimitRejected,
+		promptTooLongOnResume: workerSessionEndClassification.promptTooLongOnResume
+			? true
+			: explicitSessionEndFlags.promptTooLongOnResume,
+		moveToFailedPreparation:
+			workerSessionEndClassification.moveToFailedPreparation
+				? true
+				: explicitSessionEndFlags.moveToFailedPreparation,
+		turnNotCompleted: workerSessionEndClassification.turnNotCompleted
+			? true
+			: explicitSessionEndFlags.turnNotCompleted,
+	};
 };
 
 type CheckIssueReviewReadinessOptions = {
-  issueUrl: string;
-  projectUrl?: string;
-  configFilePath: string;
+	issueUrl: string;
+	projectUrl?: string;
+	configFilePath: string;
 };
 
 type ServeWebOptions = {
-  configFilePath: string;
-  port?: string;
-  httpsPort?: string;
-  acmeIpAddress?: string;
-  acmeDataDirectory?: string;
-  acmeServerUrl?: string;
-  consoleDataOutputDir?: string;
-  inTmuxDataDir?: string;
-  dashboardDir?: string;
-  dashboardDataDir?: string;
-  dashboardProjectNames?: string;
-  fleetConfigFilePath?: string;
+	configFilePath: string;
+	port?: string;
+	httpsPort?: string;
+	acmeIpAddress?: string;
+	acmeDataDirectory?: string;
+	acmeServerUrl?: string;
+	consoleDataOutputDir?: string;
+	inTmuxDataDir?: string;
+	dashboardDir?: string;
+	dashboardDataDir?: string;
+	dashboardProjectNames?: string;
+	fleetConfigFilePath?: string;
 };
 
 type OwnerCallFileAppendOptions = {
-  session: string;
-  calledAt: string;
-  bodyFile: string;
-  inTmuxDataDir?: string;
+	session: string;
+	calledAt: string;
+	bodyFile: string;
+	inTmuxDataDir?: string;
 };
 
 type OwnerCallFileDeleteOptions = {
-  session: string;
-  inTmuxDataDir?: string;
+	session: string;
+	inTmuxDataDir?: string;
 };
 
 const DEFAULT_IN_TMUX_DATA_DIR =
-  '/home/hiromi/0_workspaces/workspace1/jsonpub/in-tmux-by-human';
+	"/home/hiromi/0_workspaces/workspace1/jsonpub/in-tmux-by-human";
 
-const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
+const DEFAULT_DASHBOARD_DIR = "/home/hiromi/0_workspaces/workspace1/jsonpub";
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
 
 const defaultConsoleActionsDir = (
-  env: NodeJS.ProcessEnv = process.env,
+	env: NodeJS.ProcessEnv = process.env,
 ): string =>
-  path.join(
-    env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'),
-    'github-issue-tower-defence-management',
-    'console-actions',
-  );
+	path.join(
+		env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"),
+		"github-issue-tower-defence-management",
+		"console-actions",
+	);
 
 export const parseDashboardProjectNames = (
-  raw: string | undefined,
+	raw: string | undefined,
 ): string[] => {
-  const names = (raw ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  if (names.length === 0) {
-    console.error(
-      '--dashboardProjectNames must list at least one project name',
-    );
-    return process.exit(1);
-  }
-  try {
-    assignDashboardDisplayLabels(names);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return process.exit(1);
-  }
-  return names;
+	const names = (raw ?? "")
+		.split(",")
+		.map((name) => name.trim())
+		.filter((name) => name.length > 0);
+	if (names.length === 0) {
+		console.error(
+			"--dashboardProjectNames must list at least one project name",
+		);
+		return process.exit(1);
+	}
+	try {
+		assignDashboardDisplayLabels(names);
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		return process.exit(1);
+	}
+	return names;
 };
 
 type SelectOauthTokenOptions = {
-  tokenListJsonPath?: string;
-  cacheDir?: string;
+	tokenListJsonPath?: string;
+	cacheDir?: string;
 };
 
 type SelectLlmLaunchFlagsOptions = {
-  configFilePath: string;
+	configFilePath: string;
 };
 
 type SelectLiveSessionOauthTokenOptions = {
-  tokenListJsonPath?: string;
-  cacheDir?: string;
-  fleetConfigFilePath?: string;
+	tokenListJsonPath?: string;
+	cacheDir?: string;
+	fleetConfigFilePath?: string;
 };
 
 type CountInTmuxByHumanSessionsPerTokenOptions = {
-  configFilePath: string;
-  projectUrl?: string;
-  tokenListJsonPath?: string;
+	configFilePath: string;
+	projectUrl?: string;
+	tokenListJsonPath?: string;
 };
 
 type KillTmuxSessionOptions = {
-  session?: string;
-  self?: boolean;
+	session?: string;
+	self?: boolean;
 };
 
 type AttachOrCreateOptions = {
-  issueUrl: string;
+	issueUrl: string;
 };
 
 type ArchiveUnresumableSessionOptions = {
-  logFile: string;
-  sessionDir: string;
-  archiveDir: string;
+	logFile: string;
+	sessionDir: string;
+	archiveDir: string;
 };
 
 type SelectResumableSessionOptions = {
-  sessionName: string;
-  sessionDir: string;
-  archiveRoot: string;
-  otherSessionDir: string[];
+	sessionName: string;
+	sessionDir: string;
+	archiveRoot: string;
+	otherSessionDir: string[];
 };
 
 type CheckIssueSilentDispatchAllowedOptions = {
-  issueUrl: string;
+	issueUrl: string;
 };
 
 type WorkerRequestTextReadOptions = {
-  issueUrl: string;
+	issueUrl: string;
 };
 
 type CheckStoryGateOptions = {
-  issueUrl: string;
-  agentName: string;
-  triageAgentName: string;
-  specificationAgentName: string;
-  configDirectory: string;
-  outputDirectory: string;
-  configFilePath?: string;
-  dryRun?: boolean;
+	issueUrl: string;
+	agentName: string;
+	triageAgentName: string;
+	specificationAgentName: string;
+	configDirectory: string;
+	outputDirectory: string;
+	configFilePath?: string;
+	dryRun?: boolean;
 };
 
 type SetIssueStoryIfUnsetOptions = {
-  issueUrl: string;
-  story: string;
-  configFilePath?: string;
-  dryRun?: boolean;
+	issueUrl: string;
+	story: string;
+	configFilePath?: string;
+	dryRun?: boolean;
 };
 
 type StartSpecificationTaskOptions = {
-  issueUrl: string;
-  specificationAgentName: string;
-  configFilePath?: string;
-  dryRun?: boolean;
+	issueUrl: string;
+	specificationAgentName: string;
+	configFilePath?: string;
+	dryRun?: boolean;
 };
 
 type RemovePullRequestProjectItemsOptions = {
-  projectId: string;
-  backupFilePath: string;
+	projectId: string;
+	backupFilePath: string;
 };
 
 const buildGithubRepositoryParams = (
-  localStorageRepository: LocalStorageRepository,
-  token: string,
+	localStorageRepository: LocalStorageRepository,
+	token: string,
 ): readonly [LocalStorageRepository, string] => [localStorageRepository, token];
 
 const parseInTmuxProjectOrder = (raw: string | undefined): string[] | null => {
-  if (raw === undefined) {
-    return null;
-  }
-  return raw
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
+	if (raw === undefined) {
+		return null;
+	}
+	return raw
+		.split(",")
+		.map((name) => name.trim())
+		.filter((name) => name.length > 0);
 };
 
 interface ScheduleOptions {
-  trigger: 'issue' | 'schedule';
-  config: string;
-  issue?: string;
-  verbose: boolean;
-  inTmuxProjectOrder?: string;
+	trigger: "issue" | "schedule";
+	config: string;
+	issue?: string;
+	verbose: boolean;
+	inTmuxProjectOrder?: string;
 }
 
 export const program = new Command();
 
 program
-  .name('github-issue-tower-defence-management')
-  .description('CLI tool for GitHub Issue Tower Defence Management');
+	.name("github-issue-tower-defence-management")
+	.description("CLI tool for GitHub Issue Tower Defence Management");
 
 program
-  .command('schedule', { isDefault: true })
-  .description('Handle scheduled events (trigger: issue or schedule)')
-  .requiredOption(
-    '-t, --trigger <type>',
-    'Trigger type: issue or schedule',
-    /^(issue|schedule)$/i,
-  )
-  .requiredOption('-c, --config <path>', 'Path to config YAML file')
-  .option('-v, --verbose', 'Verbose output')
-  .option('-i, --issue <url>', 'GitHub Issue URL')
-  .option(
-    '--inTmuxProjectOrder <names>',
-    'Comma-separated project names, in display order, for the in-tmux-by-human session list. When omitted, falls back to the inTmuxProjectOrder value in the config file.',
-  )
-  .action(async (options: ScheduleOptions) => {
-    if (options.trigger === 'issue' && !options.issue) {
-      console.error('Issue URL is required when trigger type is "issue"');
-      process.exit(1);
-    }
-    if (options.trigger === 'schedule') {
-      const scheduleFleetConfigFilePath = resolveFleetConfigFilePath(null);
-      let scheduleErrorReportingRepository: string | null;
-      try {
-        scheduleErrorReportingRepository = loadErrorReportingRepository(
-          scheduleFleetConfigFilePath,
-        );
-      } catch (error) {
-        console.error(error instanceof Error ? error.message : String(error));
-        return process.exit(1);
-      }
-      process.env.TDPM_ERROR_REPORT_REPOSITORY =
-        scheduleErrorReportingRepository ??
-        loadConfigFile(options.config).errorReportingRepository ??
-        process.env.TDPM_ERROR_REPORT_REPOSITORY ??
-        '';
-      const {
-        HandleScheduledEventUseCaseHandler,
-        ScheduledEventHandlerInputValidationError,
-      } = await import('../handlers/HandleScheduledEventUseCaseHandler');
-      const handler = new HandleScheduledEventUseCaseHandler(
-        projectRepositoryScopeLoad,
-      );
-      try {
-        await handler.handle(
-          options.config,
-          options.verbose,
-          parseInTmuxProjectOrder(options.inTmuxProjectOrder),
-        );
-      } catch (error) {
-        if (error instanceof ScheduledEventHandlerInputValidationError) {
-          console.error(redactSecrets(error.message));
-          return process.exit(1);
-        }
-        throw error;
-      }
-    }
-  });
+	.command("schedule", { isDefault: true })
+	.description("Handle scheduled events (trigger: issue or schedule)")
+	.requiredOption(
+		"-t, --trigger <type>",
+		"Trigger type: issue or schedule",
+		/^(issue|schedule)$/i,
+	)
+	.requiredOption("-c, --config <path>", "Path to config YAML file")
+	.option("-v, --verbose", "Verbose output")
+	.option("-i, --issue <url>", "GitHub Issue URL")
+	.option(
+		"--inTmuxProjectOrder <names>",
+		"Comma-separated project names, in display order, for the in-tmux-by-human session list. When omitted, falls back to the inTmuxProjectOrder value in the config file.",
+	)
+	.action(async (options: ScheduleOptions) => {
+		if (options.trigger === "issue" && !options.issue) {
+			console.error('Issue URL is required when trigger type is "issue"');
+			process.exit(1);
+		}
+		if (options.trigger === "schedule") {
+			const scheduleFleetConfigFilePath = resolveFleetConfigFilePath(null);
+			let scheduleErrorReportingRepository: string | null;
+			try {
+				scheduleErrorReportingRepository = loadErrorReportingRepository(
+					scheduleFleetConfigFilePath,
+				);
+			} catch (error) {
+				console.error(error instanceof Error ? error.message : String(error));
+				return process.exit(1);
+			}
+			process.env.TDPM_ERROR_REPORT_REPOSITORY =
+				scheduleErrorReportingRepository ??
+				loadConfigFile(options.config).errorReportingRepository ??
+				process.env.TDPM_ERROR_REPORT_REPOSITORY ??
+				"";
+			const {
+				HandleScheduledEventUseCaseHandler,
+				ScheduledEventHandlerInputValidationError,
+			} = await import("../handlers/HandleScheduledEventUseCaseHandler");
+			const handler = new HandleScheduledEventUseCaseHandler(
+				projectRepositoryScopeLoad,
+			);
+			try {
+				await handler.handle(
+					options.config,
+					options.verbose,
+					parseInTmuxProjectOrder(options.inTmuxProjectOrder),
+				);
+			} catch (error) {
+				if (error instanceof ScheduledEventHandlerInputValidationError) {
+					console.error(redactSecrets(error.message));
+					return process.exit(1);
+				}
+				throw error;
+			}
+		}
+	});
 
 program
-  .command('startDaemon')
-  .description('Start daemon to prepare GitHub issues')
-  .requiredOption(
-    '--configFilePath <path>',
-    'Path to config file for tower defence management',
-  )
-  .option('--projectUrl <url>', 'GitHub project URL')
-  .option(
-    '--manager <login>',
-    'GitHub login of the manager; only Awaiting Workspace issues assigned to this login are picked up',
-  )
-  .option('--defaultAgentName <name>', 'Default agent name')
-  .option('--defaultLlmModelName <name>', 'Default LLM model name')
-  .option('--defaultLlmAgentName <name>', 'Default LLM agent name')
-  .option(
-    '--maximumPreparingIssuesCount <count>',
-    'Maximum number of issues in preparation status (default: 6)',
-  )
-  .option(
-    '--utilizationPercentageThreshold <percent>',
-    'Accepted for compatibility only; no longer affects Claude token selection (tokens are not excluded by their 5h utilization). It is still reported in the situation file (default: 90)',
-  )
-  .option(
-    '--allowedIssueAuthors <authors>',
-    'Comma-separated list of allowed issue authors',
-  )
-  .option(
-    '--preparationProcessCheckCommand <template>',
-    'Shell command template with {URL} placeholder to check if a preparation process is alive',
-  )
-  .option(
-    '--fleetConfigFilePath <path>',
-    'Path to the fleet-wide YAML config file holding the preparationWorker mapping (normalConcurrentLimit, maxConcurrentWorkers, graphqlRateLimitFloor); falls back to the TDPM_FLEET_CONFIG environment variable, and to the built-in values when neither is set',
-  )
-  .action(async (options: StartDaemonOptions) => {
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      process.exit(1);
-    }
+	.command("startDaemon")
+	.description("Start daemon to prepare GitHub issues")
+	.requiredOption(
+		"--configFilePath <path>",
+		"Path to config file for tower defence management",
+	)
+	.option("--projectUrl <url>", "GitHub project URL")
+	.option(
+		"--manager <login>",
+		"GitHub login of the manager; only Awaiting Workspace issues assigned to this login are picked up",
+	)
+	.option("--defaultAgentName <name>", "Default agent name")
+	.option("--defaultLlmModelName <name>", "Default LLM model name")
+	.option("--defaultLlmAgentName <name>", "Default LLM agent name")
+	.option(
+		"--maximumPreparingIssuesCount <count>",
+		"Maximum number of issues in preparation status (default: 6)",
+	)
+	.option(
+		"--utilizationPercentageThreshold <percent>",
+		"Accepted for compatibility only; no longer affects Claude token selection (tokens are not excluded by their 5h utilization). It is still reported in the situation file (default: 90)",
+	)
+	.option(
+		"--allowedIssueAuthors <authors>",
+		"Comma-separated list of allowed issue authors",
+	)
+	.option(
+		"--preparationProcessCheckCommand <template>",
+		"Shell command template with {URL} placeholder to check if a preparation process is alive",
+	)
+	.option(
+		"--fleetConfigFilePath <path>",
+		"Path to the fleet-wide YAML config file holding the preparationWorker mapping (normalConcurrentLimit, maxConcurrentWorkers, graphqlRateLimitFloor); falls back to the TDPM_FLEET_CONFIG environment variable, and to the built-in values when neither is set",
+	)
+	.action(async (options: StartDaemonOptions) => {
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			process.exit(1);
+		}
 
-    const configFileValues = loadConfigFile(options.configFilePath);
+		const configFileValues = loadConfigFile(options.configFilePath);
 
-    const cliOverrides: ConfigFile = {
-      projectUrl: options.projectUrl,
-      manager: options.manager,
-      defaultAgentName: options.defaultAgentName,
-      defaultLlmModelName: options.defaultLlmModelName,
-      defaultLlmAgentName: options.defaultLlmAgentName,
-      maximumPreparingIssuesCount: options.maximumPreparingIssuesCount
-        ? Number(options.maximumPreparingIssuesCount)
-        : undefined,
-      utilizationPercentageThreshold: options.utilizationPercentageThreshold
-        ? Number(options.utilizationPercentageThreshold)
-        : undefined,
-      allowedIssueAuthors: options.allowedIssueAuthors,
-      preparationProcessCheckCommand: options.preparationProcessCheckCommand,
-    };
+		const cliOverrides: ConfigFile = {
+			projectUrl: options.projectUrl,
+			manager: options.manager,
+			defaultAgentName: options.defaultAgentName,
+			defaultLlmModelName: options.defaultLlmModelName,
+			defaultLlmAgentName: options.defaultLlmAgentName,
+			maximumPreparingIssuesCount: options.maximumPreparingIssuesCount
+				? Number(options.maximumPreparingIssuesCount)
+				: undefined,
+			utilizationPercentageThreshold: options.utilizationPercentageThreshold
+				? Number(options.utilizationPercentageThreshold)
+				: undefined,
+			allowedIssueAuthors: options.allowedIssueAuthors,
+			preparationProcessCheckCommand: options.preparationProcessCheckCommand,
+		};
 
-    const tempProjectUrl =
-      cliOverrides.projectUrl ?? configFileValues.projectUrl;
+		const tempProjectUrl =
+			cliOverrides.projectUrl ?? configFileValues.projectUrl;
 
-    let readmeOverrides: ProjectReadmeConfig = {};
-    if (tempProjectUrl) {
-      const readme = await fetchProjectReadme(tempProjectUrl, token);
-      if (readme) {
-        readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
-      }
-    }
+		let readmeOverrides: ProjectReadmeConfig = {};
+		if (tempProjectUrl) {
+			const readme = await fetchProjectReadme(tempProjectUrl, token);
+			if (readme) {
+				readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
+			}
+		}
 
-    const config = mergeConfigs(
-      configFileValues,
-      cliOverrides,
-      readmeOverrides,
-    );
+		const config = mergeConfigs(
+			configFileValues,
+			cliOverrides,
+			readmeOverrides,
+		);
 
-    const fleetConfigFilePath = resolveFleetConfigFilePath(
-      options.fleetConfigFilePath ?? null,
-    );
-    let daemonErrorReportingRepository: string | null;
-    try {
-      daemonErrorReportingRepository =
-        loadErrorReportingRepository(fleetConfigFilePath);
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      return process.exit(1);
-    }
-    process.env.TDPM_ERROR_REPORT_REPOSITORY =
-      daemonErrorReportingRepository ??
-      config.errorReportingRepository ??
-      process.env.TDPM_ERROR_REPORT_REPOSITORY ??
-      '';
+		const fleetConfigFilePath = resolveFleetConfigFilePath(
+			options.fleetConfigFilePath ?? null,
+		);
+		let daemonErrorReportingRepository: string | null;
+		try {
+			daemonErrorReportingRepository =
+				loadErrorReportingRepository(fleetConfigFilePath);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return process.exit(1);
+		}
+		process.env.TDPM_ERROR_REPORT_REPOSITORY =
+			daemonErrorReportingRepository ??
+			config.errorReportingRepository ??
+			process.env.TDPM_ERROR_REPORT_REPOSITORY ??
+			"";
 
-    const projectUrl = config.projectUrl;
-    const defaultAgentName = config.defaultAgentName;
-    const manager = config.manager;
+		const projectUrl = config.projectUrl;
+		const defaultAgentName = config.defaultAgentName;
+		const manager = config.manager;
 
-    if (!projectUrl) {
-      console.error(
-        'projectUrl is required. Provide via --projectUrl, config file, or project README.',
-      );
-      process.exit(1);
-    }
-    if (!defaultAgentName) {
-      console.error(
-        'defaultAgentName is required. Provide via --defaultAgentName or config file.',
-      );
-      process.exit(1);
-    }
-    if (!manager) {
-      console.error(
-        'manager is required. Provide via the config file so that only issues assigned to the manager are picked up.',
-      );
-      process.exit(1);
-    }
+		if (!projectUrl) {
+			console.error(
+				"projectUrl is required. Provide via --projectUrl, config file, or project README.",
+			);
+			process.exit(1);
+		}
+		if (!defaultAgentName) {
+			console.error(
+				"defaultAgentName is required. Provide via --defaultAgentName or config file.",
+			);
+			process.exit(1);
+		}
+		if (!manager) {
+			console.error(
+				"manager is required. Provide via the config file so that only issues assigned to the manager are picked up.",
+			);
+			process.exit(1);
+		}
 
-    let maximumPreparingIssuesCount: number | null = null;
-    const rawMaxCount = config.maximumPreparingIssuesCount;
-    if (rawMaxCount !== undefined) {
-      const parsedCount = Number(rawMaxCount);
-      if (
-        !Number.isFinite(parsedCount) ||
-        !Number.isInteger(parsedCount) ||
-        parsedCount <= 0
-      ) {
-        console.error(
-          'Invalid value for --maximumPreparingIssuesCount. It must be a positive integer.',
-        );
-        process.exit(1);
-      }
-      maximumPreparingIssuesCount = parsedCount;
-    }
+		let maximumPreparingIssuesCount: number | null = null;
+		const rawMaxCount = config.maximumPreparingIssuesCount;
+		if (rawMaxCount !== undefined) {
+			const parsedCount = Number(rawMaxCount);
+			if (
+				!Number.isFinite(parsedCount) ||
+				!Number.isInteger(parsedCount) ||
+				parsedCount <= 0
+			) {
+				console.error(
+					"Invalid value for --maximumPreparingIssuesCount. It must be a positive integer.",
+				);
+				process.exit(1);
+			}
+			maximumPreparingIssuesCount = parsedCount;
+		}
 
-    console.log(
-      `maximumPreparingIssuesCount: ${maximumPreparingIssuesCount ?? 'null (default: 6)'}`,
-    );
+		console.log(
+			`maximumPreparingIssuesCount: ${maximumPreparingIssuesCount ?? "null (default: 6)"}`,
+		);
 
-    let preparationWorkerSettings: ReturnType<
-      typeof loadPreparationWorkerSettings
-    >;
-    try {
-      preparationWorkerSettings =
-        loadPreparationWorkerSettings(fleetConfigFilePath);
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      return process.exit(1);
-    }
-    const fleetConfigSource =
-      fleetConfigFilePath !== null
-        ? ' (source: fleetConfig)'
-        : ' (source: built-in default)';
-    console.log(
-      `Effective normalConcurrentLimit: ${preparationWorkerSettings.normalConcurrentLimit}${fleetConfigSource}`,
-    );
-    console.log(
-      `Effective maxConcurrentWorkers: ${preparationWorkerSettings.maxConcurrentWorkers}${fleetConfigSource}`,
-    );
-    console.log(
-      `Effective graphqlRateLimitFloor: ${preparationWorkerSettings.graphqlRateLimitFloor}${fleetConfigSource}`,
-    );
+		let preparationWorkerSettings: ReturnType<
+			typeof loadPreparationWorkerSettings
+		>;
+		try {
+			preparationWorkerSettings =
+				loadPreparationWorkerSettings(fleetConfigFilePath);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return process.exit(1);
+		}
+		const fleetConfigSource =
+			fleetConfigFilePath !== null
+				? " (source: fleetConfig)"
+				: " (source: built-in default)";
+		console.log(
+			`Effective normalConcurrentLimit: ${preparationWorkerSettings.normalConcurrentLimit}${fleetConfigSource}`,
+		);
+		console.log(
+			`Effective maxConcurrentWorkers: ${preparationWorkerSettings.maxConcurrentWorkers}${fleetConfigSource}`,
+		);
+		console.log(
+			`Effective graphqlRateLimitFloor: ${preparationWorkerSettings.graphqlRateLimitFloor}${fleetConfigSource}`,
+		);
 
-    const projectName = config.projectName ?? 'default';
-    const localStorageRepository = new LocalStorageRepository();
-    const cachePath = projectCacheDirectory(projectName);
-    const localStorageCacheRepository = new LocalStorageCacheRepository(
-      localStorageRepository,
-      cachePath,
-    );
-    const githubRepositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      token,
-    );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
-      config.githubAppPrivateKeyPaths ?? [],
-    );
-    const projectRepository = new GraphqlProjectRepository(
-      ...githubRepositoryParams,
-      localStorageCacheRepository,
-      readGhTokens,
-    );
-    const apiV3IssueRepository = new ApiV3IssueRepository(
-      ...githubRepositoryParams,
-    );
-    const restIssueRepository = new RestIssueRepository(
-      ...githubRepositoryParams,
-      readGhTokens,
-    );
-    const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-      ...githubRepositoryParams,
-    );
-    const issueRepository = new ApiV3CheerioRestIssueRepository(
-      apiV3IssueRepository,
-      restIssueRepository,
-      graphqlProjectItemRepository,
-      localStorageCacheRepository,
-      projectRepository,
-      new SystemDateRepository(),
-      ...githubRepositoryParams,
-    );
-    const localCommandRunner = new NodeLocalCommandRunner();
+		const projectName = config.projectName ?? "default";
+		const localStorageRepository = new LocalStorageRepository();
+		const cachePath = projectCacheDirectory(projectName);
+		const localStorageCacheRepository = new LocalStorageCacheRepository(
+			localStorageRepository,
+			cachePath,
+		);
+		const githubRepositoryParams = buildGithubRepositoryParams(
+			localStorageRepository,
+			token,
+		);
+		const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+			config.githubAppPrivateKeyPaths ?? [],
+		);
+		const projectRepository = new GraphqlProjectRepository(
+			...githubRepositoryParams,
+			localStorageCacheRepository,
+			readGhTokens,
+		);
+		const apiV3IssueRepository = new ApiV3IssueRepository(
+			...githubRepositoryParams,
+		);
+		const restIssueRepository = new RestIssueRepository(
+			...githubRepositoryParams,
+			readGhTokens,
+		);
+		const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+			...githubRepositoryParams,
+		);
+		const issueRepository = new ApiV3CheerioRestIssueRepository(
+			apiV3IssueRepository,
+			restIssueRepository,
+			graphqlProjectItemRepository,
+			localStorageCacheRepository,
+			projectRepository,
+			new SystemDateRepository(),
+			...githubRepositoryParams,
+		);
+		const localCommandRunner = new NodeLocalCommandRunner();
 
-    const preparationProcessCheckCommand =
-      config.preparationProcessCheckCommand;
-    if (preparationProcessCheckCommand) {
-      const revertIssueCommentRepository = new GitHubIssueCommentRepository(
-        token,
-        localStorageCacheRepository,
-      );
-      const revertUseCase = new RevertOrphanedPreparationUseCase(
-        projectRepository,
-        issueRepository,
-        revertIssueCommentRepository,
-        localCommandRunner,
-      );
-      await revertUseCase.run({
-        projectUrl,
-        preparationProcessCheckCommand,
-        thresholdForAutoReject: config.thresholdForAutoReject ?? 3,
-        thresholdForDispatchLoop: config.thresholdForDispatchLoop,
-        awLogDirectoryPath: config.awLogDirectoryPath,
-        awLogStaleThresholdMinutes: config.awLogStaleThresholdMinutes,
-        labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-        labelsNotRequiringPullRequest:
-          config.labelsNotRequiringPullRequest ?? null,
-      });
+		const preparationProcessCheckCommand =
+			config.preparationProcessCheckCommand;
+		if (preparationProcessCheckCommand) {
+			const revertIssueCommentRepository = new GitHubIssueCommentRepository(
+				token,
+				localStorageCacheRepository,
+			);
+			const revertUseCase = new RevertOrphanedPreparationUseCase(
+				projectRepository,
+				issueRepository,
+				revertIssueCommentRepository,
+				localCommandRunner,
+			);
+			await revertUseCase.run({
+				projectUrl,
+				preparationProcessCheckCommand,
+				thresholdForAutoReject: config.thresholdForAutoReject ?? 3,
+				thresholdForDispatchLoop: config.thresholdForDispatchLoop,
+				awLogDirectoryPath: config.awLogDirectoryPath,
+				awLogStaleThresholdMinutes: config.awLogStaleThresholdMinutes,
+				labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+				labelsNotRequiringPullRequest:
+					config.labelsNotRequiringPullRequest ?? null,
+			});
 
-      const revertOrphanedWaitConditionUseCase =
-        new RevertOrphanedWaitConditionUseCase(
-          projectRepository,
-          issueRepository,
-          revertIssueCommentRepository,
-          localCommandRunner,
-        );
-      await revertOrphanedWaitConditionUseCase.run({
-        projectUrl,
-        preparationProcessCheckCommand,
-        awLogDirectoryPath: config.awLogDirectoryPath,
-        awLogStaleThresholdMinutes: config.awLogStaleThresholdMinutes,
-      });
-    }
+			const revertOrphanedWaitConditionUseCase =
+				new RevertOrphanedWaitConditionUseCase(
+					projectRepository,
+					issueRepository,
+					revertIssueCommentRepository,
+					localCommandRunner,
+				);
+			await revertOrphanedWaitConditionUseCase.run({
+				projectUrl,
+				preparationProcessCheckCommand,
+				awLogDirectoryPath: config.awLogDirectoryPath,
+				awLogStaleThresholdMinutes: config.awLogStaleThresholdMinutes,
+			});
+		}
 
-    const claudeTokenUsageRepository = new ProxyClaudeTokenUsageRepository(
-      config.claudeCodeOauthTokenListJsonPath ?? null,
-    );
-    const useCase = new StartPreparationUseCase(
-      projectRepository,
-      issueRepository,
-      localCommandRunner,
-      claudeTokenUsageRepository,
-      new ProcTakeOwnershipSpawnRepository(),
-      new CliGitHubGraphqlRateLimitRepository(localCommandRunner),
-      new AwLogIssueLatestSessionBranchRepository(
-        config.awLogDirectoryPath ?? null,
-      ),
-      undefined,
-      new FileSystemAgentDefinitionRepository(
-        resolveAgentDefinitionsDirectoryPath(
-          config.agentDefinitionsDirectoryPath,
-        ),
-      ),
-    );
+		const claudeTokenUsageRepository = new ProxyClaudeTokenUsageRepository(
+			config.claudeCodeOauthTokenListJsonPath ?? null,
+		);
+		const useCase = new StartPreparationUseCase(
+			projectRepository,
+			issueRepository,
+			localCommandRunner,
+			claudeTokenUsageRepository,
+			new ProcTakeOwnershipSpawnRepository(),
+			new CliGitHubGraphqlRateLimitRepository(localCommandRunner),
+			new AwLogIssueLatestSessionBranchRepository(
+				config.awLogDirectoryPath ?? null,
+			),
+			undefined,
+			new FileSystemAgentDefinitionRepository(
+				resolveAgentDefinitionsDirectoryPath(
+					config.agentDefinitionsDirectoryPath,
+				),
+			),
+		);
 
-    const rawAllowedIssueAuthors = config.allowedIssueAuthors;
-    const allowedIssueAuthors = rawAllowedIssueAuthors
-      ? rawAllowedIssueAuthors
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : null;
+		const rawAllowedIssueAuthors = config.allowedIssueAuthors;
+		const allowedIssueAuthors = rawAllowedIssueAuthors
+			? rawAllowedIssueAuthors
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean)
+			: null;
 
-    const codexHomeCandidates =
-      config.codexHomeCandidates && config.codexHomeCandidates.length > 0
-        ? config.codexHomeCandidates
-        : null;
+		const codexHomeCandidates =
+			config.codexHomeCandidates && config.codexHomeCandidates.length > 0
+				? config.codexHomeCandidates
+				: null;
 
-    if (config.consoleAccessToken) {
-      const consoleProcess = await ensureConsoleRunning(
-        options.configFilePath,
-        DEFAULT_WEB_PORT,
-        Object.keys(config.consoleProjects ?? {}),
-      );
-      if (consoleProcess !== null) {
-        process.once('SIGTERM', () => {
-          consoleProcess.kill();
-          process.exit(0);
-        });
-        process.once('SIGINT', () => {
-          consoleProcess.kill();
-          process.exit(0);
-        });
-      }
-    }
+		if (config.consoleAccessToken) {
+			const consoleProcess = await ensureConsoleRunning(
+				options.configFilePath,
+				DEFAULT_WEB_PORT,
+				Object.keys(config.consoleProjects ?? {}),
+			);
+			if (consoleProcess !== null) {
+				process.once("SIGTERM", () => {
+					consoleProcess.kill();
+					process.exit(0);
+				});
+				process.once("SIGINT", () => {
+					consoleProcess.kill();
+					process.exit(0);
+				});
+			}
+		}
 
-    const preparationResult = await useCase.run({
-      projectUrl,
-      defaultAgentName,
-      defaultLlmModelName: config.defaultLlmModelName ?? null,
-      defaultLlmAgentName: config.defaultLlmAgentName ?? null,
-      configFilePath: options.configFilePath,
-      maximumPreparingIssuesCount,
-      allowedIssueAuthors,
-      manager,
-      codexHomeCandidates,
-      labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-      agents: config.agents ?? null,
-      normalConcurrentLimit: preparationWorkerSettings.normalConcurrentLimit,
-      maxConcurrentWorkers: preparationWorkerSettings.maxConcurrentWorkers,
-      graphqlRateLimitFloor: preparationWorkerSettings.graphqlRateLimitFloor,
-    });
-    if (preparationResult.rotationOrder !== null) {
-      writeRotationOrderFile(preparationResult.rotationOrder);
-    }
-  });
-
-program
-  .command('notifyFinishedIssuePreparation')
-  .description('Notify that issue preparation is finished')
-  .requiredOption(
-    '--configFilePath <path>',
-    'Path to config file for tower defence management',
-  )
-  .requiredOption('--issueUrl <url>', 'GitHub issue URL')
-  .option('--projectUrl <url>', 'GitHub project URL')
-  .option(
-    '--thresholdForAutoReject <count>',
-    'Threshold for auto-escalation after consecutive rejections (default: 3)',
-  )
-  .option(
-    '--thresholdForDispatchLoop <count>',
-    'Threshold for auto-escalation after one agent is dispatched this many times since the last human comment (default: 6)',
-  )
-  .option(
-    '--workflowBlockerResolvedWebhookUrl <url>',
-    'Webhook URL to notify when a workflow blocker issue status changes to awaiting owner. Supports {URL} and {MESSAGE} placeholders.',
-  )
-  .option(
-    '--missingAgentName <name>',
-    'Agent definition name that was not found, triggering the missing-agent task creation path',
-  )
-  .option(
-    '--sessionErrorLine <line>',
-    'Exact error line from the session log to include in the task issue body',
-  )
-  .option(
-    '--deferPreparation',
-    'Defer the item via the Reactivation Trigger fields (sets nextActionDate to tomorrow) without creating any issue; use for transient upstream failures',
-  )
-  .option(
-    '--rateLimitRejected',
-    'Return the item to Awaiting Workspace without incrementing the consecutive-no-report counter; use when the session ended due to an API rate limit rejection',
-  )
-  .option(
-    '--promptTooLongOnResume',
-    'Return the item to Awaiting Workspace without incrementing the consecutive-no-report counter; use when a resumed session failed immediately because its carried-over conversation exceeded the model prompt length limit',
-  )
-  .option(
-    '--moveToFailedPreparation',
-    'Move the item to Failed Preparation status after reaching the consecutive failure threshold',
-  )
-  .option(
-    '--fleetConfigFilePath <path>',
-    'Path to fleet config YAML file (also read from TDPM_FLEET_CONFIG env var)',
-  )
-  .option(
-    '--dispatchStartedAt <timestamp>',
-    "ISO-8601 UTC timestamp (for example 2026-01-31T09:00:00Z) at which the item entered Preparation for the session that just ended; an agent report posted before it is not counted as that session's report, so a session that posts nothing is counted toward the consecutive-no-report threshold",
-  )
-  .option(
-    '--sessionLogFilePath <path>',
-    'Path to the log of the worker session that just ended; it is classified once before the notification, and a usage-limit or rejected rate-limit ending, a prompt too long on resume, or a third consecutive ending with the same non-completed terminal_reason sets --rateLimitRejected, --promptTooLongOnResume, or --moveToFailedPreparation with its own session error line',
-  )
-  .option(
-    '--sessionWasResumed',
-    'The worker session that just ended resumed a previous conversation; with --sessionLogFilePath, a blocking_limit ending before any tool call then sets --promptTooLongOnResume',
-  )
-  .action(async (options: NotifyFinishedOptions) => {
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(options);
-
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      process.exit(1);
-    }
-
-    const configFileValues = loadConfigFile(options.configFilePath);
-
-    const cliOverrides: ConfigFile = {
-      projectUrl: options.projectUrl,
-      thresholdForAutoReject: options.thresholdForAutoReject
-        ? Number(options.thresholdForAutoReject)
-        : undefined,
-      thresholdForDispatchLoop: options.thresholdForDispatchLoop
-        ? Number(options.thresholdForDispatchLoop)
-        : undefined,
-      workflowBlockerResolvedWebhookUrl:
-        options.workflowBlockerResolvedWebhookUrl,
-    };
-
-    const tempProjectUrl =
-      cliOverrides.projectUrl ?? configFileValues.projectUrl;
-
-    let readmeOverrides: ProjectReadmeConfig = {};
-    if (tempProjectUrl) {
-      const readme = await fetchProjectReadme(tempProjectUrl, token);
-      if (readme) {
-        readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
-      }
-    }
-
-    const config = mergeConfigs(
-      configFileValues,
-      cliOverrides,
-      readmeOverrides,
-    );
-
-    const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
-      options.fleetConfigFilePath ?? null,
-    );
-    let notifyLoadedErrorReportingRepository: string | null;
-    try {
-      notifyLoadedErrorReportingRepository = loadErrorReportingRepository(
-        notifyFleetConfigFilePath,
-      );
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      return process.exit(1);
-    }
-    const notifyEffectiveErrorReportingRepo =
-      notifyLoadedErrorReportingRepository ??
-      config.errorReportingRepository ??
-      null;
-    process.env.TDPM_ERROR_REPORT_REPOSITORY =
-      notifyEffectiveErrorReportingRepo ??
-      process.env.TDPM_ERROR_REPORT_REPOSITORY ??
-      '';
-    const projectUrl = config.projectUrl;
-
-    if (!projectUrl) {
-      console.error(
-        'projectUrl is required. Provide via --projectUrl, config file, or project README.',
-      );
-      process.exit(1);
-    }
-
-    const thresholdForAutoReject = resolvePositiveIntegerOption(
-      config.thresholdForAutoReject,
-      'thresholdForAutoReject',
-      3,
-    );
-    const thresholdForDispatchLoop = resolvePositiveIntegerOption(
-      config.thresholdForDispatchLoop,
-      'thresholdForDispatchLoop',
-      DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP,
-    );
-    const dispatchStartedAt = resolveUtcTimestampOption(
-      options.dispatchStartedAt,
-      'dispatchStartedAt',
-    );
-
-    const workflowBlockerResolvedWebhookUrl: string | null =
-      config.workflowBlockerResolvedWebhookUrl ?? null;
-
-    const projectName = config.projectName ?? 'default';
-
-    const rawAllowedIssueAuthors = config.allowedIssueAuthors;
-    const allowedIssueAuthors = rawAllowedIssueAuthors
-      ? rawAllowedIssueAuthors
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : null;
-
-    await notifyFinishedIssuePreparationRunWithRetry(
-      async () => {
-        const localStorageRepository = new LocalStorageRepository();
-        const cachePath = projectCacheDirectory(projectName);
-        const localStorageCacheRepository = new LocalStorageCacheRepository(
-          localStorageRepository,
-          cachePath,
-        );
-        const githubRepositoryParams = buildGithubRepositoryParams(
-          localStorageRepository,
-          token,
-        );
-        const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
-          config.githubAppPrivateKeyPaths ?? [],
-        );
-        const projectRepository = new GraphqlProjectRepository(
-          ...githubRepositoryParams,
-          localStorageCacheRepository,
-          readGhTokens,
-        );
-        const apiV3IssueRepository = new ApiV3IssueRepository(
-          ...githubRepositoryParams,
-        );
-        const restIssueRepository = new RestIssueRepository(
-          ...githubRepositoryParams,
-          readGhTokens,
-        );
-        const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-          ...githubRepositoryParams,
-        );
-        const issueRepository = new ApiV3CheerioRestIssueRepository(
-          apiV3IssueRepository,
-          restIssueRepository,
-          graphqlProjectItemRepository,
-          localStorageCacheRepository,
-          projectRepository,
-          new SystemDateRepository(),
-          ...githubRepositoryParams,
-        );
-        const issueCommentRepository = new GitHubIssueCommentRepository(
-          token,
-          localStorageCacheRepository,
-        );
-        const webhookRepository = new FetchWebhookRepository();
-
-        const consoleDataOutputDir = config.consoleDataOutputDir ?? null;
-        const consoleTabsRepository =
-          consoleDataOutputDir !== null
-            ? new FileSystemConsoleTabsRepository(
-                consoleDataOutputDir,
-                projectName,
-              )
-            : null;
-
-        const useCase = new NotifyFinishedIssuePreparationUseCase(
-          projectRepository,
-          issueRepository,
-          issueCommentRepository,
-          webhookRepository,
-          consoleTabsRepository,
-        );
-
-        try {
-          await useCase.run({
-            projectUrl,
-            issueUrl: options.issueUrl,
-            thresholdForAutoReject,
-            thresholdForDispatchLoop,
-            workflowBlockerResolvedWebhookUrl,
-            allowedIssueAuthors,
-            labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-            labelsNotRequiringPullRequest:
-              config.labelsNotRequiringPullRequest ?? null,
-            changeTargetPathAliases: config.changeTargetPathAliases ?? null,
-            agents: config.agents ?? null,
-            missingAgentName: options.missingAgentName ?? null,
-            sessionErrorLine: sessionEndFlags.sessionErrorLine,
-            manager: config.manager ?? null,
-            developerAgentNames: config.developerAgentNames ?? null,
-            defaultAgentName: config.defaultAgentName ?? null,
-            deferPreparation: options.deferPreparation ?? null,
-            rateLimitRejected: sessionEndFlags.rateLimitRejected,
-            promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
-            moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
-            sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
-            tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
-            projectName: config.projectName ?? null,
-            dispatchStartedAt,
-          });
-        } catch (e) {
-          if (e instanceof GitHubRateLimitError) {
-            console.warn(
-              `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${e.message}`,
-            );
-            return;
-          }
-          throw e;
-        }
-      },
-      {
-        sleep: realSleep,
-        writeLine: (line) => console.log(line),
-        writeAttemptFailure: (error) =>
-          console.error(sanitizeErrorForLogging(error)),
-      },
-    );
-  });
+		const preparationResult = await useCase.run({
+			projectUrl,
+			defaultAgentName,
+			defaultLlmModelName: config.defaultLlmModelName ?? null,
+			defaultLlmAgentName: config.defaultLlmAgentName ?? null,
+			configFilePath: options.configFilePath,
+			maximumPreparingIssuesCount,
+			allowedIssueAuthors,
+			manager,
+			codexHomeCandidates,
+			labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+			agents: config.agents ?? null,
+			normalConcurrentLimit: preparationWorkerSettings.normalConcurrentLimit,
+			maxConcurrentWorkers: preparationWorkerSettings.maxConcurrentWorkers,
+			graphqlRateLimitFloor: preparationWorkerSettings.graphqlRateLimitFloor,
+		});
+		if (preparationResult.rotationOrder !== null) {
+			writeRotationOrderFile(preparationResult.rotationOrder);
+		}
+	});
 
 program
-  .command('selectLlmLaunchFlags')
-  .description(
-    'Print the --effort and --autocompact launch flags for a worker session, derived from the defaultLlmEffortLevel and defaultLlmAutocompactMode fields of the config file at --configFilePath. Writes "--effort <value>" using defaultLlmEffortLevel, falling back to "xhigh" when defaultLlmEffortLevel is unset or empty. Writes "--autocompact <value>" after it on the same stdout line only when defaultLlmAutocompactMode is set to a non-empty value. The launcher decides no value itself and only forwards these flags to claude-agent, the same split as the selectLiveSessionOauthToken command.',
-  )
-  .requiredOption(
-    '--configFilePath <path>',
-    'Path to config file for tower defence management',
-  )
-  .action((options: SelectLlmLaunchFlagsOptions) => {
-    const config = loadConfigFile(options.configFilePath);
-    const effortFlag = ['--effort', config.defaultLlmEffortLevel || 'xhigh'];
-    const autocompactFlag = config.defaultLlmAutocompactMode
-      ? ['--autocompact', config.defaultLlmAutocompactMode]
-      : [];
-    process.stdout.write(`${[...effortFlag, ...autocompactFlag].join(' ')}\n`);
-  });
+	.command("notifyFinishedIssuePreparation")
+	.description("Notify that issue preparation is finished")
+	.requiredOption(
+		"--configFilePath <path>",
+		"Path to config file for tower defence management",
+	)
+	.requiredOption("--issueUrl <url>", "GitHub issue URL")
+	.option("--projectUrl <url>", "GitHub project URL")
+	.option(
+		"--thresholdForAutoReject <count>",
+		"Threshold for auto-escalation after consecutive rejections (default: 3)",
+	)
+	.option(
+		"--thresholdForDispatchLoop <count>",
+		"Threshold for auto-escalation after one agent is dispatched this many times since the last human comment (default: 6)",
+	)
+	.option(
+		"--workflowBlockerResolvedWebhookUrl <url>",
+		"Webhook URL to notify when a workflow blocker issue status changes to awaiting owner. Supports {URL} and {MESSAGE} placeholders.",
+	)
+	.option(
+		"--missingAgentName <name>",
+		"Agent definition name that was not found, triggering the missing-agent task creation path",
+	)
+	.option(
+		"--sessionErrorLine <line>",
+		"Exact error line from the session log to include in the task issue body",
+	)
+	.option(
+		"--deferPreparation",
+		"Defer the item via the Reactivation Trigger fields (sets nextActionDate to tomorrow) without creating any issue; use for transient upstream failures",
+	)
+	.option(
+		"--rateLimitRejected",
+		"Return the item to Awaiting Workspace without incrementing the consecutive-no-report counter; use when the session ended due to an API rate limit rejection",
+	)
+	.option(
+		"--promptTooLongOnResume",
+		"Return the item to Awaiting Workspace without incrementing the consecutive-no-report counter; use when a resumed session failed immediately because its carried-over conversation exceeded the model prompt length limit",
+	)
+	.option(
+		"--moveToFailedPreparation",
+		"Move the item to Failed Preparation status after reaching the consecutive failure threshold",
+	)
+	.option(
+		"--fleetConfigFilePath <path>",
+		"Path to fleet config YAML file (also read from TDPM_FLEET_CONFIG env var)",
+	)
+	.option(
+		"--dispatchStartedAt <timestamp>",
+		"ISO-8601 UTC timestamp (for example 2026-01-31T09:00:00Z) at which the item entered Preparation for the session that just ended; an agent report posted before it is not counted as that session's report, so a session that posts nothing is counted toward the consecutive-no-report threshold",
+	)
+	.option(
+		"--sessionLogFilePath <path>",
+		"Path to the log of the worker session that just ended; it is classified once before the notification, and a usage-limit or rejected rate-limit ending, a prompt too long on resume, or a third consecutive ending with the same non-completed terminal_reason sets --rateLimitRejected, --promptTooLongOnResume, or --moveToFailedPreparation with its own session error line",
+	)
+	.option(
+		"--sessionWasResumed",
+		"The worker session that just ended resumed a previous conversation; with --sessionLogFilePath, a blocking_limit ending before any tool call then sets --promptTooLongOnResume",
+	)
+	.action(async (options: NotifyFinishedOptions) => {
+		const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(options);
+
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			process.exit(1);
+		}
+
+		const configFileValues = loadConfigFile(options.configFilePath);
+
+		const cliOverrides: ConfigFile = {
+			projectUrl: options.projectUrl,
+			thresholdForAutoReject: options.thresholdForAutoReject
+				? Number(options.thresholdForAutoReject)
+				: undefined,
+			thresholdForDispatchLoop: options.thresholdForDispatchLoop
+				? Number(options.thresholdForDispatchLoop)
+				: undefined,
+			workflowBlockerResolvedWebhookUrl:
+				options.workflowBlockerResolvedWebhookUrl,
+		};
+
+		const tempProjectUrl =
+			cliOverrides.projectUrl ?? configFileValues.projectUrl;
+
+		let readmeOverrides: ProjectReadmeConfig = {};
+		if (tempProjectUrl) {
+			const readme = await fetchProjectReadme(tempProjectUrl, token);
+			if (readme) {
+				readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
+			}
+		}
+
+		const config = mergeConfigs(
+			configFileValues,
+			cliOverrides,
+			readmeOverrides,
+		);
+
+		const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
+			options.fleetConfigFilePath ?? null,
+		);
+		let notifyLoadedErrorReportingRepository: string | null;
+		try {
+			notifyLoadedErrorReportingRepository = loadErrorReportingRepository(
+				notifyFleetConfigFilePath,
+			);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return process.exit(1);
+		}
+		const notifyEffectiveErrorReportingRepo =
+			notifyLoadedErrorReportingRepository ??
+			config.errorReportingRepository ??
+			null;
+		process.env.TDPM_ERROR_REPORT_REPOSITORY =
+			notifyEffectiveErrorReportingRepo ??
+			process.env.TDPM_ERROR_REPORT_REPOSITORY ??
+			"";
+		const projectUrl = config.projectUrl;
+
+		if (!projectUrl) {
+			console.error(
+				"projectUrl is required. Provide via --projectUrl, config file, or project README.",
+			);
+			process.exit(1);
+		}
+
+		const thresholdForAutoReject = resolvePositiveIntegerOption(
+			config.thresholdForAutoReject,
+			"thresholdForAutoReject",
+			3,
+		);
+		const thresholdForDispatchLoop = resolvePositiveIntegerOption(
+			config.thresholdForDispatchLoop,
+			"thresholdForDispatchLoop",
+			DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP,
+		);
+		const dispatchStartedAt = resolveUtcTimestampOption(
+			options.dispatchStartedAt,
+			"dispatchStartedAt",
+		);
+
+		const workflowBlockerResolvedWebhookUrl: string | null =
+			config.workflowBlockerResolvedWebhookUrl ?? null;
+
+		const projectName = config.projectName ?? "default";
+
+		const rawAllowedIssueAuthors = config.allowedIssueAuthors;
+		const allowedIssueAuthors = rawAllowedIssueAuthors
+			? rawAllowedIssueAuthors
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean)
+			: null;
+
+		await notifyFinishedIssuePreparationRunWithRetry(
+			async () => {
+				const localStorageRepository = new LocalStorageRepository();
+				const cachePath = projectCacheDirectory(projectName);
+				const localStorageCacheRepository = new LocalStorageCacheRepository(
+					localStorageRepository,
+					cachePath,
+				);
+				const githubRepositoryParams = buildGithubRepositoryParams(
+					localStorageRepository,
+					token,
+				);
+				const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+					config.githubAppPrivateKeyPaths ?? [],
+				);
+				const projectRepository = new GraphqlProjectRepository(
+					...githubRepositoryParams,
+					localStorageCacheRepository,
+					readGhTokens,
+				);
+				const apiV3IssueRepository = new ApiV3IssueRepository(
+					...githubRepositoryParams,
+				);
+				const restIssueRepository = new RestIssueRepository(
+					...githubRepositoryParams,
+					readGhTokens,
+				);
+				const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+					...githubRepositoryParams,
+				);
+				const issueRepository = new ApiV3CheerioRestIssueRepository(
+					apiV3IssueRepository,
+					restIssueRepository,
+					graphqlProjectItemRepository,
+					localStorageCacheRepository,
+					projectRepository,
+					new SystemDateRepository(),
+					...githubRepositoryParams,
+				);
+				const issueCommentRepository = new GitHubIssueCommentRepository(
+					token,
+					localStorageCacheRepository,
+				);
+				const webhookRepository = new FetchWebhookRepository();
+
+				const consoleDataOutputDir = config.consoleDataOutputDir ?? null;
+				const consoleTabsRepository =
+					consoleDataOutputDir !== null
+						? new FileSystemConsoleTabsRepository(
+								consoleDataOutputDir,
+								projectName,
+							)
+						: null;
+
+				const useCase = new NotifyFinishedIssuePreparationUseCase(
+					projectRepository,
+					issueRepository,
+					issueCommentRepository,
+					webhookRepository,
+					consoleTabsRepository,
+				);
+
+				try {
+					await useCase.run({
+						projectUrl,
+						issueUrl: options.issueUrl,
+						thresholdForAutoReject,
+						thresholdForDispatchLoop,
+						workflowBlockerResolvedWebhookUrl,
+						allowedIssueAuthors,
+						labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+						labelsNotRequiringPullRequest:
+							config.labelsNotRequiringPullRequest ?? null,
+						changeTargetPathAliases: config.changeTargetPathAliases ?? null,
+						agents: config.agents ?? null,
+						missingAgentName: options.missingAgentName ?? null,
+						sessionErrorLine: sessionEndFlags.sessionErrorLine,
+						manager: config.manager ?? null,
+						developerAgentNames: config.developerAgentNames ?? null,
+						defaultAgentName: config.defaultAgentName ?? null,
+						deferPreparation: options.deferPreparation ?? null,
+						rateLimitRejected: sessionEndFlags.rateLimitRejected,
+						promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
+						moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
+						sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
+						tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
+						projectName: config.projectName ?? null,
+						dispatchStartedAt,
+					});
+				} catch (e) {
+					if (e instanceof GitHubRateLimitError) {
+						console.warn(
+							`notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${e.message}`,
+						);
+						return;
+					}
+					throw e;
+				}
+			},
+			{
+				sleep: realSleep,
+				writeLine: (line) => console.log(line),
+				writeAttemptFailure: (error) =>
+					console.error(sanitizeErrorForLogging(error)),
+			},
+		);
+	});
 
 program
-  .command('checkIssueReviewReadiness')
-  .description(
-    'Check whether an issue is in a review-ready state without mutating any field or posting any comment',
-  )
-  .requiredOption(
-    '--configFilePath <path>',
-    'Path to config file for tower defence management',
-  )
-  .requiredOption('--issueUrl <url>', 'GitHub issue URL')
-  .option('--projectUrl <url>', 'GitHub project URL (optional)')
-  .action(async (options: CheckIssueReviewReadinessOptions) => {
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      process.exit(1);
-    }
+	.command("selectLlmLaunchFlags")
+	.description(
+		'Print the --effort and --autocompact launch flags for a worker session, derived from the defaultLlmEffortLevel and defaultLlmAutocompactMode fields of the config file at --configFilePath. Writes "--effort <value>" using defaultLlmEffortLevel, falling back to "xhigh" when defaultLlmEffortLevel is unset or empty. Writes "--autocompact <value>" after it on the same stdout line only when defaultLlmAutocompactMode is set to a non-empty value. The launcher decides no value itself and only forwards these flags to claude-agent, the same split as the selectLiveSessionOauthToken command.',
+	)
+	.requiredOption(
+		"--configFilePath <path>",
+		"Path to config file for tower defence management",
+	)
+	.action((options: SelectLlmLaunchFlagsOptions) => {
+		const config = loadConfigFile(options.configFilePath);
+		const effortFlag = ["--effort", config.defaultLlmEffortLevel || "xhigh"];
+		const autocompactFlag = config.defaultLlmAutocompactMode
+			? ["--autocompact", config.defaultLlmAutocompactMode]
+			: [];
+		process.stdout.write(`${[...effortFlag, ...autocompactFlag].join(" ")}\n`);
+	});
 
-    const configFileValues = loadConfigFile(options.configFilePath);
+program
+	.command("checkIssueReviewReadiness")
+	.description(
+		"Check whether an issue is in a review-ready state without mutating any field or posting any comment",
+	)
+	.requiredOption(
+		"--configFilePath <path>",
+		"Path to config file for tower defence management",
+	)
+	.requiredOption("--issueUrl <url>", "GitHub issue URL")
+	.option("--projectUrl <url>", "GitHub project URL (optional)")
+	.action(async (options: CheckIssueReviewReadinessOptions) => {
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			process.exit(1);
+		}
 
-    const cliOverrides: ConfigFile = {
-      projectUrl: options.projectUrl,
-    };
+		const configFileValues = loadConfigFile(options.configFilePath);
 
-    const tempProjectUrl =
-      cliOverrides.projectUrl ?? configFileValues.projectUrl;
+		const cliOverrides: ConfigFile = {
+			projectUrl: options.projectUrl,
+		};
 
-    let readmeOverrides: ProjectReadmeConfig = {};
-    if (tempProjectUrl) {
-      const readme = await fetchProjectReadme(tempProjectUrl, token);
-      if (readme) {
-        readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
-      }
-    }
+		const tempProjectUrl =
+			cliOverrides.projectUrl ?? configFileValues.projectUrl;
 
-    const config = mergeConfigs(
-      configFileValues,
-      cliOverrides,
-      readmeOverrides,
-    );
+		let readmeOverrides: ProjectReadmeConfig = {};
+		if (tempProjectUrl) {
+			const readme = await fetchProjectReadme(tempProjectUrl, token);
+			if (readme) {
+				readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
+			}
+		}
 
-    const checkIssueReviewFleetConfigFilePath =
-      resolveFleetConfigFilePath(null);
-    let checkIssueReviewErrorReportingRepository: string | null;
-    try {
-      checkIssueReviewErrorReportingRepository = loadErrorReportingRepository(
-        checkIssueReviewFleetConfigFilePath,
-      );
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      return process.exit(1);
-    }
-    process.env.TDPM_ERROR_REPORT_REPOSITORY =
-      checkIssueReviewErrorReportingRepository ??
-      config.errorReportingRepository ??
-      process.env.TDPM_ERROR_REPORT_REPOSITORY ??
-      '';
+		const config = mergeConfigs(
+			configFileValues,
+			cliOverrides,
+			readmeOverrides,
+		);
 
-    const projectName = config.projectName ?? 'default';
-    const localStorageRepository = new LocalStorageRepository();
-    const cachePath = projectCacheDirectory(projectName);
-    const localStorageCacheRepository = new LocalStorageCacheRepository(
-      localStorageRepository,
-      cachePath,
-    );
-    const githubRepositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      token,
-    );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
-      config.githubAppPrivateKeyPaths ?? [],
-    );
-    const apiV3IssueRepository = new ApiV3IssueRepository(
-      ...githubRepositoryParams,
-    );
-    const restIssueRepository = new RestIssueRepository(
-      ...githubRepositoryParams,
-      readGhTokens,
-    );
-    const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-      ...githubRepositoryParams,
-    );
-    const projectRepository = new GraphqlProjectRepository(
-      ...githubRepositoryParams,
-      localStorageCacheRepository,
-      readGhTokens,
-    );
-    const issueRepository = new ApiV3CheerioRestIssueRepository(
-      apiV3IssueRepository,
-      restIssueRepository,
-      graphqlProjectItemRepository,
-      localStorageCacheRepository,
-      projectRepository,
-      new SystemDateRepository(),
-      ...githubRepositoryParams,
-    );
-    const issueCommentRepository = new GitHubIssueCommentRepository(
-      token,
-      localStorageCacheRepository,
-    );
+		const checkIssueReviewFleetConfigFilePath =
+			resolveFleetConfigFilePath(null);
+		let checkIssueReviewErrorReportingRepository: string | null;
+		try {
+			checkIssueReviewErrorReportingRepository = loadErrorReportingRepository(
+				checkIssueReviewFleetConfigFilePath,
+			);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return process.exit(1);
+		}
+		process.env.TDPM_ERROR_REPORT_REPOSITORY =
+			checkIssueReviewErrorReportingRepository ??
+			config.errorReportingRepository ??
+			process.env.TDPM_ERROR_REPORT_REPOSITORY ??
+			"";
 
-    const rawAllowedIssueAuthors = config.allowedIssueAuthors;
-    const allowedIssueAuthors = rawAllowedIssueAuthors
-      ? rawAllowedIssueAuthors
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : null;
+		const projectName = config.projectName ?? "default";
+		const localStorageRepository = new LocalStorageRepository();
+		const cachePath = projectCacheDirectory(projectName);
+		const localStorageCacheRepository = new LocalStorageCacheRepository(
+			localStorageRepository,
+			cachePath,
+		);
+		const githubRepositoryParams = buildGithubRepositoryParams(
+			localStorageRepository,
+			token,
+		);
+		const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+			config.githubAppPrivateKeyPaths ?? [],
+		);
+		const apiV3IssueRepository = new ApiV3IssueRepository(
+			...githubRepositoryParams,
+		);
+		const restIssueRepository = new RestIssueRepository(
+			...githubRepositoryParams,
+			readGhTokens,
+		);
+		const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+			...githubRepositoryParams,
+		);
+		const projectRepository = new GraphqlProjectRepository(
+			...githubRepositoryParams,
+			localStorageCacheRepository,
+			readGhTokens,
+		);
+		const issueRepository = new ApiV3CheerioRestIssueRepository(
+			apiV3IssueRepository,
+			restIssueRepository,
+			graphqlProjectItemRepository,
+			localStorageCacheRepository,
+			projectRepository,
+			new SystemDateRepository(),
+			...githubRepositoryParams,
+		);
+		const issueCommentRepository = new GitHubIssueCommentRepository(
+			token,
+			localStorageCacheRepository,
+		);
 
-    const useCase = new CheckIssueReviewReadinessUseCase(
-      issueRepository,
-      issueCommentRepository,
-    );
+		const rawAllowedIssueAuthors = config.allowedIssueAuthors;
+		const allowedIssueAuthors = rawAllowedIssueAuthors
+			? rawAllowedIssueAuthors
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean)
+			: null;
 
-    const result = await useCase.run({
-      issueUrl: options.issueUrl,
-      allowedIssueAuthors,
-      labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-      labelsNotRequiringPullRequest:
-        config.labelsNotRequiringPullRequest ?? null,
-      developerAgentNames: config.developerAgentNames ?? null,
-      defaultAgentName: config.defaultAgentName ?? null,
-    });
+		const useCase = new CheckIssueReviewReadinessUseCase(
+			issueRepository,
+			issueCommentRepository,
+		);
 
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-  });
+		const result = await useCase.run({
+			issueUrl: options.issueUrl,
+			allowedIssueAuthors,
+			labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+			labelsNotRequiringPullRequest:
+				config.labelsNotRequiringPullRequest ?? null,
+			developerAgentNames: config.developerAgentNames ?? null,
+			defaultAgentName: config.defaultAgentName ?? null,
+		});
+
+		process.stdout.write(`${JSON.stringify(result)}\n`);
+	});
 
 export const extractOwnerRepoFromGithubUrl = (
-  url: string,
+	url: string,
 ): { owner: string; repo: string } | null => {
-  const match = url.match(/github\.com\/([^/]+)\/([^/]+)/);
-  if (match === null) {
-    return null;
-  }
-  return { owner: match[1], repo: match[2] };
+	const match = url.match(/github\.com\/([^/]+)\/([^/]+)/);
+	if (match === null) {
+		return null;
+	}
+	return { owner: match[1], repo: match[2] };
 };
 
 const buildConsoleErrorReporter = (
-  workflowImprovementIssueUrl: string | null,
-  issueRepository: IssueRepository | null,
+	workflowImprovementIssueUrl: string | null,
+	issueRepository: IssueRepository | null,
 ):
-  | ((
-      error: unknown,
-      requestPath: string,
-      requestBody?: Record<string, unknown>,
-    ) => Promise<void>)
-  | null => {
-  if (workflowImprovementIssueUrl === null || issueRepository === null) {
-    return null;
-  }
-  const ownerRepo = extractOwnerRepoFromGithubUrl(workflowImprovementIssueUrl);
-  if (ownerRepo === null) {
-    return null;
-  }
-  const useCase = new ConsoleErrorReportUseCase(issueRepository);
-  return async (
-    error: unknown,
-    requestPath: string,
-    requestBody?: Record<string, unknown>,
-  ): Promise<void> => {
-    await useCase.run({
-      error,
-      owner: ownerRepo.owner,
-      repo: ownerRepo.repo,
-      requestPath,
-      requestBody,
-    });
-  };
+	| ((
+			error: unknown,
+			requestPath: string,
+			requestBody?: Record<string, unknown>,
+	  ) => Promise<void>)
+	| null => {
+	if (workflowImprovementIssueUrl === null || issueRepository === null) {
+		return null;
+	}
+	const ownerRepo = extractOwnerRepoFromGithubUrl(workflowImprovementIssueUrl);
+	if (ownerRepo === null) {
+		return null;
+	}
+	const useCase = new ConsoleErrorReportUseCase(issueRepository);
+	return async (
+		error: unknown,
+		requestPath: string,
+		requestBody?: Record<string, unknown>,
+	): Promise<void> => {
+		await useCase.run({
+			error,
+			owner: ownerRepo.owner,
+			repo: ownerRepo.repo,
+			requestPath,
+			requestBody,
+		});
+	};
 };
 
 const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
-  const config = loadConfigFile(options.configFilePath);
+	const config = loadConfigFile(options.configFilePath);
 
-  const accessToken = config.consoleAccessToken;
-  if (!accessToken) {
-    console.error(
-      'consoleAccessToken is required. Provide it via the config file.',
-    );
-    process.exit(1);
-  }
+	const accessToken = config.consoleAccessToken;
+	if (!accessToken) {
+		console.error(
+			"consoleAccessToken is required. Provide it via the config file.",
+		);
+		process.exit(1);
+	}
 
-  const previousResolution = resolvePreviousConsoleAccessToken({
-    currentToken: accessToken,
-    previousToken: config.previousConsoleAccessToken,
-    previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
-    now: new Date(),
-  });
-  if (previousResolution.warning !== null) {
-    console.warn(previousResolution.warning);
-  }
+	const previousResolution = resolvePreviousConsoleAccessToken({
+		currentToken: accessToken,
+		previousToken: config.previousConsoleAccessToken,
+		previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
+		now: new Date(),
+	});
+	if (previousResolution.warning !== null) {
+		console.warn(previousResolution.warning);
+	}
 
-  let port = DEFAULT_WEB_PORT;
-  if (options.port !== undefined) {
-    const parsedPort = Number(options.port);
-    if (
-      !Number.isFinite(parsedPort) ||
-      !Number.isInteger(parsedPort) ||
-      parsedPort <= 0 ||
-      parsedPort > 65535
-    ) {
-      console.error(
-        'Invalid value for --port. It must be a positive integer between 1 and 65535.',
-      );
-      process.exit(1);
-    }
-    port = parsedPort;
-  }
+	let port = DEFAULT_WEB_PORT;
+	if (options.port !== undefined) {
+		const parsedPort = Number(options.port);
+		if (
+			!Number.isFinite(parsedPort) ||
+			!Number.isInteger(parsedPort) ||
+			parsedPort <= 0 ||
+			parsedPort > 65535
+		) {
+			console.error(
+				"Invalid value for --port. It must be a positive integer between 1 and 65535.",
+			);
+			process.exit(1);
+		}
+		port = parsedPort;
+	}
 
-  const hasHttpsPort = options.httpsPort !== undefined;
-  const hasAcmeIpAddress = options.acmeIpAddress !== undefined;
-  if (hasHttpsPort !== hasAcmeIpAddress) {
-    console.error('--httpsPort and --acmeIpAddress must be provided together.');
-    process.exit(1);
-  }
-  let httpsPort: number | undefined;
-  if (options.httpsPort !== undefined) {
-    if (!/^[0-9]+$/.test(options.httpsPort)) {
-      console.error(
-        'Invalid value for --httpsPort. It must be a positive integer between 1 and 65535.',
-      );
-      process.exit(1);
-    }
-    const parsedHttpsPort = Number(options.httpsPort);
-    if (
-      !Number.isFinite(parsedHttpsPort) ||
-      !Number.isInteger(parsedHttpsPort) ||
-      parsedHttpsPort <= 0 ||
-      parsedHttpsPort > 65535
-    ) {
-      console.error(
-        'Invalid value for --httpsPort. It must be a positive integer between 1 and 65535.',
-      );
-      process.exit(1);
-    }
-    httpsPort = parsedHttpsPort;
-    if (httpsPort === port) {
-      console.error('--httpsPort and --port must be different.');
-      process.exit(1);
-    }
-  }
-  if (
-    options.acmeIpAddress !== undefined &&
-    !isIpv4Address(options.acmeIpAddress)
-  ) {
-    console.error(
-      'Invalid value for --acmeIpAddress. It must be a valid IPv4 address.',
-    );
-    process.exit(1);
-  }
+	const hasHttpsPort = options.httpsPort !== undefined;
+	const hasAcmeIpAddress = options.acmeIpAddress !== undefined;
+	if (hasHttpsPort !== hasAcmeIpAddress) {
+		console.error("--httpsPort and --acmeIpAddress must be provided together.");
+		process.exit(1);
+	}
+	let httpsPort: number | undefined;
+	if (options.httpsPort !== undefined) {
+		if (!/^[0-9]+$/.test(options.httpsPort)) {
+			console.error(
+				"Invalid value for --httpsPort. It must be a positive integer between 1 and 65535.",
+			);
+			process.exit(1);
+		}
+		const parsedHttpsPort = Number(options.httpsPort);
+		if (
+			!Number.isFinite(parsedHttpsPort) ||
+			!Number.isInteger(parsedHttpsPort) ||
+			parsedHttpsPort <= 0 ||
+			parsedHttpsPort > 65535
+		) {
+			console.error(
+				"Invalid value for --httpsPort. It must be a positive integer between 1 and 65535.",
+			);
+			process.exit(1);
+		}
+		httpsPort = parsedHttpsPort;
+		if (httpsPort === port) {
+			console.error("--httpsPort and --port must be different.");
+			process.exit(1);
+		}
+	}
+	if (
+		options.acmeIpAddress !== undefined &&
+		!isIpv4Address(options.acmeIpAddress)
+	) {
+		console.error(
+			"Invalid value for --acmeIpAddress. It must be a valid IPv4 address.",
+		);
+		process.exit(1);
+	}
 
-  const token = process.env.GH_TOKEN;
-  if (!token) {
-    console.error('GH_TOKEN environment variable is required');
-    process.exit(1);
-  }
+	const token = process.env.GH_TOKEN;
+	if (!token) {
+		console.error("GH_TOKEN environment variable is required");
+		process.exit(1);
+	}
 
-  const projectUrl = config.projectUrl;
-  if (!projectUrl) {
-    console.error(
-      'projectUrl is required. Provide it via the config file or project README.',
-    );
-    process.exit(1);
-  }
+	const projectUrl = config.projectUrl;
+	if (!projectUrl) {
+		console.error(
+			"projectUrl is required. Provide it via the config file or project README.",
+		);
+		process.exit(1);
+	}
 
-  const dashboardProjectNames = parseDashboardProjectNames(
-    options.dashboardProjectNames,
-  );
+	const dashboardProjectNames = parseDashboardProjectNames(
+		options.dashboardProjectNames,
+	);
 
-  const projectName = config.projectName ?? 'default';
-  const localStorageRepository = new LocalStorageRepository();
-  const cachePath = projectCacheDirectory(projectName);
-  const localStorageCacheRepository = new LocalStorageCacheRepository(
-    localStorageRepository,
-    cachePath,
-  );
-  const githubRepositoryParams = buildGithubRepositoryParams(
-    localStorageRepository,
-    token,
-  );
-  const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
-    config.githubAppPrivateKeyPaths ?? [],
-  );
-  const projectRepository = new GraphqlProjectRepository(
-    ...githubRepositoryParams,
-    localStorageCacheRepository,
-    readGhTokens,
-  );
-  const apiV3IssueRepository = new ApiV3IssueRepository(
-    ...githubRepositoryParams,
-  );
-  const restIssueRepository = new RestIssueRepository(
-    ...githubRepositoryParams,
-    readGhTokens,
-  );
-  const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-    ...githubRepositoryParams,
-  );
-  const issueRepository = new ApiV3CheerioRestIssueRepository(
-    apiV3IssueRepository,
-    restIssueRepository,
-    graphqlProjectItemRepository,
-    localStorageCacheRepository,
-    projectRepository,
-    new SystemDateRepository(),
-    ...githubRepositoryParams,
-  );
+	const projectName = config.projectName ?? "default";
+	const localStorageRepository = new LocalStorageRepository();
+	const cachePath = projectCacheDirectory(projectName);
+	const localStorageCacheRepository = new LocalStorageCacheRepository(
+		localStorageRepository,
+		cachePath,
+	);
+	const githubRepositoryParams = buildGithubRepositoryParams(
+		localStorageRepository,
+		token,
+	);
+	const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+		config.githubAppPrivateKeyPaths ?? [],
+	);
+	const projectRepository = new GraphqlProjectRepository(
+		...githubRepositoryParams,
+		localStorageCacheRepository,
+		readGhTokens,
+	);
+	const apiV3IssueRepository = new ApiV3IssueRepository(
+		...githubRepositoryParams,
+	);
+	const restIssueRepository = new RestIssueRepository(
+		...githubRepositoryParams,
+		readGhTokens,
+	);
+	const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+		...githubRepositoryParams,
+	);
+	const issueRepository = new ApiV3CheerioRestIssueRepository(
+		apiV3IssueRepository,
+		restIssueRepository,
+		graphqlProjectItemRepository,
+		localStorageCacheRepository,
+		projectRepository,
+		new SystemDateRepository(),
+		...githubRepositoryParams,
+	);
 
-  const resolveGithubToken = createConsoleGithubTokenResolver(
-    token,
-    config.consoleProjects ?? null,
-    config.consoleGithubTokens ?? null,
-    projectRepositoryListsByPjcodeLoad(
-      config.consoleProjectConfigDirectory ?? null,
-      config.consoleProjects ?? null,
-    ),
-  );
-  const resolveProjectName = createConsoleRepositoryProjectNameResolver(
-    config.consoleProjects ?? null,
-    projectRepositoryListsByPjcodeLoad(
-      config.consoleProjectConfigDirectory ?? null,
-      config.consoleProjects ?? null,
-    ),
-  );
-  const resolveGithubTokenByRepository =
-    createConsoleGithubTokenResolverByRepository(
-      token,
-      config.consoleProjects ?? null,
-      config.consoleGithubTokens ?? null,
-      projectRepositoryListsByPjcodeLoad(
-        config.consoleProjectConfigDirectory ?? null,
-        config.consoleProjects ?? null,
-      ),
-    );
-  const resolveGithubTokenByProjectUrl =
-    createConsoleGithubTokenResolverByProjectUrl(
-      token,
-      config.consoleProjects ?? null,
-      config.consoleGithubTokens ?? null,
-    );
-  const issueRepositoryByToken = new Map<string, IssueRepository>();
-  issueRepositoryByToken.set(token, issueRepository);
-  const buildIssueRepositoryForToken = (
-    repositoryToken: string,
-  ): IssueRepository => {
-    const alreadyBuilt = issueRepositoryByToken.get(repositoryToken);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const repositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      repositoryToken,
-    );
-    const built = new ApiV3CheerioRestIssueRepository(
-      new ApiV3IssueRepository(...repositoryParams),
-      new RestIssueRepository(...repositoryParams),
-      new GraphqlProjectItemRepository(...repositoryParams),
-      localStorageCacheRepository,
-      new GraphqlProjectRepository(
-        ...repositoryParams,
-        localStorageCacheRepository,
-      ),
-      new SystemDateRepository(),
-      ...repositoryParams,
-    );
-    issueRepositoryByToken.set(repositoryToken, built);
-    return built;
-  };
-  const resolveIssueRepository = await buildReadIssueRepositoryResolver(
-    config.consoleGithubAppPrivateKeyPaths,
-    mintReadOnlyTokensFromKeyPaths,
-    buildIssueRepositoryForToken,
-    resolveGithubToken,
-    resolveProjectName,
-    Date.now,
-    resolveProjectName,
-    resolveGithubTokenByRepository,
-  );
-  const resolveGithubTokenForItemUrl =
-    createConsoleGithubTokenResolverByItemUrl(
-      resolveGithubToken,
-      resolveGithubTokenByRepository,
-    );
-  const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
-  projectRepositoryByToken.set(token, projectRepository);
-  const buildProjectRepositoryForToken = (
-    repositoryToken: string,
-  ): GraphqlProjectRepository => {
-    const alreadyBuilt = projectRepositoryByToken.get(repositoryToken);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const built = new GraphqlProjectRepository(
-      ...buildGithubRepositoryParams(localStorageRepository, repositoryToken),
-      localStorageCacheRepository,
-    );
-    projectRepositoryByToken.set(repositoryToken, built);
-    return built;
-  };
-  const resolveProjectRepository =
-    createConsoleProjectRepositoryResolver<GraphqlProjectRepository>(
-      resolveGithubToken,
-      buildProjectRepositoryForToken,
-      resolveGithubTokenByProjectUrl,
-    );
+	const resolveGithubToken = createConsoleGithubTokenResolver(
+		token,
+		config.consoleProjects ?? null,
+		config.consoleGithubTokens ?? null,
+		projectRepositoryListsByPjcodeLoad(
+			config.consoleProjectConfigDirectory ?? null,
+			config.consoleProjects ?? null,
+		),
+	);
+	const resolveProjectName = createConsoleRepositoryProjectNameResolver(
+		config.consoleProjects ?? null,
+		projectRepositoryListsByPjcodeLoad(
+			config.consoleProjectConfigDirectory ?? null,
+			config.consoleProjects ?? null,
+		),
+	);
+	const resolveGithubTokenByRepository =
+		createConsoleGithubTokenResolverByRepository(
+			token,
+			config.consoleProjects ?? null,
+			config.consoleGithubTokens ?? null,
+			projectRepositoryListsByPjcodeLoad(
+				config.consoleProjectConfigDirectory ?? null,
+				config.consoleProjects ?? null,
+			),
+		);
+	const resolveGithubTokenByProjectUrl =
+		createConsoleGithubTokenResolverByProjectUrl(
+			token,
+			config.consoleProjects ?? null,
+			config.consoleGithubTokens ?? null,
+		);
+	const issueRepositoryByToken = new Map<string, IssueRepository>();
+	issueRepositoryByToken.set(token, issueRepository);
+	const buildIssueRepositoryForToken = (
+		repositoryToken: string,
+	): IssueRepository => {
+		const alreadyBuilt = issueRepositoryByToken.get(repositoryToken);
+		if (alreadyBuilt !== undefined) {
+			return alreadyBuilt;
+		}
+		const repositoryParams = buildGithubRepositoryParams(
+			localStorageRepository,
+			repositoryToken,
+		);
+		const built = new ApiV3CheerioRestIssueRepository(
+			new ApiV3IssueRepository(...repositoryParams),
+			new RestIssueRepository(...repositoryParams),
+			new GraphqlProjectItemRepository(...repositoryParams),
+			localStorageCacheRepository,
+			new GraphqlProjectRepository(
+				...repositoryParams,
+				localStorageCacheRepository,
+			),
+			new SystemDateRepository(),
+			...repositoryParams,
+		);
+		issueRepositoryByToken.set(repositoryToken, built);
+		return built;
+	};
+	const resolveIssueRepository = await buildReadIssueRepositoryResolver(
+		config.consoleGithubAppPrivateKeyPaths,
+		mintReadOnlyTokensFromKeyPaths,
+		buildIssueRepositoryForToken,
+		resolveGithubToken,
+		resolveProjectName,
+		Date.now,
+		resolveProjectName,
+		resolveGithubTokenByRepository,
+	);
+	const resolveGithubTokenForItemUrl =
+		createConsoleGithubTokenResolverByItemUrl(
+			resolveGithubToken,
+			resolveGithubTokenByRepository,
+		);
+	const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
+	projectRepositoryByToken.set(token, projectRepository);
+	const buildProjectRepositoryForToken = (
+		repositoryToken: string,
+	): GraphqlProjectRepository => {
+		const alreadyBuilt = projectRepositoryByToken.get(repositoryToken);
+		if (alreadyBuilt !== undefined) {
+			return alreadyBuilt;
+		}
+		const built = new GraphqlProjectRepository(
+			...buildGithubRepositoryParams(localStorageRepository, repositoryToken),
+			localStorageCacheRepository,
+		);
+		projectRepositoryByToken.set(repositoryToken, built);
+		return built;
+	};
+	const resolveProjectRepository =
+		createConsoleProjectRepositoryResolver<GraphqlProjectRepository>(
+			resolveGithubToken,
+			buildProjectRepositoryForToken,
+			resolveGithubTokenByProjectUrl,
+		);
 
-  const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
-    projectName,
-    projectUrl,
-    config.consoleProjects ?? null,
-  );
-  const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
-  const resolvePjcodeForProjectUrl =
-    createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);
-  const resolveProjectIssuesCacheRepositoryForPjcode =
-    createProjectIssuesCacheRepositoryResolver(
-      projectName,
-      new ProjectIssuesCacheRepository(localStorageCacheRepository),
-      (pjcode: string) =>
-        new ProjectIssuesCacheRepository(
-          new LocalStorageCacheRepository(
-            localStorageRepository,
-            projectCacheDirectory(pjcode),
-          ),
-        ),
-    );
-  const {
-    resolve: resolveProject,
-    invalidate: invalidateProject,
-    updateEntry: updateProjectCacheEntry,
-  } = createConsoleProjectResolver(
-    pjcodeToProjectUrl,
-    createConsoleProjectLoader(
-      resolveProjectRepository,
-      (targetProjectUrl: string, targetProjectId: string) =>
-        resolveProjectIssuesCacheRepositoryForPjcode(
-          resolvePjcodeForProjectUrl(targetProjectUrl),
-        ).readProject(targetProjectId),
-      (message: string) => console.error(message),
-    ),
-  );
+	const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
+		projectName,
+		projectUrl,
+		config.consoleProjects ?? null,
+	);
+	const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
+	const resolvePjcodeForProjectUrl =
+		createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);
+	const resolveProjectIssuesCacheRepositoryForPjcode =
+		createProjectIssuesCacheRepositoryResolver(
+			projectName,
+			new ProjectIssuesCacheRepository(localStorageCacheRepository),
+			(pjcode: string) =>
+				new ProjectIssuesCacheRepository(
+					new LocalStorageCacheRepository(
+						localStorageRepository,
+						projectCacheDirectory(pjcode),
+					),
+				),
+		);
+	const {
+		resolve: resolveProject,
+		invalidate: invalidateProject,
+		updateEntry: updateProjectCacheEntry,
+	} = createConsoleProjectResolver(
+		pjcodeToProjectUrl,
+		createConsoleProjectLoader(
+			resolveProjectRepository,
+			(targetProjectUrl: string, targetProjectId: string) =>
+				resolveProjectIssuesCacheRepositoryForPjcode(
+					resolvePjcodeForProjectUrl(targetProjectUrl),
+				).readProject(targetProjectId),
+			(message: string) => console.error(message),
+		),
+	);
 
-  const uiDistDir = path.join(__dirname, '..', 'console', 'ui-dist');
-  const consoleDataOutputDir =
-    options.consoleDataOutputDir ?? config.consoleDataOutputDir ?? null;
-  const consoleActionStoreDir =
-    consoleDataOutputDir ?? defaultConsoleActionsDir();
-  const inTmuxDataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
-  const dashboardDir = options.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
-  const dashboardDataDir =
-    options.dashboardDataDir ?? DEFAULT_DASHBOARD_DATA_DIR;
-  const fleetConfigFilePath = resolveFleetConfigFilePath(
-    options.fleetConfigFilePath ?? null,
-  );
-  const workflowImprovementIssueUrl =
-    loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
-  const fleetTaskCreateUrl = loadFleetTaskCreateUrl(fleetConfigFilePath);
-  const liveSessionRepositoryInstance = new OpenAiLiveSessionRepository();
-  const liveSessionSidebandInstance = new OpenAiLiveSessionSideband();
+	const uiDistDir = path.join(__dirname, "..", "console", "ui-dist");
+	const consoleDataOutputDir =
+		options.consoleDataOutputDir ?? config.consoleDataOutputDir ?? null;
+	const consoleActionStoreDir =
+		consoleDataOutputDir ?? defaultConsoleActionsDir();
+	const inTmuxDataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
+	const dashboardDir = options.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
+	const dashboardDataDir =
+		options.dashboardDataDir ?? DEFAULT_DASHBOARD_DATA_DIR;
+	const fleetConfigFilePath = resolveFleetConfigFilePath(
+		options.fleetConfigFilePath ?? null,
+	);
+	const workflowImprovementIssueUrl =
+		loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
+	const fleetTaskCreateUrl = loadFleetTaskCreateUrl(fleetConfigFilePath);
+	const liveSessionRepositoryInstance = new OpenAiLiveSessionRepository();
+	const liveSessionSidebandInstance = new OpenAiLiveSessionSideband();
 
-  const consoleErrorReporter = buildConsoleErrorReporter(
-    workflowImprovementIssueUrl,
-    issueRepository,
-  );
+	const consoleErrorReporter = buildConsoleErrorReporter(
+		workflowImprovementIssueUrl,
+		issueRepository,
+	);
 
-  await startWebServer({
-    accessToken,
-    previousAccessToken: previousResolution.previous,
-    uiDistDir,
-    consoleDataOutputDir,
-    consoleActionStoreDir,
-    inTmuxDataDir,
-    dashboardDir,
-    dashboardDataDir,
-    dashboardProjectNames,
-    dashboardProjectConfigDirectory:
-      config.consoleProjectConfigDirectory ?? null,
-    dashboardProjectUrls: pjcodeToProjectUrl,
-    fleetTaskCreateUrl,
-    resolveGithubToken,
-    resolveGithubTokenByRepository,
-    issueRepository,
-    liveSessionRepository: liveSessionRepositoryInstance,
-    liveSessionCloser: liveSessionSidebandInstance,
-    liveSessionSideband: liveSessionSidebandInstance,
-    resolveIssueRepository,
-    resolveProject,
-    isPjcodeConfigured,
-    isRepositoryConfigured: (owner, repository) =>
-      resolveProjectName(owner, repository) !== null,
-    resolveProjectRepository,
-    invalidateProject,
-    updateProjectCacheEntry,
-    issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
-      new NodeLocalCommandRunner(),
-      resolveGithubTokenForItemUrl,
-    ),
-    issueTitleStateCache: new IssueTitleStateCache(),
-    pullRequestStatusCache: new PullRequestStatusCache(),
-    consoleErrorReporter,
-    port,
-    httpsPort,
-    acmeIpAddress: options.acmeIpAddress,
-    acmeDataDirectory:
-      options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
-    acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-  });
-  console.log(`TDPM web server listening on port ${port}`);
+	await startWebServer({
+		accessToken,
+		previousAccessToken: previousResolution.previous,
+		uiDistDir,
+		consoleDataOutputDir,
+		consoleActionStoreDir,
+		inTmuxDataDir,
+		dashboardDir,
+		dashboardDataDir,
+		dashboardProjectNames,
+		dashboardProjectConfigDirectory:
+			config.consoleProjectConfigDirectory ?? null,
+		dashboardProjectUrls: pjcodeToProjectUrl,
+		fleetTaskCreateUrl,
+		resolveGithubToken,
+		resolveGithubTokenByRepository,
+		issueRepository,
+		liveSessionRepository: liveSessionRepositoryInstance,
+		liveSessionCloser: liveSessionSidebandInstance,
+		liveSessionSideband: liveSessionSidebandInstance,
+		resolveIssueRepository,
+		resolveProject,
+		isPjcodeConfigured,
+		isRepositoryConfigured: (owner, repository) =>
+			resolveProjectName(owner, repository) !== null,
+		resolveProjectRepository,
+		invalidateProject,
+		updateProjectCacheEntry,
+		issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
+			new NodeLocalCommandRunner(),
+			resolveGithubTokenForItemUrl,
+		),
+		issueTitleStateCache: new IssueTitleStateCache(),
+		pullRequestStatusCache: new PullRequestStatusCache(),
+		consoleErrorReporter,
+		port,
+		httpsPort,
+		acmeIpAddress: options.acmeIpAddress,
+		acmeDataDirectory:
+			options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), "acme"),
+		acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+	});
+	console.log(`TDPM web server listening on port ${port}`);
 };
 
 const addServeWebOptions = (command: Command): Command =>
-  command
-    .requiredOption(
-      '--configFilePath <path>',
-      'Path to config file for tower defence management',
-    )
-    .option(
-      '--port <number>',
-      `Port for the web HTTP server (default: ${DEFAULT_WEB_PORT})`,
-    )
-    .option('--httpsPort <port>', 'Port for the opt-in HTTPS server')
-    .option(
-      '--acmeIpAddress <ipv4>',
-      "IPv4 address for the Let's Encrypt certificate",
-    )
-    .option(
-      '--acmeDataDirectory <dir>',
-      "Directory for Let's Encrypt certificate data",
-    )
-    .option(
-      '--acmeServerUrl <url>',
-      'ACME directory URL (default: staging; pass the production directory URL explicitly)',
-    )
-    .option(
-      '--consoleDataOutputDir <path>',
-      'Directory where console data files are written and served from',
-    )
-    .option(
-      '--inTmuxDataDir <path>',
-      `Directory containing the flat in-tmux-by-human static JSON files served at /in-tmux-by-human/*.json (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
-    )
-    .option(
-      '--dashboardDir <path>',
-      `Directory containing the static dashboard HTML fragment tdpm.txt served at /tdpm.txt when compose mode is not active (default: ${DEFAULT_DASHBOARD_DIR})`,
-    )
-    .option(
-      '--dashboardDataDir <path>',
-      'Directory containing the dashboard data files (projects/<projectName>.json, machine-status.json, token-status.json, codex-seven-day-window/<projectName>.json); when set and at least one listed project has its own data file present the server composes the /tdpm.txt fragment live from whatever data is available, showing -- for any project without a file, otherwise it falls back to serving the static tdpm.txt from --dashboardDir (unset when not configured)',
-    )
-    .option(
-      '--dashboardProjectNames <names>',
-      'Comma-separated project names, in display order, for the dashboard project grid; the display label of each project is its first 2 characters, which must be unique across the listed names',
-    )
-    .option(
-      '--fleetConfigFilePath <path>',
-      'Path to the fleet-wide YAML config file; falls back to the TDPM_FLEET_CONFIG environment variable. Reads workflowImprovementIssueUrl for error reporting.',
-    );
+	command
+		.requiredOption(
+			"--configFilePath <path>",
+			"Path to config file for tower defence management",
+		)
+		.option(
+			"--port <number>",
+			`Port for the web HTTP server (default: ${DEFAULT_WEB_PORT})`,
+		)
+		.option("--httpsPort <port>", "Port for the opt-in HTTPS server")
+		.option(
+			"--acmeIpAddress <ipv4>",
+			"IPv4 address for the Let's Encrypt certificate",
+		)
+		.option(
+			"--acmeDataDirectory <dir>",
+			"Directory for Let's Encrypt certificate data",
+		)
+		.option(
+			"--acmeServerUrl <url>",
+			"ACME directory URL (default: staging; pass the production directory URL explicitly)",
+		)
+		.option(
+			"--consoleDataOutputDir <path>",
+			"Directory where console data files are written and served from",
+		)
+		.option(
+			"--inTmuxDataDir <path>",
+			`Directory containing the flat in-tmux-by-human static JSON files served at /in-tmux-by-human/*.json (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
+		)
+		.option(
+			"--dashboardDir <path>",
+			`Directory containing the static dashboard HTML fragment tdpm.txt served at /tdpm.txt when compose mode is not active (default: ${DEFAULT_DASHBOARD_DIR})`,
+		)
+		.option(
+			"--dashboardDataDir <path>",
+			"Directory containing the dashboard data files (projects/<projectName>.json, machine-status.json, token-status.json, codex-seven-day-window/<projectName>.json); when set and at least one listed project has its own data file present the server composes the /tdpm.txt fragment live from whatever data is available, showing -- for any project without a file, otherwise it falls back to serving the static tdpm.txt from --dashboardDir (unset when not configured)",
+		)
+		.option(
+			"--dashboardProjectNames <names>",
+			"Comma-separated project names, in display order, for the dashboard project grid; the display label of each project is its first 2 characters, which must be unique across the listed names",
+		)
+		.option(
+			"--fleetConfigFilePath <path>",
+			"Path to the fleet-wide YAML config file; falls back to the TDPM_FLEET_CONFIG environment variable. Reads workflowImprovementIssueUrl for error reporting.",
+		);
 
-addServeWebOptions(program.command('serveWeb'))
-  .description(
-    'Start the local TDPM web server (console tabs, dashboard, and in-tmux session list)',
-  )
-  .action(async (options: ServeWebOptions) => {
-    await runServeWeb(options);
-  });
+addServeWebOptions(program.command("serveWeb"))
+	.description(
+		"Start the local TDPM web server (console tabs, dashboard, and in-tmux session list)",
+	)
+	.action(async (options: ServeWebOptions) => {
+		await runServeWeb(options);
+	});
 
-addServeWebOptions(program.command('serveConsole'))
-  .description('Deprecated alias for serveWeb. Use serveWeb instead.')
-  .action(async (options: ServeWebOptions) => {
-    await runServeWeb(options);
-  });
-
-program
-  .command('selectOauthToken')
-  .description(
-    'Print exactly one Claude Code OAuth token chosen by a rate-limit-aware filter. Among rate-limit-eligible tokens the choice is weighted-random, with each token weighted by its per-token selectionWeight (default 1) multiplied by how urgent its 7d window is (the free share of that window times 168 divided by the hours left before it resets, with those hours floored at 1), so a token holding unused allowance that resets soon is chosen more often. When every eligible weight is identical, the choice stays deterministic and no random draw is made. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.',
-  )
-  .option(
-    '--tokenListJsonPath <path>',
-    'Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that biases how often this token is chosen among rate-limit-eligible candidates; a smaller weight is chosen proportionally less often and never bypasses eligibility filtering or starves a sole eligible token. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.',
-  )
-  .option(
-    '--cacheDir <path>',
-    'Directory holding per-token rate-limit cache files. Falls back to the TDPM_RATELIMIT_CACHE_DIR environment variable, then to ${XDG_CACHE_HOME:-~/.cache}/tdpm/ratelimit.',
-  )
-  .action((options: SelectOauthTokenOptions) => {
-    const handler = new OauthTokenSelectHandler();
-    const output = handler.handle({
-      tokenListJsonPath: options.tokenListJsonPath ?? null,
-      cacheDirectory: options.cacheDir ?? null,
-      nowEpochSeconds: Date.now() / 1000,
-    });
-
-    for (const line of output.diagnostics) {
-      console.error(line);
-    }
-
-    if (output.selectedToken === null) {
-      process.exit(1);
-    }
-
-    process.stdout.write(`${output.selectedToken}\n`);
-  });
+addServeWebOptions(program.command("serveConsole"))
+	.description("Deprecated alias for serveWeb. Use serveWeb instead.")
+	.action(async (options: ServeWebOptions) => {
+		await runServeWeb(options);
+	});
 
 program
-  .command('selectLiveSessionOauthToken')
-  .description(
-    'Print exactly one Claude Code OAuth token chosen for a new live interactive session. The choice is deterministic. Each rate-limit-eligible token gets a concurrent session limit of maxConcurrentSessionCount (default 10), scaled by its per-token selectionWeight (default 1). That limit is held at full value while the free share of the 5h window is at or above fullSpeedFiveHourFreeRatio (default 0.5) and is tapered in proportion below it, and it is further capped at the number of sessions the free 5h share sustains until the 5h window resets, at fiveHourShareConsumedPerSessionHour (default 0.05) of the window per session-hour and never more than a full window spread over 5 hours carries; it never drops under 1. Eligible tokens are ordered by 7d reset soonest first, then by fewer live sessions (every running Claude Code process holding the token counts, keyed by CLAUDE_CONFIG_DIR, else CLAUDE_CODE_SESSION_ID, else its process id). The first token with fewer live sessions than the lower of its limit and the sessions needed to drain its 7d window by 72 hours before reset is chosen. The sessions needed are the 7d free ratio divided by the hours left until that deadline, times sevenDayShareConsumedPerSessionHour (default 0.003, the share of the 7d window one session uses in an hour), rounded up; a token whose reset is within 72 hours needs its limit. When no token passes that, the first token with a free slot under its limit is chosen, and when every eligible token is at its limit the token least over its limit after one more session is returned. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.',
-  )
-  .option(
-    '--tokenListJsonPath <path>',
-    'Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that scales this token concurrent live session limit; a smaller weight allows fewer simultaneous sessions and never bypasses eligibility filtering or starves a sole eligible token. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.',
-  )
-  .option(
-    '--cacheDir <path>',
-    'Directory holding per-token rate-limit cache files. Falls back to the TDPM_RATELIMIT_CACHE_DIR environment variable, then to ${XDG_CACHE_HOME:-~/.cache}/tdpm/ratelimit.',
-  )
-  .option(
-    '--fleetConfigFilePath <path>',
-    'Path to the fleet-wide YAML config file holding the liveSessionOauthTokenSelection mapping (maxConcurrentSessionCount, fullSpeedFiveHourFreeRatio, minFiveHourFreeRatio, minSevenDayFreeRatio, fiveHourShareConsumedPerSessionHour, sevenDayShareConsumedPerSessionHour). Falls back to the TDPM_FLEET_CONFIG environment variable; when neither is set the built-in values are used. A key the file omits keeps its built-in value, and an unreadable file or an out-of-range value is reported as an error instead of being ignored.',
-  )
-  .action((options: SelectLiveSessionOauthTokenOptions) => {
-    let selectionSettings: ReturnType<
-      typeof loadLiveSessionOauthTokenSelectionSettings
-    >;
-    try {
-      selectionSettings = loadLiveSessionOauthTokenSelectionSettings(
-        resolveFleetConfigFilePath(options.fleetConfigFilePath ?? null),
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(message);
-      return process.exit(1);
-    }
-    const handler = new LiveSessionOauthTokenSelectHandler();
-    const output = handler.handle({
-      tokenListJsonPath: options.tokenListJsonPath ?? null,
-      cacheDirectory: options.cacheDir ?? null,
-      nowEpochSeconds: Date.now() / 1000,
-      selectionSettings,
-    });
+	.command("selectOauthToken")
+	.description(
+		"Print exactly one Claude Code OAuth token chosen by a rate-limit-aware filter. Among rate-limit-eligible tokens the choice is weighted-random, with each token weighted by its per-token selectionWeight (default 1) multiplied by how urgent its 7d window is (the free share of that window times 168 divided by the hours left before it resets, with those hours floored at 1), so a token holding unused allowance that resets soon is chosen more often. When every eligible weight is identical, the choice stays deterministic and no random draw is made. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.",
+	)
+	.option(
+		"--tokenListJsonPath <path>",
+		"Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that biases how often this token is chosen among rate-limit-eligible candidates; a smaller weight is chosen proportionally less often and never bypasses eligibility filtering or starves a sole eligible token. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.",
+	)
+	.option(
+		"--cacheDir <path>",
+		"Directory holding per-token rate-limit cache files. Falls back to the TDPM_RATELIMIT_CACHE_DIR environment variable, then to ${XDG_CACHE_HOME:-~/.cache}/tdpm/ratelimit.",
+	)
+	.action((options: SelectOauthTokenOptions) => {
+		const handler = new OauthTokenSelectHandler();
+		const output = handler.handle({
+			tokenListJsonPath: options.tokenListJsonPath ?? null,
+			cacheDirectory: options.cacheDir ?? null,
+			nowEpochSeconds: Date.now() / 1000,
+		});
 
-    for (const line of output.diagnostics) {
-      console.error(line);
-    }
+		for (const line of output.diagnostics) {
+			console.error(line);
+		}
 
-    if (output.selectedToken === null) {
-      process.exit(1);
-    }
+		if (output.selectedToken === null) {
+			process.exit(1);
+		}
 
-    process.stdout.write(`${output.selectedToken}\n`);
-  });
+		process.stdout.write(`${output.selectedToken}\n`);
+	});
 
 program
-  .command('countInTmuxByHumanSessionsPerToken')
-  .description(
-    'Print, per Claude Code OAuth token, the count of live interactive sessions (cl-launched Claude processes carrying CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CODE_SESSION_ID with a --name <issue-url> argument, excluding processes with a -p or --print argument) whose issue is currently in GitHub Project Status "In Tmux by human". One tab-separated line per token (<tokenName>\\t<count>) is written to stdout; the decision trace is written to stderr. Token values are never printed.',
-  )
-  .requiredOption(
-    '--configFilePath <path>',
-    'Path to config file for tower defence management',
-  )
-  .option('--projectUrl <url>', 'GitHub project URL (optional)')
-  .option(
-    '--tokenListJsonPath <path>',
-    'Path to the JSON array of { name, token } records. Falls back to the claudeCodeOauthTokenListJsonPath config value, then to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.',
-  )
-  .action(async (options: CountInTmuxByHumanSessionsPerTokenOptions) => {
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      process.exit(1);
-    }
+	.command("selectLiveSessionOauthToken")
+	.description(
+		"Print exactly one Claude Code OAuth token chosen for a new live interactive session. The choice is deterministic. Each rate-limit-eligible token gets a concurrent session limit of maxConcurrentSessionCount (default 10), scaled by its per-token selectionWeight (default 1). That limit is held at full value while the free share of the 5h window is at or above fullSpeedFiveHourFreeRatio (default 0.5) and is tapered in proportion below it, and it is further capped at the number of sessions the free 5h share sustains until the 5h window resets, at fiveHourShareConsumedPerSessionHour (default 0.05) of the window per session-hour and never more than a full window spread over 5 hours carries; it never drops under 1. Eligible tokens are ordered by 7d reset soonest first, then by fewer live sessions (every running Claude Code process holding the token counts, keyed by CLAUDE_CONFIG_DIR, else CLAUDE_CODE_SESSION_ID, else its process id). The first token with fewer live sessions than the lower of its limit and the sessions needed to drain its 7d window by 72 hours before reset is chosen. The sessions needed are the 7d free ratio divided by the hours left until that deadline, times sevenDayShareConsumedPerSessionHour (default 0.003, the share of the 7d window one session uses in an hour), rounded up; a token whose reset is within 72 hours needs its limit. When no token passes that, the first token with a free slot under its limit is chosen, and when every eligible token is at its limit the token least over its limit after one more session is returned. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.",
+	)
+	.option(
+		"--tokenListJsonPath <path>",
+		"Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that scales this token concurrent live session limit; a smaller weight allows fewer simultaneous sessions and never bypasses eligibility filtering or starves a sole eligible token. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.",
+	)
+	.option(
+		"--cacheDir <path>",
+		"Directory holding per-token rate-limit cache files. Falls back to the TDPM_RATELIMIT_CACHE_DIR environment variable, then to ${XDG_CACHE_HOME:-~/.cache}/tdpm/ratelimit.",
+	)
+	.option(
+		"--fleetConfigFilePath <path>",
+		"Path to the fleet-wide YAML config file holding the liveSessionOauthTokenSelection mapping (maxConcurrentSessionCount, fullSpeedFiveHourFreeRatio, minFiveHourFreeRatio, minSevenDayFreeRatio, fiveHourShareConsumedPerSessionHour, sevenDayShareConsumedPerSessionHour). Falls back to the TDPM_FLEET_CONFIG environment variable; when neither is set the built-in values are used. A key the file omits keeps its built-in value, and an unreadable file or an out-of-range value is reported as an error instead of being ignored.",
+	)
+	.action((options: SelectLiveSessionOauthTokenOptions) => {
+		let selectionSettings: ReturnType<
+			typeof loadLiveSessionOauthTokenSelectionSettings
+		>;
+		try {
+			selectionSettings = loadLiveSessionOauthTokenSelectionSettings(
+				resolveFleetConfigFilePath(options.fleetConfigFilePath ?? null),
+			);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			console.error(message);
+			return process.exit(1);
+		}
+		const handler = new LiveSessionOauthTokenSelectHandler();
+		const output = handler.handle({
+			tokenListJsonPath: options.tokenListJsonPath ?? null,
+			cacheDirectory: options.cacheDir ?? null,
+			nowEpochSeconds: Date.now() / 1000,
+			selectionSettings,
+		});
 
-    const configFileValues = loadConfigFile(options.configFilePath);
+		for (const line of output.diagnostics) {
+			console.error(line);
+		}
 
-    const cliOverrides: ConfigFile = {
-      projectUrl: options.projectUrl,
-    };
+		if (output.selectedToken === null) {
+			process.exit(1);
+		}
 
-    const tempProjectUrl =
-      cliOverrides.projectUrl ?? configFileValues.projectUrl;
-
-    let readmeOverrides: ProjectReadmeConfig = {};
-    if (tempProjectUrl) {
-      const readme = await fetchProjectReadme(tempProjectUrl, token);
-      if (readme) {
-        readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
-      }
-    }
-
-    const config = mergeConfigs(
-      configFileValues,
-      cliOverrides,
-      readmeOverrides,
-    );
-
-    const projectUrl = config.projectUrl;
-    if (!projectUrl) {
-      console.error(
-        'projectUrl is required. Provide via --projectUrl, config file, or project README.',
-      );
-      process.exit(1);
-    }
-
-    const projectName = config.projectName ?? 'default';
-    const localStorageRepository = new LocalStorageRepository();
-    const cachePath = projectCacheDirectory(projectName);
-    const localStorageCacheRepository = new LocalStorageCacheRepository(
-      localStorageRepository,
-      cachePath,
-    );
-    const githubRepositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      token,
-    );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
-      config.githubAppPrivateKeyPaths ?? [],
-    );
-    const projectRepository = new GraphqlProjectRepository(
-      ...githubRepositoryParams,
-      localStorageCacheRepository,
-      readGhTokens,
-    );
-    const apiV3IssueRepository = new ApiV3IssueRepository(
-      ...githubRepositoryParams,
-    );
-    const restIssueRepository = new RestIssueRepository(
-      ...githubRepositoryParams,
-      readGhTokens,
-    );
-    const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-      ...githubRepositoryParams,
-    );
-    const issueRepository = new ApiV3CheerioRestIssueRepository(
-      apiV3IssueRepository,
-      restIssueRepository,
-      graphqlProjectItemRepository,
-      localStorageCacheRepository,
-      projectRepository,
-      new SystemDateRepository(),
-      ...githubRepositoryParams,
-    );
-
-    const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
-    if (!projectId) {
-      console.error(`No project found for projectUrl ${projectUrl}`);
-      process.exit(1);
-    }
-
-    const { issues } = await issueRepository.getAllIssues(projectId);
-
-    const handler = new InTmuxByHumanSessionTokenCountHandler();
-    const output = handler.handle({
-      tokenListJsonPath:
-        options.tokenListJsonPath ??
-        config.claudeCodeOauthTokenListJsonPath ??
-        null,
-      issues,
-    });
-
-    for (const line of output.diagnostics) {
-      console.error(line);
-    }
-
-    for (const line of output.lines) {
-      process.stdout.write(`${line}\n`);
-    }
-  });
+		process.stdout.write(`${output.selectedToken}\n`);
+	});
 
 program
-  .command('killTmuxSession')
-  .description(
-    'Cleanly kill a tmux session by running tmux kill-session and stopping its cl-*.scope systemd --user unit. Use --session <name> to kill another named session, or --self to terminate the current session from inside it.',
-  )
-  .option('--session <name>', 'Name of the tmux session to kill')
-  .option(
-    '--self',
-    'Terminate the current session by stopping its own cl-*.scope systemd user unit, derived from /proc/self/cgroup',
-  )
-  .action(async (options: KillTmuxSessionOptions) => {
-    if (!options.session && !options.self) {
-      console.error('Either --session <name> or --self is required');
-      process.exit(1);
-    }
-    if (options.session && options.self) {
-      console.error('--session and --self cannot be used together');
-      process.exit(1);
-    }
+	.command("countInTmuxByHumanSessionsPerToken")
+	.description(
+		'Print, per Claude Code OAuth token, the count of live interactive sessions (cl-launched Claude processes carrying CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CODE_SESSION_ID with a --name <issue-url> argument, excluding processes with a -p or --print argument) whose issue is currently in GitHub Project Status "In Tmux by human". One tab-separated line per token (<tokenName>\\t<count>) is written to stdout; the decision trace is written to stderr. Token values are never printed.',
+	)
+	.requiredOption(
+		"--configFilePath <path>",
+		"Path to config file for tower defence management",
+	)
+	.option("--projectUrl <url>", "GitHub project URL (optional)")
+	.option(
+		"--tokenListJsonPath <path>",
+		"Path to the JSON array of { name, token } records. Falls back to the claudeCodeOauthTokenListJsonPath config value, then to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.",
+	)
+	.action(async (options: CountInTmuxByHumanSessionsPerTokenOptions) => {
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			process.exit(1);
+		}
 
-    const localCommandRunner = new NodeLocalCommandRunner();
-    const tmuxSessionRepository = new NodeTmuxSessionRepository(
-      localCommandRunner,
-    );
+		const configFileValues = loadConfigFile(options.configFilePath);
 
-    if (options.self) {
-      await tmuxSessionRepository.killOwnSession();
-    } else if (options.session) {
-      await tmuxSessionRepository.killSession(options.session);
-    }
-  });
+		const cliOverrides: ConfigFile = {
+			projectUrl: options.projectUrl,
+		};
 
-program
-  .command('removePullRequestProjectItems')
-  .description(
-    'List every item in a GitHub Project V2 board, back up the identifier, URL, Status value, and story value of every item whose content is a pull request to --backupFilePath, then remove each of those pull-request items from the board.',
-  )
-  .requiredOption('--projectId <projectId>', 'GitHub Project V2 node ID')
-  .requiredOption(
-    '--backupFilePath <path>',
-    'File path to write the JSON backup of matched pull-request items before deletion',
-  )
-  .action(async (options: RemovePullRequestProjectItemsOptions) => {
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      process.exit(1);
-    }
-    const localStorageRepository = new LocalStorageRepository();
-    const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-      localStorageRepository,
-      token,
-    );
-    const useCase = new PullRequestProjectItemRemoveUseCase(
-      buildProjectItemRepositoryFromGraphqlProjectItemRepository(
-        graphqlProjectItemRepository,
-      ),
-    );
-    const matchedItems = await useCase.findPullRequestItems(options.projectId);
-    localStorageRepository.write(
-      options.backupFilePath,
-      JSON.stringify(matchedItems, null, 2),
-    );
-    const { succeededUrls, failures } = await useCase.removeItems(
-      options.projectId,
-      matchedItems,
-    );
-    console.log(
-      `removePullRequestProjectItems: matched ${matchedItems.length}, removed ${succeededUrls.length}, failed ${failures.length}. Backup written to ${options.backupFilePath}`,
-    );
-    if (failures.length > 0) {
-      console.error(
-        `removePullRequestProjectItems: failed to remove ${failures.length} item(s): ${JSON.stringify(failures)}`,
-      );
-      process.exitCode = 1;
-    }
-  });
+		const tempProjectUrl =
+			cliOverrides.projectUrl ?? configFileValues.projectUrl;
 
-program
-  .command('ownerCallFileAppend')
-  .description(
-    'Append one owner call as a YAML document to the per-session owner call file. The project the session belongs to is resolved from the in-tmux-by-human data in the data directory, and a session no project lists is written under NA. The file is created when it does not exist, and every later call is appended after the existing documents so the oldest call stays first. Nothing is written to stdout on success.',
-  )
-  .requiredOption('--session <name>', 'tmux session name that raised the call')
-  .requiredOption(
-    '--calledAt <timestamp>',
-    'Time the call was raised, as UTC ISO-8601 with second precision and a trailing Z',
-  )
-  .requiredOption(
-    '--body-file <path>',
-    'Path to the file holding the call body; the body is read from a file because it is multi-line and can be long',
-  )
-  .option(
-    '--inTmuxDataDir <path>',
-    `Directory the owner call files are written under, the same directory serveWeb serves them from (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
-  )
-  .action((options: OwnerCallFileAppendOptions) => {
-    if (!isOwnerCallCalledAtValid(options.calledAt)) {
-      console.error(
-        '--calledAt must be a UTC ISO-8601 timestamp with second precision and a trailing Z, for example 2026-08-14T04:22:28Z',
-      );
-      return process.exit(1);
-    }
-    const dataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
-    ownerCallFileAppend({
-      dataDir,
-      projectCode: ownerCallProjectCodeInInTmuxByHumanData(
-        dataDir,
-        options.session,
-      ),
-      ownerCall: {
-        sessionName: options.session,
-        calledAt: options.calledAt,
-        body: fs.readFileSync(options.bodyFile, 'utf-8'),
-      },
-    });
-  });
+		let readmeOverrides: ProjectReadmeConfig = {};
+		if (tempProjectUrl) {
+			const readme = await fetchProjectReadme(tempProjectUrl, token);
+			if (readme) {
+				readmeOverrides = parseProjectReadmeConfig(readme, tempProjectUrl);
+			}
+		}
 
-program
-  .command('ownerCallFileDelete')
-  .description(
-    'Delete the owner call file of one session, whichever project directory holds it, so a session that moved between projects after its call was appended leaves nothing behind. It succeeds when the file is already absent, so a reset that runs twice is not an error. Nothing is written to stdout on success.',
-  )
-  .requiredOption('--session <name>', 'tmux session name that raised the call')
-  .option(
-    '--inTmuxDataDir <path>',
-    `Directory the owner call files are written under, the same directory serveWeb serves them from (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
-  )
-  .action((options: OwnerCallFileDeleteOptions) => {
-    ownerCallFileDeleteInEveryProject({
-      dataDir: options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR,
-      sessionName: options.session,
-    });
-  });
+		const config = mergeConfigs(
+			configFileValues,
+			cliOverrides,
+			readmeOverrides,
+		);
+
+		const projectUrl = config.projectUrl;
+		if (!projectUrl) {
+			console.error(
+				"projectUrl is required. Provide via --projectUrl, config file, or project README.",
+			);
+			process.exit(1);
+		}
+
+		const projectName = config.projectName ?? "default";
+		const localStorageRepository = new LocalStorageRepository();
+		const cachePath = projectCacheDirectory(projectName);
+		const localStorageCacheRepository = new LocalStorageCacheRepository(
+			localStorageRepository,
+			cachePath,
+		);
+		const githubRepositoryParams = buildGithubRepositoryParams(
+			localStorageRepository,
+			token,
+		);
+		const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+			config.githubAppPrivateKeyPaths ?? [],
+		);
+		const projectRepository = new GraphqlProjectRepository(
+			...githubRepositoryParams,
+			localStorageCacheRepository,
+			readGhTokens,
+		);
+		const apiV3IssueRepository = new ApiV3IssueRepository(
+			...githubRepositoryParams,
+		);
+		const restIssueRepository = new RestIssueRepository(
+			...githubRepositoryParams,
+			readGhTokens,
+		);
+		const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+			...githubRepositoryParams,
+		);
+		const issueRepository = new ApiV3CheerioRestIssueRepository(
+			apiV3IssueRepository,
+			restIssueRepository,
+			graphqlProjectItemRepository,
+			localStorageCacheRepository,
+			projectRepository,
+			new SystemDateRepository(),
+			...githubRepositoryParams,
+		);
+
+		const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
+		if (!projectId) {
+			console.error(`No project found for projectUrl ${projectUrl}`);
+			process.exit(1);
+		}
+
+		const { issues } = await issueRepository.getAllIssues(projectId);
+
+		const handler = new InTmuxByHumanSessionTokenCountHandler();
+		const output = handler.handle({
+			tokenListJsonPath:
+				options.tokenListJsonPath ??
+				config.claudeCodeOauthTokenListJsonPath ??
+				null,
+			issues,
+		});
+
+		for (const line of output.diagnostics) {
+			console.error(line);
+		}
+
+		for (const line of output.lines) {
+			process.stdout.write(`${line}\n`);
+		}
+	});
 
 program
-  .command('attachOrCreate')
-  .description(
-    'Attach to an existing tmux session registered for the given issue URL, or create a new one. Looks up the cl session registry via cl-scope-lib.sh to find a registered session name; if that session is still alive it attaches to it, otherwise creates a new interactive session running cl for the issue URL.',
-  )
-  .requiredOption(
-    '--issueUrl <url>',
-    'GitHub issue URL to attach to or create a session for',
-  )
-  .action(async (options: AttachOrCreateOptions) => {
-    const localCommandRunner = new NodeLocalCommandRunner();
-    const tmuxSessionRepository = new NodeTmuxSessionRepository(
-      localCommandRunner,
-    );
-    const scopeLibPath = secretaryScopeLibPath();
-    await tmuxSessionRepository.attachOrCreateInteractiveSession(
-      options.issueUrl,
-      scopeLibPath,
-    );
-  });
+	.command("killTmuxSession")
+	.description(
+		"Cleanly kill a tmux session by running tmux kill-session and stopping its cl-*.scope systemd --user unit. Use --session <name> to kill another named session, or --self to terminate the current session from inside it.",
+	)
+	.option("--session <name>", "Name of the tmux session to kill")
+	.option(
+		"--self",
+		"Terminate the current session by stopping its own cl-*.scope systemd user unit, derived from /proc/self/cgroup",
+	)
+	.action(async (options: KillTmuxSessionOptions) => {
+		if (!options.session && !options.self) {
+			console.error("Either --session <name> or --self is required");
+			process.exit(1);
+		}
+		if (options.session && options.self) {
+			console.error("--session and --self cannot be used together");
+			process.exit(1);
+		}
+
+		const localCommandRunner = new NodeLocalCommandRunner();
+		const tmuxSessionRepository = new NodeTmuxSessionRepository(
+			localCommandRunner,
+		);
+
+		if (options.self) {
+			await tmuxSessionRepository.killOwnSession();
+		} else if (options.session) {
+			await tmuxSessionRepository.killSession(options.session);
+		}
+	});
 
 program
-  .command('archive-unresumable-session')
-  .description(
-    'Move aside the conversation record of a session that ended because its prompt exceeded the model context limit or because the model safeguards stopped it, so the next launch for that task starts a fresh conversation instead of resuming a record that can never load. Reads the finished run stream-json log, and acts only when it holds a terminal result record whose is_error is true and either whose result is "Prompt is too long" or whose safety_stops is a number greater than 0; a result with safety_stops 0 and a usage limit termination do not match. Writes "no-op" to stdout and changes nothing when no such record is present, and "archived <destination path>" when the record is moved. The conversation record is moved, never deleted, so it stays recoverable. Exits 1 naming the expected source path when the record the log points at is absent.',
-  )
-  .requiredOption(
-    '--log-file <path>',
-    'Path to the finished run stream-json log',
-  )
-  .requiredOption(
-    '--session-dir <path>',
-    'Directory holding conversation records named <session-id>.jsonl',
-  )
-  .requiredOption(
-    '--archive-dir <path>',
-    'Destination directory the conversation record is moved into; created when it does not exist',
-  )
-  .action((options: ArchiveUnresumableSessionOptions) => {
-    const output = unresumableSessionArchive({
-      logFilePath: options.logFile,
-      sessionDir: options.sessionDir,
-      archiveDir: options.archiveDir,
-    });
-    if (output.stdout !== null) {
-      console.log(output.stdout);
-    }
-    if (output.stderr !== null) {
-      console.error(output.stderr);
-    }
-    if (output.exitCode !== 0) {
-      return process.exit(output.exitCode);
-    }
-  });
+	.command("removePullRequestProjectItems")
+	.description(
+		"List every item in a GitHub Project V2 board, back up the identifier, URL, Status value, and story value of every item whose content is a pull request to --backupFilePath, then remove each of those pull-request items from the board.",
+	)
+	.requiredOption("--projectId <projectId>", "GitHub Project V2 node ID")
+	.requiredOption(
+		"--backupFilePath <path>",
+		"File path to write the JSON backup of matched pull-request items before deletion",
+	)
+	.action(async (options: RemovePullRequestProjectItemsOptions) => {
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			process.exit(1);
+		}
+		const localStorageRepository = new LocalStorageRepository();
+		const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+			localStorageRepository,
+			token,
+		);
+		const useCase = new PullRequestProjectItemRemoveUseCase(
+			buildProjectItemRepositoryFromGraphqlProjectItemRepository(
+				graphqlProjectItemRepository,
+			),
+		);
+		const matchedItems = await useCase.findPullRequestItems(options.projectId);
+		localStorageRepository.write(
+			options.backupFilePath,
+			JSON.stringify(matchedItems, null, 2),
+		);
+		const { succeededUrls, failures } = await useCase.removeItems(
+			options.projectId,
+			matchedItems,
+		);
+		console.log(
+			`removePullRequestProjectItems: matched ${matchedItems.length}, removed ${succeededUrls.length}, failed ${failures.length}. Backup written to ${options.backupFilePath}`,
+		);
+		if (failures.length > 0) {
+			console.error(
+				`removePullRequestProjectItems: failed to remove ${failures.length} item(s): ${JSON.stringify(failures)}`,
+			);
+			process.exitCode = 1;
+		}
+	});
 
 program
-  .command('select-resumable-session')
-  .description(
-    'Decide whether a dispatched worker resumes an earlier claude session of the same task and agent, and which session id it passes to claude --resume. Writes that session id followed by a newline to stdout, or nothing when the worker starts a new claude session, and writes each "Session resumption: ..." line to stderr. A transcript file is a regular <session id>.jsonl file whose name does not start with a dot; it is a candidate only when its first line contains "customTitle":"<session name>". A candidate is not resumable when it is archived under --archive-root, or when its last main-chain assistant entry is the "Prompt is too long" API error. In --session-dir the resumable candidate with the newest modification time is selected, a tie going to the ascending file name. When --session-dir yields none, the transcript files of every --other-session-dir are ranked together by modification time, a tie going to the directory given first and then to the ascending file name; a directory equal to --session-dir and a transcript file whose file name also exists in --session-dir are skipped. A selected transcript file without an entry time starts a new claude session. A transcript file selected from another session directory is copied into --session-dir, created with mode 700 when absent, keeping its mode and times, together with its session id directory <session id>/; the source stays where it is. Exits 0 in every case above.',
-  )
-  .requiredOption(
-    '--session-name <name>',
-    'Name the worker claude session is started with (claude --name); a transcript file is a candidate only when its first line contains "customTitle":"<name>"',
-  )
-  .requiredOption(
-    '--session-dir <path>',
-    'Session directory holding the transcript files (<session id>.jsonl) of the current working directory of the worker; claude --resume <session id> finds transcript files only in this directory',
-  )
-  .requiredOption(
-    '--archive-root <path>',
-    'Directory archive-unresumable-session moves transcript files into; a transcript file is archived when <archive-root>/<session id>.jsonl or <archive-root>/<directory>/<session id>.jsonl exists',
-  )
-  .option(
-    '--other-session-dir <path>',
-    'Session directory of another worktree of the same repository, searched when --session-dir yields no resumable transcript file; repeatable, and of transcript files with the same modification time the one in the directory given first wins',
-    (otherSessionDir: string, previousOtherSessionDirs: string[]) => [
-      ...previousOtherSessionDirs,
-      otherSessionDir,
-    ],
-    [],
-  )
-  .action((options: SelectResumableSessionOptions) => {
-    const output = resumableSessionSelect({
-      now: new Date(),
-      sessionName: options.sessionName,
-      sessionDir: options.sessionDir,
-      otherSessionDirs: options.otherSessionDir,
-      archiveRoot: options.archiveRoot,
-    });
-    if (output.stdout !== null) {
-      console.log(output.stdout);
-    }
-    output.stderrLines.forEach((stderrLine) => console.error(stderrLine));
-    if (output.exitCode !== 0) {
-      return process.exit(output.exitCode);
-    }
-  });
+	.command("ownerCallFileAppend")
+	.description(
+		"Append one owner call as a YAML document to the per-session owner call file. The project the session belongs to is resolved from the in-tmux-by-human data in the data directory, and a session no project lists is written under NA. The file is created when it does not exist, and every later call is appended after the existing documents so the oldest call stays first. Nothing is written to stdout on success.",
+	)
+	.requiredOption("--session <name>", "tmux session name that raised the call")
+	.requiredOption(
+		"--calledAt <timestamp>",
+		"Time the call was raised, as UTC ISO-8601 with second precision and a trailing Z",
+	)
+	.requiredOption(
+		"--body-file <path>",
+		"Path to the file holding the call body; the body is read from a file because it is multi-line and can be long",
+	)
+	.option(
+		"--inTmuxDataDir <path>",
+		`Directory the owner call files are written under, the same directory serveWeb serves them from (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
+	)
+	.action((options: OwnerCallFileAppendOptions) => {
+		if (!isOwnerCallCalledAtValid(options.calledAt)) {
+			console.error(
+				"--calledAt must be a UTC ISO-8601 timestamp with second precision and a trailing Z, for example 2026-08-14T04:22:28Z",
+			);
+			return process.exit(1);
+		}
+		const dataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
+		ownerCallFileAppend({
+			dataDir,
+			projectCode: ownerCallProjectCodeInInTmuxByHumanData(
+				dataDir,
+				options.session,
+			),
+			ownerCall: {
+				sessionName: options.session,
+				calledAt: options.calledAt,
+				body: fs.readFileSync(options.bodyFile, "utf-8"),
+			},
+		});
+	});
 
 program
-  .command('check-issue-silent-dispatch-allowed')
-  .description(
-    'Parse owner/repo/issue-number from --issue-url, fetch that issue body via the GitHub REST API using the GH_TOKEN environment variable, and evaluate it with isSilentDispatchAllowedByIssueBody. Exits 0 when silent dispatch is allowed for this issue, 1 when it is not, and 2 with a diagnostic on stderr when the URL cannot be parsed or the GitHub API call fails. Writes nothing to stdout for exit codes 0 or 1.',
-  )
-  .requiredOption('--issue-url <url>', 'GitHub issue URL')
-  .action(async (options: CheckIssueSilentDispatchAllowedOptions) => {
-    const token = process.env.GH_TOKEN;
-    if (!token) {
-      console.error('GH_TOKEN environment variable is required');
-      return process.exit(2);
-    }
-    const output = await checkIssueSilentDispatchAllowed({
-      issueUrl: options.issueUrl,
-      ghToken: token,
-    });
-    if (output.stdout !== null) {
-      console.log(output.stdout);
-    }
-    if (output.stderr !== null) {
-      console.error(output.stderr);
-    }
-    return process.exit(output.exitCode);
-  });
+	.command("ownerCallFileDelete")
+	.description(
+		"Delete the owner call file of one session, whichever project directory holds it, so a session that moved between projects after its call was appended leaves nothing behind. It succeeds when the file is already absent, so a reset that runs twice is not an error. Nothing is written to stdout on success.",
+	)
+	.requiredOption("--session <name>", "tmux session name that raised the call")
+	.option(
+		"--inTmuxDataDir <path>",
+		`Directory the owner call files are written under, the same directory serveWeb serves them from (default: ${DEFAULT_IN_TMUX_DATA_DIR})`,
+	)
+	.action((options: OwnerCallFileDeleteOptions) => {
+		ownerCallFileDeleteInEveryProject({
+			dataDir: options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR,
+			sessionName: options.session,
+		});
+	});
 
 program
-  .command('workerRequestTextRead')
-  .description(
-    'Print the request text a worker session receives for one issue, "Take ownership of <issue url>", followed by one newline to stdout and exit 0. The worker launcher passes the printed text to the worker session unchanged, so this CLI identifies worker processes by their -p or --print argument while keeping the request text in one place. Reads nothing and changes nothing.',
-  )
-  .requiredOption(
-    '--issueUrl <url>',
-    'GitHub issue URL the worker session takes ownership of',
-  )
-  .action((options: WorkerRequestTextReadOptions) => {
-    console.log(workerRequestTextOf(options.issueUrl));
-  });
+	.command("attachOrCreate")
+	.description(
+		"Attach to an existing tmux session registered for the given issue URL, or create a new one. Looks up the cl session registry via cl-scope-lib.sh to find a registered session name; if that session is still alive it attaches to it, otherwise creates a new interactive session running cl for the issue URL.",
+	)
+	.requiredOption(
+		"--issueUrl <url>",
+		"GitHub issue URL to attach to or create a session for",
+	)
+	.action(async (options: AttachOrCreateOptions) => {
+		const localCommandRunner = new NodeLocalCommandRunner();
+		const tmuxSessionRepository = new NodeTmuxSessionRepository(
+			localCommandRunner,
+		);
+		const scopeLibPath = secretaryScopeLibPath();
+		await tmuxSessionRepository.attachOrCreateInteractiveSession(
+			options.issueUrl,
+			scopeLibPath,
+		);
+	});
+
+program
+	.command("archive-unresumable-session")
+	.description(
+		'Move aside the conversation record of a session that ended because its prompt exceeded the model context limit or because the model safeguards stopped it, so the next launch for that task starts a fresh conversation instead of resuming a record that can never load. Reads the finished run stream-json log, and acts only when it holds a terminal result record whose is_error is true and either whose result is "Prompt is too long" or whose safety_stops is a number greater than 0; a result with safety_stops 0 and a usage limit termination do not match. Writes "no-op" to stdout and changes nothing when no such record is present, and "archived <destination path>" when the record is moved. The conversation record is moved, never deleted, so it stays recoverable. Exits 1 naming the expected source path when the record the log points at is absent.',
+	)
+	.requiredOption(
+		"--log-file <path>",
+		"Path to the finished run stream-json log",
+	)
+	.requiredOption(
+		"--session-dir <path>",
+		"Directory holding conversation records named <session-id>.jsonl",
+	)
+	.requiredOption(
+		"--archive-dir <path>",
+		"Destination directory the conversation record is moved into; created when it does not exist",
+	)
+	.action((options: ArchiveUnresumableSessionOptions) => {
+		const output = unresumableSessionArchive({
+			logFilePath: options.logFile,
+			sessionDir: options.sessionDir,
+			archiveDir: options.archiveDir,
+		});
+		if (output.stdout !== null) {
+			console.log(output.stdout);
+		}
+		if (output.stderr !== null) {
+			console.error(output.stderr);
+		}
+		if (output.exitCode !== 0) {
+			return process.exit(output.exitCode);
+		}
+	});
+
+program
+	.command("select-resumable-session")
+	.description(
+		'Decide whether a dispatched worker resumes an earlier claude session of the same task and agent, and which session id it passes to claude --resume. Writes that session id followed by a newline to stdout, or nothing when the worker starts a new claude session, and writes each "Session resumption: ..." line to stderr. A transcript file is a regular <session id>.jsonl file whose name does not start with a dot; it is a candidate only when its first line contains "customTitle":"<session name>". A candidate is not resumable when it is archived under --archive-root, or when its last main-chain assistant entry is the "Prompt is too long" API error. In --session-dir the resumable candidate with the newest modification time is selected, a tie going to the ascending file name. When --session-dir yields none, the transcript files of every --other-session-dir are ranked together by modification time, a tie going to the directory given first and then to the ascending file name; a directory equal to --session-dir and a transcript file whose file name also exists in --session-dir are skipped. A selected transcript file without an entry time starts a new claude session. A transcript file selected from another session directory is copied into --session-dir, created with mode 700 when absent, keeping its mode and times, together with its session id directory <session id>/; the source stays where it is. Exits 0 in every case above.',
+	)
+	.requiredOption(
+		"--session-name <name>",
+		'Name the worker claude session is started with (claude --name); a transcript file is a candidate only when its first line contains "customTitle":"<name>"',
+	)
+	.requiredOption(
+		"--session-dir <path>",
+		"Session directory holding the transcript files (<session id>.jsonl) of the current working directory of the worker; claude --resume <session id> finds transcript files only in this directory",
+	)
+	.requiredOption(
+		"--archive-root <path>",
+		"Directory archive-unresumable-session moves transcript files into; a transcript file is archived when <archive-root>/<session id>.jsonl or <archive-root>/<directory>/<session id>.jsonl exists",
+	)
+	.option(
+		"--other-session-dir <path>",
+		"Session directory of another worktree of the same repository, searched when --session-dir yields no resumable transcript file; repeatable, and of transcript files with the same modification time the one in the directory given first wins",
+		(otherSessionDir: string, previousOtherSessionDirs: string[]) => [
+			...previousOtherSessionDirs,
+			otherSessionDir,
+		],
+		[],
+	)
+	.action((options: SelectResumableSessionOptions) => {
+		const output = resumableSessionSelect({
+			now: new Date(),
+			sessionName: options.sessionName,
+			sessionDir: options.sessionDir,
+			otherSessionDirs: options.otherSessionDir,
+			archiveRoot: options.archiveRoot,
+		});
+		if (output.stdout !== null) {
+			console.log(output.stdout);
+		}
+		output.stderrLines.forEach((stderrLine) => console.error(stderrLine));
+		if (output.exitCode !== 0) {
+			return process.exit(output.exitCode);
+		}
+	});
+
+program
+	.command("check-issue-silent-dispatch-allowed")
+	.description(
+		"Parse owner/repo/issue-number from --issue-url, fetch that issue body via the GitHub REST API using the GH_TOKEN environment variable, and evaluate it with isSilentDispatchAllowedByIssueBody. Exits 0 when silent dispatch is allowed for this issue, 1 when it is not, and 2 with a diagnostic on stderr when the URL cannot be parsed or the GitHub API call fails. Writes nothing to stdout for exit codes 0 or 1.",
+	)
+	.requiredOption("--issue-url <url>", "GitHub issue URL")
+	.action(async (options: CheckIssueSilentDispatchAllowedOptions) => {
+		const token = process.env.GH_TOKEN;
+		if (!token) {
+			console.error("GH_TOKEN environment variable is required");
+			return process.exit(2);
+		}
+		const output = await checkIssueSilentDispatchAllowed({
+			issueUrl: options.issueUrl,
+			ghToken: token,
+		});
+		if (output.stdout !== null) {
+			console.log(output.stdout);
+		}
+		if (output.stderr !== null) {
+			console.error(output.stderr);
+		}
+		return process.exit(output.exitCode);
+	});
+
+program
+	.command("workerRequestTextRead")
+	.description(
+		'Print the request text a worker session receives for one issue, "Take ownership of <issue url>", followed by one newline to stdout and exit 0. The worker launcher passes the printed text to the worker session unchanged, so this CLI identifies worker processes by their -p or --print argument while keeping the request text in one place. Reads nothing and changes nothing.',
+	)
+	.requiredOption(
+		"--issueUrl <url>",
+		"GitHub issue URL the worker session takes ownership of",
+	)
+	.action((options: WorkerRequestTextReadOptions) => {
+		console.log(workerRequestTextOf(options.issueUrl));
+	});
 
 const storyGateCommandOutputPrintAndExit = (
-  output: StoryGateCommandOutput,
+	output: StoryGateCommandOutput,
 ): never => {
-  if (output.stdout !== null) {
-    console.log(output.stdout);
-  }
-  if (output.stderr !== null) {
-    console.error(output.stderr);
-  }
-  return process.exit(output.exitCode);
+	if (output.stdout !== null) {
+		console.log(output.stdout);
+	}
+	if (output.stderr !== null) {
+		console.error(output.stderr);
+	}
+	return process.exit(output.exitCode);
 };
 
 program
-  .command('checkStoryGate')
-  .description(
-    'Evaluate the deterministic part of the story gate for one issue using the GitHub token selected for the issue owner by --configFilePath, falling back to the GH_TOKEN environment variable: board cache and live Story lookup, Story adoption from linked tasks, story issue lookup, closed, already-routed and merged-without-specification checks, and approved-specification detection. Writes story-gate-result.json and the story issue body and comment files into --outputDirectory, prints the result JSON as the last stdout line and exits 0. Exits 2 with a diagnostic on stderr when GH_TOKEN is missing, the URL is invalid, a configured token is blank or a GitHub request fails with a status other than 404 and is not a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
-  )
-  .requiredOption('--issueUrl <url>', 'GitHub issue URL')
-  .requiredOption(
-    '--agentName <name>',
-    'Name of the agent running the gate; checked against the agents list of the project and against --triageAgentName',
-  )
-  .requiredOption(
-    '--triageAgentName <name>',
-    'Name of the triage agent; when it equals --agentName and the Story cannot be resolved, the result reason is TRIAGE_AGENT_CANNOT_ROUTE_TO_SELF. The gate never routes the issue to another agent',
-  )
-  .requiredOption(
-    '--specificationAgentName <name>',
-    'Name of the specification agent; accepted but not read by checkStoryGate (startSpecificationTask reads its own --specificationAgentName)',
-  )
-  .requiredOption(
-    '--configDirectory <path>',
-    'Directory holding the project config files whose org and agents keys are read',
-  )
-  .requiredOption(
-    '--outputDirectory <path>',
-    'Directory the result JSON and story issue files are written to',
-  )
-  .option(
-    '--configFilePath <path>',
-    'Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.',
-  )
-  .option('--dryRun', 'Send no GraphQL mutation', false)
-  .action(async (options: CheckStoryGateOptions) =>
-    storyGateCommandOutputPrintAndExit(
-      await checkStoryGate({
-        issueUrl: options.issueUrl,
-        agentName: options.agentName,
-        triageAgentName: options.triageAgentName,
-        specificationAgentName: options.specificationAgentName,
-        configDirectory: options.configDirectory,
-        outputDirectory: options.outputDirectory,
-        dryRun: options.dryRun === true,
-        ghToken: process.env.GH_TOKEN,
-        configFilePath: options.configFilePath,
-      }),
-    ),
-  );
+	.command("checkStoryGate")
+	.description(
+		'Evaluate the deterministic part of the story gate for one issue using the GitHub token selected for the issue owner by --configFilePath, falling back to the GH_TOKEN environment variable: board cache and live Story lookup, Story adoption from linked tasks, story issue lookup, closed, already-routed and merged-without-specification checks, and approved-specification detection. Writes story-gate-result.json and the story issue body and comment files into --outputDirectory, prints the result JSON as the last stdout line and exits 0. Exits 2 with a diagnostic on stderr when GH_TOKEN is missing, the URL is invalid, a configured token is blank or a GitHub request fails with a status other than 404 and is not a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
+	)
+	.requiredOption("--issueUrl <url>", "GitHub issue URL")
+	.requiredOption(
+		"--agentName <name>",
+		"Name of the agent running the gate; checked against the agents list of the project and against --triageAgentName",
+	)
+	.requiredOption(
+		"--triageAgentName <name>",
+		"Name of the triage agent; when it equals --agentName and the Story cannot be resolved, the result reason is TRIAGE_AGENT_CANNOT_ROUTE_TO_SELF. The gate never routes the issue to another agent",
+	)
+	.requiredOption(
+		"--specificationAgentName <name>",
+		"Name of the specification agent; accepted but not read by checkStoryGate (startSpecificationTask reads its own --specificationAgentName)",
+	)
+	.requiredOption(
+		"--configDirectory <path>",
+		"Directory holding the project config files whose org and agents keys are read",
+	)
+	.requiredOption(
+		"--outputDirectory <path>",
+		"Directory the result JSON and story issue files are written to",
+	)
+	.option(
+		"--configFilePath <path>",
+		"Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.",
+	)
+	.option("--dryRun", "Send no GraphQL mutation", false)
+	.action(async (options: CheckStoryGateOptions) =>
+		storyGateCommandOutputPrintAndExit(
+			await checkStoryGate({
+				issueUrl: options.issueUrl,
+				agentName: options.agentName,
+				triageAgentName: options.triageAgentName,
+				specificationAgentName: options.specificationAgentName,
+				configDirectory: options.configDirectory,
+				outputDirectory: options.outputDirectory,
+				dryRun: options.dryRun === true,
+				ghToken: process.env.GH_TOKEN,
+				configFilePath: options.configFilePath,
+			}),
+		),
+	);
 
 program
-  .command('setIssueStoryIfUnset')
-  .description(
-    'Write the named Story option to the issue project item only while its live Story is empty or NO STORY, then read it back. Prints a JSON result whose outcome is WRITTEN, SKIPPED_DRY_RUN, LIVE_STORY_ALREADY_SET, OPTION_NOT_ACTIVE, ISSUE_NOT_IN_PROJECT or READ_BACK_MISMATCH and exits 0. The GitHub token for the issue owner is selected by --configFilePath, falling back to GH_TOKEN. Exits 2 on a missing GH_TOKEN, an invalid URL, a blank configured token or a failed GitHub request other than a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
-  )
-  .requiredOption('--issueUrl <url>', 'GitHub issue URL')
-  .requiredOption('--story <name>', 'Story option name to write')
-  .option(
-    '--configFilePath <path>',
-    'Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.',
-  )
-  .option('--dryRun', 'Send no GraphQL mutation', false)
-  .action(async (options: SetIssueStoryIfUnsetOptions) =>
-    storyGateCommandOutputPrintAndExit(
-      await setIssueStoryIfUnset({
-        issueUrl: options.issueUrl,
-        story: options.story,
-        dryRun: options.dryRun === true,
-        ghToken: process.env.GH_TOKEN,
-        configFilePath: options.configFilePath,
-      }),
-    ),
-  );
+	.command("setIssueStoryIfUnset")
+	.description(
+		'Write the named Story option to the issue project item only while its live Story is empty or NO STORY, then read it back. Prints a JSON result whose outcome is WRITTEN, SKIPPED_DRY_RUN, LIVE_STORY_ALREADY_SET, OPTION_NOT_ACTIVE, ISSUE_NOT_IN_PROJECT or READ_BACK_MISMATCH and exits 0. The GitHub token for the issue owner is selected by --configFilePath, falling back to GH_TOKEN. Exits 2 on a missing GH_TOKEN, an invalid URL, a blank configured token or a failed GitHub request other than a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
+	)
+	.requiredOption("--issueUrl <url>", "GitHub issue URL")
+	.requiredOption("--story <name>", "Story option name to write")
+	.option(
+		"--configFilePath <path>",
+		"Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.",
+	)
+	.option("--dryRun", "Send no GraphQL mutation", false)
+	.action(async (options: SetIssueStoryIfUnsetOptions) =>
+		storyGateCommandOutputPrintAndExit(
+			await setIssueStoryIfUnset({
+				issueUrl: options.issueUrl,
+				story: options.story,
+				dryRun: options.dryRun === true,
+				ghToken: process.env.GH_TOKEN,
+				configFilePath: options.configFilePath,
+			}),
+		),
+	);
 
 program
-  .command('startSpecificationTask')
-  .description(
-    'Set the issue Agent field to --specificationAgentName and its Status to Awaiting Workspace, then read both back. Prints a JSON result whose outcome is STARTED, ISSUE_CLOSED, AGENT_OPTION_NOT_FOUND, STATUS_OPTION_NOT_FOUND, ISSUE_NOT_IN_PROJECT, READ_BACK_MISMATCH or SKIPPED_DRY_RUN and exits 0. The GitHub token for the issue owner is selected by --configFilePath, falling back to GH_TOKEN. Exits 2 on a missing GH_TOKEN, an invalid URL, a blank configured token or a failed GitHub request other than a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
-  )
-  .requiredOption('--issueUrl <url>', 'GitHub issue URL')
-  .requiredOption(
-    '--specificationAgentName <name>',
-    'Agent option name to set on the issue',
-  )
-  .option(
-    '--configFilePath <path>',
-    'Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.',
-  )
-  .option('--dryRun', 'Send no GraphQL mutation', false)
-  .action(async (options: StartSpecificationTaskOptions) =>
-    storyGateCommandOutputPrintAndExit(
-      await startSpecificationTask({
-        issueUrl: options.issueUrl,
-        specificationAgentName: options.specificationAgentName,
-        dryRun: options.dryRun === true,
-        ghToken: process.env.GH_TOKEN,
-        configFilePath: options.configFilePath,
-      }),
-    ),
-  );
+	.command("startSpecificationTask")
+	.description(
+		'Set the issue Agent field to --specificationAgentName and its Status to Awaiting Workspace, then read both back. Prints a JSON result whose outcome is STARTED, ISSUE_CLOSED, AGENT_OPTION_NOT_FOUND, STATUS_OPTION_NOT_FOUND, ISSUE_NOT_IN_PROJECT, READ_BACK_MISMATCH or SKIPPED_DRY_RUN and exits 0. The GitHub token for the issue owner is selected by --configFilePath, falling back to GH_TOKEN. Exits 2 on a missing GH_TOKEN, an invalid URL, a blank configured token or a failed GitHub request other than a rate limit. Exits 3 when GitHub rate limits a request; the last stderr line is then {"rateLimited":true,"resetAt":"<ISO 8601 UTC>"}, and resetAt is null when GitHub gives no reset time.',
+	)
+	.requiredOption("--issueUrl <url>", "GitHub issue URL")
+	.requiredOption(
+		"--specificationAgentName <name>",
+		"Agent option name to set on the issue",
+	)
+	.option(
+		"--configFilePath <path>",
+		"Console config file whose consoleProjects and consoleGithubTokens select the GitHub token for the issue owner; GH_TOKEN is used when omitted or when no pjcode matches the owner. A missing or malformed file exits with code 1.",
+	)
+	.option("--dryRun", "Send no GraphQL mutation", false)
+	.action(async (options: StartSpecificationTaskOptions) =>
+		storyGateCommandOutputPrintAndExit(
+			await startSpecificationTask({
+				issueUrl: options.issueUrl,
+				specificationAgentName: options.specificationAgentName,
+				dryRun: options.dryRun === true,
+				ghToken: process.env.GH_TOKEN,
+				configFilePath: options.configFilePath,
+			}),
+		),
+	);
 
 export const reportFatalErrorAndExit = (error: unknown): void => {
-  console.error(sanitizeErrorForLogging(error));
-  process.exit(1);
+	console.error(sanitizeErrorForLogging(error));
+	process.exit(1);
 };
 
 const buildCliErrorReporter = (): {
-  useCase: CliErrorReportUseCase;
-  owner: string;
-  repo: string;
+	useCase: CliErrorReportUseCase;
+	owner: string;
+	repo: string;
 } | null => {
-  const token = process.env.GH_TOKEN;
-  const targetRepo = process.env.TDPM_ERROR_REPORT_REPOSITORY;
-  if (!token || !targetRepo) {
-    return null;
-  }
-  const slashIndex = targetRepo.indexOf('/');
-  if (slashIndex <= 0 || slashIndex === targetRepo.length - 1) {
-    return null;
-  }
-  const owner = targetRepo.slice(0, slashIndex);
-  const repo = targetRepo.slice(slashIndex + 1);
-  const localStorageRepository = new LocalStorageRepository();
-  const githubRepositoryParams = buildGithubRepositoryParams(
-    localStorageRepository,
-    token,
-  );
-  const apiV3IssueRepository = new ApiV3IssueRepository(
-    ...githubRepositoryParams,
-  );
-  const restIssueRepository = new RestIssueRepository(
-    ...githubRepositoryParams,
-  );
-  const useCase = new CliErrorReportUseCase({
-    searchIssue: apiV3IssueRepository.searchIssue.bind(apiV3IssueRepository),
-    createNewIssue:
-      restIssueRepository.createNewIssue.bind(restIssueRepository),
-    createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
-      restIssueRepository.createComment(issueOrPrUrl, commentBody),
-    getIssueOrPullRequestComments:
-      restIssueRepository.getIssueOrPullRequestComments.bind(
-        restIssueRepository,
-      ),
-  });
-  return { useCase, owner, repo };
+	const token = process.env.GH_TOKEN;
+	const targetRepo = process.env.TDPM_ERROR_REPORT_REPOSITORY;
+	if (!token || !targetRepo) {
+		return null;
+	}
+	const slashIndex = targetRepo.indexOf("/");
+	if (slashIndex <= 0 || slashIndex === targetRepo.length - 1) {
+		return null;
+	}
+	const owner = targetRepo.slice(0, slashIndex);
+	const repo = targetRepo.slice(slashIndex + 1);
+	const localStorageRepository = new LocalStorageRepository();
+	const githubRepositoryParams = buildGithubRepositoryParams(
+		localStorageRepository,
+		token,
+	);
+	const apiV3IssueRepository = new ApiV3IssueRepository(
+		...githubRepositoryParams,
+	);
+	const restIssueRepository = new RestIssueRepository(
+		...githubRepositoryParams,
+	);
+	const useCase = new CliErrorReportUseCase({
+		searchIssue: apiV3IssueRepository.searchIssue.bind(apiV3IssueRepository),
+		createNewIssue:
+			restIssueRepository.createNewIssue.bind(restIssueRepository),
+		createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
+			restIssueRepository.createComment(issueOrPrUrl, commentBody),
+		getIssueOrPullRequestComments:
+			restIssueRepository.getIssueOrPullRequestComments.bind(
+				restIssueRepository,
+			),
+	});
+	return { useCase, owner, repo };
 };
 
 export const runCliProgram = async (
-  argv: string[],
-  handleFatalError: (error: unknown) => void,
+	argv: string[],
+	handleFatalError: (error: unknown) => void,
 ): Promise<void> => {
-  let reported = false;
+	let reported = false;
 
-  const safeReport = async (error: unknown): Promise<void> => {
-    if (reported) {
-      return;
-    }
-    reported = true;
-    const reporter = buildCliErrorReporter();
-    if (!reporter) {
-      return;
-    }
-    await reporter.useCase.run({
-      error,
-      owner: reporter.owner,
-      repo: reporter.repo,
-      commandLine: argv.join(' '),
-    });
-  };
+	const safeReport = async (error: unknown): Promise<void> => {
+		if (reported) {
+			return;
+		}
+		reported = true;
+		const reporter = buildCliErrorReporter();
+		if (!reporter) {
+			return;
+		}
+		await reporter.useCase.run({
+			error,
+			owner: reporter.owner,
+			repo: reporter.repo,
+			commandLine: argv.join(" "),
+		});
+	};
 
-  process.on('uncaughtException', (error: Error) => {
-    void safeReport(error).then(() => {
-      reportFatalErrorAndExit(error);
-    });
-  });
-  process.on('unhandledRejection', (reason: unknown) => {
-    void safeReport(reason).then(() => {
-      reportFatalErrorAndExit(reason);
-    });
-  });
+	process.on("uncaughtException", (error: Error) => {
+		void safeReport(error).then(() => {
+			reportFatalErrorAndExit(error);
+		});
+	});
+	process.on("unhandledRejection", (reason: unknown) => {
+		void safeReport(reason).then(() => {
+			reportFatalErrorAndExit(reason);
+		});
+	});
 
-  try {
-    await program.parseAsync(argv);
-  } catch (error) {
-    await safeReport(error);
-    handleFatalError(error);
-  }
+	try {
+		await program.parseAsync(argv);
+	} catch (error) {
+		await safeReport(error);
+		handleFatalError(error);
+	}
 };
 
 /* istanbul ignore next */
 if (process.argv && require.main === module) {
-  void runCliProgram(process.argv, reportFatalErrorAndExit);
+	void runCliProgram(process.argv, reportFatalErrorAndExit);
 }

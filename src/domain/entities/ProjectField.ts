@@ -1,3 +1,3 @@
-import { ProjectFieldSingleSelect } from './ProjectFieldSingleSelect';
+import type { ProjectFieldSingleSelect } from "./ProjectFieldSingleSelect";
 
 export type ProjectField = ProjectFieldSingleSelect;

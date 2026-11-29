@@ -1,5 +1,5 @@
-import { LiveSessionProcessSnapshot } from '../../entities/LiveSessionProcessSnapshot';
+import type { LiveSessionProcessSnapshot } from "../../entities/LiveSessionProcessSnapshot";
 
 export interface LiveSessionProcessSnapshotProvider {
-  getSnapshot: () => Promise<LiveSessionProcessSnapshot>;
+	getSnapshot: () => Promise<LiveSessionProcessSnapshot>;
 }

@@ -1,119 +1,119 @@
-import ky from 'ky';
+import ky from "ky";
 import {
-  extractCallSite,
-  CALL_SITE_FRAME_COUNT,
-  CALL_SITE_SEPARATOR,
-  UNKNOWN_CALL_SITE,
-} from './stackFrameUtils';
+	CALL_SITE_FRAME_COUNT,
+	CALL_SITE_SEPARATOR,
+	extractCallSite,
+	UNKNOWN_CALL_SITE,
+} from "./stackFrameUtils";
 
-export const GITHUB_GRAPHQL_ENDPOINT = 'https://api.github.com/graphql';
+export const GITHUB_GRAPHQL_ENDPOINT = "https://api.github.com/graphql";
 
 export const GITHUB_GRAPHQL_REQUEST_TIMEOUT_MS = 120_000;
 
-export const RATE_LIMIT_SELECTION = 'rateLimit { cost remaining }';
+export const RATE_LIMIT_SELECTION = "rateLimit { cost remaining }";
 
 export type GithubGraphqlRateLimit = {
-  cost: number;
-  remaining: number;
+	cost: number;
+	remaining: number;
 };
 
 export const isMutationOperation = (query: string): boolean =>
-  query.trimStart().startsWith('mutation');
+	query.trimStart().startsWith("mutation");
 
 export const extractGraphqlOperationName = (query: string): string => {
-  const match = query.match(
-    /^\s*(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/,
-  );
-  return match ? match[1] : 'anonymous';
+	const match = query.match(
+		/^\s*(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/,
+	);
+	return match ? match[1] : "anonymous";
 };
 
 export const injectRateLimitSelection = (query: string): string => {
-  if (isMutationOperation(query)) {
-    return query;
-  }
-  const lastBraceIndex = query.lastIndexOf('}');
-  if (lastBraceIndex === -1) {
-    return query;
-  }
-  return `${query.slice(0, lastBraceIndex)}  ${RATE_LIMIT_SELECTION}\n${query.slice(lastBraceIndex)}`;
+	if (isMutationOperation(query)) {
+		return query;
+	}
+	const lastBraceIndex = query.lastIndexOf("}");
+	if (lastBraceIndex === -1) {
+		return query;
+	}
+	return `${query.slice(0, lastBraceIndex)}  ${RATE_LIMIT_SELECTION}\n${query.slice(lastBraceIndex)}`;
 };
 
 const extractRateLimit = (
-  responseBody: unknown,
+	responseBody: unknown,
 ): GithubGraphqlRateLimit | null => {
-  if (
-    typeof responseBody !== 'object' ||
-    responseBody === null ||
-    !('data' in responseBody)
-  ) {
-    return null;
-  }
-  const data: unknown = responseBody.data;
-  if (typeof data !== 'object' || data === null || !('rateLimit' in data)) {
-    return null;
-  }
-  const rateLimit: unknown = data.rateLimit;
-  if (
-    typeof rateLimit !== 'object' ||
-    rateLimit === null ||
-    !('cost' in rateLimit) ||
-    !('remaining' in rateLimit)
-  ) {
-    return null;
-  }
-  const { cost, remaining } = rateLimit;
-  if (typeof cost !== 'number' || typeof remaining !== 'number') {
-    return null;
-  }
-  return { cost, remaining };
+	if (
+		typeof responseBody !== "object" ||
+		responseBody === null ||
+		!("data" in responseBody)
+	) {
+		return null;
+	}
+	const data: unknown = responseBody.data;
+	if (typeof data !== "object" || data === null || !("rateLimit" in data)) {
+		return null;
+	}
+	const rateLimit: unknown = data.rateLimit;
+	if (
+		typeof rateLimit !== "object" ||
+		rateLimit === null ||
+		!("cost" in rateLimit) ||
+		!("remaining" in rateLimit)
+	) {
+		return null;
+	}
+	const { cost, remaining } = rateLimit;
+	if (typeof cost !== "number" || typeof remaining !== "number") {
+		return null;
+	}
+	return { cost, remaining };
 };
 
 export const GRAPHQL_CALL_SITE_FRAME_COUNT = CALL_SITE_FRAME_COUNT;
 export const GRAPHQL_CALL_SITE_SEPARATOR = CALL_SITE_SEPARATOR;
 export const UNKNOWN_GRAPHQL_CALL_SITE = UNKNOWN_CALL_SITE;
 
-const GRAPHQL_CLIENT_MODULE_NAME = 'githubGraphqlClient';
+const GRAPHQL_CLIENT_MODULE_NAME = "githubGraphqlClient";
 
 export const extractGraphqlCallSite = (
-  stack: string | undefined,
-  modulePath: string = __filename,
+	stack: string | undefined,
+	modulePath: string = __filename,
 ): string =>
-  extractCallSite(
-    stack,
-    (name) => name === GRAPHQL_CLIENT_MODULE_NAME,
-    modulePath,
-  );
+	extractCallSite(
+		stack,
+		(name) => name === GRAPHQL_CLIENT_MODULE_NAME,
+		modulePath,
+	);
 
 export const captureGraphqlCallSite = (): string =>
-  extractGraphqlCallSite(new Error().stack);
+	extractGraphqlCallSite(new Error().stack);
 
 export const logGithubGraphqlCost = (params: {
-  query: string;
-  responseBody: unknown;
-  callSite?: string;
-  now?: () => Date;
+	query: string;
+	responseBody: unknown;
+	callSite?: string;
+	now?: () => Date;
 }): void => {
-  const rateLimit = extractRateLimit(params.responseBody);
-  if (!rateLimit) {
-    return;
-  }
-  const now = params.now ?? (() => new Date());
-  const callSite = params.callSite ?? UNKNOWN_GRAPHQL_CALL_SITE;
-  try {
-    console.log(
-      `${now().toISOString()} githubGraphqlClient: query=${extractGraphqlOperationName(params.query)} cost=${rateLimit.cost} remaining=${rateLimit.remaining} caller=${callSite}`,
-    );
-  } catch (error: unknown) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 'EPIPE'
-    ) {
-      return;
-    }
-    throw error;
-  }
+	const rateLimit = extractRateLimit(params.responseBody);
+	if (!rateLimit) {
+		return;
+	}
+	const now = params.now ?? (() => new Date());
+	const callSite = params.callSite ?? UNKNOWN_GRAPHQL_CALL_SITE;
+	try {
+		console.log(
+			`${now().toISOString()} githubGraphqlClient: query=${extractGraphqlOperationName(params.query)} cost=${rateLimit.cost} remaining=${rateLimit.remaining} caller=${callSite}`,
+		);
+	} catch (error: unknown) {
+		if (
+			typeof error === "object" &&
+			error !== null &&
+			"code" in error &&
+			error.code === "EPIPE"
+		) {
+			return;
+		}
+		throw error;
+	}
 };
 
 export const GRAPHQL_RETRY_LIMIT = 2;
@@ -123,187 +123,187 @@ export const GRAPHQL_TRANSIENT_ERROR_PATTERN = /something went wrong/i;
 export const GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS = 5_000;
 
 export const isTransientGraphqlResponse = (response: unknown): boolean => {
-  if (typeof response !== 'object' || response === null) {
-    return false;
-  }
-  if (!('errors' in response)) {
-    return false;
-  }
-  const errors: unknown = response.errors;
-  if (!Array.isArray(errors)) {
-    return false;
-  }
-  return errors.some((e: unknown) => {
-    if (typeof e !== 'object' || e === null || !('message' in e)) {
-      return false;
-    }
-    const message: unknown = e.message;
-    return (
-      typeof message === 'string' &&
-      GRAPHQL_TRANSIENT_ERROR_PATTERN.test(message)
-    );
-  });
+	if (typeof response !== "object" || response === null) {
+		return false;
+	}
+	if (!("errors" in response)) {
+		return false;
+	}
+	const errors: unknown = response.errors;
+	if (!Array.isArray(errors)) {
+		return false;
+	}
+	return errors.some((e: unknown) => {
+		if (typeof e !== "object" || e === null || !("message" in e)) {
+			return false;
+		}
+		const message: unknown = e.message;
+		return (
+			typeof message === "string" &&
+			GRAPHQL_TRANSIENT_ERROR_PATTERN.test(message)
+		);
+	});
 };
 
 const realSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+	new Promise((resolve) => setTimeout(resolve, ms));
 
 const KNOWN_GRAPHQL_MUTATION_FIELD_NAMES = [
-  'updateProjectV2ItemFieldValue',
-  'clearProjectV2ItemFieldValue',
-  'updateProjectV2Field',
-  'addProjectV2ItemById',
-  'createProjectV2Field',
-  'deleteProjectV2Item',
+	"updateProjectV2ItemFieldValue",
+	"clearProjectV2ItemFieldValue",
+	"updateProjectV2Field",
+	"addProjectV2ItemById",
+	"createProjectV2Field",
+	"deleteProjectV2Item",
 ] as const;
 
 const extractInvokedGraphqlMutationFieldName = (
-  query: string,
+	query: string,
 ): (typeof KNOWN_GRAPHQL_MUTATION_FIELD_NAMES)[number] | null => {
-  const invokedFieldNames = KNOWN_GRAPHQL_MUTATION_FIELD_NAMES.filter(
-    (fieldName) => query.includes(`${fieldName}(`),
-  );
-  return invokedFieldNames.length === 1 ? invokedFieldNames[0] : null;
+	const invokedFieldNames = KNOWN_GRAPHQL_MUTATION_FIELD_NAMES.filter(
+		(fieldName) => query.includes(`${fieldName}(`),
+	);
+	return invokedFieldNames.length === 1 ? invokedFieldNames[0] : null;
 };
 
 const hasDefinedNonNullId = (option: unknown): boolean => {
-  if (typeof option !== 'object' || option === null || !('id' in option)) {
-    return false;
-  }
-  return option.id !== undefined && option.id !== null;
+	if (typeof option !== "object" || option === null || !("id" in option)) {
+		return false;
+	}
+	return option.id !== undefined && option.id !== null;
 };
 
 export const isMutationSafeToRetryOnParseFailure = (
-  query: string,
-  variables?: Record<string, unknown>,
+	query: string,
+	variables?: Record<string, unknown>,
 ): boolean => {
-  if (!isMutationOperation(query)) {
-    return true;
-  }
-  const invokedFieldName = extractInvokedGraphqlMutationFieldName(query);
-  if (
-    invokedFieldName === 'updateProjectV2ItemFieldValue' ||
-    invokedFieldName === 'clearProjectV2ItemFieldValue'
-  ) {
-    return true;
-  }
-  if (invokedFieldName === 'updateProjectV2Field') {
-    const options: unknown = variables?.options;
-    return Array.isArray(options) && options.every(hasDefinedNonNullId);
-  }
-  return false;
+	if (!isMutationOperation(query)) {
+		return true;
+	}
+	const invokedFieldName = extractInvokedGraphqlMutationFieldName(query);
+	if (
+		invokedFieldName === "updateProjectV2ItemFieldValue" ||
+		invokedFieldName === "clearProjectV2ItemFieldValue"
+	) {
+		return true;
+	}
+	if (invokedFieldName === "updateProjectV2Field") {
+		const options: unknown = variables?.options;
+		return Array.isArray(options) && options.every(hasDefinedNonNullId);
+	}
+	return false;
 };
 
 export const postGithubGraphqlJson = async <T>(
-  params: {
-    ghToken: string;
-    query: string;
-    variables?: Record<string, unknown>;
-  },
-  sleep: (ms: number) => Promise<void> = realSleep,
+	params: {
+		ghToken: string;
+		query: string;
+		variables?: Record<string, unknown>;
+	},
+	sleep: (ms: number) => Promise<void> = realSleep,
 ): Promise<T> => {
-  const callSite = captureGraphqlCallSite();
-  let attempt = 0;
-  for (;;) {
-    if (isMutationOperation(params.query)) {
-      console.log(
-        `${new Date().toISOString()} githubGraphqlClient: mutation=${extractGraphqlOperationName(params.query)} caller=${callSite}`,
-      );
-    }
-    let response: T;
-    try {
-      response = await ky
-        .post(GITHUB_GRAPHQL_ENDPOINT, {
-          json: {
-            query: injectRateLimitSelection(params.query),
-            ...(params.variables !== undefined
-              ? { variables: params.variables }
-              : {}),
-          },
-          headers: {
-            Authorization: `Bearer ${params.ghToken}`,
-          },
-          timeout: GITHUB_GRAPHQL_REQUEST_TIMEOUT_MS,
-          retry: {
-            limit: GRAPHQL_RETRY_LIMIT,
-            methods: ['post'],
-            statusCodes: GRAPHQL_RETRY_STATUS_CODES,
-          },
-        })
-        .json<T>();
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        const isRetryEligible = isMutationSafeToRetryOnParseFailure(
-          params.query,
-          params.variables,
-        );
-        if (isRetryEligible && attempt < GRAPHQL_RETRY_LIMIT) {
-          console.log(
-            `postGithubGraphqlJson: GitHub GraphQL API returned a non-JSON response. Backing off ${GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS}ms before retry ${attempt + 1}/${GRAPHQL_RETRY_LIMIT}.`,
-          );
-          await sleep(GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS);
-          attempt++;
-          continue;
-        }
-        throw new Error(
-          `GitHub GraphQL API returned a non-JSON response: ${error.message}`,
-          { cause: error },
-        );
-      }
-      throw error;
-    }
-    logGithubGraphqlCost({
-      query: params.query,
-      responseBody: response,
-      callSite,
-    });
-    if (
-      attempt < GRAPHQL_RETRY_LIMIT &&
-      isMutationOperation(params.query) &&
-      isTransientGraphqlResponse(response)
-    ) {
-      console.log(
-        `postGithubGraphqlJson: GitHub returned a transient error. Backing off ${GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS}ms before retry ${attempt + 1}/${GRAPHQL_RETRY_LIMIT}.`,
-      );
-      await sleep(GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS);
-      attempt++;
-      continue;
-    }
-    return response;
-  }
+	const callSite = captureGraphqlCallSite();
+	let attempt = 0;
+	for (;;) {
+		if (isMutationOperation(params.query)) {
+			console.log(
+				`${new Date().toISOString()} githubGraphqlClient: mutation=${extractGraphqlOperationName(params.query)} caller=${callSite}`,
+			);
+		}
+		let response: T;
+		try {
+			response = await ky
+				.post(GITHUB_GRAPHQL_ENDPOINT, {
+					json: {
+						query: injectRateLimitSelection(params.query),
+						...(params.variables !== undefined
+							? { variables: params.variables }
+							: {}),
+					},
+					headers: {
+						Authorization: `Bearer ${params.ghToken}`,
+					},
+					timeout: GITHUB_GRAPHQL_REQUEST_TIMEOUT_MS,
+					retry: {
+						limit: GRAPHQL_RETRY_LIMIT,
+						methods: ["post"],
+						statusCodes: GRAPHQL_RETRY_STATUS_CODES,
+					},
+				})
+				.json<T>();
+		} catch (error) {
+			if (error instanceof SyntaxError) {
+				const isRetryEligible = isMutationSafeToRetryOnParseFailure(
+					params.query,
+					params.variables,
+				);
+				if (isRetryEligible && attempt < GRAPHQL_RETRY_LIMIT) {
+					console.log(
+						`postGithubGraphqlJson: GitHub GraphQL API returned a non-JSON response. Backing off ${GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS}ms before retry ${attempt + 1}/${GRAPHQL_RETRY_LIMIT}.`,
+					);
+					await sleep(GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS);
+					attempt++;
+					continue;
+				}
+				throw new Error(
+					`GitHub GraphQL API returned a non-JSON response: ${error.message}`,
+					{ cause: error },
+				);
+			}
+			throw error;
+		}
+		logGithubGraphqlCost({
+			query: params.query,
+			responseBody: response,
+			callSite,
+		});
+		if (
+			attempt < GRAPHQL_RETRY_LIMIT &&
+			isMutationOperation(params.query) &&
+			isTransientGraphqlResponse(response)
+		) {
+			console.log(
+				`postGithubGraphqlJson: GitHub returned a transient error. Backing off ${GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS}ms before retry ${attempt + 1}/${GRAPHQL_RETRY_LIMIT}.`,
+			);
+			await sleep(GRAPHQL_TRANSIENT_ERROR_BACKOFF_MS);
+			attempt++;
+			continue;
+		}
+		return response;
+	}
 };
 
 export const fetchGithubGraphql = async (params: {
-  ghToken: string;
-  query: string;
-  variables?: Record<string, unknown>;
-  timeoutMs?: number;
+	ghToken: string;
+	query: string;
+	variables?: Record<string, unknown>;
+	timeoutMs?: number;
 }): Promise<Response> => {
-  const callSite = captureGraphqlCallSite();
-  const response = await fetch(GITHUB_GRAPHQL_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.ghToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      query: injectRateLimitSelection(params.query),
-      variables: params.variables,
-    }),
-    signal: AbortSignal.timeout(
-      params.timeoutMs ?? GITHUB_GRAPHQL_REQUEST_TIMEOUT_MS,
-    ),
-  });
-  if (response.ok) {
-    const responseBody: unknown = await response
-      .clone()
-      .json()
-      .catch((): null => null);
-    logGithubGraphqlCost({
-      query: params.query,
-      responseBody,
-      callSite,
-    });
-  }
-  return response;
+	const callSite = captureGraphqlCallSite();
+	const response = await fetch(GITHUB_GRAPHQL_ENDPOINT, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${params.ghToken}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			query: injectRateLimitSelection(params.query),
+			variables: params.variables,
+		}),
+		signal: AbortSignal.timeout(
+			params.timeoutMs ?? GITHUB_GRAPHQL_REQUEST_TIMEOUT_MS,
+		),
+	});
+	if (response.ok) {
+		const responseBody: unknown = await response
+			.clone()
+			.json()
+			.catch((): null => null);
+		logGithubGraphqlCost({
+			query: params.query,
+			responseBody,
+			callSite,
+		});
+	}
+	return response;
 };

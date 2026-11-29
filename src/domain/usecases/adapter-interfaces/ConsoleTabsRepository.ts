@@ -1,12 +1,12 @@
-import {
-  ConsoleListItem,
-  ConsoleTabName,
-} from '../console/GenerateConsoleListsUseCase';
+import type {
+	ConsoleListItem,
+	ConsoleTabName,
+} from "../console/GenerateConsoleListsUseCase";
 
 export interface ConsoleTabsRepository {
-  patchIssueTabTransition(params: {
-    projectItemId: string;
-    item: ConsoleListItem;
-    targetTabName: ConsoleTabName | null;
-  }): void;
+	patchIssueTabTransition(params: {
+		projectItemId: string;
+		item: ConsoleListItem;
+		targetTabName: ConsoleTabName | null;
+	}): void;
 }

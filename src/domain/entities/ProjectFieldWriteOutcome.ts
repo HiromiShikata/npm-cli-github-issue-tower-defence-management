@@ -1,2 +1,4 @@
 export type ProjectFieldWriteOutcome =
-  'applied' | 'overwrittenByAnotherWriter' | 'skipped';
+	| "applied"
+	| "overwrittenByAnotherWriter"
+	| "skipped";

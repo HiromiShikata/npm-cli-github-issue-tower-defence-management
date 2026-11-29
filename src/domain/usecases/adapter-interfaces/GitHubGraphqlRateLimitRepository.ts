@@ -1,3 +1,3 @@
 export interface GitHubGraphqlRateLimitRepository {
-  getRemainingRequestCount(): Promise<number | null>;
+	getRemainingRequestCount(): Promise<number | null>;
 }

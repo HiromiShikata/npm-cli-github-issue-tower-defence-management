@@ -1,6 +1,7 @@
 import {
   ConsoleNetworkError,
   createConsoleApiClient,
+  fetchProjectList,
   readJsonWithLocalCopy,
 } from './consoleApi';
 
@@ -41,6 +42,7 @@ const removeFakeCaches = (): void => {
 
 describe('readJsonWithLocalCopy', () => {
   const originalResponse = globalThis.Response;
+  const originalFetch = globalThis.fetch;
 
   beforeAll(() => {
     Object.defineProperty(globalThis, 'Response', {
@@ -61,6 +63,7 @@ describe('readJsonWithLocalCopy', () => {
 
   afterEach(() => {
     removeFakeCaches();
+    globalThis.fetch = originalFetch;
     jest.restoreAllMocks();
   });
 
@@ -158,5 +161,26 @@ describe('readJsonWithLocalCopy', () => {
         createdAt: '2026-11-28T00:00:00Z',
       },
     ]);
+  });
+
+  it('serves the stored project list when the console server reports the upstream unavailable with HTTP 503', async () => {
+    const { entries } = installFakeCaches();
+    entries.set(
+      '/api/projects',
+      JSON.stringify({
+        pjcodes: ['stored'],
+        projectUrls: null,
+        fleetTaskCreateUrl: null,
+      }),
+    );
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+
+    const projects = await fetchProjectList();
+
+    expect(projects.pjcodes).toEqual(['stored']);
   });
 });
