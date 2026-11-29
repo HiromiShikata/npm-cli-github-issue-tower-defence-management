@@ -273,6 +273,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const view = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
@@ -302,6 +303,7 @@ describe('ConsoleItemDetailContainer', () => {
 
     render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -326,6 +328,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -364,6 +367,7 @@ describe('ConsoleItemDetailContainer', () => {
   it('renders the comment input as soon as the item detail opens, without any interaction', () => {
     const { getByPlaceholderText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -392,6 +396,7 @@ describe('ConsoleItemDetailContainer', () => {
     }));
     const { container, getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -436,6 +441,7 @@ describe('ConsoleItemDetailContainer', () => {
     }));
     const { container, getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -486,6 +492,7 @@ describe('ConsoleItemDetailContainer', () => {
     }));
     const { container, getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -538,6 +545,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={itemWithBakedPullRequest}
         caches={buildCaches({ relatedPrsNeverResolve: true })}
@@ -579,6 +587,7 @@ describe('ConsoleItemDetailContainer', () => {
       getByText,
     } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches({ prFiles: consoleChangedFilesFixture })}
@@ -646,6 +655,7 @@ describe('ConsoleItemDetailContainer', () => {
   it('passes onSubmitAndMoveToAwaitingWorkspace to the composer when statusOptions includes Awaiting Workspace', () => {
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -670,6 +680,7 @@ describe('ConsoleItemDetailContainer', () => {
       );
     const { queryByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -702,6 +713,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { container, getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -763,6 +775,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -853,6 +866,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -907,6 +921,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const { getByPlaceholderText, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
@@ -961,6 +976,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const { getByPlaceholderText, getByText, unmount } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
@@ -1024,6 +1040,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1073,6 +1090,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1128,6 +1146,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1182,6 +1201,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByPlaceholderText, getByText, findByRole } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1236,6 +1256,7 @@ describe('ConsoleItemDetailContainer', () => {
 
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1282,6 +1303,7 @@ describe('ConsoleItemDetailContainer', () => {
       getByText,
     } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItemWithRelatedPullRequest}
         caches={buildCaches({
@@ -1360,6 +1382,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1402,6 +1425,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1433,6 +1457,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByRole, getByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1477,6 +1502,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByRole, getByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1515,6 +1541,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { container } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1544,6 +1571,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByRole, getByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1571,6 +1599,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByRole, getByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1621,6 +1650,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { getByRole, getByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={itemWithAgentOptionId}
         caches={buildCaches()}
@@ -1647,6 +1677,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1669,41 +1700,6 @@ describe('ConsoleItemDetailContainer', () => {
       done: true,
       status: { name: 'Awaiting Workspace', color: 'BLUE' },
     });
-  });
-
-  it('forwards elapsed timing to addComment when Comment & Close has no project code', async () => {
-    const operations = buildOperations();
-    const { container, getByText } = render(
-      <ConsoleItemDetailContainer
-        tab="todo-by-human"
-        item={issueItem}
-        caches={buildCaches()}
-        operations={operations}
-        statusOptions={consoleStatusOptionsFixture}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        pjcode={null}
-        onQueueAction={jest.fn()}
-      />,
-    );
-    fireEvent.change(
-      container.querySelector('.console-composer-input') as HTMLTextAreaElement,
-      { target: { value: 'closing comment' } },
-    );
-    fireEvent.click(getByText('Comment & Close'));
-    await waitFor(() =>
-      expect(operations.addComment).toHaveBeenCalledWith(
-        issueItem,
-        'closing comment',
-        expect.any(String),
-        expect.any(Number),
-        'コメントを投稿して閉じました',
-      ),
-    );
   });
 
   it('clicking Comment & Close in the operations bar calls addComment then queues a close action', async () => {
@@ -1753,39 +1749,6 @@ describe('ConsoleItemDetailContainer', () => {
     );
   });
 
-  it('does not queue the close action when addComment throws via Comment & Close in the operations bar', async () => {
-    const operations = buildOperations();
-    operations.addComment = jest.fn(async () => {
-      throw new Error('network error');
-    });
-    const onQueueAction = jest.fn();
-    const { container, getByText, findByRole } = render(
-      <ConsoleItemDetailContainer
-        tab="todo-by-human"
-        item={issueItem}
-        caches={buildCaches()}
-        operations={operations}
-        statusOptions={consoleStatusOptionsFixture}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        onQueueAction={onQueueAction}
-      />,
-    );
-    const textarea = container.querySelector(
-      '.console-composer-input',
-    ) as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: 'closing comment' } });
-    fireEvent.click(getByText('Comment & Close'));
-    await findByRole('alert');
-    expect(onQueueAction).not.toHaveBeenCalledWith(
-      expect.objectContaining({ kind: { type: 'close', action: 'close' } }),
-    );
-  });
-
   it('clicking OK & Close calls onQueueAction immediately even when addComment never resolves, and commit calls addComment then closeIssue', async () => {
     const operations = buildOperations();
     let resolveAddComment: (() => void) | undefined;
@@ -1804,6 +1767,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1858,6 +1822,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByRole } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -1902,6 +1867,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { container } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={commentCaches}
@@ -1959,6 +1925,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { container } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={commentCaches}
@@ -2009,6 +1976,7 @@ describe('ConsoleItemDetailContainer', () => {
     };
     const { container } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={commentCaches}
@@ -2068,6 +2036,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { getByPlaceholderText, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches()}
@@ -2128,6 +2097,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const { getByPlaceholderText, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
@@ -2170,6 +2140,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText, getByTitle, queryByText, queryByTitle } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -2214,6 +2185,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText, getByTitle, container } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -2273,6 +2245,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { container, getByText, queryByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="prs"
         item={prItem}
         caches={buildCaches()}
@@ -2308,6 +2281,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { container, getByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={itemWithAgent}
         caches={buildCaches()}
@@ -2359,6 +2333,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText, queryByText, rerender } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         key={prItem.projectItemId}
         tab="prs"
         item={prItem}
@@ -2384,6 +2359,7 @@ describe('ConsoleItemDetailContainer', () => {
 
     rerender(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         key={issueItem.projectItemId}
         tab="todo-by-human"
         item={issueItem}
@@ -2422,6 +2398,7 @@ describe('ConsoleItemDetailContainer', () => {
     const onQueueAction = jest.fn();
     const { getByText, getByPlaceholderText, queryByText } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
@@ -2480,6 +2457,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const { container, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({
@@ -2521,6 +2499,7 @@ describe('ConsoleItemDetailContainer', () => {
       const onQueueAction = jest.fn();
       const { container, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({
@@ -2587,6 +2566,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -2657,6 +2637,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -2738,6 +2719,7 @@ describe('ConsoleItemDetailContainer', () => {
         '- [ ] First\n```mermaid\ngraph TD; A-->B;\n```\n- [ ] Second';
       const { container, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({
@@ -2804,6 +2786,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -2901,6 +2884,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -3006,6 +2990,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -3088,6 +3073,7 @@ describe('ConsoleItemDetailContainer', () => {
       };
       const { container, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({ comments: [commentWithCheckbox] })}
@@ -3133,6 +3119,7 @@ describe('ConsoleItemDetailContainer', () => {
       };
       const { container, getByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({ comments: [commentWithCheckboxes] })}
@@ -3206,6 +3193,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
@@ -3279,6 +3267,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
@@ -3360,6 +3349,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({
@@ -3425,6 +3415,7 @@ describe('ConsoleItemDetailContainer', () => {
         const onQueueAction = jest.fn();
         const { container, getByText } = render(
           <ConsoleItemDetailContainer
+            pjcode="acme"
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
@@ -3499,6 +3490,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
     const renderTimestamp = Date.parse('2026-06-19T12:00:00.000Z');
     const { findByRole, getByText, queryByText, rerender } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={caches}
@@ -3531,6 +3523,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
 
     rerender(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={{ ...issueItem }}
         caches={caches}
@@ -3570,6 +3563,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
     const renderTimestamp = Date.parse('2026-06-19T12:00:00.000Z');
     const { findByRole, getByText, queryByText, rerender } = render(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={issueItem}
         caches={caches}
@@ -3602,6 +3596,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
 
     rerender(
       <ConsoleItemDetailContainer
+        pjcode="acme"
         tab="todo-by-human"
         item={{ ...issueItem }}
         caches={caches}

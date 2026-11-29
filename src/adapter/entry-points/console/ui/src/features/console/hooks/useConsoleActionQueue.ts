@@ -7,6 +7,7 @@ import {
 } from 'react';
 import {
   COMMENT_OPERATION_PATH,
+  ConsoleNetworkError,
   ConsoleOperationRejectedError,
 } from '../lib/consoleApi';
 import {
@@ -196,7 +197,7 @@ const generateId = (): string => {
 };
 
 export const isNetworkError = (error: unknown): boolean =>
-  error instanceof TypeError;
+  error instanceof TypeError || error instanceof ConsoleNetworkError;
 
 const notPostedByServer = (cause: unknown): boolean =>
   cause instanceof ConsoleOperationRejectedError &&
@@ -278,6 +279,7 @@ export type ConsoleActionQueue = {
   consoleFlushProgress: { sent: number; total: number } | null;
   retryFailedSubmit: (id: string) => void;
   reportNetworkUnavailable: () => void;
+  persistFailedSubmit: (submit: ConsoleOfflineQueuedAction) => void;
   discardSubmit: (id: string) => void;
 };
 
@@ -854,6 +856,13 @@ export const useConsoleActionQueue = (
     connectivity.reportOffline();
     syncPersistedSubmits();
   }, [connectivity.reportOffline, syncPersistedSubmits]);
+  const persistFailedSubmit = useCallback(
+    (submit: ConsoleOfflineQueuedAction): void => {
+      persistConsoleAction(submit);
+      syncPersistedSubmits();
+    },
+    [syncPersistedSubmits],
+  );
   const discardSubmit = useCallback(
     (id: string): void => {
       removePersistedConsoleAction(id);
@@ -886,6 +895,7 @@ export const useConsoleActionQueue = (
     consoleFlushProgress: flushProgress,
     retryFailedSubmit,
     reportNetworkUnavailable,
+    persistFailedSubmit,
     discardSubmit,
   };
 };

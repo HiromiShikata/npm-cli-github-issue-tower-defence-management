@@ -23,6 +23,10 @@ import {
   type ConsoleOfflineSubmitBarItem,
 } from '../components/operations/ConsoleOfflineSubmitBar';
 import {
+  CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  setAttachmentTaskDeliverer,
+} from '../hooks/consoleActionDelivery';
+import {
   type ConsoleOfflinePayload,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
@@ -52,8 +56,10 @@ import { useConsoleTabData } from '../hooks/useConsoleTabData';
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
+  ConsoleNetworkError,
   CREATE_ISSUE_OPERATION_PATH,
   encodeAttachmentContent,
   postConsoleAddStory,
@@ -193,34 +199,63 @@ const isSameNavigationPosition = (
 const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
+setAttachmentTaskDeliverer(async (action) => {
+  const body = action.requestBody;
+  const files = await attachmentBlobStore.loadAttachments(
+    action.id,
+    typeof body.attachmentCount === 'number' ? body.attachmentCount : 0,
+  );
+  await createIssueWithAttachments(
+    String(body.pjcode),
+    String(body.nameWithOwner),
+    {
+      title: String(body.title),
+      storyName: typeof body.storyName === 'string' ? body.storyName : null,
+      agentOptionId:
+        typeof body.agentOptionId === 'string' ? body.agentOptionId : null,
+      body: typeof body.body === 'string' ? body.body : null,
+      files,
+    },
+    {
+      actionId: action.id,
+      issueUrl: null,
+      uploadedMarkdownByFileName: new Map(),
+      commentedFileNames: new Set(),
+    },
+  );
+});
+
 export const createTaskOfflinePayloads = (
   pjcode: string,
   nameWithOwner: string,
   params: IssueCreateParams,
   actionId: string,
-): ConsoleOfflinePayload[] | undefined =>
-  params.files.length === 0
-    ? [
-        {
-          itemUrl: `https://github.com/${nameWithOwner}`,
-          projectItemId: '',
-          itemNumber: 0,
-          repo: nameWithOwner,
-          nameWithOwner,
-          isPr: false,
-          apiPath: CREATE_ISSUE_OPERATION_PATH,
-          requestBody: {
-            pjcode,
-            title: params.title,
-            storyName: params.storyName ?? '',
-            nameWithOwner,
-            agentOptionId: params.agentOptionId ?? null,
-            body: params.body ?? null,
-            actionId,
-          },
-        },
-      ]
-    : undefined;
+): ConsoleOfflinePayload[] => [
+  {
+    itemUrl: `https://github.com/${nameWithOwner}`,
+    projectItemId: '',
+    itemNumber: 0,
+    repo: nameWithOwner,
+    nameWithOwner,
+    isPr: false,
+    apiPath:
+      params.files.length === 0
+        ? CREATE_ISSUE_OPERATION_PATH
+        : CREATE_TASK_WITH_ATTACHMENTS_PATH,
+    requestBody: {
+      pjcode,
+      title: params.title,
+      storyName: params.storyName ?? '',
+      nameWithOwner,
+      agentOptionId: params.agentOptionId ?? null,
+      body: params.body ?? null,
+      actionId,
+      ...(params.files.length === 0
+        ? {}
+        : { attachmentCount: params.files.length }),
+    },
+  },
+];
 
 export type AttachmentSubmissionProgress = {
   actionId?: string;
@@ -384,6 +419,9 @@ export const createIssueWithAttachments = async (
           'createIssueWithAttachments: creation state was unconfirmed',
           outcome.reason,
         );
+        if (outcome.transport === true) {
+          throw new ConsoleNetworkError(outcome.reason);
+        }
         if (outcome.listingUnavailable === true) {
           throw new TaskCreationUnconfirmedError(
             'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
@@ -1532,6 +1570,44 @@ export const ConsolePage = () => {
     [pjcode, defaultNameWithOwner, storyListSubmitFailure],
   );
 
+  const enqueueDurableCreateTask = useCallback(
+    (
+      pjcodeForTask: string,
+      nameWithOwnerForTask: string,
+      params: IssueCreateParams,
+      actionId: string,
+      message: string,
+      enqueue: (offline: ConsoleOfflinePayload[]) => void,
+    ): void => {
+      const offline = createTaskOfflinePayloads(
+        pjcodeForTask,
+        nameWithOwnerForTask,
+        params,
+        actionId,
+      );
+      if (params.files.length === 0) {
+        enqueue(offline);
+        return;
+      }
+      attachmentBlobStore.putAttachments(actionId, params.files).then(
+        () => enqueue(offline),
+        (cause: unknown) => {
+          const [request] = offline;
+          actionQueue.persistFailedSubmit({
+            ...request,
+            id: actionId,
+            actionId,
+            message,
+            color: 'blue',
+            enqueuedAt: Date.now(),
+            failedReason: `The attachments could not be saved in this browser: ${cause instanceof Error ? cause.message : String(cause)}`,
+          });
+        },
+      );
+    },
+    [actionQueue],
+  );
+
   const handleCreateIssueFromDialog = useCallback(
     (
       { storyName, agentOptionId, title, body, files }: IssueCreateParams,
@@ -1551,55 +1627,59 @@ export const ConsolePage = () => {
         )
           ? dialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
-      progress.actionId = progress.actionId ?? generateActionId();
+      const actionId = progress.actionId ?? generateActionId();
+      progress.actionId = actionId;
       setCreateIssueNotice(null);
-      actionQueue.enqueue({
-        message: `Creating task — "${title}"`,
-        color: 'blue',
-        offline: createTaskOfflinePayloads(
-          capturedPjcode,
-          capturedNameWithOwner,
-          capturedParams,
-          progress.actionId,
-        ),
-        commit: () =>
-          createIssueWithAttachments(
-            capturedPjcode,
-            capturedNameWithOwner,
-            capturedParams,
-            progress,
-            setCreateIssueNotice,
-          )
-            .then(() => {
-              if (pjcodeRef.current !== capturedPjcode) return;
-              if (progress.postCreationStepsIncomplete === true) {
-                setDialogSubmitFailure({
-                  params: capturedParams,
-                  reason: null,
-                  unresolved: false,
-                  progress,
-                });
-                return;
-              }
-              setDialogSubmitFailure((current) =>
-                current?.progress === progress ? null : current,
-              );
-            })
-            .catch((cause: unknown) => {
-              if (pjcodeRef.current === capturedPjcode) {
-                setDialogSubmitFailure({
-                  params: capturedParams,
-                  reason:
-                    cause instanceof Error ? cause.message : String(cause),
-                  unresolved: cause instanceof TaskCreationUnconfirmedError,
-                  progress,
-                });
-                setIsDialogOpen(true);
-              }
-              throw cause;
-            }),
-        advance: () => {},
-      });
+      enqueueDurableCreateTask(
+        capturedPjcode,
+        capturedNameWithOwner,
+        capturedParams,
+        actionId,
+        `Creating task — "${title}"`,
+        (offline) =>
+          actionQueue.enqueue({
+            message: `Creating task — "${title}"`,
+            color: 'blue',
+            offline,
+            commit: () =>
+              createIssueWithAttachments(
+                capturedPjcode,
+                capturedNameWithOwner,
+                capturedParams,
+                progress,
+                setCreateIssueNotice,
+              )
+                .then(() => {
+                  if (pjcodeRef.current !== capturedPjcode) return;
+                  if (progress.postCreationStepsIncomplete === true) {
+                    setDialogSubmitFailure({
+                      params: capturedParams,
+                      reason: null,
+                      unresolved: false,
+                      progress,
+                    });
+                    return;
+                  }
+                  setDialogSubmitFailure((current) =>
+                    current?.progress === progress ? null : current,
+                  );
+                })
+                .catch((cause: unknown) => {
+                  if (pjcodeRef.current === capturedPjcode) {
+                    setDialogSubmitFailure({
+                      params: capturedParams,
+                      reason:
+                        cause instanceof Error ? cause.message : String(cause),
+                      unresolved: cause instanceof TaskCreationUnconfirmedError,
+                      progress,
+                    });
+                    setIsDialogOpen(true);
+                  }
+                  throw cause;
+                }),
+            advance: () => {},
+          }),
+      );
       if (sourceDialog === 'header') {
         setDialogDraft(undefined);
       }
@@ -1608,7 +1688,13 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [pjcode, defaultNameWithOwner, actionQueue, dialogSubmitFailure],
+    [
+      pjcode,
+      defaultNameWithOwner,
+      actionQueue,
+      dialogSubmitFailure,
+      enqueueDurableCreateTask,
+    ],
   );
 
   const handleCreateFleetTaskFromDialog = useCallback(
@@ -1634,55 +1720,59 @@ export const ConsolePage = () => {
         )
           ? fleetDialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
-      progress.actionId = progress.actionId ?? generateActionId();
+      const actionId = progress.actionId ?? generateActionId();
+      progress.actionId = actionId;
       setCreateIssueNotice(null);
-      actionQueue.enqueue({
-        message: `Creating task — "${title}"`,
-        color: 'blue',
-        offline: createTaskOfflinePayloads(
-          capturedPjcode,
-          nameWithOwner,
-          capturedParams,
-          progress.actionId,
-        ),
-        commit: () =>
-          createIssueWithAttachments(
-            capturedPjcode,
-            nameWithOwner,
-            capturedParams,
-            progress,
-            setCreateIssueNotice,
-          )
-            .then(() => {
-              if (pjcodeRef.current !== capturedPjcode) return;
-              if (progress.postCreationStepsIncomplete === true) {
-                setFleetDialogSubmitFailure({
-                  params: capturedParams,
-                  reason: null,
-                  unresolved: false,
-                  progress,
-                });
-                return;
-              }
-              setFleetDialogSubmitFailure((current) =>
-                current?.progress === progress ? null : current,
-              );
-            })
-            .catch((cause: unknown) => {
-              if (pjcodeRef.current === capturedPjcode) {
-                setFleetDialogSubmitFailure({
-                  params: capturedParams,
-                  reason:
-                    cause instanceof Error ? cause.message : String(cause),
-                  unresolved: cause instanceof TaskCreationUnconfirmedError,
-                  progress,
-                });
-                setIsFleetTaskCreateDialogOpen(true);
-              }
-              throw cause;
-            }),
-        advance: () => {},
-      });
+      enqueueDurableCreateTask(
+        capturedPjcode,
+        nameWithOwner,
+        capturedParams,
+        actionId,
+        `Creating task — "${title}"`,
+        (offline) =>
+          actionQueue.enqueue({
+            message: `Creating task — "${title}"`,
+            color: 'blue',
+            offline,
+            commit: () =>
+              createIssueWithAttachments(
+                capturedPjcode,
+                nameWithOwner,
+                capturedParams,
+                progress,
+                setCreateIssueNotice,
+              )
+                .then(() => {
+                  if (pjcodeRef.current !== capturedPjcode) return;
+                  if (progress.postCreationStepsIncomplete === true) {
+                    setFleetDialogSubmitFailure({
+                      params: capturedParams,
+                      reason: null,
+                      unresolved: false,
+                      progress,
+                    });
+                    return;
+                  }
+                  setFleetDialogSubmitFailure((current) =>
+                    current?.progress === progress ? null : current,
+                  );
+                })
+                .catch((cause: unknown) => {
+                  if (pjcodeRef.current === capturedPjcode) {
+                    setFleetDialogSubmitFailure({
+                      params: capturedParams,
+                      reason:
+                        cause instanceof Error ? cause.message : String(cause),
+                      unresolved: cause instanceof TaskCreationUnconfirmedError,
+                      progress,
+                    });
+                    setIsFleetTaskCreateDialogOpen(true);
+                  }
+                  throw cause;
+                }),
+            advance: () => {},
+          }),
+      );
       if (sourceDialog === 'header') {
         setDialogDraft(undefined);
       }
@@ -1691,7 +1781,13 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [fleetTaskCreateUrl, pjcode, actionQueue, fleetDialogSubmitFailure],
+    [
+      fleetTaskCreateUrl,
+      pjcode,
+      actionQueue,
+      fleetDialogSubmitFailure,
+      enqueueDurableCreateTask,
+    ],
   );
 
   const handleReorderStory = useCallback(
@@ -2352,7 +2448,7 @@ export const ConsolePage = () => {
             }}
           />
         </div>
-      ) : selectedItem === null ? (
+      ) : selectedItem === null || pjcode === null ? (
         activeTab === 'queued' ? (
           <div className="console-list-screen">
             <ConsoleQueuedList

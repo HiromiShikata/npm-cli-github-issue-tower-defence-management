@@ -1,11 +1,24 @@
+import 'fake-indexeddb/auto';
+
+if (typeof globalThis.structuredClone === 'undefined') {
+  Object.defineProperty(globalThis, 'structuredClone', {
+    value: <T>(value: T): T => value,
+    configurable: true,
+  });
+}
+
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
+  CREATE_TASK_WITH_ATTACHMENTS_PATH,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   loadPersistedConsoleActions,
   persistConsoleAction,
+  removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   SUBMIT_REQUEST_TIMEOUT_MS,
+  setAttachmentTaskDeliverer,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -240,5 +253,74 @@ describe('consoleActionDelivery persisted flush', () => {
     persistConsoleAction(makeAction('b'));
     persistConsoleAction(makeAction('a'));
     expect(storedIds()).toEqual(['a', 'b']);
+  });
+
+  describe('attachment task entries', () => {
+    const attachmentEntry = (id: string) => ({
+      ...makeAction(id),
+      apiPath: CREATE_TASK_WITH_ATTACHMENTS_PATH,
+      requestBody: {
+        pjcode: 'pj',
+        title: 'T',
+        actionId: id,
+        attachmentCount: 1,
+      },
+    });
+    const storedFile = () =>
+      new File(['bytes'], 'a.txt', { type: 'text/plain' });
+
+    afterEach(() => {
+      setAttachmentTaskDeliverer(null);
+    });
+
+    it('replays through the attachment deliverer in press order and deletes the stored files only after success', async () => {
+      await attachmentBlobStore.putAttachments('att-1', [storedFile()]);
+      persistConsoleAction(attachmentEntry('att-1'));
+      const replayed: string[] = [];
+      setAttachmentTaskDeliverer(async (action) => {
+        const files = await attachmentBlobStore.loadAttachments(action.id, 1);
+        replayed.push(`${action.id}:${files[0].name}`);
+      });
+
+      expect(await flushPersistedConsoleActions()).toBe('drained');
+      expect(replayed).toEqual(['att-1:a.txt']);
+      await expect(
+        attachmentBlobStore.loadAttachments('att-1', 1),
+      ).rejects.toThrow('no longer stored');
+    });
+
+    it('keeps the stored files and the entry when the replay hits a network failure', async () => {
+      await attachmentBlobStore.putAttachments('att-2', [storedFile()]);
+      persistConsoleAction(attachmentEntry('att-2'));
+      setAttachmentTaskDeliverer(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+
+      expect(await flushPersistedConsoleActions()).toBe('offline');
+      expect(storedIds()).toEqual(['att-2']);
+      expect(
+        (await attachmentBlobStore.loadAttachments('att-2', 1)).length,
+      ).toBe(1);
+    });
+
+    it('marks the entry failed with a visible reason when no replay is available, and keeps it', async () => {
+      persistConsoleAction(attachmentEntry('att-3'));
+
+      expect(await flushPersistedConsoleActions()).toBe('drained');
+      expect(
+        loadPersistedConsoleActions().map((action) => action.failedReason),
+      ).toEqual(['Creating a task with attachments is not available here.']);
+    });
+
+    it('deletes the stored files when the submit is discarded', async () => {
+      await attachmentBlobStore.putAttachments('att-4', [storedFile()]);
+      persistConsoleAction(attachmentEntry('att-4'));
+
+      removePersistedConsoleAction('att-4');
+
+      await expect(
+        attachmentBlobStore.loadAttachments('att-4', 1),
+      ).rejects.toThrow('no longer stored');
+    });
   });
 });

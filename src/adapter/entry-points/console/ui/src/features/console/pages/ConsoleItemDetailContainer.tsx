@@ -304,7 +304,7 @@ export type ConsoleItemDetailContainerProps = {
   item: ConsoleListItem;
   caches: ConsoleCaches;
   operations: ConsoleOperationsApi;
-  pjcode?: string | null;
+  pjcode: string;
   statusOptions: ConsoleFieldOption[];
   storyOptions: ConsoleFieldOption[];
   agentOptions: ConsoleFieldOption[];
@@ -466,21 +466,19 @@ export const ConsoleItemDetailContainer = ({
         onSubmitNetworkFailure?.();
         return 'held_offline';
       };
-      if (pjcode != null) {
-        const descriptor: ConsoleOfflineQueuedAction = {
-          id: actionId,
-          actionId,
-          message: commentHeldOfflineToastMessage(item),
-          color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
-          enqueuedAt: Date.now(),
-          ...withConsoleActionTiming(
-            commentOfflinePayloadBuild(pjcode, item, body, actionId),
-            timing,
-          ),
-          composerDraftBody: body,
-        };
-        persistConsoleAction(descriptor);
-      }
+      const descriptor: ConsoleOfflineQueuedAction = {
+        id: actionId,
+        actionId,
+        message: commentHeldOfflineToastMessage(item),
+        color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
+        enqueuedAt: Date.now(),
+        ...withConsoleActionTiming(
+          commentOfflinePayloadBuild(pjcode, item, body, actionId),
+          timing,
+        ),
+        composerDraftBody: body,
+      };
+      persistConsoleAction(descriptor);
       try {
         const comment = await operations.addComment(
           item,
@@ -489,11 +487,11 @@ export const ConsoleItemDetailContainer = ({
           timing.openedToActionMs,
           timing.actionDescription,
         );
-        if (pjcode != null) removePersistedConsoleAction(actionId);
+        removePersistedConsoleAction(actionId);
         setPostedComments((previous) => [...previous, comment]);
         return comment;
       } catch (cause) {
-        if (isNetworkError(cause) && pjcode != null) {
+        if (isNetworkError(cause)) {
           return commentHoldOffline();
         }
         throw cause;
@@ -528,22 +526,19 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildReviewOfflinePayload(
-                    pjcode,
-                    item,
-                    prUrl,
-                    action,
-                    reviewComments,
-                    actionId,
-                  ),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildReviewOfflinePayload(
+              pjcode,
+              item,
+              prUrl,
+              action,
+              reviewComments,
+              actionId,
+            ),
+            timing,
+          ),
+        ],
         overlayPatch: { done: true },
       });
     },
@@ -562,15 +557,12 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildTriageOfflinePayload(pjcode, item, action, { actionId }),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildTriageOfflinePayload(pjcode, item, action, { actionId }),
+            timing,
+          ),
+        ],
         overlayPatch: { done: true },
       });
     },
@@ -592,18 +584,15 @@ export const ConsoleItemDetailContainer = ({
             timing.actionDescription,
           );
         },
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildTriageOfflinePayload(pjcode, item, 'set_story', {
-                    storyOptionId: option.id,
-                    actionId,
-                  }),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildTriageOfflinePayload(pjcode, item, 'set_story', {
+              storyOptionId: option.id,
+              actionId,
+            }),
+            timing,
+          ),
+        ],
         overlayPatch: {
           done: true,
           story: { id: option.id, name: option.name, color: option.color },
@@ -627,18 +616,15 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildTriageOfflinePayload(pjcode, item, 'set_agent', {
-                    agentOptionId: option.id,
-                    actionId,
-                  }),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildTriageOfflinePayload(pjcode, item, 'set_agent', {
+              agentOptionId: option.id,
+              actionId,
+            }),
+            timing,
+          ),
+        ],
         overlayPatch: { done: true },
       });
     },
@@ -666,17 +652,14 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildTriageOfflinePayload(pjcode, item, 'set_status', {
-                    statusName: option.name,
-                  }),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildTriageOfflinePayload(pjcode, item, 'set_status', {
+              statusName: option.name,
+            }),
+            timing,
+          ),
+        ],
         overlayPatch: {
           done: true,
           status: { name: option.name, color: option.color },
@@ -700,15 +683,12 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildIntmuxOfflinePayload(pjcode, item, actionId),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildIntmuxOfflinePayload(pjcode, item, actionId),
+            timing,
+          ),
+        ],
         overlayPatch: {
           done: true,
           status: { name: option.name, color: option.color },
@@ -732,15 +712,12 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? [
-                withConsoleActionTiming(
-                  buildTriageOfflinePayload(pjcode, item, action, { actionId }),
-                  timing,
-                ),
-              ]
-            : undefined,
+        offline: [
+          withConsoleActionTiming(
+            buildTriageOfflinePayload(pjcode, item, action, { actionId }),
+            timing,
+          ),
+        ],
         overlayPatch: { done: true, closed: true },
       });
     },
@@ -770,14 +747,11 @@ export const ConsoleItemDetailContainer = ({
             timing.openedToActionMs,
             timing.actionDescription,
           ),
-        offline:
-          pjcode != null
-            ? okAndAwaitingWorkspaceOfflinePayloadsBuild(
-                pjcode,
-                item,
-                option,
-              ).map((payload) => withConsoleActionTiming(payload, timing))
-            : undefined,
+        offline: okAndAwaitingWorkspaceOfflinePayloadsBuild(
+          pjcode,
+          item,
+          option,
+        ).map((payload) => withConsoleActionTiming(payload, timing)),
         overlayPatch: {
           done: true,
           status: { name: option.name, color: option.color },
@@ -794,115 +768,105 @@ export const ConsoleItemDetailContainer = ({
       });
     },
     onDeleteStory: onDeleteStory ?? null,
-    onSetDependedIssueUrl:
-      pjcode != null
-        ? async (dependedIssueUrl: string) => {
-            const timing = consoleItemActionTiming(
-              item,
-              dependedIssueUrl === ''
-                ? '「Set Depended Issue」を押しました（Depended Issue URL を解除）'
-                : `「Set Depended Issue」を押しました（Depended Issue URL を ${dependedIssueUrl} に設定）`,
+    onSetDependedIssueUrl: async (dependedIssueUrl: string) => {
+      const timing = consoleItemActionTiming(
+        item,
+        dependedIssueUrl === ''
+          ? '「Set Depended Issue」を押しました（Depended Issue URL を解除）'
+          : `「Set Depended Issue」を押しました（Depended Issue URL を ${dependedIssueUrl} に設定）`,
+      );
+      if (dependedIssueUrl === '' || awaitingWorkspaceOption === null) {
+        const baseUrls = item.dependedIssueUrls;
+        await operations.replaceDependedIssueUrl(
+          item,
+          dependedIssueUrl,
+          timing.openedToActionMs,
+          timing.actionDescription,
+        );
+        recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
+        return;
+      }
+      const baseUrls = item.dependedIssueUrls;
+      const option = awaitingWorkspaceOption;
+      const offline = [
+        withConsoleActionTiming(
+          dependedIssueUrlOfflinePayloadBuild(pjcode, item, dependedIssueUrl),
+          timing,
+        ),
+        buildTriageOfflinePayload(pjcode, item, 'set_status', {
+          statusName: option.name,
+        }),
+      ];
+      await new Promise<void>((resolve, reject) => {
+        onQueueAction({
+          kind: {
+            type: 'set_status',
+            optionName: option.name,
+          },
+          item,
+          commit: (sentStepCount) => {
+            const commitRun = consoleActionStepsRun(
+              [
+                () =>
+                  operations
+                    .replaceDependedIssueUrl(
+                      item,
+                      dependedIssueUrl,
+                      timing.openedToActionMs,
+                      timing.actionDescription,
+                    )
+                    .then(() =>
+                      recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl),
+                    ),
+                () =>
+                  operations.setStatus(
+                    item,
+                    option,
+                    undefined,
+                    undefined,
+                    undefined,
+                  ),
+              ],
+              sentStepCount,
             );
-            if (dependedIssueUrl === '' || awaitingWorkspaceOption === null) {
-              const baseUrls = item.dependedIssueUrls;
-              await operations.replaceDependedIssueUrl(
-                item,
-                dependedIssueUrl,
-                timing.openedToActionMs,
-                timing.actionDescription,
-              );
-              recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
-              return;
-            }
-            const baseUrls = item.dependedIssueUrls;
-            const option = awaitingWorkspaceOption;
-            const offline = [
-              withConsoleActionTiming(
-                dependedIssueUrlOfflinePayloadBuild(
-                  pjcode,
-                  item,
-                  dependedIssueUrl,
-                ),
-                timing,
-              ),
-              buildTriageOfflinePayload(pjcode, item, 'set_status', {
-                statusName: option.name,
-              }),
-            ];
-            await new Promise<void>((resolve, reject) => {
-              onQueueAction({
-                kind: {
-                  type: 'set_status',
-                  optionName: option.name,
-                },
-                item,
-                commit: (sentStepCount) => {
-                  const commitRun = consoleActionStepsRun(
-                    [
-                      () =>
-                        operations
-                          .replaceDependedIssueUrl(
-                            item,
-                            dependedIssueUrl,
-                            timing.openedToActionMs,
-                            timing.actionDescription,
-                          )
-                          .then(() =>
-                            recordSavedDependedIssueUrls(
-                              baseUrls,
-                              dependedIssueUrl,
-                            ),
-                          ),
-                      () =>
-                        operations.setStatus(
-                          item,
-                          option,
-                          undefined,
-                          undefined,
-                          undefined,
-                        ),
-                    ],
-                    sentStepCount,
-                  );
-                  commitRun.then(resolve, (cause: unknown) => {
-                    if (
-                      !isHeldOfflineCommitFailure(
-                        cause,
-                        sentStepCount,
-                        offline.length,
-                      )
-                    ) {
-                      reject(cause);
-                    }
-                  });
-                  return commitRun;
-                },
-                onUncommitted: (outcome) => {
-                  if (outcome.status === 'held_offline') {
-                    resolve();
-                  } else if (outcome.status === 'undone') {
-                    reject(
-                      new Error(
-                        'The depended issue URL change was undone and not saved.',
-                      ),
-                    );
-                  } else {
-                    reject(outcome.cause);
-                  }
-                },
-                offline,
-                overlayPatch: {
-                  done: true,
-                  status: {
-                    name: option.name,
-                    color: option.color,
-                  },
-                },
-              });
+            commitRun.then(resolve, (cause: unknown) => {
+              if (
+                !isHeldOfflineCommitFailure(
+                  cause,
+                  sentStepCount,
+                  offline.length,
+                )
+              ) {
+                reject(cause);
+              }
             });
-            recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
-          }
-        : null,
+            return commitRun;
+          },
+          onUncommitted: (outcome) => {
+            if (outcome.status === 'held_offline') {
+              resolve();
+            } else if (outcome.status === 'undone') {
+              reject(
+                new Error(
+                  'The depended issue URL change was undone and not saved.',
+                ),
+              );
+            } else {
+              reject(outcome.cause);
+            }
+          },
+          offline,
+          overlayPatch: {
+            done: true,
+            status: {
+              name: option.name,
+              color: option.color,
+            },
+          },
+        });
+      });
+      recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
+    },
   };
 
   const issueRename = useCallback(
@@ -1024,7 +988,7 @@ export const ConsoleItemDetailContainer = ({
                         undefined,
                       );
                     } catch (cause) {
-                      if (isNetworkError(cause) && pjcode != null) {
+                      if (isNetworkError(cause)) {
                         throw new ConsoleActionPartiallySentError(1, cause);
                       }
                       rejectWithMessage(
@@ -1058,10 +1022,7 @@ export const ConsoleItemDetailContainer = ({
                     const unsentRequestFailure = isCommentPosted
                       ? cause.cause
                       : cause;
-                    if (
-                      isNetworkError(unsentRequestFailure) &&
-                      pjcode != null
-                    ) {
+                    if (isNetworkError(unsentRequestFailure)) {
                       resolve('held_offline');
                       throw cause;
                     }
@@ -1094,26 +1055,18 @@ export const ConsoleItemDetailContainer = ({
                     timing.actionDescription,
                   );
                 },
-                offline:
-                  pjcode != null
-                    ? [
-                        withConsoleActionTiming(
-                          {
-                            ...buildTriageOfflinePayload(
-                              pjcode,
-                              item,
-                              'set_status',
-                              {
-                                statusName: awaitingWorkspaceOption.name,
-                                commentBody: body,
-                              },
-                            ),
-                            composerDraftBody: body,
-                          },
-                          timing,
-                        ),
-                      ]
-                    : undefined,
+                offline: [
+                  withConsoleActionTiming(
+                    {
+                      ...buildTriageOfflinePayload(pjcode, item, 'set_status', {
+                        statusName: awaitingWorkspaceOption.name,
+                        commentBody: body,
+                      }),
+                      composerDraftBody: body,
+                    },
+                    timing,
+                  ),
+                ],
                 revertAdvance: () => {
                   onCommentDraftChange?.(
                     mergeRestoredCommentDraft(
@@ -1158,11 +1111,7 @@ export const ConsoleItemDetailContainer = ({
       item,
       'コメントを投稿して閉じました',
     );
-    if (pjcode == null) {
-      await addComment(body, timing);
-      await operations.closeIssue(item, 'close', generateCommentActionId());
-      return;
-    }
+
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
     onQueueAction({
@@ -1245,23 +1194,20 @@ export const ConsoleItemDetailContainer = ({
           ],
           sentStepCount,
         ),
-      offline:
-        pjcode != null
-          ? [
-              withConsoleActionTiming(
-                commentOfflinePayloadBuild(
-                  pjcode,
-                  item,
-                  OK_AND_CLOSE_COMMENT_BODY,
-                  commentActionId,
-                ),
-                timing,
-              ),
-              buildTriageOfflinePayload(pjcode, item, 'close', {
-                actionId: closeActionId,
-              }),
-            ]
-          : undefined,
+      offline: [
+        withConsoleActionTiming(
+          commentOfflinePayloadBuild(
+            pjcode,
+            item,
+            OK_AND_CLOSE_COMMENT_BODY,
+            commentActionId,
+          ),
+          timing,
+        ),
+        buildTriageOfflinePayload(pjcode, item, 'close', {
+          actionId: closeActionId,
+        }),
+      ],
       overlayPatch: { done: true, closed: true },
     });
   };

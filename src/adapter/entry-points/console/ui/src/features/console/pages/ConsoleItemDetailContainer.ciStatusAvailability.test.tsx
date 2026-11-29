@@ -73,6 +73,7 @@ describe('ConsoleItemDetailContainer related pull request CI status availability
       );
       const { getByText, findAllByText } = render(
         <ConsoleItemDetailContainer
+          pjcode="acme"
           tab="todo-by-human"
           item={{
             ...issueItem,

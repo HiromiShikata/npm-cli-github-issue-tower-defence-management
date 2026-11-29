@@ -1,3 +1,4 @@
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
@@ -58,6 +59,34 @@ export const removePersistedConsoleAction = (id: string): void => {
   savePersistedConsoleActions(
     loadPersistedConsoleActions().filter((action) => action.id !== id),
   );
+  attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
+    console.warn('Failed to delete the stored attachments of a submit:', cause);
+  });
+};
+
+export const CREATE_TASK_WITH_ATTACHMENTS_PATH =
+  '/console-create-task-with-attachments';
+
+export type AttachmentTaskDeliverer = (
+  action: ConsoleOfflineQueuedAction,
+) => Promise<void>;
+
+let attachmentTaskDeliverer: AttachmentTaskDeliverer | null = null;
+
+export const setAttachmentTaskDeliverer = (
+  deliverer: AttachmentTaskDeliverer | null,
+): void => {
+  attachmentTaskDeliverer = deliverer;
+};
+
+const deliverAttachmentTask = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
+  if (attachmentTaskDeliverer === null) {
+    throw new Error('Creating a task with attachments is not available here.');
+  }
+  await attachmentTaskDeliverer(action);
+  await attachmentBlobStore.deleteAttachments(action.id);
 };
 
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
@@ -129,6 +158,10 @@ export const deliverConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
 ): Promise<unknown> => {
+  if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
+    await deliverAttachmentTask(action);
+    return undefined;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();

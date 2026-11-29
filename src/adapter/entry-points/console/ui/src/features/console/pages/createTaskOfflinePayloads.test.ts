@@ -1,3 +1,4 @@
+import { CREATE_TASK_WITH_ATTACHMENTS_PATH } from '../hooks/consoleActionDelivery';
 import { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 import { createTaskOfflinePayloads } from './ConsolePage';
 
@@ -35,26 +36,32 @@ describe('createTaskOfflinePayloads', () => {
     ]);
   });
 
-  it('returns no payload when attachments are present, because file contents cannot be stored', () => {
+  it('builds the attachment request on the attachment path with the file count when attachments are present', () => {
     const file = new File(['x'], 'a.png', { type: 'image/png' });
-    expect(
-      createTaskOfflinePayloads(
-        'acme',
-        'owner/repo',
-        { ...params, files: [file] },
-        'action-2',
-      ),
-    ).toBeUndefined();
+    const [payload] = createTaskOfflinePayloads(
+      'acme',
+      'owner/repo',
+      { ...params, files: [file] },
+      'action-2',
+    );
+    expect({
+      apiPath: payload?.apiPath,
+      attachmentCount: payload?.requestBody.attachmentCount,
+      actionId: payload?.requestBody.actionId,
+    }).toEqual({
+      apiPath: CREATE_TASK_WITH_ATTACHMENTS_PATH,
+      attachmentCount: 1,
+      actionId: 'action-2',
+    });
   });
 
   it('maps a missing story name and body to empty and null values', () => {
-    const [payload] =
-      createTaskOfflinePayloads(
-        'acme',
-        'owner/repo',
-        { ...params, storyName: null, body: null },
-        'action-3',
-      ) ?? [];
+    const [payload] = createTaskOfflinePayloads(
+      'acme',
+      'owner/repo',
+      { ...params, storyName: null, body: null },
+      'action-3',
+    );
     expect(payload?.requestBody).toMatchObject({ storyName: '', body: null });
   });
 });

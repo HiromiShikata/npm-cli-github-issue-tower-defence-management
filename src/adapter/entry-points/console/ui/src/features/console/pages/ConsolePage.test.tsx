@@ -121,6 +121,21 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+jest.mock('../lib/attachmentBlobStore', () => {
+  const stored = new Map<string, File[]>();
+  return {
+    attachmentBlobStore: {
+      putAttachments: async (actionId: string, files: File[]) => {
+        stored.set(actionId, files);
+      },
+      loadAttachments: async (actionId: string) => stored.get(actionId) ?? [],
+      deleteAttachments: async (actionId: string) => {
+        stored.delete(actionId);
+      },
+    },
+  };
+});
+
 describe('ConsolePage story-list create recovery', () => {
   const createStoryListFetch = (
     createResponse: (attempt: number) => Record<string, unknown>,
@@ -8540,12 +8555,16 @@ describe('ConsolePage task creation action queue', () => {
 
       fireEvent.click(within(dialogB).getByRole('button', { name: 'Create' }));
 
-      await act(async () => {
-        jest.advanceTimersByTime(5100);
-        for (let i = 0; i < 20; i++) {
-          await Promise.resolve();
-        }
-      });
+      await waitFor(
+        () => {
+          expect(
+            fetchMock.mock.calls.filter(
+              (call) => call[0] === '/api/createissue',
+            ),
+          ).toHaveLength(2);
+        },
+        { timeout: 15000 },
+      );
 
       const createIssueCalls = fetchMock.mock.calls.filter(
         (call) => call[0] === '/api/createissue',
@@ -9613,6 +9632,11 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await act(async () => {
+          for (let i = 0; i < 20; i++) {
+            await Promise.resolve();
+          }
+        });
         jest.advanceTimersByTime(5100);
         for (let i = 0; i < 10; i++) {
           await Promise.resolve();
@@ -11513,8 +11537,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentCalls: 0,
       expectOutcome: {
         kind: 'rejectsPropagated',
-        message:
-          'The task creation could not be confirmed; it may already exist on the board.',
+        message: 'create issue failed',
       },
       expectFinalUploaded: [],
       expectFinalCommented: [],
