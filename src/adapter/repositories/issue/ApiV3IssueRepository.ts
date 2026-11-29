@@ -69,6 +69,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       title: string;
       number: string;
       body: string;
+      state?: string;
     }[]
   > => {
     const params = new URLSearchParams({
@@ -92,6 +93,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
           title: string;
           number: number;
           body: string | null;
+          state: string;
           pull_request?: unknown;
         }[]
       >();
@@ -108,6 +110,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
         title: item.title,
         number: String(item.number),
         body: item.body ?? '',
+        state: item.state,
       }));
   };
   searchIssueByQuery = async (

@@ -89,6 +89,25 @@ export const readConsoleActionRecords = (
   return records;
 };
 
+const isRetainedRecord = (
+  record: ConsoleActionRecord,
+  nowMs: number,
+): boolean =>
+  isPendingIntent(record) ||
+  nowMs - record.recordedAtMs <= ACTION_RESULT_RETENTION_MS;
+
+export const readRawConsoleActionRecords = (
+  consoleDataOutputDir: string,
+): Record<string, ConsoleActionRecord> => {
+  const parsed = readActionResultsFile(consoleDataOutputDir);
+  if (!isRecord(parsed)) return {};
+  const records: Record<string, ConsoleActionRecord> = {};
+  for (const [actionId, value] of Object.entries(parsed)) {
+    if (isConsoleActionRecord(value)) records[actionId] = value;
+  }
+  return records;
+};
+
 export const writeConsoleActionRecord = (
   consoleDataOutputDir: string,
   actionId: string,
@@ -132,13 +151,18 @@ export const deleteConsoleActionRecord = (
   actionId: string,
   nowMs: number,
 ): boolean => {
-  const records = readConsoleActionRecords(consoleDataOutputDir, nowMs);
+  const records = readRawConsoleActionRecords(consoleDataOutputDir);
   if (!(actionId in records)) return true;
   delete records[actionId];
+  const retained = Object.fromEntries(
+    Object.entries(records).filter(([, value]) =>
+      isRetainedRecord(value, nowMs),
+    ),
+  );
   const filePath = actionResultsFilePath(consoleDataOutputDir);
   try {
     const temporaryFilePath = `${filePath}.tmp`;
-    fs.writeFileSync(temporaryFilePath, JSON.stringify(records));
+    fs.writeFileSync(temporaryFilePath, JSON.stringify(retained));
     fs.renameSync(temporaryFilePath, filePath);
     return true;
   } catch (error) {

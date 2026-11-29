@@ -8,7 +8,6 @@ import {
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import {
-  createActionMarkerLine,
   type IssueRepository,
   type PullRequestReviewCommentSide,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -20,6 +19,10 @@ import {
   recordDoneProjectItemIdForTabs,
 } from './consoleDoneStore';
 import { appendCloseEvent } from './consoleCloseEventStore';
+import {
+  createActionMarkerLine,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   extractProjectOwner,
@@ -85,6 +88,7 @@ export type ConsoleOperationContext = {
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
   createdIssueListingDelaysMs?: readonly number[];
+  duplicateSweeper?: Pick<DuplicateSweeper, 'schedule'> | null;
   issueAttachmentRepository: IssueAttachmentRepository | null;
   resolveProjectRepository: ConsoleProjectRepositoryResolver | null;
   invalidateProject: ((pjcode: string) => void) | null;
@@ -2202,7 +2206,8 @@ const handleCreateIssueImpl = async (
   const listMarkedIssuesOnce = async (
     assignee: string,
   ): Promise<
-    { kind: 'listed'; issues: { url: string }[] } | { kind: 'unavailable' }
+    | { kind: 'listed'; issues: { url: string; state?: string }[] }
+    | { kind: 'unavailable' }
   > => {
     if (actionId === null) return { kind: 'unavailable' };
     try {
@@ -2218,7 +2223,7 @@ const handleCreateIssueImpl = async (
         kind: 'listed',
         issues: (matches ?? [])
           .filter((match) => match.body.includes(marker))
-          .map((match) => ({ url: match.url })),
+          .map((match) => ({ url: match.url, state: match.state })),
       };
     } catch (listingError) {
       console.error(
@@ -2247,41 +2252,36 @@ const handleCreateIssueImpl = async (
   const settleDuplicateCreatedIssues = async (
     assignee: string,
     currentUrl: string,
-  ): Promise<{ keptUrl: string; failures: string[] }> => {
+  ): Promise<string> => {
     const createdUrlByNumber = new Map<number, string>();
     createdUrlByNumber.set(issueNumberOf(currentUrl), currentUrl);
+    let listingAvailable = true;
     for (const waitMs of listingWaitsMs) {
       if (waitMs > 0) await sleepBeforeListing(waitMs);
       const listing = await listMarkedIssuesOnce(assignee);
       if (listing.kind === 'unavailable') {
-        throw new Error(
-          'GitHub could not be reached to check for duplicate created issues.',
-        );
+        listingAvailable = false;
+        break;
       }
       for (const issue of listing.issues) {
+        if (issue.state === 'closed') continue;
         createdUrlByNumber.set(issueNumberOf(issue.url), issue.url);
       }
     }
+    if (!listingAvailable) return currentUrl;
     const candidates = [...createdUrlByNumber.values()].map((url) => ({
       url,
     }));
-    const kept = oldestIssueOf(candidates);
-    if (kept === null) {
-      throw new Error('no created issue found for the duplicate check');
-    }
-    const failures: string[] = [];
+    const keptUrl = oldestIssueOf(candidates)?.url ?? currentUrl;
     for (const duplicate of candidates) {
-      if (duplicate.url === kept.url) continue;
-      const closeComment = `Closed as not planned: duplicate of ${kept.url}. GitHub created this issue for the same task submission as ${kept.url}; the oldest one is kept.`;
+      if (duplicate.url === keptUrl) continue;
+      const closeComment = `Closed as not planned: duplicate of ${keptUrl}. GitHub created this issue for the same task submission as ${keptUrl}; the oldest one is kept.`;
       try {
         await issueRepository.createCommentByUrl(duplicate.url, closeComment);
       } catch (commentError) {
         console.error(
           '[handleCreateIssue] duplicate issue comment failed:',
           commentError,
-        );
-        failures.push(
-          `${duplicate.url} comment: ${commentError instanceof Error ? commentError.message : String(commentError)}`,
         );
       }
       try {
@@ -2291,12 +2291,9 @@ const handleCreateIssueImpl = async (
           '[handleCreateIssue] duplicate issue close failed:',
           closeError,
         );
-        failures.push(
-          `${duplicate.url} close: ${closeError instanceof Error ? closeError.message : String(closeError)}`,
-        );
       }
     }
-    return { keptUrl: kept.url, failures };
+    return keptUrl;
   };
   const persistCreationIntent = (
     createdFrom: string,
@@ -2530,23 +2527,47 @@ const handleCreateIssueImpl = async (
     }
   };
 
-  if (duplicateCheckPending && !completedSteps.has('closeDuplicateIssues')) {
-    const duplicateCheckFailure = await runStep(
-      'closeDuplicateIssues',
-      async () => {
-        const creator =
-          pendingIntent?.assignee ??
-          (await issueRepository.getAuthenticatedUserLogin());
-        const settled = await settleDuplicateCreatedIssues(creator, issueUrl);
-        issueUrl = settled.keptUrl;
-        if (settled.failures.length > 0) {
-          throw new Error(
-            `could not close duplicate issue(s): ${settled.failures.join('; ')}`,
-          );
-        }
-      },
-    );
-    if (duplicateCheckFailure !== null) return duplicateCheckFailure;
+  if (duplicateCheckPending && actionId !== null) {
+    let duplicateCheckCreator: string | null = null;
+    try {
+      duplicateCheckCreator =
+        pendingIntent?.assignee ??
+        (await issueRepository.getAuthenticatedUserLogin());
+    } catch (error) {
+      console.error(
+        '[handleCreateIssue] duplicate check creator lookup failed:',
+        error,
+      );
+    }
+    if (duplicateCheckCreator !== null) {
+      if (!completedSteps.has('closeDuplicateIssues')) {
+        issueUrl = await settleDuplicateCreatedIssues(
+          duplicateCheckCreator,
+          issueUrl,
+        );
+        completedSteps.add('closeDuplicateIssues');
+        persistProgress();
+      }
+      try {
+        context.duplicateSweeper?.schedule({
+          actionId,
+          nameWithOwner,
+          creator: duplicateCheckCreator,
+          title: effectiveTitle,
+          keptIssueUrl: issueUrl,
+          requestedSettings: {
+            projectUrl: project.url,
+            storyName,
+            agentOptionId,
+          },
+        });
+      } catch (error) {
+        console.error(
+          '[handleCreateIssue] duplicate sweep registration failed:',
+          error,
+        );
+      }
+    }
   }
 
   let addedIssue: Issue | null = null;

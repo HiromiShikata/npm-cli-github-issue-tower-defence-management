@@ -140,6 +140,7 @@ export interface IssueRepository {
       title: string;
       number: string;
       body: string;
+      state?: string;
     }[]
   >;
   updateIssue: (issue: Issue) => Promise<void>;

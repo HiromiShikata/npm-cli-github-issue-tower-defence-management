@@ -1756,6 +1756,7 @@ export class ApiV3CheerioRestIssueRepository
       title: string;
       number: string;
       body: string;
+      state?: string;
     }[]
   > => {
     return await this.apiV3IssueRepository.listIssuesCreatedSince(query);
