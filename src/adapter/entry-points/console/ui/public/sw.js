@@ -1,7 +1,26 @@
 const SHELL_CACHE = 'console-shell-v1';
 const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'tdpm-airplane-v1'];
 const SHELL_DOCUMENT_URL = '/';
+const isContentHashedAssetPathname = (pathname) =>
+  /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
+    pathname,
+  );
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
+
+const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
+  const cachedRequests = await cache.keys();
+  await Promise.all(
+    cachedRequests
+      .filter((request) => {
+        const pathname = new URL(request.url, self.location.origin).pathname;
+        return (
+          isContentHashedAssetPathname(pathname) &&
+          !referencedPathnames.has(pathname)
+        );
+      })
+      .map((request) => cache.delete(request)),
+  );
+};
 
 const precacheAppShell = async () => {
   const cache = await caches.open(SHELL_CACHE);
@@ -28,6 +47,7 @@ const precacheAppShell = async () => {
       console.warn('Shell bundle precache failed:', result.reason);
     }
   }
+  await pruneStaleHashedBundles(cache, bundleUrls);
 };
 
 self.addEventListener('install', (event) => {
@@ -67,14 +87,51 @@ self.addEventListener('fetch', (event) => {
   ) {
     return;
   }
+  if (isContentHashedAssetPathname(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const response = await fetch(event.request);
+        if (response.ok) {
+          await cache
+            .put(event.request, response.clone())
+            .catch((e) => console.warn('Shell cache put failed:', e));
+        }
+        return response;
+      }),
+    );
+    return;
+  }
   event.respondWith(
     fetch(event.request)
       .then((response) => {
         if (response.ok) {
           const responseToCache = response.clone();
+          const responseToPrune = response.clone();
           caches
             .open(SHELL_CACHE)
-            .then((cache) => cache.put(event.request, responseToCache))
+            .then(async (cache) => {
+              await cache.put(event.request, responseToCache);
+              if (url.pathname === '/' || event.request.mode === 'navigate') {
+                const html = await responseToPrune.text();
+                const bundleUrls = new Set(
+                  Array.from(
+                    html.matchAll(SHELL_BUNDLE_REFERENCE),
+                    (match) => match[1],
+                  ),
+                );
+                if (
+                  Array.from(bundleUrls).some((pathname) =>
+                    isContentHashedAssetPathname(pathname),
+                  )
+                ) {
+                  await pruneStaleHashedBundles(cache, bundleUrls);
+                }
+              }
+            })
             .catch((e) => console.warn('Shell cache put failed:', e));
         }
         return response;
