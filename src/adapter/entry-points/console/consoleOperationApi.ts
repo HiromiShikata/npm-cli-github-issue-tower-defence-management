@@ -2181,6 +2181,10 @@ const handleCreateIssueImpl = async (
     priorBody !== undefined && typeof priorBody.issueUrl === 'string'
       ? priorBody.issueUrl
       : null;
+  const priorAssignee =
+    priorBody !== undefined && typeof priorBody.assignee === 'string'
+      ? priorBody.assignee
+      : null;
   const pendingIntent =
     priorBody?.issueCreationPending === true &&
     typeof priorBody.effectiveTitle === 'string' &&
@@ -2347,6 +2351,7 @@ const handleCreateIssueImpl = async (
     if (creatorCache.login === null) {
       creatorCache.login =
         pendingIntent?.assignee ??
+        priorAssignee ??
         (await issueRepository.getAuthenticatedUserLogin());
     }
     return creatorCache.login;
@@ -2507,6 +2512,7 @@ const handleCreateIssueImpl = async (
     priorBody?.duplicateCheckPending === true;
   const persistProgress = (): void => {
     if (actionId === null) return;
+    const knownCreator = creatorCache.login ?? priorAssignee;
     const record: ConsoleActionRecord = {
       recordedAtMs: Date.now(),
       statusCode: 500,
@@ -2516,6 +2522,7 @@ const handleCreateIssueImpl = async (
         issueUrl,
         completedSteps: [...completedSteps],
         duplicateCheckPending,
+        ...(knownCreator === null ? {} : { assignee: knownCreator }),
       },
     };
     if (actionStoreDir === null) {

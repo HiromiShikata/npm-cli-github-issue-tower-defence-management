@@ -230,16 +230,23 @@ export const createDuplicateSweeper = (
       if (keptIssueUrl === null) {
         keptIssueUrl = oldestUrlOf(openUrls);
         if (keptIssueUrl === null) return record;
-        writeConsoleActionRecord(
+        const adopted = writeConsoleActionRecord(
           storeDir,
           record.actionId,
           {
             recordedAtMs: now(),
-            statusCode: 200,
-            body: { ok: true, issueUrl: keptIssueUrl },
+            statusCode: 500,
+            body: {
+              ok: false,
+              issueCreated: true,
+              issueUrl: keptIssueUrl,
+              completedSteps: [],
+              duplicateCheckPending: false,
+            },
           },
           now(),
         );
+        if (!adopted) return record;
       }
       const swept: DuplicateSweepRecord & { keptIssueUrl: string } = {
         ...record,
