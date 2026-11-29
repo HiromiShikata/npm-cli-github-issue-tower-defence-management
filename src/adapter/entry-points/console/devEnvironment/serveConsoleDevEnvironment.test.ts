@@ -58,12 +58,20 @@ const createFreePort = async (): Promise<number> => {
 
 const requestWithNodeHttp = async (
   url: string,
-  options: { method?: string; body?: string } = {},
-): Promise<{ status: number; body: string }> =>
+  options: {
+    method?: string;
+    body?: string;
+    headers?: http.OutgoingHttpHeaders;
+  } = {},
+): Promise<{
+  status: number;
+  body: string;
+  headers: http.IncomingHttpHeaders;
+}> =>
   new Promise((resolve, reject) => {
     const request = http.request(
       url,
-      { method: options.method ?? 'GET' },
+      { method: options.method ?? 'GET', headers: options.headers },
       (response) => {
         const chunks: Buffer[] = [];
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -71,6 +79,7 @@ const requestWithNodeHttp = async (
           resolve({
             status: response.statusCode ?? 0,
             body: Buffer.concat(chunks).toString('utf8'),
+            headers: response.headers,
           }),
         );
       },
@@ -143,7 +152,26 @@ describe('served console development environment', () => {
             'Console development environment: ',
             '',
           );
-          statusCode = (await requestWithNodeHttp(environmentUrl)).status;
+          const redirectResponse = await requestWithNodeHttp(environmentUrl);
+          expect(redirectResponse.status).toBe(302);
+          const location = redirectResponse.headers.location;
+          const setCookie = redirectResponse.headers['set-cookie']?.[0];
+          expect(location).toEqual(expect.any(String));
+          expect(setCookie).toEqual(expect.any(String));
+          if (location === undefined || setCookie === undefined) {
+            throw new Error(
+              'development environment redirect headers are missing',
+            );
+          }
+          const cookie = setCookie.split(';', 1)[0];
+          statusCode = (
+            await requestWithNodeHttp(
+              new URL(location, environmentUrl).toString(),
+              {
+                headers: { Cookie: cookie },
+              },
+            )
+          ).status;
         },
         log: (line: string) => loggedLines.push(line),
         exit,
