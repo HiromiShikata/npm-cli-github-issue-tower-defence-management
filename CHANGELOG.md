@@ -1,3 +1,11 @@
+# [2.223.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.222.0...v2.223.0) (2026-11-29)
+
+
+### Features
+
+* **console:** record elapsed time as a compact JSON line ([#3838](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3838)) ([fed34e3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fed34e3e19f62a7596bf7e68eb0055e7a88e3de1))
+* **console:** sort story options by color ([#3837](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3837)) ([4cd3bf9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4cd3bf9b782edefb85e896d0c9b4863cf4007df7))
+
 # [2.222.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.12...v2.222.0) (2026-11-29)
 
 
