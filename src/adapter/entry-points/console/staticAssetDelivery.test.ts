@@ -1,4 +1,15 @@
-import { isContentHashedAssetPath } from './staticAssetDelivery';
+import * as zlib from 'node:zlib';
+
+import {
+  buildStaticAssetResponseBody,
+  isContentHashedAssetPath,
+} from './staticAssetDelivery';
+
+jest.mock('node:zlib', () => ({
+  ...jest.requireActual<typeof import('node:zlib')>('node:zlib'),
+  brotliCompress: jest.fn(),
+  gzip: jest.fn(),
+}));
 
 describe('isContentHashedAssetPath', () => {
   it('returns the expected result for each asset path', () => {
@@ -24,4 +35,37 @@ describe('isContentHashedAssetPath', () => {
       );
     }
   });
+});
+
+it.each([
+  {
+    name: 'Brotli',
+    encoding: 'br, gzip',
+    method: 'brotliCompress' as const,
+  },
+  {
+    name: 'gzip',
+    encoding: 'gzip',
+    method: 'gzip' as const,
+  },
+])('rejects when $name compression fails', async ({ encoding, method }) => {
+  const compressionError = new Error(`${method} failed`);
+  const compressionFunction = jest.spyOn(zlib, method);
+  compressionFunction.mockImplementation((...args: unknown[]) => {
+    const callback = args.at(-1);
+    if (typeof callback !== 'function') {
+      throw new Error('compression callback was not provided');
+    }
+    Reflect.apply(callback, undefined, [compressionError, Buffer.alloc(0)]);
+  });
+
+  await expect(
+    buildStaticAssetResponseBody({
+      filePath: `asset-${method}.js`,
+      content: Buffer.from('console.log("asset");'),
+      acceptEncoding: encoding,
+    }),
+  ).rejects.toBe(compressionError);
+
+  compressionFunction.mockRestore();
 });

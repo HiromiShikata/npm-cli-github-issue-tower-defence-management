@@ -387,7 +387,11 @@ it('fetches and caches a hashed asset on a cache miss', async () => {
     url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
     mode: 'no-cors',
   };
-  const networkResponse = new UndiciResponse('network');
+  const networkResponse: { ok: boolean; clone: jest.Mock } = {
+    ok: true,
+    clone: jest.fn(),
+  };
+  networkResponse.clone.mockReturnValue(networkResponse);
   harness.mockFetch.mockResolvedValue(networkResponse);
 
   const event = dispatchFetchEvent(harness, request);
@@ -397,6 +401,83 @@ it('fetches and caches a hashed asset on a cache miss', async () => {
   await flushMicrotasks();
   expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.get(request.url)).toBe(
     networkResponse,
+  );
+});
+
+it('keeps a fetched hashed asset response readable after caching a miss', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const createResponse = () => {
+    let bodyUsed = false;
+    return {
+      text: jest.fn(async () => {
+        if (bodyUsed) {
+          throw new Error('body already used');
+        }
+        bodyUsed = true;
+        return 'network';
+      }),
+    };
+  };
+  const networkResponse = {
+    ok: true,
+    clone: jest.fn(createResponse),
+    ...createResponse(),
+  };
+  harness.mockFetch.mockResolvedValue(networkResponse);
+  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockImplementation(
+    async (_key: CacheKeyable, response: { text: () => Promise<string> }) => {
+      await response.text();
+    },
+  );
+
+  const event = dispatchFetchEvent(harness, request);
+  const resolvedResponse = await event.respondWith.mock.calls[0][0];
+
+  await expect(resolvedResponse.text()).resolves.toBe('network');
+});
+
+it('prunes stale hashed bundles when the shell document is refreshed', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', new UndiciResponse('root'));
+  harness.seedCacheEntry('console-list-v1', 'list', 'list');
+  harness.seedCacheEntry('tdpm-airplane-v1', 'airplane', 'airplane');
+  harness.mockFetch.mockResolvedValue(
+    new UndiciResponse(shellDocument, { status: 200 }),
+  );
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+  expect(harness.getCacheEntry('console-list-v1').store.has('list')).toBe(true);
+  expect(harness.getCacheEntry('tdpm-airplane-v1').store.has('airplane')).toBe(
+    true,
   );
 });
 
