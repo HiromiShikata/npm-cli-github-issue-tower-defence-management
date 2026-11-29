@@ -95,6 +95,9 @@ export const ConsoleCommentComposer = ({
   const initialDisplayDraft = initialDraftValue;
   const [draft, setDraft] = useState<string>(initialDisplayDraft);
   const draftRef = useRef<string>(initialDisplayDraft);
+  const pendingSubmittedBodyRef = useRef<string | null>(null);
+  const lastSubmittedBodyRef = useRef<string | null>(null);
+  const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
   draftRef.current = draft;
   useEffect(() => {
@@ -104,6 +107,18 @@ export const ConsoleCommentComposer = ({
     };
   }, []);
   useEffect(() => {
+    if (
+      pendingSubmittedBodyRef.current !== null ||
+      initialDraftValue === lastSubmittedBodyRef.current
+    ) {
+      return;
+    }
+    if (preserveLocalDraftRef.current) {
+      if (initialDraftValue === draftRef.current) {
+        preserveLocalDraftRef.current = false;
+      }
+      return;
+    }
     if (initialDraftValue !== draftRef.current) {
       const nextDraft = initialDraftValue;
       draftRef.current = nextDraft;
@@ -156,6 +171,8 @@ export const ConsoleCommentComposer = ({
       return;
     }
     setStatus({ kind: 'posting' });
+    pendingSubmittedBodyRef.current = body;
+    lastSubmittedBodyRef.current = body;
     try {
       if (
         action === 'move' &&
@@ -165,9 +182,16 @@ export const ConsoleCommentComposer = ({
       } else {
         await onSubmit(body);
       }
-      setDraft('');
+      if (draftRef.current === body) {
+        draftRef.current = '';
+        setDraft('');
+      } else {
+        preserveLocalDraftRef.current = true;
+      }
+      pendingSubmittedBodyRef.current = null;
       setStatus({ kind: 'idle' });
     } catch (error) {
+      pendingSubmittedBodyRef.current = null;
       setStatus({
         kind: 'error',
         message: error instanceof Error ? error.message : 'failed to post',
