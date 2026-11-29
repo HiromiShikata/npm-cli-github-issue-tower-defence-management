@@ -2404,7 +2404,7 @@ const handleCreateIssueImpl = async (
     if (retried.kind === 'created') return retried.url;
     if (retried.kind === 'rejected') {
       persistCreationIntent(refreshedCreatedFrom, assignee, false);
-      return { error: retried.error };
+      return { error: retried.error, issueCreated: false };
     }
     return { error: retried.error };
   };

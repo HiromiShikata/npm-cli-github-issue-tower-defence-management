@@ -7746,7 +7746,7 @@ describe('consoleOperationApi', () => {
         const second = await runCreate(body);
 
         expect(first.statusCode).toBe(500);
-        expect(first.body).not.toHaveProperty('issueCreated');
+        expect(first.body).toHaveProperty('issueCreated', false);
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
