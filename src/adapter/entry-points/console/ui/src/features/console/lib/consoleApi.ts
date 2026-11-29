@@ -709,6 +709,25 @@ export const postConsoleReorderStory = async (
   }
 };
 
+export const SORT_STORIES_BY_COLOR_OPERATION_PATH = '/api/sortstoriesbycolor';
+
+export type ConsoleSortStoriesByColorRequest = {
+  pjcode: string;
+};
+
+export const postConsoleSortStoriesByColor = async (
+  request: ConsoleSortStoriesByColorRequest,
+): Promise<void> => {
+  const response = await fetch(SORT_STORIES_BY_COLOR_OPERATION_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(await readOperationErrorReason(response));
+  }
+};
+
 export const DELETE_ALL_COMMENTS_OPERATION_PATH = '/api/deleteallcomments';
 
 export type ConsoleDeleteAllCommentsRequest = {

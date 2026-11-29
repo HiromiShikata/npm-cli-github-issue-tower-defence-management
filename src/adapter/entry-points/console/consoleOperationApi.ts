@@ -5,6 +5,7 @@ import {
   type FieldOption,
   type Project,
 } from '../../../domain/entities/Project';
+import { sortFieldOptionsByColor } from '../../../domain/entities/FieldOptionColorOrder';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import {
@@ -3045,6 +3046,46 @@ export const handleReorderStory = async (
   await projectRepository.updateStoryList(
     projectWithFreshStoryFieldId,
     reordered,
+  );
+  context.invalidateProject?.(pjcode);
+  return ok();
+};
+
+export const handleSortStoriesByColor = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const pjcode = body.pjcode;
+  if (!isNonEmptyString(pjcode)) {
+    return badRequest('pjcode is required');
+  }
+  if (context.resolveProjectRepository === null) {
+    return badGateway('project repository is not configured');
+  }
+  const binding = await context.resolveProject(pjcode);
+  if (binding === null) {
+    return badRequest(`no project configured for pjcode "${pjcode}"`);
+  }
+  const { project } = binding;
+  if (project.story === null) {
+    return badRequest('project does not have a story field');
+  }
+  const projectRepository = context.resolveProjectRepository(project.url);
+  const freshProject = await projectRepository.getProject(project.id);
+  const freshStories = freshProject?.story?.stories ?? project.story.stories;
+  const projectWithFreshStoryFieldId = buildProjectWithFreshStoryFieldId(
+    project,
+    project.story,
+    freshProject,
+    freshStories,
+  );
+  const sortedStories = sortFieldOptionsByColor(freshStories);
+  if (sortedStories.every((story, index) => story === freshStories[index])) {
+    return ok();
+  }
+  await projectRepository.updateStoryList(
+    projectWithFreshStoryFieldId,
+    sortedStories,
   );
   context.invalidateProject?.(pjcode);
   return ok();
