@@ -1,5 +1,5 @@
-import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
