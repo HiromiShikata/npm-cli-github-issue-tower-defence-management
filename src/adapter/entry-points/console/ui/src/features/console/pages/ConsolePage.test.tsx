@@ -17032,3 +17032,145 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     expect(titleOf(await openDialog(view, 'Create fleet task'))).toBe('');
   });
 });
+
+describe('ConsolePage comment-triggered create keeps the header and fleet drafts', () => {
+  it('keeps the header and fleet dialog drafts after a task is created from a comment', async () => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme'],
+            fleetTaskCreateUrl:
+              'https://github.com/HiromiShikata/secretary/issues/new',
+          }),
+        };
+      }
+      if (url.startsWith('/api/projectreadmeconfig')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ maximumPreparingIssuesCount: 3 }),
+        };
+      }
+      if (url.startsWith('/api/comments')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            comments: [
+              {
+                author: 'bot',
+                body: 'Comment-origin body.',
+                createdAt: '2026-06-19T00:00:00.000Z',
+              },
+            ],
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/79',
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
+    });
+
+    const openNamedDialog = async (
+      buttonName: 'Create new task' | 'Create fleet task',
+    ): Promise<HTMLElement> => {
+      fireEvent.click(view.getByRole('button', { name: buttonName }));
+      await waitFor(() => {
+        expect(
+          view.getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      return view.getByRole('dialog', { name: 'Create new task' });
+    };
+    const closeNamedDialog = async (dialog: HTMLElement): Promise<void> => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => {
+        expect(
+          view.queryByRole('dialog', { name: 'Create new task' }),
+        ).toBeNull();
+      });
+    };
+
+    const headerDialog = await openNamedDialog('Create new task');
+    fireEvent.change(within(headerDialog).getByLabelText('Title'), {
+      target: { value: 'header draft kept' },
+    });
+    await closeNamedDialog(headerDialog);
+
+    const fleetDialog = await openNamedDialog('Create fleet task');
+    fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
+      target: { value: 'fleet draft kept' },
+    });
+    await closeNamedDialog(fleetDialog);
+
+    await waitFor(() => {
+      expect(view.getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByText('Add serveConsole subcommand'));
+    await waitFor(() => {
+      expect(
+        view.getAllByTitle(
+          'Create workflow improvement issue from this comment',
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      view.getAllByTitle(
+        'Create workflow improvement issue from this comment',
+      )[0],
+    );
+    const commentDialog = await waitFor(() =>
+      view.getByRole('dialog', { name: 'Create new task' }),
+    );
+    fireEvent.change(within(commentDialog).getByLabelText('Title'), {
+      target: { value: 'created from comment' },
+    });
+    fireEvent.click(
+      within(commentDialog).getByRole('button', { name: 'Create' }),
+    );
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    expect(
+      (
+        within(await openNamedDialog('Create new task')).getByLabelText(
+          'Title',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe('header draft kept');
+  });
+});
