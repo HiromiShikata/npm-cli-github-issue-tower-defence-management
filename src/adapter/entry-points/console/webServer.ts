@@ -40,6 +40,7 @@ import {
   buildStaticAssetResponseBody,
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
+  selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 import {
   IssueTitleStateCache,
@@ -654,39 +655,53 @@ const sendDataResponse = async (
   body: string,
 ): Promise<void> => {
   const acceptEncoding = request.headers['accept-encoding'];
-  const acceptsGzip =
-    typeof acceptEncoding === 'string' &&
-    acceptEncoding
-      .split(',')
-      .some(
-        (encoding) =>
-          encoding.trim().split(';')[0].trim().toLowerCase() === 'gzip',
-      );
-  if (acceptsGzip) {
+  const encoding = selectStaticAssetEncoding(acceptEncoding);
+  if (encoding !== 'identity') {
     try {
       const compressed = await new Promise<Buffer>((resolve, reject) => {
-        zlib.gzip(body, (err, result) => {
-          if (err) reject(err);
-          else resolve(result);
-        });
+        const compress = encoding === 'br' ? zlib.brotliCompress : zlib.gzip;
+        compress(body, (error, result) =>
+          error === null ? resolve(result) : reject(error),
+        );
       });
       response.writeHead(statusCode, {
         'Content-Type': contentType,
         'Cache-Control': 'no-store',
-        'Content-Encoding': 'gzip',
+        'Content-Encoding': encoding,
         'Content-Length': String(compressed.length),
+        Vary: 'Accept-Encoding',
       });
       response.end(compressed);
       return;
     } catch (error) {
-      console.error('gzip compression failed', error);
+      console.error(`${encoding} compression failed`, error);
     }
   }
   response.writeHead(statusCode, {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
+    Vary: 'Accept-Encoding',
   });
   response.end(body);
+};
+
+const sendReadApiJsonResponse = async (
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+): Promise<void> => {
+  if (statusCode < 200 || statusCode >= 300) {
+    sendJson(response, statusCode, body);
+    return;
+  }
+  await sendDataResponse(
+    request,
+    response,
+    statusCode,
+    'application/json; charset=utf-8',
+    JSON.stringify(body),
+  );
 };
 
 const readRequestBody = (request: http.IncomingMessage): Promise<string> =>
@@ -1444,7 +1459,7 @@ const handleTokenedRequest = async (
         return;
       }
       if (requestPath === '/api/features') {
-        sendJson(response, 200, {
+        await sendReadApiJsonResponse(request, response, 200, {
           airplaneMode: true,
         });
         return;
@@ -1471,7 +1486,8 @@ const handleTokenedRequest = async (
           options.resolveGithubToken ?? null,
           searchParams.get('pjcode'),
         );
-        sendJson(
+        await sendReadApiJsonResponse(
+          request,
           response,
           projectReadmeResult.statusCode,
           projectReadmeResult.body,
@@ -1487,7 +1503,12 @@ const handleTokenedRequest = async (
         sendNotFound(response);
         return;
       }
-      sendJson(response, readResult.statusCode, readResult.body);
+      await sendReadApiJsonResponse(
+        request,
+        response,
+        readResult.statusCode,
+        readResult.body,
+      );
       return;
     }
     if (method === 'POST') {
