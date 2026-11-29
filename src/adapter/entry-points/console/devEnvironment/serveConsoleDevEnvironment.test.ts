@@ -5,7 +5,17 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { handleCreateIssue } from '../consoleOperationApi';
 import { CONSOLE_LIST_TAB_NAMES } from '../consoleTabNames';
 import { createConsoleDevIssueRepository } from './consoleDevBoard';
-import { startConsoleDevEnvironment } from './serveConsoleDevEnvironment';
+import {
+  resolveConsoleDevServeOptions,
+  startConsoleDevEnvironment,
+} from './serveConsoleDevEnvironment';
+
+declare module './serveConsoleDevEnvironment' {
+  export function resolveConsoleDevServeOptions(input: {
+    port: string;
+    dataDir: string | undefined;
+  }): { port: number; dataDir: string };
+}
 
 const temporaryDirectories: string[] = [];
 
@@ -25,6 +35,66 @@ const createTemporaryDirectory = (): string => {
 };
 
 describe('served console development environment', () => {
+  test('resolves console development server ports', () => {
+    const cases = [
+      { input: '9981', expectedPort: 9981, expectedErrorText: null },
+      { input: '1', expectedPort: 1, expectedErrorText: null },
+      { input: '65535', expectedPort: 65535, expectedErrorText: null },
+      { input: '9980', expectedPort: null, expectedErrorText: '9980' },
+      { input: '0', expectedPort: null, expectedErrorText: '0' },
+      { input: '65536', expectedPort: null, expectedErrorText: '65536' },
+      { input: '1.5', expectedPort: null, expectedErrorText: '1.5' },
+      { input: 'abc', expectedPort: null, expectedErrorText: 'abc' },
+    ];
+
+    for (const testCase of cases) {
+      const resolve = () =>
+        resolveConsoleDevServeOptions({
+          port: testCase.input,
+          dataDir: '/provided/data',
+        });
+
+      if (testCase.expectedErrorText === null) {
+        expect(resolve().port).toBe(testCase.expectedPort);
+      } else {
+        expect(resolve).toThrow(testCase.expectedErrorText);
+      }
+    }
+  });
+
+  test('keeps a provided data directory unchanged without creating it', () => {
+    const parentDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-dev-options-'),
+    );
+    const dataDir = path.join(parentDirectory, 'provided');
+
+    try {
+      const options = resolveConsoleDevServeOptions({
+        port: '9981',
+        dataDir,
+      });
+
+      expect(options.dataDir).toBe(dataDir);
+      expect(fs.existsSync(dataDir)).toBe(false);
+    } finally {
+      fs.rmSync(parentDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test('creates a temporary data directory when none is provided', () => {
+    const options = resolveConsoleDevServeOptions({
+      port: '9981',
+      dataDir: undefined,
+    });
+
+    try {
+      expect(path.dirname(options.dataDir)).toBe(os.tmpdir());
+      expect(fs.existsSync(options.dataDir)).toBe(true);
+    } finally {
+      fs.rmSync(options.dataDir, { recursive: true, force: true });
+    }
+  });
+
   test('serves the board without GH_TOKEN and stops on request', async () => {
     const previousToken = process.env.GH_TOKEN;
     delete process.env.GH_TOKEN;
