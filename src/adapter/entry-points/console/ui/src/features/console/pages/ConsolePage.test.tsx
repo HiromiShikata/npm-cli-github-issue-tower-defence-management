@@ -16706,3 +16706,472 @@ describe('ConsolePage create-task idempotent retry', () => {
     }
   });
 });
+
+describe('ConsolePage create dialog draft per dialog instance', () => {
+  const FLEET_TASK_CREATE_URL =
+    'https://github.com/HiromiShikata/secretary/issues/new';
+
+  const installFetch = (): jest.Mock => {
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const tab = listMatch[1];
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(tab),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme'],
+            fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/77',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const renderStoriesPage = async (): Promise<ReturnType<typeof render>> => {
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create new task' }),
+      ).toBeEnabled();
+    });
+    return view;
+  };
+
+  const openHeaderDialog = async (view: ReturnType<typeof render>) => {
+    fireEvent.click(view.getByRole('button', { name: 'Create new task' }));
+    await waitFor(() => {
+      expect(
+        view.getByRole('dialog', { name: 'Create new task' }),
+      ).toBeInTheDocument();
+    });
+    return view.getByRole('dialog', { name: 'Create new task' });
+  };
+
+  const openFleetDialog = async (view: ReturnType<typeof render>) => {
+    fireEvent.click(view.getByRole('button', { name: 'Create fleet task' }));
+    await waitFor(() => {
+      expect(
+        view.getByRole('dialog', { name: 'Create new task' }),
+      ).toBeInTheDocument();
+    });
+    return view.getByRole('dialog', { name: 'Create new task' });
+  };
+
+  const titleOf = (dialog: HTMLElement): string =>
+    (within(dialog).getByLabelText('Title') as HTMLInputElement).value;
+
+  const submitAndWaitClosed = async (
+    view: ReturnType<typeof render>,
+    dialog: HTMLElement,
+    destination: 'Project' | 'Workflow',
+  ): Promise<void> => {
+    fireEvent.click(within(dialog).getByRole('button', { name: destination }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    installFetch();
+  });
+
+  it('clears the header dialog draft after a Workflow submission, so the next open shows an empty title', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openHeaderDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'console story-less creation check (Workflow)' },
+    });
+    await submitAndWaitClosed(view, dialog, 'Workflow');
+
+    const reopened = await openHeaderDialog(view);
+    expect(titleOf(reopened)).toBe('');
+  });
+
+  it('clears the fleet dialog draft after a Project submission from the fleet dialog, so the next open shows an empty title', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openFleetDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'fleet dialog Project submission check' },
+    });
+    await submitAndWaitClosed(view, dialog, 'Project');
+
+    const reopened = await openFleetDialog(view);
+    expect(titleOf(reopened)).toBe('');
+  });
+
+  it('clears the header dialog draft after a Project submission, so the next open shows an empty title', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openHeaderDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'header Project submission check' },
+    });
+    await submitAndWaitClosed(view, dialog, 'Project');
+
+    const reopened = await openHeaderDialog(view);
+    expect(titleOf(reopened)).toBe('');
+  });
+
+  it('keeps the header dialog title when it is closed without creating, and shows it again on reopen', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openHeaderDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'draft kept on close' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    const reopened = await openHeaderDialog(view);
+    expect(titleOf(reopened)).toBe('draft kept on close');
+  });
+
+  it('keeps the header dialog title when the destination is switched to Workflow', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openHeaderDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'title kept across destination switch' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Workflow' }));
+    expect(titleOf(dialog)).toBe('title kept across destination switch');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Project' }));
+    expect(titleOf(dialog)).toBe('title kept across destination switch');
+  });
+
+  it('keeps the fleet dialog title when it is closed without creating, and shows it again on reopen', async () => {
+    const view = await renderStoriesPage();
+    const dialog = await openFleetDialog(view);
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'fleet draft kept on close' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    const reopened = await openFleetDialog(view);
+    expect(titleOf(reopened)).toBe('fleet draft kept on close');
+  });
+});
+
+describe('ConsolePage create dialog draft isolation between instances', () => {
+  const FLEET_TASK_CREATE_URL =
+    'https://github.com/HiromiShikata/secretary/issues/new';
+
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme'],
+            fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/78',
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+  });
+
+  const openDialog = async (
+    view: ReturnType<typeof render>,
+    buttonName: 'Create new task' | 'Create fleet task',
+  ): Promise<HTMLElement> => {
+    fireEvent.click(view.getByRole('button', { name: buttonName }));
+    await waitFor(() => {
+      expect(
+        view.getByRole('dialog', { name: 'Create new task' }),
+      ).toBeInTheDocument();
+    });
+    return view.getByRole('dialog', { name: 'Create new task' });
+  };
+
+  const closeDialog = async (
+    view: ReturnType<typeof render>,
+    dialog: HTMLElement,
+  ): Promise<void> => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+  };
+
+  const titleOf = (dialog: HTMLElement): string =>
+    (within(dialog).getByLabelText('Title') as HTMLInputElement).value;
+
+  it('keeps the fleet dialog draft when a Workflow submission from the header dialog clears only the header draft', async () => {
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
+    });
+    const fleetDialog = await openDialog(view, 'Create fleet task');
+    fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
+      target: { value: 'fleet draft kept' },
+    });
+    await closeDialog(view, fleetDialog);
+
+    const headerDialog = await openDialog(view, 'Create new task');
+    fireEvent.change(within(headerDialog).getByLabelText('Title'), {
+      target: { value: 'header submitted' },
+    });
+    fireEvent.click(
+      within(headerDialog).getByRole('button', { name: 'Workflow' }),
+    );
+    fireEvent.click(
+      within(headerDialog).getByRole('button', { name: 'Create' }),
+    );
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    expect(titleOf(await openDialog(view, 'Create fleet task'))).toBe(
+      'fleet draft kept',
+    );
+  });
+
+  it('clears only the fleet draft after a Workflow submission from the fleet dialog, and keeps the header draft', async () => {
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
+    });
+    const headerDialog = await openDialog(view, 'Create new task');
+    fireEvent.change(within(headerDialog).getByLabelText('Title'), {
+      target: { value: 'header draft kept' },
+    });
+    await closeDialog(view, headerDialog);
+
+    const fleetDialog = await openDialog(view, 'Create fleet task');
+    fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
+      target: { value: 'fleet submitted' },
+    });
+    fireEvent.click(
+      within(fleetDialog).getByRole('button', { name: 'Workflow' }),
+    );
+    fireEvent.click(
+      within(fleetDialog).getByRole('button', { name: 'Create' }),
+    );
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    expect(titleOf(await openDialog(view, 'Create new task'))).toBe(
+      'header draft kept',
+    );
+    await closeDialog(view, await openDialog(view, 'Create new task'));
+    expect(titleOf(await openDialog(view, 'Create fleet task'))).toBe('');
+  });
+});
+
+describe('ConsolePage comment-triggered create keeps the header and fleet drafts', () => {
+  it('keeps the header and fleet dialog drafts after a task is created from a comment', async () => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme'],
+            fleetTaskCreateUrl:
+              'https://github.com/HiromiShikata/secretary/issues/new',
+          }),
+        };
+      }
+      if (url.startsWith('/api/projectreadmeconfig')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ maximumPreparingIssuesCount: 3 }),
+        };
+      }
+      if (url.startsWith('/api/comments')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            comments: [
+              {
+                author: 'bot',
+                body: 'Comment-origin body.',
+                createdAt: '2026-06-19T00:00:00.000Z',
+              },
+            ],
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/79',
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
+    });
+
+    const openNamedDialog = async (
+      buttonName: 'Create new task' | 'Create fleet task',
+    ): Promise<HTMLElement> => {
+      fireEvent.click(view.getByRole('button', { name: buttonName }));
+      await waitFor(() => {
+        expect(
+          view.getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      return view.getByRole('dialog', { name: 'Create new task' });
+    };
+    const closeNamedDialog = async (dialog: HTMLElement): Promise<void> => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => {
+        expect(
+          view.queryByRole('dialog', { name: 'Create new task' }),
+        ).toBeNull();
+      });
+    };
+    const titleOfDialog = (dialog: HTMLElement): string =>
+      (within(dialog).getByLabelText('Title') as HTMLInputElement).value;
+
+    const headerDialog = await openNamedDialog('Create new task');
+    fireEvent.change(within(headerDialog).getByLabelText('Title'), {
+      target: { value: 'header draft kept' },
+    });
+    await closeNamedDialog(headerDialog);
+
+    const fleetDialog = await openNamedDialog('Create fleet task');
+    fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
+      target: { value: 'fleet draft kept' },
+    });
+    await closeNamedDialog(fleetDialog);
+
+    await waitFor(() => {
+      expect(view.getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByText('Add serveConsole subcommand'));
+    await waitFor(() => {
+      expect(
+        view.getAllByTitle(
+          'Create workflow improvement issue from this comment',
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      view.getAllByTitle(
+        'Create workflow improvement issue from this comment',
+      )[0],
+    );
+    const commentDialog = await waitFor(() =>
+      view.getByRole('dialog', { name: 'Create new task' }),
+    );
+    fireEvent.change(within(commentDialog).getByLabelText('Title'), {
+      target: { value: 'created from comment' },
+    });
+    fireEvent.click(
+      within(commentDialog).getByRole('button', { name: 'Create' }),
+    );
+    await waitFor(() => {
+      expect(
+        view.queryByRole('dialog', { name: 'Create new task' }),
+      ).toBeNull();
+    });
+
+    const reopenedHeaderDialog = await openNamedDialog('Create new task');
+    expect(titleOfDialog(reopenedHeaderDialog)).toBe('header draft kept');
+    await closeNamedDialog(reopenedHeaderDialog);
+    expect(titleOfDialog(await openNamedDialog('Create fleet task'))).toBe(
+      'fleet draft kept',
+    );
+  });
+});
