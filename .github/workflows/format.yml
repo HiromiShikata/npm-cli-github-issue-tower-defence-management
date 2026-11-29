@@ -56,40 +56,21 @@ jobs:
         with:
           name: format-patches
           path: ${{ runner.temp }}/patches
-      - name: Commit and push formatting changes
+      - name: Clone branch
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
-          GIT_CONFIG_GLOBAL: /dev/null
-          GIT_CONFIG_NOSYSTEM: '1'
         run: |
           set -euo pipefail
-          P="$RUNNER_TEMP/patches/format.mbox"
-          if [ ! -s "$P" ]; then
-            echo "No formatting changes to push"
-            exit 0
-          fi
-          if git apply --numstat "$P" | awk -F'\t' '{ if (index($3, ".github") > 0) bad = 1 } END { exit bad }'; then
-            :
-          else
-            echo "Refusing to push: the formatting patch touches a path under .github/ or cannot be parsed" >&2
-            exit 1
-          fi
           AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          WORK="$RUNNER_TEMP/push-clone"
-          git -c http.extraheader="$AUTH" clone -q --depth 1 --branch "$BRANCH" "https://github.com/$GITHUB_REPOSITORY.git" "$WORK"
-          BASE=$(git -C "$WORK" rev-parse HEAD)
-          if ! git -C "$WORK" -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' am -q "$P"; then
-            git -C "$WORK" am --abort || true
-            if git -C "$WORK" apply --check -R "$P"; then
-              echo "Formatting is already present on $BRANCH"
-              exit 0
-            fi
-            echo "Formatting patch does not apply to $BRANCH" >&2
-            exit 1
-          fi
-          if git -C "$WORK" diff --no-renames --name-only "$BASE" HEAD | awk '{ if (index($0, ".github") > 0) bad = 1 } END { exit !bad }'; then
-            echo "Refusing to push: the formatting commit touches a path under .github/" >&2
-            exit 1
-          fi
-          git -C "$WORK" -c http.extraheader="$AUTH" push -q origin "HEAD:refs/heads/$BRANCH"
+          git -c http.extraheader="$AUTH" clone -q --depth 1 --branch "$BRANCH" "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/push-clone"
+      - name: Apply formatting patch
+        run: bash "$RUNNER_TEMP/push-clone/.github/scripts/apply-format-patch.sh" "$RUNNER_TEMP/patches/format.mbox" "$RUNNER_TEMP/push-clone"
+      - name: Push formatting changes
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$RUNNER_TEMP/push-clone" -c http.extraheader="$AUTH" push -q origin "HEAD:refs/heads/$BRANCH"
