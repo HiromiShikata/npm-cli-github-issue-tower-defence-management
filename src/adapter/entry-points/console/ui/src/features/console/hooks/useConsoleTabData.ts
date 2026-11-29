@@ -32,6 +32,8 @@ export type ConsoleTabSnapshot = {
 export type ConsoleTabDataState = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
   isLoading: boolean;
+  settledTabs: Record<ConsoleTabName, boolean>;
+  isAllTabsSettled: boolean;
   error: string | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
 };
@@ -40,6 +42,11 @@ export type ConsoleTabDataVisibleState = {
   pjcode: string | null;
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
 };
+
+export const isConsoleActiveTabLoading = (
+  isActiveTabSettled: boolean,
+  activeSnapshot: ConsoleTabSnapshot | null,
+): boolean => activeSnapshot === null && !isActiveTabSettled;
 
 type FetchSnapshotsResult = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
@@ -148,6 +155,16 @@ const parseSnapshotData = (
       ? payload.timerTotalSeconds
       : null,
 });
+
+const emptySettledTabs = (
+  settled: boolean,
+): Record<ConsoleTabName, boolean> => {
+  const result = {} as Record<ConsoleTabName, boolean>;
+  for (const tab of CONSOLE_TABS) {
+    result[tab.name] = settled;
+  }
+  return result;
+};
 
 const emptySnapshots = (): Record<
   ConsoleTabName,
@@ -281,6 +298,10 @@ export const refreshProjectTabsToCache = async (
 const fetchSnapshots = async (
   pjcode: string,
   previous: Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+  onSnapshot?: (
+    tabName: ConsoleTabName,
+    snapshot: ConsoleTabSnapshot | null,
+  ) => void,
 ): Promise<FetchSnapshotsResult> => {
   const results = await Promise.all(
     CONSOLE_TABS.map(async (tab) => {
@@ -288,6 +309,7 @@ const fetchSnapshots = async (
         pjcode,
         tab.name,
       );
+      onSnapshot?.(tab.name, snapshot);
       return { tabName: tab.name, snapshot, error, networkFailed };
     }),
   );
@@ -348,6 +370,9 @@ export const useConsoleTabData = (
   }));
   const snapshots = visible.snapshots;
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [settledTabs, setSettledTabs] = useState<
+    Record<ConsoleTabName, boolean>
+  >(() => emptySettledTabs(false));
   const [error, setError] = useState<string | null>(null);
   const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
 
@@ -356,6 +381,7 @@ export const useConsoleTabData = (
     const registryEntry =
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
+    setSettledTabs(emptySettledTabs(pjcode === null));
     if (registryEntry !== null) {
       setIsLoading(false);
     }
@@ -374,6 +400,7 @@ export const useConsoleTabData = (
         }
         setVisible({ pjcode, snapshots: next });
         setIsLoading(false);
+        setSettledTabs(emptySettledTabs(true));
         setError(null);
         return;
       }
@@ -385,6 +412,7 @@ export const useConsoleTabData = (
 
     if (pjcode === null) {
       setVisible({ pjcode: null, snapshots: emptySnapshots() });
+      setSettledTabs(emptySettledTabs(true));
       setIsLoading(false);
       setError('No project specified in the URL path.');
       return () => {
@@ -411,6 +439,24 @@ export const useConsoleTabData = (
       const result = await fetchSnapshots(
         pjcode,
         snapshotRegistry.current.get(pjcode),
+        (tabName, snapshot) => {
+          if (cancelled) {
+            return;
+          }
+          setSettledTabs((previous) => ({ ...previous, [tabName]: true }));
+          if (snapshot === null) {
+            return;
+          }
+          if (!snapshot.fromCache) {
+            freshDataReceived = true;
+          }
+          const current =
+            snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
+          const next = { ...current, [tabName]: snapshot };
+          snapshotRegistry.current.set(pjcode, next);
+          setVisible({ pjcode, snapshots: next });
+          setIsLoading(false);
+        },
       );
       if (result.networkFailed) {
         throw new ListNetworkFailure(result);
@@ -428,6 +474,7 @@ export const useConsoleTabData = (
         snapshotRegistry.current.set(pjcode, next);
         setVisible({ pjcode, snapshots: next });
         setError(firstError !== null ? firstError.message : null);
+        setSettledTabs(emptySettledTabs(true));
         setIsLoading(false);
       },
       onFailure: (cause: unknown) => {
@@ -448,6 +495,7 @@ export const useConsoleTabData = (
         } else {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
+        setSettledTabs(emptySettledTabs(true));
         setIsLoading(false);
       },
     });
@@ -486,5 +534,13 @@ export const useConsoleTabData = (
     [pjcode],
   );
 
-  return { snapshots, isLoading, error, refreshSingleTab };
+  const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
+  return {
+    snapshots,
+    isLoading,
+    settledTabs,
+    isAllTabsSettled,
+    error,
+    refreshSingleTab,
+  };
 };
