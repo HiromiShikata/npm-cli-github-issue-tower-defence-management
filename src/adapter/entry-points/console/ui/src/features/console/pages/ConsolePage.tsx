@@ -1469,13 +1469,10 @@ export const ConsolePage = () => {
   );
 
   const handleCreateIssueFromDialog = useCallback(
-    ({
-      storyName,
-      agentOptionId,
-      title,
-      body,
-      files,
-    }: IssueCreateParams): Promise<void> => {
+    (
+      { storyName, agentOptionId, title, body, files }: IssueCreateParams,
+      sourceDialog: 'header' | 'fleet' | 'comment',
+    ): Promise<void> => {
       if (pjcode === null || defaultNameWithOwner === null) {
         return Promise.resolve();
       }
@@ -1531,20 +1528,22 @@ export const ConsolePage = () => {
             }),
         advance: () => {},
       });
-      setDialogDraft(undefined);
+      if (sourceDialog === 'header') {
+        setDialogDraft(undefined);
+      }
+      if (sourceDialog === 'fleet') {
+        setFleetDialogDraft(undefined);
+      }
       return Promise.resolve();
     },
     [pjcode, defaultNameWithOwner, actionQueue, dialogSubmitFailure],
   );
 
   const handleCreateFleetTaskFromDialog = useCallback(
-    ({
-      title,
-      body,
-      storyName,
-      agentOptionId,
-      files,
-    }: IssueCreateParams): Promise<void> => {
+    (
+      { title, body, storyName, agentOptionId, files }: IssueCreateParams,
+      sourceDialog: 'header' | 'fleet' | 'comment',
+    ): Promise<void> => {
       if (fleetTaskCreateUrl === null || pjcode === null) {
         return Promise.resolve();
       }
@@ -1604,7 +1603,12 @@ export const ConsolePage = () => {
             }),
         advance: () => {},
       });
-      setFleetDialogDraft(undefined);
+      if (sourceDialog === 'header') {
+        setDialogDraft(undefined);
+      }
+      if (sourceDialog === 'fleet') {
+        setFleetDialogDraft(undefined);
+      }
       return Promise.resolve();
     },
     [fleetTaskCreateUrl, pjcode, actionQueue, fleetDialogSubmitFailure],
@@ -2121,10 +2125,13 @@ export const ConsolePage = () => {
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
                     workflowAgentOptions={workflowAgentOptions ?? undefined}
                     initialDestination="project"
-                    onSubmitProject={handleCreateIssueFromDialog}
+                    onSubmitProject={(params) =>
+                      handleCreateIssueFromDialog(params, 'header')
+                    }
                     onSubmitWorkflow={
                       fleetTaskCreateUrl !== null
-                        ? handleCreateFleetTaskFromDialog
+                        ? (params) =>
+                            handleCreateFleetTaskFromDialog(params, 'header')
                         : undefined
                     }
                     onClose={() => {
@@ -2197,8 +2204,12 @@ export const ConsolePage = () => {
           initialSubmitError={fleetDialogSubmitFailure?.reason ?? null}
           onDraftChange={setFleetDialogDraft}
           initialDestination="workflow"
-          onSubmitProject={handleCreateIssueFromDialog}
-          onSubmitWorkflow={handleCreateFleetTaskFromDialog}
+          onSubmitProject={(params) =>
+            handleCreateIssueFromDialog(params, 'fleet')
+          }
+          onSubmitWorkflow={(params) =>
+            handleCreateFleetTaskFromDialog(params, 'fleet')
+          }
           onClose={() => {
             setIsFleetTaskCreateDialogOpen(false);
             setFleetDialogSubmitFailure((current) =>
@@ -2365,8 +2376,10 @@ export const ConsolePage = () => {
             onCreateIssueFromComment={
               fleetTaskCreateUrl !== null
                 ? {
-                    onSubmitProject: handleCreateIssueFromDialog,
-                    onSubmitWorkflow: handleCreateFleetTaskFromDialog,
+                    onSubmitProject: (params) =>
+                      handleCreateIssueFromDialog(params, 'comment'),
+                    onSubmitWorkflow: (params) =>
+                      handleCreateFleetTaskFromDialog(params, 'comment'),
                   }
                 : undefined
             }

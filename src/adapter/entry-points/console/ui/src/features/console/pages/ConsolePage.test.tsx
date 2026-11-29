@@ -16755,9 +16755,7 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
     return fetchMock;
   };
 
-  const renderStoriesPage = async (): Promise<
-    ReturnType<typeof render>
-  > => {
+  const renderStoriesPage = async (): Promise<ReturnType<typeof render>> => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     const view = render(<ConsolePage />);
     await waitFor(() => {
