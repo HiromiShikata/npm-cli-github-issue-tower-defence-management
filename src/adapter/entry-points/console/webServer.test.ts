@@ -3178,6 +3178,46 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
       fs.rmSync(staticDir, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    {
+      name: 'query parameter',
+      requestPath: `/tdpm.txt?k=${testToken}`,
+      headers: {} as Record<string, string>,
+    },
+    {
+      name: 'header',
+      requestPath: '/tdpm.txt',
+      headers: { [CONSOLE_TOKEN_HEADER]: testToken } as Record<string, string>,
+    },
+    {
+      name: 'cookie',
+      requestPath: '/tdpm.txt',
+      headers: {
+        Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+      } as Record<string, string>,
+    },
+  ])('returns 200 for GET /tdpm.txt with the current token via $name', async ({
+    requestPath,
+    headers,
+  }) => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+    });
+    try {
+      const response = await requestServer(server, requestPath, 'GET', headers);
+      expect(response.statusCode).toBe(200);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('webServer image proxy', () => {
