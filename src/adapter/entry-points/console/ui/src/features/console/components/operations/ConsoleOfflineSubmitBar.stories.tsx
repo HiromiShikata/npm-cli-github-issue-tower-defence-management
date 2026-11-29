@@ -1,0 +1,77 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConsoleOfflineSubmitBar } from './ConsoleOfflineSubmitBar';
+
+const LAST_ONLINE = '2026-11-29T04:42:00.000Z';
+const NEXT_CHECK = '2026-11-29T04:51:00.000Z';
+
+const queued = [
+  { id: 'q1', label: '#35360 Status → Done', reason: null },
+  { id: 'q2', label: '#35356 comment "ok"', reason: null },
+  { id: 'q3', label: '#35290 Story → regular / NO STORY', reason: null },
+];
+
+const failed = [
+  {
+    id: 'f1',
+    label: '#35356 comment "ok"',
+    reason: '422 Validation Failed',
+  },
+];
+
+const meta: Meta<typeof ConsoleOfflineSubmitBar> = {
+  title: 'Console/ConsoleOfflineSubmitBar',
+  component: ConsoleOfflineSubmitBar,
+  args: {
+    isOnline: true,
+    lastOnlineAt: LAST_ONLINE,
+    nextCheckAt: NEXT_CHECK,
+    queued: [],
+    failed: [],
+    flush: null,
+    onRetry: () => {},
+    onDiscard: () => {},
+  },
+};
+
+export default meta;
+type Story = StoryObj<typeof ConsoleOfflineSubmitBar>;
+
+export const Hidden: Story = {
+  args: { isOnline: true },
+};
+
+export const OfflineWithZeroQueued: Story = {
+  args: { isOnline: false },
+};
+
+export const OfflineWithQueued: Story = {
+  args: { isOnline: false, queued },
+};
+
+export const OfflineWithQueuedExpanded: Story = {
+  args: { isOnline: false, queued },
+  play: async ({ canvasElement }) => {
+    const toggle = canvasElement.querySelector<HTMLButtonElement>(
+      '.console-offline-bar-summary',
+    );
+    toggle?.click();
+  },
+};
+
+export const BackOnlineSending: Story = {
+  args: { isOnline: true, queued, flush: { sent: 1, total: 3 } },
+};
+
+export const Failed: Story = {
+  args: { isOnline: true, failed },
+};
+
+export const FailedExpanded: Story = {
+  args: { isOnline: true, failed },
+  play: async ({ canvasElement }) => {
+    const toggle = canvasElement.querySelector<HTMLButtonElement>(
+      '.console-offline-bar-summary-failed',
+    );
+    toggle?.click();
+  },
+};

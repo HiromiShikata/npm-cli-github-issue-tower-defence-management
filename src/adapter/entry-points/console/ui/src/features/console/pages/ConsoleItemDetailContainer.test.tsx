@@ -200,8 +200,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
       press(view);
@@ -227,49 +225,6 @@ describe('ConsoleItemDetailContainer', () => {
     },
   );
 
-  it('holds an offline comment with press-time timing and preserves it after the clock advances', async () => {
-    const now = jest
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(1000)
-      .mockReturnValueOnce(3501);
-    const onOfflineActionsCreate = jest.fn();
-    const view = render(
-      <ConsoleItemDetailContainer
-        tab="todo-by-human"
-        item={issueItem}
-        caches={buildCaches()}
-        operations={buildOperations()}
-        pjcode="acme"
-        statusOptions={consoleStatusOptionsFixture}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        onQueueAction={jest.fn()}
-        isAirplaneModeOn
-        onOfflineActionsCreate={onOfflineActionsCreate}
-      />,
-    );
-    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
-      target: { value: 'held while offline' },
-    });
-    fireEvent.click(view.getByText('Comment'));
-    now.mockReturnValue(99_999);
-
-    await waitFor(() => expect(onOfflineActionsCreate).toHaveBeenCalled());
-    expect(
-      onOfflineActionsCreate.mock.calls[0][0].payloads[0].requestBody,
-    ).toEqual(
-      expect.objectContaining({
-        openedToActionMs: 2501,
-        actionDescription: 'コメントを投稿しました',
-      }),
-    );
-    now.mockRestore();
-  });
-
   it('does not add timing keys when the item has no recorded open time', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(5000);
     const onQueueAction = jest.fn();
@@ -288,8 +243,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     clearConsoleItemOpenTimesForTest();
@@ -332,8 +285,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
       fireEvent.click(view.getByRole('button', { name: buttonText }));
@@ -363,8 +314,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -389,8 +338,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     await waitFor(() => {
@@ -429,8 +376,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -459,8 +404,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -505,8 +448,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -557,8 +498,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -611,8 +550,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -654,8 +591,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -723,8 +658,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     expect(getByText('Comment & Awaiting Workspace')).toBeInTheDocument();
@@ -749,8 +682,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     expect(queryByText('Comment & Awaiting Workspace')).toBeNull();
@@ -783,8 +714,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.change(getByPlaceholderText('Leave a comment…'), {
@@ -846,8 +775,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCommentDraftChange={onCommentDraftChange}
       />,
     );
@@ -888,8 +815,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
         onCommentDraftChange={onCommentDraftChange}
       />,
@@ -940,8 +865,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.change(getByPlaceholderText('Leave a comment…'), {
@@ -996,8 +919,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
           onCommentError={onCommentError}
         />,
       );
@@ -1052,8 +973,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
           onCommentError={onCommentError}
         />,
       );
@@ -1117,8 +1036,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCommentError={onCommentError}
       />,
     );
@@ -1168,8 +1085,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCommentError={onCommentError}
       />,
     );
@@ -1225,8 +1140,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCommentError={onCommentError}
       />,
     );
@@ -1281,8 +1194,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.change(getByPlaceholderText('Leave a comment…'), {
@@ -1338,8 +1249,6 @@ describe('ConsoleItemDetailContainer', () => {
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         initialCommentDraft="test comment body"
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCommentDraftChange={onCommentDraftChange}
       />,
     );
@@ -1388,8 +1297,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -1465,8 +1372,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -1509,8 +1414,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -1542,8 +1445,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByTitle('Change agent or story'));
@@ -1588,8 +1489,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByTitle('Change agent or story'));
@@ -1629,8 +1528,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     const dot = container.querySelector('.console-story-dot') as HTMLElement;
@@ -1660,8 +1557,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByTitle('Change agent or story'));
@@ -1688,8 +1583,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByTitle('Change agent or story'));
@@ -1740,8 +1633,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByTitle('Change agent or story'));
@@ -1768,8 +1659,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -1799,8 +1688,6 @@ describe('ConsoleItemDetailContainer', () => {
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         pjcode={null}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.change(
@@ -1836,8 +1723,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
       />,
     );
@@ -1888,8 +1773,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     const textarea = container.querySelector(
@@ -1933,8 +1816,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     fireEvent.click(getByText('OK & Close'));
@@ -1989,8 +1870,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2035,8 +1914,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCreateIssueFromComment={onCreateIssueFromComment}
       />,
     );
@@ -2094,8 +1971,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCreateIssueFromComment={onCreateIssueFromComment}
       />,
     );
@@ -2146,8 +2021,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         onCreateIssueFromComment={onCreateIssueFromComment}
       />,
     );
@@ -2207,8 +2080,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
         fireEvent.change(getByPlaceholderText('Leave a comment…'), {
@@ -2269,8 +2140,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
       fireEvent.change(getByPlaceholderText('Leave a comment…'), {
@@ -2313,8 +2182,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2359,8 +2226,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2420,8 +2285,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2457,8 +2320,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2511,8 +2372,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2538,8 +2397,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2577,8 +2434,6 @@ describe('ConsoleItemDetailContainer', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={onQueueAction}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -2640,8 +2495,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
@@ -2683,8 +2536,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
@@ -2751,8 +2602,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -2823,8 +2672,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -2906,8 +2753,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
@@ -2974,8 +2819,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3073,8 +2916,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3180,8 +3021,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3261,8 +3100,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
@@ -3308,8 +3145,6 @@ describe('ConsoleItemDetailContainer', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={onQueueAction}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
@@ -3383,8 +3218,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3458,8 +3291,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3544,8 +3375,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3608,8 +3437,6 @@ describe('ConsoleItemDetailContainer', () => {
             overlayStatus={null}
             now={Date.parse('2026-06-19T12:00:00.000Z')}
             onQueueAction={onQueueAction}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={jest.fn()}
           />,
         );
 
@@ -3684,8 +3511,6 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         overlayStatus={null}
         now={renderTimestamp}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -3718,8 +3543,6 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         overlayStatus={null}
         now={renderTimestamp}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     expect(getByText('Copied')).toBeInTheDocument();
@@ -3759,8 +3582,6 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         overlayStatus={null}
         now={renderTimestamp}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
 
@@ -3793,8 +3614,6 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         overlayStatus={null}
         now={renderTimestamp}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
       />,
     );
     expect(getByText('Copied')).toBeInTheDocument();
@@ -3829,8 +3648,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
         {...overrides}
       />,
@@ -3854,8 +3671,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={jest.fn()}
-          isAirplaneModeOn={false}
-          onOfflineActionsCreate={jest.fn()}
           pjcode="acme"
         />
       );
@@ -4040,146 +3855,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           ...buildTriageRequest('acme', item, action, extra),
           ...timing,
         },
-  });
-
-  const commentBodyWrittenOffline = 'Checked during the flight.';
-
-  it.each([
-    {
-      condition: 'airplane mode is on',
-      isAirplaneModeOn: true,
-      addCommentResult: 'posted' as const,
-      expectedAddCommentCalls: [],
-      expectedHeldPayloadsPerCall: [
-        [
-          {
-            ...commentOfflinePayloadFor(
-              issueItem,
-              commentBodyWrittenOffline,
-              true,
-            ),
-            composerDraftBody: commentBodyWrittenOffline,
-          },
-        ],
-      ],
-    },
-    {
-      condition: 'the comment request fails because the network is unavailable',
-      isAirplaneModeOn: false,
-      addCommentResult: 'network failure' as const,
-      expectedAddCommentCalls: [
-        [
-          issueItem,
-          commentBodyWrittenOffline,
-          expect.any(String),
-          expect.any(Number),
-          'コメントを投稿しました',
-        ],
-      ],
-      expectedHeldPayloadsPerCall: [
-        [
-          {
-            ...commentOfflinePayloadFor(
-              issueItem,
-              commentBodyWrittenOffline,
-              true,
-            ),
-            composerDraftBody: commentBodyWrittenOffline,
-          },
-        ],
-      ],
-    },
-    {
-      condition: 'airplane mode is off and the network is available',
-      isAirplaneModeOn: false,
-      addCommentResult: 'posted' as const,
-      expectedAddCommentCalls: [
-        [
-          issueItem,
-          commentBodyWrittenOffline,
-          expect.any(String),
-          expect.any(Number),
-          'コメントを投稿しました',
-        ],
-      ],
-      expectedHeldPayloadsPerCall: [],
-    },
-  ])(
-    'delivers the composer comment through the expected comment requests and offline holds when $condition',
-    async ({
-      isAirplaneModeOn,
-      addCommentResult,
-      expectedAddCommentCalls,
-      expectedHeldPayloadsPerCall,
-    }) => {
-      const originalFetch = global.fetch;
-      const fetchMock = jest.fn();
-      global.fetch = fetchMock;
-      try {
-        const operations = buildOperations();
-        if (addCommentResult === 'network failure') {
-          operations.addComment = jest.fn(async () => {
-            throw new TypeError('Failed to fetch');
-          });
-        }
-        const onOfflineActionsCreate = jest.fn();
-        const onQueueAction = jest.fn();
-        const { getByPlaceholderText, getByText } =
-          renderIssueDetailForCommentDelivery({
-            operations,
-            onQueueAction,
-            isAirplaneModeOn,
-            onOfflineActionsCreate,
-          });
-
-        fireEvent.change(getByPlaceholderText('Leave a comment…'), {
-          target: { value: commentBodyWrittenOffline },
-        });
-        fireEvent.click(getByText('Comment'));
-
-        await waitFor(() => {
-          expect(
-            (operations.addComment as jest.Mock).mock.calls.length +
-              onOfflineActionsCreate.mock.calls.length,
-          ).toBeGreaterThan(0);
-        });
-        await waitFor(() => {
-          expect(
-            onOfflineActionsCreate.mock.calls.map(([input]) => input.payloads),
-          ).toEqual(expectedHeldPayloadsPerCall);
-        });
-        expect((operations.addComment as jest.Mock).mock.calls).toEqual(
-          expectedAddCommentCalls,
-        );
-        expect(onQueueAction).not.toHaveBeenCalled();
-        expect(fetchMock).not.toHaveBeenCalled();
-      } finally {
-        global.fetch = originalFetch;
-      }
-    },
-  );
-
-  it('shows a host rejection of the composer comment and holds nothing in the offline queue', async () => {
-    const operations = buildOperations();
-    operations.addComment = jest.fn(async () => {
-      throw new Error('HTTP 500.');
-    });
-    const onOfflineActionsCreate = jest.fn();
-    const { getByPlaceholderText, getByText, findByRole } =
-      renderIssueDetailForCommentDelivery({
-        operations,
-        onOfflineActionsCreate,
-      });
-
-    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
-      target: { value: 'Rejected by the host.' },
-    });
-    fireEvent.click(getByText('Comment'));
-
-    const alert = await findByRole('alert');
-    expect(alert.textContent).toContain('Failed: HTTP 500.');
-    expect(operations.addComment).toHaveBeenCalledTimes(1);
-    expect(onOfflineActionsCreate).not.toHaveBeenCalled();
   });
 
   const draftWrittenBeforeClosing = 'Handled after landing.';
@@ -4753,7 +4428,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       global.fetch = fetchMock as unknown as typeof fetch;
       const QueueHarness = () => {
         const actionQueue = useConsoleActionQueue({
-          isAirplaneModeOn: false,
           projectCode: 'acme',
         });
         const operations = useConsoleOperations('acme');
@@ -4782,8 +4456,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
                 advance: () => {},
               });
             }}
-            isAirplaneModeOn={false}
-            onOfflineActionsCreate={actionQueue.offlineActionsCreate}
             pjcode="acme"
           />
         );
@@ -4843,8 +4515,6 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
         {...overrides}
       />,
@@ -5428,16 +5098,11 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
       />,
     );
 
-  const renderWithRealQueue = (
-    operations: ConsoleOperationsApi,
-    isAirplaneModeOn: boolean,
-  ) => {
+  const renderWithRealQueue = (operations: ConsoleOperationsApi) => {
     const queueHandles = {
       undoFirstPending: (): void => {
         throw new Error('The queue harness has not rendered yet');
@@ -5445,7 +5110,6 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
     };
     const QueueHarness = () => {
       const actionQueue = useConsoleActionQueue({
-        isAirplaneModeOn,
         projectCode: 'acme',
       });
       queueHandles.undoFirstPending = () => {
@@ -5475,8 +5139,6 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
               revertAdvance: input.revertAdvance,
             });
           }}
-          isAirplaneModeOn={isAirplaneModeOn}
-          onOfflineActionsCreate={actionQueue.offlineActionsCreate}
           pjcode="acme"
         />
       );
@@ -5500,7 +5162,7 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       (operations.replaceDependedIssueUrl as jest.Mock).mockRejectedValue(
         new TypeError('Failed to fetch'),
       );
-      const { view } = renderWithRealQueue(operations, false);
+      const { view } = renderWithRealQueue(operations);
 
       openRareActionsAndSubmit(view, urlB);
       await runFakeWindow();
@@ -5525,7 +5187,7 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
     localStorage.clear();
     try {
       const operations = buildOperations();
-      const { view, queueHandles } = renderWithRealQueue(operations, false);
+      const { view, queueHandles } = renderWithRealQueue(operations);
 
       openRareActionsAndSubmit(view, urlB);
       await act(async () => {
@@ -5544,32 +5206,6 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       expect(readRareActionsTextareaValue(view)).toBe(urlB);
       expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
       expect(operations.setStatus).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-      localStorage.clear();
-    }
-  });
-
-  it('collapses the panel with no error when airplane mode holds the queued save offline', async () => {
-    jest.useFakeTimers();
-    localStorage.clear();
-    try {
-      const operations = buildOperations();
-      const { view } = renderWithRealQueue(operations, true);
-
-      openRareActionsAndSubmit(view, urlB);
-      await runFakeWindow();
-
-      await waitFor(() => {
-        expect(readStoredOfflineQueue()).toHaveLength(2);
-      });
-      await waitFor(() => {
-        expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-      });
-      expect(
-        view.container.querySelector('.console-settings-modal-error'),
-      ).toBeNull();
-      expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
       localStorage.clear();
@@ -5613,7 +5249,7 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
     localStorage.clear();
     try {
       const operations = buildOperations();
-      const { view } = renderWithRealQueue(operations, false);
+      const { view } = renderWithRealQueue(operations);
 
       fireEvent.click(view.getByTitle('Rare actions'));
       expect(readRareActionsTextareaValue(view)).toBe(`${urlA}\n${urlB}`);
@@ -5650,8 +5286,6 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
       />
     );
@@ -5694,8 +5328,6 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
         overlayStatus={null}
         now={Date.parse('2026-06-19T12:00:00.000Z')}
         onQueueAction={jest.fn()}
-        isAirplaneModeOn={false}
-        onOfflineActionsCreate={jest.fn()}
         pjcode="acme"
       />
     );
@@ -5730,7 +5362,7 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       operations.setStatus = jest.fn(async () => {
         throw new Error('status write failed');
       });
-      const { view } = renderWithRealQueue(operations, false);
+      const { view } = renderWithRealQueue(operations);
 
       openRareActionsAndSubmit(view, urlB);
       await runFakeWindow();

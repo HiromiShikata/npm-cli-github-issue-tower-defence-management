@@ -13,7 +13,6 @@ import {
 } from '../hooks/consoleActionDelivery';
 import {
   ConsoleActionPartiallySentError,
-  type ConsoleActionQueue,
   type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
   type ConsoleUncommittedOutcome,
@@ -300,13 +299,12 @@ const notifyCommentError = (
 };
 
 export type ConsoleItemDetailContainerProps = {
+  onSubmitNetworkFailure?: () => void;
   tab: ConsoleTabName;
   item: ConsoleListItem;
   caches: ConsoleCaches;
   operations: ConsoleOperationsApi;
   pjcode?: string | null;
-  isAirplaneModeOn: boolean;
-  onOfflineActionsCreate: ConsoleActionQueue['offlineActionsCreate'];
   statusOptions: ConsoleFieldOption[];
   storyOptions: ConsoleFieldOption[];
   agentOptions: ConsoleFieldOption[];
@@ -353,13 +351,12 @@ const reconcileCheckboxToConfirmedState = (
     : toggleMarkdownCheckboxAtIndex(source, checkboxIndex);
 
 export const ConsoleItemDetailContainer = ({
+  onSubmitNetworkFailure,
   tab,
   item,
   caches,
   operations,
   pjcode,
-  isAirplaneModeOn,
-  onOfflineActionsCreate,
   statusOptions,
   storyOptions,
   agentOptions,
@@ -464,32 +461,11 @@ export const ConsoleItemDetailContainer = ({
       const timing =
         timingOverride ??
         consoleItemActionTiming(item, 'コメントを投稿しました');
-      const commentHoldOffline = (
-        projectCode: string,
-      ): ConsoleCommentSubmitResult => {
-        onOfflineActionsCreate({
-          payloads: [
-            withConsoleActionTiming(
-              {
-                ...commentOfflinePayloadBuild(
-                  projectCode,
-                  item,
-                  body,
-                  actionId,
-                ),
-                composerDraftBody: body,
-              },
-              timing,
-            ),
-          ],
-          message: commentHeldOfflineToastMessage(item),
-          color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
-        });
+      // The comment is already persisted at press time; the ordered flush sends it.
+      const commentHoldOffline = (): ConsoleCommentSubmitResult => {
+        onSubmitNetworkFailure?.();
         return 'held_offline';
       };
-      if (isAirplaneModeOn && pjcode != null) {
-        return commentHoldOffline(pjcode);
-      }
       if (pjcode != null) {
         const descriptor: ConsoleOfflineQueuedAction = {
           id: actionId,
@@ -518,12 +494,12 @@ export const ConsoleItemDetailContainer = ({
         return comment;
       } catch (cause) {
         if (isNetworkError(cause) && pjcode != null) {
-          return commentHoldOffline(pjcode);
+          return commentHoldOffline();
         }
         throw cause;
       }
     },
-    [isAirplaneModeOn, item, onOfflineActionsCreate, operations, pjcode],
+    [item, onSubmitNetworkFailure, operations, pjcode],
   );
   const handlers: ConsoleOperationHandlers = {
     onReview: (action) => {
@@ -1156,9 +1132,6 @@ export const ConsoleItemDetailContainer = ({
                 },
                 composerDraft: { projectItemId: item.projectItemId, body },
               });
-              if (isAirplaneModeOn && pjcode != null) {
-                resolve('held_offline');
-              }
             },
           );
         }

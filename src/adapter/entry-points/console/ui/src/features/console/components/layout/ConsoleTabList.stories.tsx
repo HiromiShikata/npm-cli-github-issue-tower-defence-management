@@ -17,15 +17,6 @@ const meta: Meta<typeof ConsoleTabList> = {
     tabHref: (tab: ConsoleTabName) => `/projects/acme/${tab}`,
     onSelectTab: () => {},
     onSelectProject: () => {},
-    airplaneModeEnabled: true,
-    airplaneModeStatus: 'off',
-    airplaneModeProgress: null,
-    airplaneModeCapturedAt: null,
-    airplaneModeFailures: [],
-    airplaneModeRetryTargetUrls: [],
-    onAirplaneModeStartSync: () => {},
-    onAirplaneModeTurnOff: () => {},
-    onAirplaneModeRetryFailed: () => {},
     now: Date.parse('2026-06-19T08:42:41.000Z'),
   },
 };
@@ -47,14 +38,6 @@ export const AllTabsWithCounts: Story = {
   args: {
     activeTab: 'prs',
     counts,
-  },
-};
-
-export const AirplaneModeDisabled: Story = {
-  args: {
-    activeTab: 'prs',
-    counts,
-    airplaneModeEnabled: false,
   },
 };
 

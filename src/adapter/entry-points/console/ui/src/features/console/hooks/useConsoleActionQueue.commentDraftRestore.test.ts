@@ -73,7 +73,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -123,7 +122,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     };
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -155,7 +153,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -189,98 +186,10 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(result.current.error).toHaveLength(1);
   });
 
-  it('hands a confirmed offline comment back to its item draft when the server answers with a non-2xx status, and discards the queued entry', async () => {
-    localStorage.setItem(
-      OFFLINE_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          ...itemFields,
-          composerDraftBody: COMMENT_BODY,
-          apiPath: '/api/comment',
-          requestBody: {
-            pjcode: 'acme',
-            url: ITEM_URL,
-            body: COMMENT_BODY,
-          },
-          id: 'comment-422-1',
-          message: 'Add comment',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]),
-    );
-    global.fetch = jest.fn(async () => ({
-      ok: false,
-      status: 422,
-      text: async () =>
-        JSON.stringify({ error: 'comment rejected', commentPosted: false }),
-    })) as unknown as typeof fetch;
-    const restoreCommentDraft = jest.fn();
-    const { result } = renderHook(() =>
-      useConsoleActionQueue({
-        isAirplaneModeOn: false,
-        projectCode: 'acme',
-        restoreCommentDraft,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.confirmOfflineAction('comment-422-1');
-    });
-
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
-    expect(result.current.offlineActions).toHaveLength(0);
-    expect(result.current.error[0]?.retry).toBeUndefined();
-  });
-
-  it('keeps a confirmed offline comment queued with its Retry when the server does not say it was not posted (no JSON body)', async () => {
-    localStorage.setItem(
-      OFFLINE_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          ...itemFields,
-          composerDraftBody: COMMENT_BODY,
-          apiPath: '/api/comment',
-          requestBody: {
-            pjcode: 'acme',
-            url: ITEM_URL,
-            body: COMMENT_BODY,
-          },
-          id: 'comment-422-1',
-          message: 'Add comment',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]),
-    );
-    global.fetch = jest.fn(async () => ({
-      ok: false,
-      status: 422,
-      text: async () => 'comment rejected',
-    })) as unknown as typeof fetch;
-    const restoreCommentDraft = jest.fn();
-    const { result } = renderHook(() =>
-      useConsoleActionQueue({
-        isAirplaneModeOn: false,
-        projectCode: 'acme',
-        restoreCommentDraft,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.confirmOfflineAction('comment-422-1');
-    });
-
-    expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(result.current.offlineActions).toHaveLength(1);
-    expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-  });
-
   it('hands the comment back on a rejection even when the action has no offline payload', async () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: null,
         restoreCommentDraft,
       }),
@@ -334,7 +243,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
       const restoreCommentDraft = jest.fn();
       renderHook(() =>
         useConsoleActionQueue({
-          isAirplaneModeOn: false,
           projectCode: 'acme',
           restoreCommentDraft,
         }),
@@ -370,7 +278,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -406,7 +313,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -449,7 +355,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -465,7 +370,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -521,7 +425,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
       const restoreCommentDraft = jest.fn();
       const { result } = renderHook(() =>
         useConsoleActionQueue({
-          isAirplaneModeOn: false,
           projectCode: 'acme',
           restoreCommentDraft,
         }),
@@ -550,7 +453,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -625,7 +527,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -653,7 +554,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -690,7 +590,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -722,7 +621,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -782,7 +680,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -820,7 +717,6 @@ describe('useConsoleActionQueue comment draft restore', () => {
     const restoreCommentDraft = jest.fn();
     const { result } = renderHook(() =>
       useConsoleActionQueue({
-        isAirplaneModeOn: false,
         projectCode: 'acme',
         restoreCommentDraft,
       }),
@@ -836,41 +732,5 @@ describe('useConsoleActionQueue comment draft restore', () => {
       ),
     ).toHaveLength(1);
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-  });
-
-  it('hands back the comment of an offline action the server rejects when the owner confirms it', async () => {
-    localStorage.setItem(
-      OFFLINE_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          ...triagePayloadWithComment,
-          id: 'action-stale-1',
-          message: 'Move to Awaiting Workspace',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]),
-    );
-    global.fetch = jest.fn(async () => ({
-      ok: false,
-      status: 400,
-      text: async () =>
-        JSON.stringify({ error: STALE_STATUS_MESSAGE, commentPosted: false }),
-    })) as unknown as typeof fetch;
-    const restoreCommentDraft = jest.fn();
-    const { result } = renderHook(() =>
-      useConsoleActionQueue({
-        isAirplaneModeOn: false,
-        projectCode: 'acme',
-        restoreCommentDraft,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.confirmOfflineAction('action-stale-1');
-    });
-
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
-    expect(result.current.offlineActions).toHaveLength(0);
   });
 });

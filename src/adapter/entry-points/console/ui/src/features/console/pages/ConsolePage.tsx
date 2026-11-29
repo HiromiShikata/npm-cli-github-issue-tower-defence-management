@@ -19,10 +19,9 @@ import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
 import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
 import {
-  type ConsoleOfflinePendingActionItem,
-  ConsoleOfflinePendingActionsPanel,
-} from '../components/operations/ConsoleOfflinePendingActionsPanel';
-import { useAirplaneMode } from '../hooks/useAirplaneMode';
+  ConsoleOfflineSubmitBar,
+  type ConsoleOfflineSubmitBarItem,
+} from '../components/operations/ConsoleOfflineSubmitBar';
 import { useConsoleActionQueue } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
@@ -30,7 +29,6 @@ import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTab
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
-import { useConsoleFeaturesConfig } from '../hooks/useConsoleFeaturesConfig';
 import {
   parseTabFromPath,
   useConsoleNavigation,
@@ -146,10 +144,8 @@ import { findNextPjcodeWithMinutes } from '../logic/timerSettings';
 import type {
   ConsoleColor,
   ConsoleFieldOption,
-  ConsoleIssueState,
   ConsoleListItem,
   ConsoleOverlayStatus,
-  ConsolePullRequestStatus,
   ConsoleStoryEntry,
   ConsoleTabName,
 } from '../logic/types';
@@ -480,14 +476,8 @@ export const ConsolePage = () => {
   useEffect(() => {
     pjcodeRef.current = pjcode;
   }, [pjcode]);
-  const featuresConfig = useConsoleFeaturesConfig();
-  const airplaneMode = useAirplaneMode();
-  const airplaneSnapshot =
-    airplaneMode.status === 'on' ? airplaneMode.snapshot : null;
-  const { snapshots, isLoading, error, refreshSingleTab } = useConsoleTabData(
-    pjcode,
-    airplaneSnapshot,
-  );
+  const { snapshots, isLoading, error, refreshSingleTab } =
+    useConsoleTabData(pjcode);
   const {
     timerMode,
     projectMinutes,
@@ -512,7 +502,7 @@ export const ConsolePage = () => {
     isLoading: isLoadingPjcodes,
     error: projectListError,
     refetch: refetchProjectList,
-  } = useConsoleProjectList(timerMode && airplaneSnapshot === null, isLoading);
+  } = useConsoleProjectList(timerMode, isLoading);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -620,10 +610,10 @@ export const ConsolePage = () => {
     activeTab,
     pjcodes,
     isLoading,
-    timerMode && airplaneSnapshot === null,
+    timerMode,
   );
 
-  const caches = useConsoleCaches(airplaneSnapshot);
+  const caches = useConsoleCaches();
   const refreshQueuedTab = useCallback(
     () => refreshSingleTab('queued'),
     [refreshSingleTab],
@@ -684,7 +674,6 @@ export const ConsolePage = () => {
   );
 
   const actionQueue = useConsoleActionQueue({
-    isAirplaneModeOn: airplaneMode.status === 'on',
     projectCode: pjcode,
     restoreCommentDraft,
   });
@@ -856,118 +845,23 @@ export const ConsolePage = () => {
     progress: AttachmentSubmissionProgress;
   } | null>(null);
 
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const handleOnline = (): void => setIsOnline(true);
-    const handleOffline = (): void => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  const [offlineItemStates, setOfflineItemStates] = useState<
-    Map<string, ConsoleIssueState | null>
-  >(new Map());
-
-  const [offlinePrStatuses, setOfflinePrStatuses] = useState<
-    Map<string, ConsolePullRequestStatus | null>
-  >(new Map());
-
-  const [offlineFetchErrors, setOfflineFetchErrors] = useState<Set<string>>(
-    new Set(),
+  const offlineBarQueued = useMemo(
+    (): ConsoleOfflineSubmitBarItem[] =>
+      actionQueue.consoleQueuedSubmits.map((submit) => ({
+        id: submit.id,
+        label: `#${submit.itemNumber} ${submit.message}`,
+        reason: null,
+      })),
+    [actionQueue.consoleQueuedSubmits],
   );
-
-  useEffect(() => {
-    if (!isOnline || actionQueue.offlineActions.length === 0) return;
-    for (const action of actionQueue.offlineActions) {
-      if (offlineItemStates.has(action.id) || offlineFetchErrors.has(action.id))
-        continue;
-      setOfflineItemStates((prev) => new Map(prev).set(action.id, null));
-      caches.client
-        .fetchIssueState(action.itemUrl)
-        .then((state) => {
-          setOfflineItemStates((prev) => new Map(prev).set(action.id, state));
-          if (action.isPr) {
-            setOfflinePrStatuses((prev) => new Map(prev).set(action.id, null));
-            caches.client
-              .fetchPullRequestStatus(action.itemUrl)
-              .then((prStatus) => {
-                setOfflinePrStatuses((prev) =>
-                  new Map(prev).set(action.id, prStatus),
-                );
-              })
-              .catch((fetchError: unknown) => {
-                console.warn(
-                  'Failed to fetch PR status for offline action:',
-                  fetchError,
-                );
-              });
-          }
-        })
-        .catch((fetchError: unknown) => {
-          console.warn(
-            'Failed to fetch current state for offline action:',
-            fetchError,
-          );
-          setOfflineFetchErrors((prev) => new Set(prev).add(action.id));
-        });
-    }
-  }, [
-    isOnline,
-    actionQueue.offlineActions,
-    caches.client,
-    offlineItemStates,
-    offlineFetchErrors,
-  ]);
-
-  const [isConfirmingOffline, setIsConfirmingOffline] = useState(false);
-
-  const handleConfirmOffline = useCallback(
-    async (id: string): Promise<void> => {
-      setIsConfirmingOffline(true);
-      try {
-        await actionQueue.confirmOfflineAction(id);
-      } finally {
-        setIsConfirmingOffline(false);
-      }
-    },
-    [actionQueue],
-  );
-
-  const offlinePanelActions = useMemo(
-    (): ConsoleOfflinePendingActionItem[] =>
-      actionQueue.offlineActions.map((a) => {
-        const state = offlineItemStates.get(a.id) ?? null;
-        const prStatus = offlinePrStatuses.get(a.id) ?? null;
-        const fetchError = offlineFetchErrors.has(a.id);
-        return {
-          id: a.id,
-          message: a.message,
-          color: a.color,
-          itemNumber: a.itemNumber,
-          nameWithOwner: a.nameWithOwner,
-          isPr: a.isPr,
-          currentTitle: fetchError ? null : (state?.title ?? null),
-          currentState: fetchError
-            ? null
-            : state === null
-              ? null
-              : state.merged
-                ? 'closed'
-                : (state.state as 'open' | 'closed'),
-          currentPrStatus: prStatus,
-          fetchError,
-        };
-      }),
-    [
-      actionQueue.offlineActions,
-      offlineItemStates,
-      offlinePrStatuses,
-      offlineFetchErrors,
-    ],
+  const offlineBarFailed = useMemo(
+    (): ConsoleOfflineSubmitBarItem[] =>
+      actionQueue.consoleFailedSubmits.map((submit) => ({
+        id: submit.id,
+        label: `#${submit.itemNumber} ${submit.message}`,
+        reason: submit.failedReason ?? null,
+      })),
+    [actionQueue.consoleFailedSubmits],
   );
 
   const activeSnapshot = snapshots[activeTab];
@@ -2173,13 +2067,6 @@ export const ConsolePage = () => {
           </button>
         </div>
       )}
-      <ConsoleOfflinePendingActionsPanel
-        actions={offlinePanelActions}
-        isOnline={isOnline}
-        isConfirming={isConfirmingOffline}
-        onConfirm={handleConfirmOffline}
-        onDiscard={actionQueue.discardOfflineAction}
-      />
       {projectSettings.isOpen && (
         <ConsoleProjectSettingsModalScreen
           pjcodes={pjcodes}
@@ -2313,17 +2200,6 @@ export const ConsolePage = () => {
             )}
           </>
         }
-        airplaneModeEnabled={
-          featuresConfig.airplaneMode || airplaneMode.status !== 'off'
-        }
-        airplaneModeStatus={airplaneMode.status}
-        airplaneModeProgress={airplaneMode.progress}
-        airplaneModeCapturedAt={airplaneSnapshot?.capturedAt ?? null}
-        airplaneModeFailures={airplaneMode.failures}
-        airplaneModeRetryTargetUrls={airplaneMode.retryTargetUrls}
-        onAirplaneModeStartSync={airplaneMode.startSync}
-        onAirplaneModeTurnOff={airplaneMode.turnOff}
-        onAirplaneModeRetryFailed={airplaneMode.retryFailed}
         projectUrl={pjcode !== null ? (projectUrls?.[pjcode] ?? null) : null}
         onFleetTaskCreate={
           fleetTaskCreateUrl !== null
@@ -2331,6 +2207,16 @@ export const ConsolePage = () => {
             : null
         }
         now={now}
+      />
+      <ConsoleOfflineSubmitBar
+        isOnline={actionQueue.consoleOnline}
+        lastOnlineAt={actionQueue.consoleLastOnlineAt}
+        nextCheckAt={actionQueue.consoleNextCheckAt}
+        queued={offlineBarQueued}
+        failed={offlineBarFailed}
+        flush={actionQueue.consoleFlushProgress}
+        onRetry={actionQueue.retryFailedSubmit}
+        onDiscard={actionQueue.discardSubmit}
       />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
@@ -2480,13 +2366,12 @@ export const ConsolePage = () => {
         <div className="console-detail-screen" ref={detailScreenRef}>
           <ConsoleItemDetailContainer
             key={selectedItem.projectItemId}
+            onSubmitNetworkFailure={actionQueue.reportNetworkUnavailable}
             tab={activeTab}
             item={selectedItem}
             caches={caches}
             operations={operations}
             pjcode={pjcode}
-            isAirplaneModeOn={airplaneMode.status === 'on'}
-            onOfflineActionsCreate={actionQueue.offlineActionsCreate}
             statusOptions={statusOptions}
             storyOptions={storyOptions}
             agentOptions={agentOptions}

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AirplaneSnapshot } from '../lib/airplaneSnapshot';
 import {
   ConsoleNetworkError,
   fetchResponseOrNetworkError,
@@ -340,7 +339,6 @@ const fetchSnapshots = async (
 
 export const useConsoleTabData = (
   pjcode: string | null,
-  airplaneSnapshot: AirplaneSnapshot | null = null,
 ): ConsoleTabDataState => {
   const snapshotRegistry = useRef<
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
@@ -365,23 +363,6 @@ export const useConsoleTabData = (
   }
 
   useEffect(() => {
-    if (airplaneSnapshot !== null && pjcode !== null) {
-      const pjTabs = airplaneSnapshot.tabs[pjcode];
-      if (pjTabs !== undefined) {
-        const next = emptySnapshots();
-        for (const tab of CONSOLE_TABS) {
-          const stored = pjTabs[tab.name];
-          if (stored !== undefined) {
-            next[tab.name] = { ...stored };
-          }
-        }
-        setVisible({ pjcode, snapshots: next });
-        setIsLoading(false);
-        setError(null);
-        return;
-      }
-    }
-
     let cancelled = false;
     let freshDataReceived = false;
     setError(null);
@@ -464,7 +445,7 @@ export const useConsoleTabData = (
       clearInterval(timer);
       retrying.stop();
     };
-  }, [pjcode, airplaneSnapshot]);
+  }, [pjcode]);
 
   const refreshSingleTab = useCallback(
     async (tabName: ConsoleTabName): Promise<void> => {

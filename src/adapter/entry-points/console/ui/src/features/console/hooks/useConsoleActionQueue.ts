@@ -7,10 +7,7 @@ import {
 } from 'react';
 import {
   COMMENT_OPERATION_PATH,
-  type ConsoleCommentRequest,
   ConsoleOperationRejectedError,
-  postConsoleComment,
-  postConsoleOperation,
 } from '../lib/consoleApi';
 import {
   pauseConsoleItemDetailPrefetch,
@@ -35,7 +32,6 @@ import {
   retryFailedPersistedConsoleAction,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
-import { overlayCloseSuccessRecord } from './useConsoleOverlay';
 
 export type ConsoleOfflinePayload = {
   composerDraftBody?: string;
@@ -96,14 +92,7 @@ const releaseReloadHoldFor = (action: ConsoleQueuedAction): void => {
   release();
 };
 
-export type ConsoleOfflineActionsCreateRequest = {
-  payloads: ConsoleOfflinePayload[];
-  message: string;
-  color: ConsoleToastColor;
-};
-
 export type ConsoleActionQueueOptions = {
-  isAirplaneModeOn: boolean;
   projectCode?: string | null;
   restoreCommentDraft?: (projectItemId: string, body: string) => void;
 };
@@ -154,13 +143,6 @@ const isConsoleOfflineQueuedAction = (
     a.requestBody !== null
   );
 };
-
-const isConsoleCommentRequest = (
-  requestBody: Record<string, unknown>,
-): requestBody is ConsoleCommentRequest =>
-  typeof requestBody.pjcode === 'string' &&
-  typeof requestBody.url === 'string' &&
-  typeof requestBody.body === 'string';
 
 const loadOfflineQueue = (): ConsoleOfflineQueuedAction[] => {
   try {
@@ -268,12 +250,6 @@ export const consoleActionStepsRun = async (
   }
 };
 
-const QUEUED_ACTIONS_NOT_SENT_REASON =
-  'Earlier queued actions could not be sent. This action waits for them.';
-const AIRPLANE_MODE_ERROR_MESSAGE = 'Airplane mode';
-const AIRPLANE_MODE_ERROR_REASON =
-  'This action requires a network connection. Turn off airplane mode and try again.';
-
 const errorReason = (error: unknown): string => {
   if (error instanceof Error && error.message.length > 0) {
     return error.message;
@@ -286,23 +262,23 @@ const COUNTDOWN_TICK_MS = 100;
 export type ConsoleActionQueue = {
   pending: ConsolePendingActionView[];
   error: ConsoleActionError[];
-  offlineActions: ConsoleOfflineQueuedAction[];
   writeState: ConsoleActionWriteState;
   enqueueSequence: number;
   enqueue: (action: ConsoleQueuedAction) => void;
-  offlineActionsCreate: (request: ConsoleOfflineActionsCreateRequest) => void;
   showError: (message: string, reason: string) => void;
   undo: (id: string) => void;
   dismiss: (id: string) => void;
   dismissError: (id: string) => void;
-  confirmOfflineAction: (id: string) => Promise<void>;
-  discardOfflineAction: (id: string) => void;
   consoleQueuedSubmits: ConsoleOfflineQueuedAction[];
   consoleFailedSubmits: ConsoleOfflineQueuedAction[];
   consoleOnline: boolean;
   consoleLastOnlineAt: string | null;
   consoleNextCheckAt: string | null;
   consoleProbeError: string | null;
+  consoleFlushProgress: { sent: number; total: number } | null;
+  retryFailedSubmit: (id: string) => void;
+  reportNetworkUnavailable: () => void;
+  discardSubmit: (id: string) => void;
 };
 
 type ConsolePendingEntryState = {
@@ -314,10 +290,15 @@ type ConsolePendingEntryState = {
 };
 
 export const useConsoleActionQueue = (
-  options: ConsoleActionQueueOptions = { isAirplaneModeOn: false },
+  options: ConsoleActionQueueOptions = {},
 ): ConsoleActionQueue => {
-  const isAirplaneModeOnRef = useRef<boolean>(options.isAirplaneModeOn);
-  isAirplaneModeOnRef.current = options.isAirplaneModeOn;
+  const waitingForDrainRef = useRef<
+    { action: ConsoleQueuedAction; sentStepCount: number; errorId: string }[]
+  >([]);
+  const [flushProgress, setFlushProgress] = useState<{
+    sent: number;
+    total: number;
+  } | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
   const connectivity = useConsoleConnectivity({
     onOnline: () => {
@@ -351,11 +332,6 @@ export const useConsoleActionQueue = (
   );
   const [pending, setPending] = useState<ConsolePendingActionView[]>([]);
   const [error, setError] = useState<ConsoleActionError[]>([]);
-  const [offlineActions, setOfflineActions] =
-    useState<ConsoleOfflineQueuedAction[]>(loadOfflineQueue);
-  const offlineActionsRef =
-    useRef<ConsoleOfflineQueuedAction[]>(offlineActions);
-  offlineActionsRef.current = offlineActions;
 
   const pendingEntriesRef = useRef<Map<string, ConsolePendingEntryState>>(
     new Map(),
@@ -442,36 +418,6 @@ export const useConsoleActionQueue = (
     [appendError, handBackDefinitiveRejection, syncPersistedSubmits],
   );
 
-  const offlineActionsCreate = useCallback(
-    ({
-      payloads,
-      message,
-      color,
-    }: ConsoleOfflineActionsCreateRequest): void => {
-      const enqueuedAt = Date.now();
-      const created: ConsoleOfflineQueuedAction[] = payloads.map((payload) => {
-        const offlinePayload = { ...payload } as ConsoleOfflinePayload & {
-          actionId?: string;
-        };
-        delete offlinePayload.actionId;
-        return {
-          id: generateId(),
-          message,
-          color,
-          enqueuedAt,
-          ...offlinePayload,
-        };
-      });
-      saveOfflineQueue([...loadOfflineQueue(), ...created]);
-      setOfflineActions((prev) => {
-        const next = [...prev, ...created];
-        saveOfflineQueue(next);
-        return next;
-      });
-    },
-    [],
-  );
-
   const runCommit = useCallback(
     (
       action: ConsoleQueuedAction,
@@ -502,43 +448,14 @@ export const useConsoleActionQueue = (
         });
       };
       const offlinePayloads = action.offline ?? [];
-      const actionHoldOffline = (
-        unsentOfflinePayloads: ConsoleOfflinePayload[],
-      ): void => {
-        for (const payload of offlinePayloads) {
-          if (payload.id !== undefined) {
-            removePersistedConsoleAction(payload.id);
-            removeOfflineQueueAction(payload.id);
-          }
-        }
-        offlineActionsCreate({
-          payloads: unsentOfflinePayloads,
-          message: action.message,
-          color: action.color,
-        });
+      const actionHoldOffline = (): void => {
+        // The payloads stay persisted from press time. The ordered flush sends
+        // them after the console is reachable again.
+        syncPersistedSubmits();
+        pauseConsoleItemDetailPrefetch();
+        connectivity.reportOffline();
         setWriteState({ status: 'offline', attempt });
       };
-      if (isAirplaneModeOnRef.current) {
-        const unsentOfflinePayloads = offlinePayloads.slice(sentStepCount);
-        if (unsentOfflinePayloads.length > 0) {
-          actionHoldOffline(unsentOfflinePayloads);
-          action.onUncommitted?.({ status: 'held_offline' });
-        } else {
-          action.revertAdvance?.();
-          action.revertOptimistic?.();
-          applyError({
-            message: AIRPLANE_MODE_ERROR_MESSAGE,
-            reason: AIRPLANE_MODE_ERROR_REASON,
-          });
-          action.onUncommitted?.({
-            status: 'failed',
-            cause: new Error(AIRPLANE_MODE_ERROR_MESSAGE),
-          });
-          setWriteState({ status: 'failed', attempt });
-        }
-        releaseReloadHoldFor(action);
-        return;
-      }
       if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
@@ -568,13 +485,8 @@ export const useConsoleActionQueue = (
           }
           pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
-          releaseReloadHoldFor(action);
+          waitingForDrainRef.current.push({ action, sentStepCount, errorId });
           setWriteState({ status: 'offline', attempt });
-          applyError({
-            message: action.message,
-            reason: QUEUED_ACTIONS_NOT_SENT_REASON,
-            retry: () => runCommitRef.current(action, sentStepCount, errorId),
-          });
         });
         return;
       }
@@ -602,9 +514,6 @@ export const useConsoleActionQueue = (
           const sentStepCountAfterAttempt = isPartiallySent
             ? cause.sentStepCount
             : sentStepCount;
-          const unsentOfflinePayloads = offlinePayloads.slice(
-            sentStepCountAfterAttempt,
-          );
           const unsentRequestFailure = isPartiallySent ? cause.cause : cause;
           if (
             isHeldOfflineCommitFailure(
@@ -613,7 +522,7 @@ export const useConsoleActionQueue = (
               offlinePayloads.length,
             )
           ) {
-            actionHoldOffline(unsentOfflinePayloads);
+            actionHoldOffline();
             action.onUncommitted?.({ status: 'held_offline' });
           } else {
             const refusedToComposer =
@@ -652,12 +561,7 @@ export const useConsoleActionQueue = (
           }
         });
     },
-    [
-      offlineActionsCreate,
-      reportSubmitFailure,
-      syncPersistedSubmits,
-      connectivity.reportOffline,
-    ],
+    [reportSubmitFailure, syncPersistedSubmits, connectivity.reportOffline],
   );
   runCommitRef.current = runCommit;
 
@@ -734,82 +638,6 @@ export const useConsoleActionQueue = (
     [appendError],
   );
 
-  const discardOfflineAction = useCallback((id: string): void => {
-    setOfflineActions((prev) => {
-      const next = prev.filter((a) => a.id !== id);
-      saveOfflineQueue(next);
-      return next;
-    });
-  }, []);
-
-  const confirmOfflineAction = useCallback(
-    async (id: string): Promise<void> => {
-      const action = offlineActionsRef.current.find((a) => a.id === id);
-      if (action === undefined) return;
-      try {
-        if (
-          action.apiPath === COMMENT_OPERATION_PATH &&
-          isConsoleCommentRequest(action.requestBody)
-        ) {
-          const result = await postConsoleComment(action.requestBody);
-          if (result.posted) {
-            discardOfflineAction(id);
-            return;
-          }
-          const resetInfo =
-            result.rateLimitResetAt !== null
-              ? ` Rate limit resets at ${result.rateLimitResetAt}.`
-              : '';
-          if (
-            result.commentPosted === false &&
-            action.composerDraftBody !== undefined
-          ) {
-            handBackComments([action]);
-            discardOfflineAction(id);
-            appendError({
-              message: action.message,
-              reason: `${result.error}.${resetInfo}`,
-            });
-            return;
-          }
-          appendError({
-            message: action.message,
-            reason: `${result.error}.${resetInfo}`,
-            retry: () => void confirmOfflineAction(id),
-          });
-          return;
-        }
-        const response = await postConsoleOperation(
-          action.apiPath,
-          action.requestBody,
-        );
-        overlayCloseSuccessRecord(action.requestBody, response);
-        discardOfflineAction(id);
-      } catch (cause: unknown) {
-        if (isNetworkError(cause)) {
-          appendError({
-            message: action.message,
-            reason: 'Still offline — action is still held in the queue',
-          });
-        } else if (action.composerDraftBody === undefined) {
-          appendError({ message: action.message, reason: errorReason(cause) });
-          discardOfflineAction(id);
-        } else if (notPostedByServer(cause)) {
-          handBackComments([action]);
-          appendError({ message: action.message, reason: errorReason(cause) });
-          discardOfflineAction(id);
-        } else {
-          appendError({
-            message: action.message,
-            reason: errorReason(cause),
-            retry: () => void confirmOfflineAction(id),
-          });
-        }
-      }
-    },
-    [appendError, discardOfflineAction, handBackComments],
-  );
-
   const enqueue = useCallback(
     (action: ConsoleQueuedAction): void => {
       setEnqueueSequence((previous) => previous + 1);
@@ -870,6 +698,11 @@ export const useConsoleActionQueue = (
 
   useLayoutEffect(() => {
     const replay = (): void => {
+      const legacyHeld = loadOfflineQueue();
+      if (legacyHeld.length > 0) {
+        for (const held of legacyHeld) persistConsoleAction(held);
+        saveOfflineQueue([]);
+      }
       const persistedActions = loadPersistedConsoleActions();
       if (
         persistedActions.length === 0 &&
@@ -897,15 +730,38 @@ export const useConsoleActionQueue = (
         return;
       }
       const hadPendingSubmits = hasPendingPersistedConsoleActions();
+      const pendingAtStart = loadPersistedConsoleActions().filter(
+        (submit) => submit.failedReason === undefined,
+      ).length;
+      if (pendingAtStart > 0) {
+        setFlushProgress({ sent: 0, total: pendingAtStart });
+      }
       void flushPersistedConsoleActions({
-        onDelivered: (action) => removeOfflineQueueAction(action.id),
+        onDelivered: (action) => {
+          removeOfflineQueueAction(action.id);
+          setFlushProgress((prev) =>
+            prev === null ? null : { sent: prev.sent + 1, total: prev.total },
+          );
+        },
         onFailed: reportSubmitFailure,
       }).then((outcome) => {
         syncPersistedSubmits();
+        setFlushProgress(null);
         if (outcome === 'offline') {
           pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
-        } else if (hadPendingSubmits && !connectivityRef.current.isOnline) {
+          return;
+        }
+        const waiting = waitingForDrainRef.current.splice(0);
+        for (const entry of waiting) {
+          runCommitRef.current(
+            entry.action,
+            entry.sentStepCount,
+            entry.errorId,
+            true,
+          );
+        }
+        if (hadPendingSubmits && !connectivityRef.current.isOnline) {
           connectivityRef.current.checkNow();
         }
       });
@@ -984,20 +840,38 @@ export const useConsoleActionQueue = (
     connectivity.reportOffline,
   ]);
 
+  const retryFailedSubmit = useCallback(
+    (id: string): void => {
+      retryFailedPersistedConsoleAction(id);
+      syncPersistedSubmits();
+      replayRef.current();
+    },
+    [syncPersistedSubmits],
+  );
+  const reportNetworkUnavailable = useCallback((): void => {
+    pauseConsoleItemDetailPrefetch();
+    connectivity.reportOffline();
+    syncPersistedSubmits();
+  }, [connectivity.reportOffline, syncPersistedSubmits]);
+  const discardSubmit = useCallback(
+    (id: string): void => {
+      removePersistedConsoleAction(id);
+      removeOfflineQueueAction(id);
+      syncPersistedSubmits();
+    },
+    [syncPersistedSubmits],
+  );
+
   return {
     pending,
     error,
-    offlineActions,
     writeState,
     enqueueSequence,
     enqueue,
-    offlineActionsCreate,
     showError,
     undo,
     dismiss,
     dismissError,
-    confirmOfflineAction,
-    discardOfflineAction,
     consoleQueuedSubmits: persistedSubmits.filter(
       (submit) => submit.failedReason === undefined,
     ),
@@ -1008,5 +882,9 @@ export const useConsoleActionQueue = (
     consoleLastOnlineAt: connectivity.lastOnlineAt,
     consoleNextCheckAt: connectivity.nextCheckAt,
     consoleProbeError: connectivity.lastProbeError,
+    consoleFlushProgress: flushProgress,
+    retryFailedSubmit,
+    reportNetworkUnavailable,
+    discardSubmit,
   };
 };
