@@ -21,6 +21,7 @@ import {
 import { appendCloseEvent } from './consoleCloseEventStore';
 import {
   createActionMarkerLine,
+  type DuplicateSweepCreationRequest,
   type DuplicateSweeper,
 } from './consoleDuplicateSweep';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
@@ -2060,14 +2061,30 @@ export const handleCreateIssue = async (
           context.consoleActionStoreDir ?? context.consoleDataOutputDir,
       },
       body.actionId,
-      (attemptContext) => handleCreateIssueImpl(attemptContext, body),
+      (attemptContext) =>
+        handleCreateIssueImpl(attemptContext, body, () =>
+          handleCreateIssue(context, body),
+        ),
       { markDuplicate: false },
     ),
   );
 
+const creationRequestOf = (
+  body: Record<string, unknown>,
+): DuplicateSweepCreationRequest | undefined =>
+  isNonEmptyString(body.pjcode)
+    ? {
+        pjcode: body.pjcode,
+        body: typeof body.body === 'string' ? body.body : null,
+        referenceUrl:
+          typeof body.referenceUrl === 'string' ? body.referenceUrl : null,
+      }
+    : undefined;
+
 const handleCreateIssueImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
+  resumeAdoptedCreation: () => Promise<ConsoleOperationResponse>,
 ): Promise<ConsoleOperationResponse> => {
   const actionStoreDir =
     context.consoleActionStoreDir ?? context.consoleDataOutputDir;
@@ -2470,18 +2487,22 @@ const handleCreateIssueImpl = async (
       creatorCache.login !== null
     ) {
       try {
-        context.duplicateSweeper?.schedule({
-          actionId,
-          nameWithOwner,
-          creator: creatorCache.login,
-          title: effectiveTitle,
-          keptIssueUrl: null,
-          requestedSettings: {
-            projectUrl: project.url,
-            storyName,
-            agentOptionId,
+        context.duplicateSweeper?.schedule(
+          {
+            actionId,
+            nameWithOwner,
+            creator: creatorCache.login,
+            title: effectiveTitle,
+            keptIssueUrl: null,
+            requestedSettings: {
+              projectUrl: project.url,
+              storyName,
+              agentOptionId,
+            },
+            creationRequest: creationRequestOf(body),
           },
-        });
+          resumeAdoptedCreation,
+        );
       } catch (error) {
         console.error(
           '[handleCreateIssue] unconfirmed creation sweep registration failed:',
@@ -2583,6 +2604,26 @@ const handleCreateIssueImpl = async (
         '[handleCreateIssue] duplicate check creator lookup failed:',
         error,
       );
+      try {
+        context.duplicateSweeper?.schedule({
+          actionId,
+          nameWithOwner,
+          creator: null,
+          title: effectiveTitle,
+          keptIssueUrl: issueUrl,
+          requestedSettings: {
+            projectUrl: project.url,
+            storyName,
+            agentOptionId,
+          },
+          creationRequest: creationRequestOf(body),
+        });
+      } catch (scheduleError) {
+        console.error(
+          '[handleCreateIssue] duplicate sweep registration failed:',
+          scheduleError,
+        );
+      }
       return {
         statusCode: 500,
         body: {
@@ -2614,6 +2655,7 @@ const handleCreateIssueImpl = async (
           storyName,
           agentOptionId,
         },
+        creationRequest: creationRequestOf(body),
       });
     } catch (error) {
       console.error(

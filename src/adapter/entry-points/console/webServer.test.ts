@@ -69,6 +69,13 @@ import { toTmuxSessionName } from '../../../domain/usecases/intmux/InTmuxByHuman
 import { ownerCallFileAppend } from '../handlers/ownerCallFileStore';
 import { formatProjectRowLine } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import { toDashboardDisplayLabel } from '../../../domain/usecases/dashboard/DashboardProjectCode';
+import { readConsoleActionRecords } from './consoleActionResultStore';
+import {
+  createActionMarkerLine,
+  DUPLICATE_SWEEP_KEY_PREFIX,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
+import type { WebServerOptions } from './webServer';
 
 const reserveHttpsPort = (): Promise<number> =>
   new Promise<number>((resolve, reject) => {
@@ -6941,5 +6948,221 @@ describe('webServer security headers', () => {
       await closeTestServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+type ResolveDuplicateSweeper = (
+  options: WebServerOptions,
+) => DuplicateSweeper | null;
+
+const exportedResolveDuplicateSweeperOf = (
+  loadedWebServer: object,
+): ResolveDuplicateSweeper => {
+  const exported: Partial<{
+    resolveDuplicateSweeper: ResolveDuplicateSweeper;
+  }> = { ...loadedWebServer };
+  const { resolveDuplicateSweeper } = exported;
+  if (resolveDuplicateSweeper === undefined) {
+    throw new TypeError('webServer does not export resolveDuplicateSweeper');
+  }
+  return resolveDuplicateSweeper;
+};
+
+describe('duplicate sweep production wiring across a process restart', () => {
+  const restartToken = 'duplicate-sweep-restart-token';
+  const actionId = 'restart-adopt-action';
+  const originalIssueUrl = 'https://github.com/acme-labs/portal/issues/90';
+  const storyOptionId = 'story-one';
+  const agentOptionId = 'agent-dev';
+  const minuteMs = 60_000;
+  let dataDir: string;
+  let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+
+  const acmeProject = (): Project => ({
+    ...mock<Project>(),
+    id: 'PVT_acme',
+    url: 'https://github.com/orgs/acme-labs/projects/1',
+    status: {
+      name: 'Status',
+      fieldId: 'statusField',
+      statuses: [
+        { id: 'status_todo', name: 'Todo', color: 'BLUE', description: '' },
+      ],
+    },
+    story: {
+      name: 'Story',
+      fieldId: 'storyField',
+      databaseId: 1,
+      stories: [
+        {
+          id: storyOptionId,
+          name: 'Story one',
+          color: 'BLUE',
+          description: '',
+        },
+      ],
+      workflowManagementStory: { id: 'workflow', name: 'Workflow' },
+    },
+    agent: {
+      name: 'Agent',
+      fieldId: 'agentField',
+      options: [
+        {
+          id: agentOptionId,
+          name: 'developer',
+          color: 'GRAY',
+          description: '',
+        },
+      ],
+    },
+  });
+
+  const serverOptions = (): WebServerOptions & { port: number } => ({
+    accessToken: restartToken,
+    uiDistDir: path.join(dataDir, 'ui-dist'),
+    consoleDataOutputDir: dataDir,
+    consoleActionStoreDir: dataDir,
+    inTmuxDataDir: null,
+    dashboardDir: null,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+    issueRepository,
+    resolveProject: async (pjcode: string) =>
+      pjcode === 'acme' ? { pjcode, project: acmeProject() } : null,
+    isPjcodeConfigured: (pjcode: string) => pjcode === 'acme',
+    isRepositoryConfigured: () => true,
+    resolveProjectRepository: () => ({
+      getProject: jest.fn().mockResolvedValue(acmeProject()),
+      updateStoryList: jest.fn(),
+    }),
+    createdIssueListingDelaysMs: [],
+    port: 0,
+  });
+
+  const postCreateIssue = (
+    server: http.Server,
+    body: Record<string, unknown>,
+  ): Promise<number> => {
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server is not listening on a TCP port');
+    }
+    const payload = JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const httpRequest = http.request(
+        {
+          host: '127.0.0.1',
+          port: address.port,
+          path: `/api/createissue?k=${restartToken}`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          },
+        },
+        (response) => {
+          response.on('data', () => undefined);
+          response.on('end', () => resolve(response.statusCode ?? 0));
+        },
+      );
+      httpRequest.on('error', reject);
+      httpRequest.end(payload);
+    });
+  };
+
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'duplicate-sweep-restart-'),
+    );
+    issueRepository = mock<IssueRepository>();
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
+    issueRepository.get.mockResolvedValue({
+      ...mock<Issue>(),
+      url: originalIssueUrl,
+      itemId: 'PVTI_adopted',
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('completes placement, Story and Agent once for the adopted issue after a restart, with no second create, and records the success', async () => {
+    issueRepository.createNewIssue.mockRejectedValueOnce(
+      new Error('response lost'),
+    );
+    issueRepository.listIssuesCreatedSince
+      .mockRejectedValueOnce(new Error('network unreachable'))
+      .mockResolvedValue([
+        {
+          url: originalIssueUrl,
+          title: 'Adopted task',
+          number: '90',
+          body: `Task body\n\n${createActionMarkerLine(actionId)}`,
+          state: 'open',
+        },
+      ]);
+
+    let firstStatusCode = 0;
+    await jest.isolateModulesAsync(async () => {
+      const firstProcess = await import('./webServer');
+      const resolveDuplicateSweeper =
+        exportedResolveDuplicateSweeperOf(firstProcess);
+      expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
+      const server = await firstProcess.startWebServer(serverOptions());
+      try {
+        firstStatusCode = await postCreateIssue(server, {
+          pjcode: 'acme',
+          title: 'Adopted task',
+          storyName: 'Story one',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+          agentOptionId,
+        });
+      } finally {
+        await firstProcess.stopWebServer(server);
+      }
+    });
+
+    expect(firstStatusCode).toBe(500);
+    expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(
+      readConsoleActionRecords(dataDir, Date.now())[
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`
+      ]?.body.duplicateSweep,
+    ).toMatchObject({ creationRequest: { pjcode: 'acme' } });
+
+    jest.useFakeTimers({ now: Date.now() });
+    await jest.isolateModulesAsync(async () => {
+      const restartedProcess = await import('./webServer');
+      const resolveDuplicateSweeper =
+        exportedResolveDuplicateSweeperOf(restartedProcess);
+      expect(resolveDuplicateSweeper(serverOptions())).not.toBeNull();
+    });
+    await jest.advanceTimersByTimeAsync(minuteMs);
+
+    expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+    expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+      expect.anything(),
+      originalIssueUrl,
+    );
+    expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+    expect(issueRepository.updateStory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      storyOptionId,
+    );
+    expect(issueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(issueRepository.setIssueAgentField).toHaveBeenCalledWith(
+      originalIssueUrl,
+      expect.anything(),
+      agentOptionId,
+    );
+    const record = readConsoleActionRecords(dataDir, Date.now())[actionId];
+    expect(record?.statusCode).toBeGreaterThanOrEqual(200);
+    expect(record?.statusCode).toBeLessThan(300);
+    expect(record?.body).toMatchObject({ ok: true });
   });
 });
