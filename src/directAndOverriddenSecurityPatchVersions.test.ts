@@ -162,7 +162,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     {
       packageName: 'dompurify',
       lockfileKey: 'node_modules/dompurify',
-      requiredMinimumVersion: '3.4.17',
+      requiredMinimumVersion: '3.5.0',
     },
     {
       packageName: 'fast-uri',
@@ -172,7 +172,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     {
       packageName: 'storybook',
       lockfileKey: 'node_modules/storybook',
-      requiredMinimumVersion: '10.6.3',
+      requiredMinimumVersion: '10.6.8',
     },
     {
       packageName: 'brace-expansion',
