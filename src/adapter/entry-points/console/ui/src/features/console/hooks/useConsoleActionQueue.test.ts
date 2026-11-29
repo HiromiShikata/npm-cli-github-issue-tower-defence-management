@@ -613,6 +613,43 @@ describe('useConsoleActionQueue', () => {
     ).toEqual([{ reason: 'comment rejected', hasRetry: true }]);
   });
 
+  it('keeps a queued submit that fails on the network on load without a failure toast, and leaves it pending in the queue', async () => {
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'offline-network',
+          actionId: 'offline-network',
+          message: 'Commented',
+          color: 'green',
+          enqueuedAt: 1,
+          ...commentOfflinePayload,
+          composerDraftBody: 'Checked during the flight.',
+        },
+      ]),
+    );
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+
+    expect({
+      toasts: result.current.error.map((error) => error.reason),
+      queued: result.current.consoleQueuedSubmits.map((submit) => submit.id),
+      failed: result.current.consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      toasts: [],
+      queued: ['offline-network'],
+      failed: [],
+    });
+  });
+
   it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
     const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
       resumeConsoleItemDetailPrefetch: jest.Mock;
