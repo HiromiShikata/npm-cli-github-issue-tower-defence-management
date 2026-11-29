@@ -172,7 +172,9 @@ describe('useConsoleTabData', () => {
   it('keeps the cache-first display for every tab when one tab is served from cache after a network error', async () => {
     const cachedPayload = makeTabPayload({
       generatedAt: '2026-01-01T00:00:00.000Z',
-      items: [{ number: 1, itemId: 'CACHED_ITEM', projectItemId: 'CACHED_ITEM' }],
+      items: [
+        { number: 1, itemId: 'CACHED_ITEM', projectItemId: 'CACHED_ITEM' },
+      ],
     });
     const cacheEntry = { json: jest.fn(async () => cachedPayload) };
     let releaseOtherTabsCache: () => void = () => undefined;

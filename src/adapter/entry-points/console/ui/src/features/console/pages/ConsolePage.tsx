@@ -489,16 +489,8 @@ export const ConsolePage = () => {
   const airplaneMode = useAirplaneMode();
   const airplaneSnapshot =
     airplaneMode.status === 'on' ? airplaneMode.snapshot : null;
-  const {
-    snapshots,
-    settledTabs,
-    isAllTabsSettled,
-    error,
-    refreshSingleTab,
-  } = useConsoleTabData(
-    pjcode,
-    airplaneSnapshot,
-  );
+  const { snapshots, settledTabs, isAllTabsSettled, error, refreshSingleTab } =
+    useConsoleTabData(pjcode, airplaneSnapshot);
   const {
     timerMode,
     projectMinutes,
