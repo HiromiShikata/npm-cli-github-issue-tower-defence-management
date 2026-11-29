@@ -26,6 +26,17 @@ import { TokenStatus, TokenStatusColor } from './GenerateTokenStatusUseCase';
 
 const codePointLength = (value: string): number => [...value].length;
 
+const composedAtMs = Date.parse('2026-11-29T13:17:00Z');
+
+const useComposedAtClock = (): void => {
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(composedAtMs);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+};
+
 const projectRow = (overrides: Partial<DashboardRow>): DashboardRow => ({
   todo: 0,
   qc: 0,
@@ -103,96 +114,132 @@ describe('formatElapsedMinutes', () => {
 describe('formatMachineStatusLines', () => {
   it('renders the host metrics as a single line from a machine status', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 55,
-        cpuPct: 62,
-        diskPct: 93,
-        load: [16, 23, 40],
-        cycleMinutes: 13,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🔴main   55 62 93  - 13 16 23 40']);
+      formatMachineStatusLines(
+        {
+          memPct: 55,
+          cpuPct: 62,
+          diskPct: 93,
+          load: [16, 23, 40],
+          cycleMinutes: 13,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main   55 62 93  - 13 16 23 40',
+    ]);
   });
 
   it('rounds loads with half-to-even and renders integers', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 62,
-        cpuPct: 31,
-        diskPct: 7,
-        load: [1.2, 0.98, 0.75],
-        cycleMinutes: 14,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🟢main   62 31  7  - 14  1  1  1']);
+      formatMachineStatusLines(
+        {
+          memPct: 62,
+          cpuPct: 31,
+          diskPct: 7,
+          load: [1.2, 0.98, 0.75],
+          cycleMinutes: 14,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🟢main   62 31  7  - 14  1  1  1',
+    ]);
   });
 
   it('falls back to placeholders when the machine status is absent', () => {
-    expect(formatMachineStatusLines(null)).toEqual([
-      '        M  C  D  S cy LA',
-      '🔴main   ?  ?  ?  ?  ?  ?  ?  ?',
+    expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
 
   it('renders cy- when cycle minutes is null', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 1,
-        cpuPct: 2,
-        diskPct: 3,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🟢main   1  2  3  -  -  0  0  0']);
+      formatMachineStatusLines(
+        {
+          memPct: 1,
+          cpuPct: 2,
+          diskPct: 3,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🟢main    1  2  3  -  -  0  0  0',
+    ]);
   });
 
   it('renders D?% when only the disk percent is unavailable', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 55,
-        cpuPct: 62,
-        diskPct: null,
-        load: [16, 23, 40],
-        cycleMinutes: 13,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🔴main   55 62  ?  - 13 16 23 40']);
+      formatMachineStatusLines(
+        {
+          memPct: 55,
+          cpuPct: 62,
+          diskPct: null,
+          load: [16, 23, 40],
+          cycleMinutes: 13,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main   55 62  ?  - 13 16 23 40',
+    ]);
   });
 
   it('renders configured partitions inline with metrics when they fit on one line', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 55,
-        cpuPct: 62,
-        diskPct: 89,
-        disks: [
-          { title: 'D', pct: 89 },
-          { title: 'S', pct: 41 },
-        ],
-        load: [16, 23, 40],
-        cycleMinutes: 13,
-      }),
+      formatMachineStatusLines(
+        {
+          memPct: 55,
+          cpuPct: 62,
+          diskPct: 89,
+          disks: [
+            { title: 'D', pct: 89 },
+            { title: 'S', pct: 41 },
+          ],
+          load: [16, 23, 40],
+          cycleMinutes: 13,
+        },
+        null,
+        composedAtMs,
+      ),
     ).toEqual([
-      '            M  C  D  S cy LA',
+      '29 13:17    M  C  D  S cy LA',
       '🔴main     55 62 89 41 13 16 23 40',
     ]);
   });
 
   it('keeps the machine table within the width budget with configured partitions', () => {
-    const lines = formatMachineStatusLines({
-      memPct: 55,
-      cpuPct: 62,
-      diskPct: 89,
-      disks: [
-        { title: 'D', pct: 100 },
-        { title: 'S', pct: 100 },
-        { title: 'A', pct: 100 },
-        { title: 'B', pct: 100 },
-        { title: 'C', pct: 100 },
-        { title: 'E', pct: 100 },
-        { title: 'F', pct: 100 },
-      ],
-      load: [16, 23, 40],
-      cycleMinutes: 13,
-    });
-    expect(lines[0]).toBe('            M  C  D  S cy LA');
+    const lines = formatMachineStatusLines(
+      {
+        memPct: 55,
+        cpuPct: 62,
+        diskPct: 89,
+        disks: [
+          { title: 'D', pct: 100 },
+          { title: 'S', pct: 100 },
+          { title: 'A', pct: 100 },
+          { title: 'B', pct: 100 },
+          { title: 'C', pct: 100 },
+          { title: 'E', pct: 100 },
+          { title: 'F', pct: 100 },
+        ],
+        load: [16, 23, 40],
+        cycleMinutes: 13,
+      },
+      null,
+      composedAtMs,
+    );
+    expect(lines[0]).toBe('29 13:17    M  C  D  S cy LA');
     expect(lines.length).toBe(2);
     for (const line of lines.slice(1)) {
       expect(codePointLength(line)).toBeLessThanOrEqual(
@@ -203,145 +250,204 @@ describe('formatMachineStatusLines', () => {
 
   it('renders the single disk percent when no disks list is present', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 55,
-        cpuPct: 62,
-        diskPct: 89,
-        load: [16, 23, 40],
-        cycleMinutes: 13,
-      }),
-    ).toEqual(['        M  C  D  S cy LA', '🔴main   55 62 89  - 13 16 23 40']);
+      formatMachineStatusLines(
+        {
+          memPct: 55,
+          cpuPct: 62,
+          diskPct: 89,
+          load: [16, 23, 40],
+          cycleMinutes: 13,
+        },
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '29 13:17  M  C  D  S cy LA',
+      '🔴main   55 62 89  - 13 16 23 40',
+    ]);
   });
 
   it('prefixes memory with yellow dot at 80% and red dot at 90%', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 79,
-        cpuPct: 0,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
+      formatMachineStatusLines(
+        {
+          memPct: 79,
+          cpuPct: 0,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
     ).toBe('🟢main   79  0  0  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 80,
-        cpuPct: 0,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
+      formatMachineStatusLines(
+        {
+          memPct: 80,
+          cpuPct: 0,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
     ).toBe('🟡main   80  0  0  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 90,
-        cpuPct: 0,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
+      formatMachineStatusLines(
+        {
+          memPct: 90,
+          cpuPct: 0,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
     ).toBe('🔴main   90  0  0  -  -  0  0  0');
   });
 
   it('prefixes cpu with yellow dot at 80% and red dot at 90%', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 79,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🟢main   0 79  0  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 79,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟢main    0 79  0  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 80,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🟡main   0 80  0  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 80,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟡main    0 80  0  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 90,
-        diskPct: 0,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🔴main   0 90  0  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 90,
+          diskPct: 0,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🔴main    0 90  0  -  -  0  0  0');
   });
 
   it('prefixes disk with yellow dot at 80% and red dot at 90%', () => {
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 0,
-        diskPct: 79,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🟢main   0  0 79  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 0,
+          diskPct: 79,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟢main    0  0 79  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 0,
-        diskPct: 80,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🟡main   0  0 80  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 0,
+          diskPct: 80,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟡main    0  0 80  -  -  0  0  0');
     expect(
-      formatMachineStatusLines({
-        memPct: 0,
-        cpuPct: 0,
-        diskPct: 90,
-        load: [0, 0, 0],
-        cycleMinutes: null,
-      })[1],
-    ).toBe('🔴main   0  0 90  -  -  0  0  0');
+      formatMachineStatusLines(
+        {
+          memPct: 0,
+          cpuPct: 0,
+          diskPct: 90,
+          load: [0, 0, 0],
+          cycleMinutes: null,
+        },
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🔴main    0  0 90  -  -  0  0  0');
   });
 
   it('prefixes load line with yellow dot at 1-min load 5 and red dot at 10', () => {
-    const below = formatMachineStatusLines({
-      memPct: 0,
-      cpuPct: 0,
-      diskPct: 0,
-      load: [4.9, 0, 0],
-      cycleMinutes: null,
-    });
-    expect(below[1]).toBe('🟢main   0  0  0  -  -  5  0  0');
+    const below = formatMachineStatusLines(
+      {
+        memPct: 0,
+        cpuPct: 0,
+        diskPct: 0,
+        load: [4.9, 0, 0],
+        cycleMinutes: null,
+      },
+      null,
+      composedAtMs,
+    );
+    expect(below[1]).toBe('🟢main    0  0  0  -  -  5  0  0');
 
-    const warning = formatMachineStatusLines({
-      memPct: 0,
-      cpuPct: 0,
-      diskPct: 0,
-      load: [5, 0, 0],
-      cycleMinutes: null,
-    });
-    expect(warning[1]).toBe('🟡main   0  0  0  -  -  5  0  0');
+    const warning = formatMachineStatusLines(
+      {
+        memPct: 0,
+        cpuPct: 0,
+        diskPct: 0,
+        load: [5, 0, 0],
+        cycleMinutes: null,
+      },
+      null,
+      composedAtMs,
+    );
+    expect(warning[1]).toBe('🟡main    0  0  0  -  -  5  0  0');
 
-    const danger = formatMachineStatusLines({
-      memPct: 0,
-      cpuPct: 0,
-      diskPct: 0,
-      load: [10, 0, 0],
-      cycleMinutes: null,
-    });
-    expect(danger[1]).toBe('🔴main   0  0  0  -  - 10  0  0');
+    const danger = formatMachineStatusLines(
+      {
+        memPct: 0,
+        cpuPct: 0,
+        diskPct: 0,
+        load: [10, 0, 0],
+        cycleMinutes: null,
+      },
+      null,
+      composedAtMs,
+    );
+    expect(danger[1]).toBe('🔴main    0  0  0  -  - 10  0  0');
   });
 
   it('renders worst-case host metrics as a single line', () => {
-    const lines = formatMachineStatusLines({
-      memPct: 100,
-      cpuPct: 100,
-      diskPct: 100,
-      load: [108.5, 120.25, 95.1],
-      cycleMinutes: 999,
-    });
+    const lines = formatMachineStatusLines(
+      {
+        memPct: 100,
+        cpuPct: 100,
+        diskPct: 100,
+        load: [108.5, 120.25, 95.1],
+        cycleMinutes: 999,
+      },
+      null,
+      composedAtMs,
+    );
     expect(lines).toEqual([
-      '        M  C  D  S cy LA',
+      '29 13:17  M  C  D  S cy LA',
       '🔴main   99 99 99  - 99 99 99 95',
     ]);
     expect(codePointLength(lines[1])).toBeLessThanOrEqual(
@@ -809,6 +915,8 @@ describe('formatTokenRowLine', () => {
 });
 
 describe('ComposeDashboardUseCase', () => {
+  useComposedAtClock();
+
   const representativeInput: ComposeDashboardInput = {
     machineStatus: {
       memPct: 55,
@@ -870,7 +978,7 @@ describe('ComposeDashboardUseCase', () => {
   };
 
   const expectedBody =
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
+    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
     '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40</tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
@@ -986,7 +1094,7 @@ describe('ComposeDashboardUseCase', () => {
     });
     expect(
       output.startsWith(
-        '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
+        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
       ),
     ).toBe(true);
   });
@@ -1152,6 +1260,8 @@ describe('formatSevenDayWindowAggregateLine', () => {
 });
 
 describe('ComposeDashboardUseCase seven day window aggregate line', () => {
+  useComposedAtClock();
+
   const aggregateInput = (
     sevenDayWindowAggregate: ComposeDashboardInput['sevenDayWindowAggregate'],
   ): ComposeDashboardInput => ({
@@ -1362,6 +1472,8 @@ describe('formatTokenSessionTotalLine', () => {
 });
 
 describe('per-token subagent dashboard columns', () => {
+  useComposedAtClock();
+
   it('formats the token section header from the shared column layout', () => {
     expect(formatTokenSectionHeaderLine()).toBe('     7d   reset pp h sa sx');
   });
