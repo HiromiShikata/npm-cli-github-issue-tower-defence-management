@@ -27,6 +27,7 @@ const listedItem = (overrides: Record<string, unknown> = {}) => ({
   html_url: 'https://github.com/some-owner/some-repo/issues/12',
   number: 12,
   title: 'Wanted title',
+  state: 'open',
   created_at: '2026-01-10T12:00:05Z',
   body: `Issue body\n\n${markerLine(ACTION_ID)}`,
   ...overrides,
@@ -110,4 +111,20 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
 
     expect(result.map((issue) => issue.url)).toEqual(expectedUrls);
   });
+
+  test.each([
+    ['open', 'open'],
+    ['closed', 'closed'],
+  ])(
+    'maps the GitHub state %s of a listed issue to %s',
+    async (githubState, expectedState) => {
+      mockGet.mockReturnValue(
+        mockJsonResponse([listedItem({ state: githubState })]),
+      );
+
+      const result = await repository.listIssuesCreatedSince(listingQuery());
+
+      expect(result.map((issue) => issue.state)).toEqual([expectedState]);
+    },
+  );
 });

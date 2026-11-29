@@ -7362,11 +7362,17 @@ describe('consoleOperationApi', () => {
           body: `Task body\n\n${markerLine(actionId)}`,
         },
       ];
-      const listingContext = (): ConsoleOperationContext =>
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        }));
+      let duplicateSweeperSchedule: jest.Mock;
+      const listingContext = (): ConsoleOperationContext => {
+        duplicateSweeperSchedule = jest.fn();
+        return {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          duplicateSweeper: { schedule: duplicateSweeperSchedule },
+        };
+      };
       const createBody = (title: string, actionId: string) => ({
         pjcode: 'acme',
         title,
@@ -7665,7 +7671,7 @@ describe('consoleOperationApi', () => {
         );
       });
 
-      it('reports a failed duplicate close as a failed step on the kept issue, then closes it on retry', async () => {
+      it('reports a failed duplicate close as success on the kept issue and leaves the retry to the duplicate sweep', async () => {
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7681,26 +7687,77 @@ describe('consoleOperationApi', () => {
         issueRepository.closeIssueByUrl.mockRejectedValueOnce(
           new Error('close refused'),
         );
-        const body = createBody('Refused close task', 'refused-close');
 
-        const first = await runCreate(body);
+        const response = await runCreate(
+          createBody('Refused close task', 'refused-close'),
+        );
 
-        expect(first.statusCode).toBe(500);
-        expect(first.body).toMatchObject({
-          ok: false,
-          issueCreated: true,
-          issueUrl: originalIssueUrl,
-          failedStep: 'closeDuplicateIssues',
-        });
-
-        const second = await runCreate(body);
-
-        expect(second).toEqual({
+        expect(response).toEqual({
           statusCode: 200,
           body: { ok: true, issueUrl: originalIssueUrl },
         });
-        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(2);
-        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({ keptIssueUrl: originalIssueUrl }),
+        );
+      });
+
+      it('registers the duplicate sweep once after a recreate with the kept issue, the creator and the requested settings', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Swept task', 'swept-task'),
+          listedIssueAt(createdIssueUrl, 'Swept task', 'swept-task'),
+        ]);
+
+        const response = await runCreate(
+          createBody('Swept task', 'swept-task'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actionId: 'swept-task',
+            nameWithOwner: 'acme-labs/portal',
+            creator: 'authenticated-user',
+            title: 'Swept task',
+            keptIssueUrl: originalIssueUrl,
+          }),
+        );
+      });
+
+      it('keeps the recreated issue and still succeeds when the duplicate listing is unavailable during the settle', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockRejectedValue(
+          new Error('network unreachable'),
+        );
+
+        const response = await runCreate(
+          createBody('Unlisted settle task', 'unlisted-settle'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: createdIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({ keptIssueUrl: createdIssueUrl }),
+        );
       });
 
       it('creates the issue once under the same action when a same-key retry with a pending intent finds nothing', async () => {
