@@ -108,21 +108,16 @@ export const IssueCreateModalDialog = ({
     }
   });
 
-  const previousStoryEntriesForResetRef = useRef(storyEntries);
   useEffect(() => {
-    const storyEntriesChanged =
-      previousStoryEntriesForResetRef.current !== storyEntries;
-    previousStoryEntriesForResetRef.current = storyEntries;
-    if (!storyEntriesChanged || destination !== 'project') {
+    if (selectedStoryOptionId === null) {
       return;
     }
     if (
-      selectedStoryOptionId !== null &&
-      !storyEntries.some((e) => e.storyOptionId === selectedStoryOptionId)
+      !activeStoryEntries.some((e) => e.storyOptionId === selectedStoryOptionId)
     ) {
       setSelectedStoryOptionId(null);
     }
-  }, [storyEntries, selectedStoryOptionId, destination]);
+  }, [activeStoryEntries, selectedStoryOptionId]);
 
   const previousDestinationForClearRef = useRef(destination);
   useEffect(() => {

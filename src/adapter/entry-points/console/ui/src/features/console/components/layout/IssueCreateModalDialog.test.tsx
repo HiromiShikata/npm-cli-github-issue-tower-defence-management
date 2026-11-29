@@ -393,6 +393,44 @@ describe('IssueCreateModalDialog', () => {
     );
   });
 
+  it('falls back to No story when the selected workflow story disappears from workflowStoryEntries', () => {
+    const { rerender, getByRole } = render(
+      <IssueCreateModalDialog
+        {...baseProps}
+        initialDestination="workflow"
+        workflowStoryEntries={storyEntries}
+      />,
+    );
+    fireEvent.click(
+      getByRole('button', { name: /regular \/ workflow improvement/i }),
+    );
+    rerender(
+      <IssueCreateModalDialog
+        {...baseProps}
+        initialDestination="workflow"
+        workflowStoryEntries={[
+          {
+            storyName: 'new workflow story',
+            storyOptionId: 'new-workflow-opt',
+            color: 'GREEN',
+            description: '',
+            openItemCount: 0,
+            storyViewUrl: null,
+            items: [],
+          },
+        ]}
+      />,
+    );
+
+    expect(getByRole('button', { name: 'No story' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      getByRole('button', { name: /new workflow story/i }),
+    ).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('calls onClose when Cancel is clicked', () => {
     const onClose = jest.fn();
     const { getByRole } = render(
