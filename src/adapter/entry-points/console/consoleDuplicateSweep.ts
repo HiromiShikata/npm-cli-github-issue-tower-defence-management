@@ -138,6 +138,26 @@ const completedIssueUrlOf = (
     : null;
 };
 
+const repositoryPartsOf = (
+  nameWithOwner: string,
+): { owner: string; repositoryName: string } => {
+  const slashIndex = nameWithOwner.indexOf('/');
+  return {
+    owner: nameWithOwner.slice(0, slashIndex),
+    repositoryName: nameWithOwner.slice(slashIndex + 1),
+  };
+};
+
+const openUrlsMarkedFor = (
+  listed: Awaited<
+    ReturnType<DuplicateSweepIssueRepository['listIssuesCreatedSince']>
+  >,
+  marker: string,
+): string[] =>
+  listed
+    .filter((item) => item.body.includes(marker) && item.state === 'open')
+    .map((item) => item.url);
+
 const oldestUrlOf = (urls: readonly string[]): string | null =>
   urls.reduce<string | null>(
     (oldest, url) =>
@@ -172,7 +192,7 @@ export const createDuplicateSweeper = (
   const keyOf = (actionId: string): string =>
     `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`;
   const isExpired = (record: DuplicateSweepRecord, nowMs: number): boolean =>
-    record.creator !== null && nowMs - record.createdAtMs >= expiryMs;
+    nowMs - record.createdAtMs >= expiryMs;
   const isExhausted = (record: DuplicateSweepRecord): boolean =>
     record.nextDelayIndex >= delaysMs.length && record.creator !== null;
   const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
@@ -267,12 +287,17 @@ export const createDuplicateSweeper = (
     }
   };
 
+  const finishExpiry = (record: DuplicateSweepRecord): void => {
+    removeRecord(record.actionId);
+    console.error(
+      `[duplicateSweep] sweep record expired: actionId=${record.actionId} keptIssueUrl=${record.keptIssueUrl ?? 'null'}`,
+    );
+  };
+
   const sweepDuplicates = async (
     record: DuplicateSweepRecord,
   ): Promise<DuplicateSweepRecord | null> => {
-    const slashIndex = record.nameWithOwner.indexOf('/');
-    const owner = record.nameWithOwner.slice(0, slashIndex);
-    const repositoryName = record.nameWithOwner.slice(slashIndex + 1);
+    const { owner, repositoryName } = repositoryPartsOf(record.nameWithOwner);
     const marker = createActionMarkerLine(record.actionId);
     try {
       const issueRepository = resolveIssueRepository(
@@ -289,9 +314,7 @@ export const createDuplicateSweeper = (
         title: record.title,
         actionId: record.actionId,
       });
-      const openUrls = listed
-        .filter((item) => item.body.includes(marker) && item.state === 'open')
-        .map((item) => item.url);
+      const openUrls = openUrlsMarkedFor(listed, marker);
       let keptIssueUrl = record.keptIssueUrl;
       if (keptIssueUrl === null) {
         keptIssueUrl = completedIssueUrlOf(storeDir, record.actionId);
@@ -388,7 +411,11 @@ export const createDuplicateSweeper = (
     const record = readRecord(actionId);
     if (record === null) return;
     const nowAtRun = now();
-    if (isExpired(record, nowAtRun) || isExhausted(record)) {
+    if (isExpired(record, nowAtRun)) {
+      finishExpiry(record);
+      return;
+    }
+    if (isExhausted(record)) {
       removeRecord(actionId);
       return;
     }
@@ -450,7 +477,11 @@ export const createDuplicateSweeper = (
         console.error('[duplicateSweep] invalid record skipped:', { key });
         continue;
       }
-      if (isExpired(sweep, nowAtResume) || isExhausted(sweep)) {
+      if (isExpired(sweep, nowAtResume)) {
+        finishExpiry(sweep);
+        continue;
+      }
+      if (isExhausted(sweep)) {
         removeRecord(actionId);
         continue;
       }
