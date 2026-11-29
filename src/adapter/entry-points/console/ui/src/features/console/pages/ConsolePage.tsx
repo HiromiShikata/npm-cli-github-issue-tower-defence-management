@@ -220,6 +220,17 @@ const progressSnapshotOf = (
   commented: Array.from(progress.commentedFileNames),
 });
 
+export const persistAttachmentProgress = (
+  actionId: string,
+  progress: AttachmentSubmissionProgress,
+): void => {
+  progress.onProgress = (current) => {
+    updatePersistedRequestBody(actionId, {
+      progress: progressSnapshotOf(current),
+    });
+  };
+};
+
 const progressFromSnapshot = (
   actionId: string,
   value: unknown,
@@ -249,11 +260,7 @@ export const replayCreateTaskWithAttachments = async (
     typeof body.attachmentCount === 'number' ? body.attachmentCount : 0;
   const files = await attachmentBlobStore.loadAttachments(action.id, count);
   const progress = progressFromSnapshot(action.id, body.progress);
-  progress.onProgress = (current) => {
-    updatePersistedRequestBody(action.id, {
-      progress: progressSnapshotOf(current),
-    });
-  };
+  persistAttachmentProgress(action.id, progress);
   const notices: string[] = [];
   await createIssueWithAttachments(
     String(body.pjcode),
@@ -1727,6 +1734,7 @@ export const ConsolePage = () => {
             staysOnCurrentProject: true,
             offline,
             commit: () => {
+              persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
               return createIssueWithAttachments(
                 capturedPjcode,
@@ -1833,6 +1841,7 @@ export const ConsolePage = () => {
             staysOnCurrentProject: true,
             offline,
             commit: () => {
+              persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
               return createIssueWithAttachments(
                 capturedPjcode,

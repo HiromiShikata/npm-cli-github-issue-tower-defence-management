@@ -1,7 +1,11 @@
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { ConsoleNetworkError } from '../lib/consoleApi';
-import { replayCreateTaskWithAttachments } from './ConsolePage';
+import {
+  type AttachmentSubmissionProgress,
+  persistAttachmentProgress,
+  replayCreateTaskWithAttachments,
+} from './ConsolePage';
 
 jest.mock('../lib/attachmentBlobStore', () => ({
   attachmentBlobStore: {
@@ -71,5 +75,40 @@ describe('replayCreateTaskWithAttachments', () => {
       replayCreateTaskWithAttachments(makeAction({})),
     ).rejects.toThrow('no longer stored in this browser');
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('saves the press-time progress into the persisted entry so a replay resumes without repeating a step', () => {
+    localStorage.setItem(
+      'console-action-delivery-queue',
+      JSON.stringify([
+        {
+          id: 'action-1',
+          actionId: 'action-1',
+          apiPath: '/console-create-task-with-attachments',
+          requestBody: { pjcode: 'acme', attachmentCount: 2 },
+          message: 'Create task',
+          color: 'blue',
+          enqueuedAt: 0,
+        },
+      ]),
+    );
+    const progress: AttachmentSubmissionProgress = {
+      actionId: 'action-1',
+      issueUrl: 'https://github.com/acme/repo/issues/9',
+      uploadedMarkdownByFileName: new Map([['a.txt', '![a.txt](https://x/a)']]),
+      commentedFileNames: new Set(['a.txt']),
+    };
+    persistAttachmentProgress('action-1', progress);
+    progress.onProgress?.(progress);
+
+    const stored = JSON.parse(
+      localStorage.getItem('console-action-delivery-queue') ?? '[]',
+    ) as Array<{ id: string; requestBody: { progress?: unknown } }>;
+    expect(stored[0]?.requestBody.progress).toEqual({
+      issueUrl: 'https://github.com/acme/repo/issues/9',
+      uploaded: { 'a.txt': '![a.txt](https://x/a)' },
+      commented: ['a.txt'],
+    });
+    localStorage.clear();
   });
 });
