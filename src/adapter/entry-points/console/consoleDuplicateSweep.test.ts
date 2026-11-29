@@ -325,13 +325,13 @@ describe('consoleDuplicateSweep', () => {
   });
 
   describe('expiry', () => {
-    it('deletes the record without any GitHub call when the run happens after the 24 hour expiry', async () => {
+    it('deletes the record after one last duplicate listing when the run happens after the 24 hour expiry', async () => {
       createSweeper().schedule(registration);
 
       nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
       await fireArmedTimer();
 
-      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
       expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(readRawStore()).not.toHaveProperty([
@@ -344,6 +344,7 @@ describe('consoleDuplicateSweep', () => {
       [
         'created exactly 24 hours earlier',
         { createdAtMs: T0 - DUPLICATE_SWEEP_EXPIRY_MS, nextDelayIndex: 0 },
+        1,
       ],
       [
         'created more than 24 hours earlier',
@@ -351,27 +352,76 @@ describe('consoleDuplicateSweep', () => {
           createdAtMs: T0 - DUPLICATE_SWEEP_EXPIRY_MS - MINUTE_MS,
           nextDelayIndex: 0,
         },
+        1,
       ],
       [
         'past its last delay',
         { createdAtMs: T0 - 2 * MINUTE_MS, nextDelayIndex: 5 },
+        0,
       ],
     ])(
-      'resume drops a record %s with no timer armed and no GitHub call',
-      (_name, seed) => {
+      'resume drops a record %s with no timer armed',
+      async (_name, seed, expectedListings) => {
         seedSweepRecord(seed);
 
         nowMs = T0;
         createSweeper().resume();
+        await flushAsync();
 
         expect(readRawStore()).not.toHaveProperty([
           `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
         ]);
         expect(activeTimers).toEqual([]);
-        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(
+          expectedListings,
+        );
         expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
       },
     );
+
+    it('at expiry closes every still-open duplicate of the kept issue and logs the kept and duplicate URLs', async () => {
+      createSweeper().schedule(registration);
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(storedSweep(ACTION_ID)).toBeUndefined();
+      const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
+        String(args[0]),
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(ACTION_ID);
+      expect(messages[0]).toContain(KEPT_URL);
+      expect(messages[0]).toContain(ORIGINAL_URL);
+    });
+
+    it('at expiry with no kept issue closes nothing and logs every open issue URL found for the action', async () => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
+        String(args[0]),
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(ORIGINAL_URL);
+      expect(messages[0]).toContain(KEPT_URL);
+    });
   });
 
   describe('resume', () => {
@@ -595,6 +645,127 @@ describe('consoleDuplicateSweep', () => {
         expectAdoptedFailureKept();
       },
     );
+  });
+
+  describe('adoption resume retry on later passes', () => {
+    const adoptedSuccessBody = { ok: true, issueUrl: ORIGINAL_URL };
+    const failure = (): Promise<unknown> =>
+      Promise.resolve({ statusCode: 500, body: { ok: false } });
+    const success = (): Promise<unknown> =>
+      Promise.resolve({ statusCode: 200, body: adoptedSuccessBody });
+
+    const scheduleAdoption = (resume: () => Promise<unknown>): void => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null }, resume);
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+      ]);
+    };
+
+    it('retries the resume on the next pass after a failure, records success once it succeeds, and never closes or creates another issue', async () => {
+      const resume = jest
+        .fn<Promise<unknown>, []>()
+        .mockImplementationOnce(failure)
+        .mockImplementationOnce(success);
+      scheduleAdoption(resume);
+
+      await fireArmedTimer();
+      expect(storedSweep(ACTION_ID)).toMatchObject({ resumePending: true });
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]?.statusCode,
+      ).toBe(500);
+
+      nowMs = T0 + 3 * MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(resume).toHaveBeenCalledTimes(2);
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID],
+      ).toMatchObject({ statusCode: 200, body: adoptedSuccessBody });
+      expect(storedSweep(ACTION_ID)).toMatchObject({ resumePending: false });
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+
+      nowMs = T0 + 10 * MINUTE_MS;
+      await fireArmedTimer();
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps retrying past the last scheduled delay while the resume is pending, and stops resuming once the record expires without touching any issue', async () => {
+      const resume = jest.fn<Promise<unknown>, []>(failure);
+      scheduleAdoption(resume);
+
+      await fireArmedTimer();
+      for (const minutes of [3, 10, 30, 60, 120, 180]) {
+        nowMs = T0 + minutes * MINUTE_MS;
+        await fireArmedTimer();
+      }
+
+      expect(resume).toHaveBeenCalledTimes(7);
+      expect(storedSweep(ACTION_ID)).toMatchObject({ resumePending: true });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        60 * MINUTE_MS,
+      ]);
+
+      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(resume).toHaveBeenCalledTimes(7);
+      expect(storedSweep(ACTION_ID)).toBeUndefined();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(
+        consoleErrorSpy.mock.calls.map((args: unknown[]) => String(args[0])),
+      ).toContainEqual(
+        expect.stringContaining(
+          `keptIssueUrl=${ORIGINAL_URL} resumePending=true`,
+        ),
+      );
+    });
+
+    it('stops retrying when the UI re-sent request has already recorded the creation as a success', async () => {
+      const resume = jest.fn<Promise<unknown>, []>(failure);
+      scheduleAdoption(resume);
+      await fireArmedTimer();
+
+      writeConsoleActionRecord(
+        storeDir,
+        ACTION_ID,
+        {
+          recordedAtMs: nowMs,
+          statusCode: 200,
+          body: adoptedSuccessBody,
+        },
+        nowMs,
+      );
+      nowMs = T0 + 3 * MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(storedSweep(ACTION_ID)).toMatchObject({ resumePending: false });
+    });
+
+    it('retries after a process restart through the continuation rebuilt from the persisted pending flag', async () => {
+      const resume = jest.fn<Promise<unknown>, []>(failure);
+      scheduleAdoption(resume);
+      await fireArmedTimer();
+
+      activeTimers.length = 0;
+      const rebuilt = jest.fn(success);
+      nowMs = T0 + 3 * MINUTE_MS;
+      createDuplicateSweeper({
+        storeDir,
+        resolveIssueRepository: () => issueRepository,
+        now: () => nowMs,
+        setTimer,
+        clearTimer,
+        resumeAdoptedCreationFor: () => rebuilt,
+      }).resume();
+      await fireArmedTimer();
+
+      expect(rebuilt).toHaveBeenCalledTimes(1);
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID],
+      ).toMatchObject({ statusCode: 200, body: adoptedSuccessBody });
+    });
   });
 
   describe('adoption after a process restart', () => {
@@ -829,7 +1000,7 @@ describe('consoleDuplicateSweep', () => {
       ['creator null', null],
       ['creator known', 'alice'],
     ])(
-      'removes a record whose creator is %s at expiry, closes nothing, and logs an error naming the action id and the kept issue',
+      'removes a record whose creator is %s at expiry, closes nothing, and logs the expiry naming the action id and the kept issue',
       async (_name, creator) => {
         issueRepository.getAuthenticatedUserLogin.mockRejectedValue(
           lookupError,
@@ -842,14 +1013,15 @@ describe('consoleDuplicateSweep', () => {
         expect(storedSweep(ACTION_ID)).toBeUndefined();
         expect(activeTimers).toEqual([]);
         expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
         const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
           String(args[0]),
         );
-        expect(messages).toHaveLength(1);
-        expect(messages[0]).toMatch(/^\[duplicateSweep\]/);
-        expect(messages[0]).toContain(ACTION_ID);
-        expect(messages[0]).toContain(KEPT_URL);
+        const expiryMessage = messages[messages.length - 1];
+        expect(expiryMessage).toMatch(
+          /^\[duplicateSweep\] sweep record expired/,
+        );
+        expect(expiryMessage).toContain(ACTION_ID);
+        expect(expiryMessage).toContain(KEPT_URL);
       },
     );
 
@@ -857,7 +1029,7 @@ describe('consoleDuplicateSweep', () => {
       ['a kept URL', KEPT_URL, KEPT_URL],
       ['a null kept URL', null, 'null'],
     ])(
-      'logs one error at expiry naming the action id and %s, lists no issues and closes none',
+      'logs one error at expiry naming the action id and %s, lists once and closes none',
       async (_name, keptIssueUrl, expectedKeptToken) => {
         createSweeper().schedule({
           ...registration,
@@ -869,7 +1041,7 @@ describe('consoleDuplicateSweep', () => {
         await fireArmedTimer();
 
         expect(storedSweep(ACTION_ID)).toBeUndefined();
-        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
         expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
         const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
