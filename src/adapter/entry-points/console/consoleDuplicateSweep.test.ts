@@ -105,8 +105,6 @@ describe('consoleDuplicateSweep', () => {
       createdAtMs: seed.createdAtMs,
       nextDelayIndex: seed.nextDelayIndex,
     };
-    // The write prunes records older than retention relative to nowMs, so the
-    // seed is written at its own creation time.
     expect(
       writeConsoleActionRecord(
         storeDir,
