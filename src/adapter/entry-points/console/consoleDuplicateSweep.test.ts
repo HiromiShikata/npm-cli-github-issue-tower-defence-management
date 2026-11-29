@@ -821,4 +821,119 @@ describe('consoleDuplicateSweep', () => {
       expect(clearTimer).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('expiry of a record whose creator is not known', () => {
+    const lookupError = new Error('user lookup unavailable');
+    const lastDelayMs =
+      DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+
+    it.each([
+      [
+        'creator null is kept past expiry, lookup retried, duplicates closed once the lookup succeeds',
+        null,
+        true,
+      ],
+      [
+        'known creator is dropped at expiry with no GitHub call',
+        'alice',
+        false,
+      ],
+    ])('%s', async (_name, creator, keptPastExpiry) => {
+      issueRepository.getAuthenticatedUserLogin.mockRejectedValue(lookupError);
+      createSweeper().schedule({ ...registration, creator });
+
+      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+      await fireArmedTimer();
+
+      if (!keptPastExpiry) {
+        expect(storedSweep(ACTION_ID)).toBeUndefined();
+        expect(activeTimers).toEqual([]);
+        expect(
+          issueRepository.getAuthenticatedUserLogin,
+        ).not.toHaveBeenCalled();
+        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+        return;
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        creator: null,
+        nextDelayIndex: 1,
+      });
+      expect(issueRepository.getAuthenticatedUserLogin).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+
+      for (let run = 1; run < DUPLICATE_SWEEP_DELAYS_MS.length; run += 1) {
+        await fireArmedTimer();
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        creator: null,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length,
+      });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([lastDelayMs]);
+      expect(issueRepository.getAuthenticatedUserLogin).toHaveBeenCalledTimes(
+        DUPLICATE_SWEEP_DELAYS_MS.length,
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+
+      issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+      await fireArmedTimer();
+
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        closeComment(KEPT_URL),
+      );
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        KEPT_URL,
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('adoption of a legacy record without a creation request', () => {
+    it('keeps the adopted action a failure, resumes nothing, and logs an error naming the action id', async () => {
+      const resumeAdoptedCreationFor = jest.fn(() => undefined);
+      createDuplicateSweeper({
+        storeDir,
+        resolveIssueRepository: () => issueRepository,
+        now: () => nowMs,
+        setTimer,
+        clearTimer,
+        resumeAdoptedCreationFor,
+      }).schedule({ ...registration, keptIssueUrl: null });
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(resumeAdoptedCreationFor).toHaveBeenCalledTimes(1);
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID],
+      ).toMatchObject({
+        statusCode: 500,
+        body: { ok: false, issueUrl: ORIGINAL_URL },
+      });
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[duplicateSweep]'),
+        expect.objectContaining({ actionId: ACTION_ID }),
+      );
+    });
+  });
 });
