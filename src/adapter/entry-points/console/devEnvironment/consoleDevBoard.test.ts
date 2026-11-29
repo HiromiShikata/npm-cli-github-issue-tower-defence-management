@@ -21,6 +21,7 @@ type GeneratedList =
 
 type GeneratedListItem = {
   title: string;
+  status?: string | null;
   story?: string;
   agent?: string | null;
 };
@@ -228,6 +229,122 @@ describe('console development board', () => {
     );
     expect(item).toEqual(expect.objectContaining({ agent: agentOption.name }));
   });
+
+  test.each([{ statusName: 'Preparation' }, { statusName: 'Todo by human' }])(
+    'updates the generated status list for $statusName',
+    async ({ statusName }) => {
+      const consoleDataOutputDir = createTemporaryDirectory();
+      const board = createConsoleDevBoard({
+        pjcode: 'dev',
+        consoleDataOutputDir,
+        devLogin: 'developer',
+      });
+      const repository = createConsoleDevIssueRepository(board);
+      const title = `status changed to ${statusName}`;
+      const issueNumber = await repository.createNewIssue(
+        'acme',
+        'tasks',
+        title,
+        'body',
+        [],
+        [],
+      );
+      const issueUrl = `https://github.com/acme/tasks/issues/${issueNumber}`;
+      await repository.addIssueToProject(board.project, issueUrl);
+      const issue = await repository.get(issueUrl, board.project);
+      const statusOption = board.project.status.statuses.find(
+        (option) => option.name === statusName,
+      );
+      if (issue === null || statusOption === undefined) {
+        throw new Error(
+          'The console development board must define the issue and status option',
+        );
+      }
+
+      await expect(
+        repository.updateStatus(board.project, issue, statusOption.id),
+      ).resolves.toBeUndefined();
+
+      expect(generatedListItems(consoleDataOutputDir)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ title, status: statusOption.name }),
+        ]),
+      );
+    },
+  );
+
+  test('creates and lists a comment on a development board issue', async () => {
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir: createTemporaryDirectory(),
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    const issueNumber = await repository.createNewIssue(
+      'acme',
+      'tasks',
+      'commented issue',
+      'body',
+      [],
+      [],
+    );
+    const issueUrl = `https://github.com/acme/tasks/issues/${issueNumber}`;
+    const body = 'Comment from the console development board test.';
+
+    await expect(
+      repository.createCommentByUrl(issueUrl, body),
+    ).resolves.toEqual(expect.objectContaining({ body }));
+
+    const comments = await repository.getIssueOrPullRequestComments(issueUrl);
+    expect(comments).toEqual(
+      expect.arrayContaining([expect.objectContaining({ body })]),
+    );
+  });
+
+  test.each(['status', 'comment'])(
+    'rejects a missing issue URL for %s operations',
+    async (operation) => {
+      const board = createConsoleDevBoard({
+        pjcode: 'dev',
+        consoleDataOutputDir: createTemporaryDirectory(),
+        devLogin: 'developer',
+      });
+      const repository = createConsoleDevIssueRepository(board);
+      const missingUrl = 'https://github.com/acme/tasks/issues/404';
+
+      if (operation === 'comment') {
+        await expect(
+          repository.createCommentByUrl(missingUrl, 'missing issue comment'),
+        ).rejects.toThrow(missingUrl);
+        return;
+      }
+
+      const issueNumber = await repository.createNewIssue(
+        'acme',
+        'tasks',
+        'existing issue',
+        'body',
+        [],
+        [],
+      );
+      const issueUrl = `https://github.com/acme/tasks/issues/${issueNumber}`;
+      const issue = await repository.get(issueUrl, board.project);
+      const statusOption = board.project.status.statuses[0];
+      if (issue === null || statusOption === undefined) {
+        throw new Error(
+          'The console development board must define the issue and status option',
+        );
+      }
+
+      await expect(
+        repository.updateStatus(
+          board.project,
+          { ...issue, url: missingUrl },
+          statusOption.id,
+        ),
+      ).rejects.toThrow(missingUrl);
+    },
+  );
 
   test('creates one issue when the real create issue handler receives the same action twice', async () => {
     const board = createConsoleDevBoard({
