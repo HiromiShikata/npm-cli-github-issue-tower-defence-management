@@ -147,3 +147,38 @@ test('after one online visit without a reload, navigating offline to /projects/a
     await harness.stop();
   }
 });
+
+test('after airplane mode is turned on online, navigating offline to the project route renders the airplane control and the board', async ({
+  page,
+}) => {
+  const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appUrl);
+    await waitForServiceWorkerControl(page);
+
+    await page
+      .locator('.console-airplane-mode-toggle', { hasText: 'Airplane mode' })
+      .click();
+    await expect(page.locator('.console-airplane-mode--on')).toBeVisible();
+
+    await page.context().setOffline(true);
+
+    const offlinePage = await page.context().newPage();
+    await offlinePage.goto(
+      `${harness.baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs`,
+    );
+
+    await expect(
+      offlinePage.locator('.console-airplane-mode--on'),
+    ).toBeVisible();
+    await expect(
+      itemRowByText(
+        offlinePage,
+        'Serve the committed console UI bundle from serveConsole',
+      ),
+    ).toBeVisible();
+  } finally {
+    await page.context().setOffline(false);
+    await harness.stop();
+  }
+});

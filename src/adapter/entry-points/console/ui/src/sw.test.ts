@@ -505,3 +505,70 @@ describe('sw.js fetch listener does not answer bundle requests with the HTML she
     },
   );
 });
+
+describe('sw.js install reports precache failures', () => {
+  const FAILURE_SHELL_HTML = `<!doctype html><html><head><link rel="stylesheet" href="/assets/index-test.css"><script type="module" src="/assets/index-test.js"></script></head><body></body></html>`;
+
+  it('rejects the install when the shell document responds with a non-OK status', async () => {
+    const harness = createSwHarness();
+    harness.mockFetch.mockImplementation(() =>
+      Promise.resolve(new UndiciResponse('Server Error', { status: 500 })),
+    );
+    const handler = harness.listeners.install;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register an install listener');
+    }
+    const event = createActivateEvent();
+
+    handler(event);
+
+    await expect(event.waitUntil.mock.calls[0][0]).rejects.toThrow(
+      'shell document responded 500',
+    );
+  });
+
+  it('keeps the install successful and logs a warning when one referenced bundle responds with a non-OK status', async () => {
+    const harness = createSwHarness();
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    harness.mockFetch.mockImplementation((input: unknown) => {
+      if (input === '/') {
+        return Promise.resolve(
+          new UndiciResponse(FAILURE_SHELL_HTML, {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+        );
+      }
+      if (input === '/assets/index-test.js') {
+        return Promise.resolve(new UndiciResponse('Not Found', { status: 404 }));
+      }
+      return Promise.resolve(new UndiciResponse('body { }', { status: 200 }));
+    });
+    const handler = harness.listeners.install;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register an install listener');
+    }
+    const event = createActivateEvent();
+
+    handler(event);
+    await event.waitUntil.mock.calls[0][0];
+
+    const shellCacheKeys = Array.from(
+      harness.getCacheEntry(SHELL_CACHE_NAME).store.keys(),
+    );
+    expect(shellCacheKeys).toEqual(
+      expect.arrayContaining(['/', '/assets/index-test.css']),
+    );
+    expect(shellCacheKeys).not.toContain('/assets/index-test.js');
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const [warnMessage, warnReason] = warnSpy.mock.calls[0] as [
+      string,
+      { message: string },
+    ];
+    expect(warnMessage).toBe('Shell bundle precache failed:');
+    expect(warnReason.message).toBe('/assets/index-test.js responded 404');
+    warnSpy.mockRestore();
+  });
+});
