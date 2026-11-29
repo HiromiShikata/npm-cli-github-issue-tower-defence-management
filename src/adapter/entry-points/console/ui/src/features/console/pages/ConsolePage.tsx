@@ -1629,6 +1629,7 @@ export const ConsolePage = () => {
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
+        staysOnCurrentProject: true,
         commit: () =>
           createIssueWithAttachments(
             capturedPjcode,
@@ -1705,6 +1706,7 @@ export const ConsolePage = () => {
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
+        staysOnCurrentProject: true,
         commit: () =>
           createIssueWithAttachments(
             capturedPjcode,
