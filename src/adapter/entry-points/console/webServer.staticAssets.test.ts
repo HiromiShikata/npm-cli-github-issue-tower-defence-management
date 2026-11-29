@@ -148,6 +148,47 @@ describe('static asset headers', () => {
 
 describe('static asset content delivery', () => {
   it.each([
+    {
+      name: 'Brotli',
+      headers: { 'accept-encoding': 'br, gzip' },
+      contentEncoding: 'br',
+      decompress: (body: Buffer) => zlib.brotliDecompressSync(body),
+    },
+    {
+      name: 'gzip',
+      headers: { 'accept-encoding': 'gzip' },
+      contentEncoding: 'gzip',
+      decompress: (body: Buffer) => zlib.gunzipSync(body),
+    },
+    {
+      name: 'identity',
+      headers: {},
+      contentEncoding: undefined,
+      decompress: (body: Buffer) => body,
+    },
+  ])(
+    'serves the SPA shell document with $name negotiation and no-store caching',
+    async ({ headers, contentEncoding, decompress }) => {
+      const originalBytes = Buffer.from(html);
+      const { server, tmpDir } = await startAssetServer({
+        'index.html': originalBytes,
+      });
+      try {
+        const response = await requestServer(server, '/', headers);
+        expect(response.headers['content-encoding']).toBe(contentEncoding);
+        expect(response.headers.vary).toContain('Accept-Encoding');
+        expect(response.headers['content-length']).toBe(
+          String(response.body.length),
+        );
+        expect(decompress(response.body)).toEqual(originalBytes);
+        expect(response.headers['cache-control']).toBe('no-store');
+      } finally {
+        await disposeAssetServer(server, tmpDir);
+      }
+    },
+  );
+
+  it.each([
     { filePath: 'assets/index-DMpT3DM0.js', body: javascript },
     { filePath: 'assets/index-C79F4qHC.css', body: stylesheet },
   ])('uses immutable caching for $filePath', async ({ filePath, body }) => {
