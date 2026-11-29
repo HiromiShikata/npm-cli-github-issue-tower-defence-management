@@ -78,7 +78,7 @@ describe('console version skew helpers', () => {
     expect(isServerVersionSkewed(serverVersion, '1.0.0')).toBe(expected);
   });
 
-  it('resumes a stored create task once and removes it before submission', async () => {
+  it('resumes a stored create task once and removes it after submission', async () => {
     const storage = new MapStorage();
     savePendingCreateTask(storage, pendingInput);
     const submit = jest.fn().mockResolvedValue(undefined);
@@ -87,6 +87,42 @@ describe('console version skew helpers', () => {
     await expect(resumePendingCreateTask(storage, submit)).resolves.toBe(false);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith(pendingInput);
+    expect(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY)).toBeNull();
+  });
+
+  it('keeps the stored create task until its submission settles', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, pendingInput);
+    const storedDuringSubmit: (string | null)[] = [];
+    const submit = jest.fn(async () => {
+      storedDuringSubmit.push(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY));
+    });
+
+    await expect(resumePendingCreateTask(storage, submit)).resolves.toBe(true);
+    expect(storedDuringSubmit[0]).not.toBeNull();
+    expect(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY)).toBeNull();
+  });
+
+  it('keeps a task that the submission saved again for another reload', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, pendingInput);
+    const savedAgain = { ...pendingInput, title: 'Created after reload' };
+    const submit = jest.fn(async () => {
+      savePendingCreateTask(storage, savedAgain);
+    });
+
+    await resumePendingCreateTask(storage, submit);
+    expect(takePendingCreateTask(storage)).toEqual(savedAgain);
+  });
+
+  it('removes the stored create task when the submission fails', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, pendingInput);
+    const submit = jest.fn().mockRejectedValue(new Error('not created'));
+
+    await expect(resumePendingCreateTask(storage, submit)).rejects.toThrow(
+      'not created',
+    );
     expect(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY)).toBeNull();
   });
 

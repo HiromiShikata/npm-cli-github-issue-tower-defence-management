@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { postConsoleCreateIssue } from '../lib/consoleApi';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
@@ -292,6 +292,36 @@ describe('ConsolePage pending stale-bundle recovery', () => {
     render(<ConsolePage />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(postConsoleCreateIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses the create notice so it stops holding the reload gate', async () => {
+    window.localStorage.setItem(
+      PENDING_CREATE_TASK_STORAGE_KEY,
+      JSON.stringify({
+        pjcode: 'acme',
+        nameWithOwner: 'acme/portal',
+        title: 'Task with an incomplete step',
+        storyName: '',
+        agentOptionId: null,
+        body: null,
+      } satisfies PendingCreateTaskInput),
+    );
+    (createIssueWithRetry as jest.Mock).mockResolvedValue({
+      kind: 'createdWithIncompleteStep',
+      issueUrl: 'https://github.com/acme/portal/issues/9',
+      failedStep: 'set status',
+      reason: 'boom',
+    });
+
+    render(<ConsolePage />);
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('set status');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull();
+    });
   });
 
   it('does not submit on mount when no pending task is stored', async () => {

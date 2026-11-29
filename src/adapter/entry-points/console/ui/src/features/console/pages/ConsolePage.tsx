@@ -1561,6 +1561,7 @@ export const ConsolePage = () => {
         )
           ? storyListSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      setCreateIssueNotice(null);
       try {
         await createIssueWithAttachments(
           pjcode,
@@ -1601,13 +1602,7 @@ export const ConsolePage = () => {
         )
           ? dialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
-      const releaseQueuedCreate = consoleReloadGate.beginBusy();
-      let queuedCreateReleased = false;
-      const releaseQueuedCreateOnce = (): void => {
-        if (queuedCreateReleased) return;
-        queuedCreateReleased = true;
-        releaseQueuedCreate();
-      };
+      setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
@@ -1646,9 +1641,7 @@ export const ConsolePage = () => {
                 setIsDialogOpen(true);
               }
               throw cause;
-            })
-            .finally(releaseQueuedCreateOnce),
-        onCancel: releaseQueuedCreateOnce,
+            }),
         advance: () => {},
       });
       if (sourceDialog === 'header') {
@@ -1685,6 +1678,7 @@ export const ConsolePage = () => {
         )
           ? fleetDialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
@@ -2148,6 +2142,13 @@ export const ConsolePage = () => {
       {createIssueNotice !== null && (
         <div className="console-create-issue-notice" role="status">
           {createIssueNotice}
+          <button
+            type="button"
+            className="console-create-issue-notice-dismiss"
+            onClick={() => setCreateIssueNotice(null)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
       <ConsoleOfflinePendingActionsPanel

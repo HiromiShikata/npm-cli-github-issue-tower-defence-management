@@ -65,12 +65,9 @@ const isPendingCreateTaskInput = (
   );
 };
 
-export const takePendingCreateTask = (
-  storage: Storage,
+const parsePendingCreateTask = (
+  value: string,
 ): PendingCreateTaskInput | null => {
-  const value = storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY);
-  if (value === null) return null;
-  storage.removeItem(PENDING_CREATE_TASK_STORAGE_KEY);
   try {
     const parsed: unknown = JSON.parse(value);
     if (isPendingCreateTaskInput(parsed)) return parsed;
@@ -81,13 +78,36 @@ export const takePendingCreateTask = (
   return null;
 };
 
+export const takePendingCreateTask = (
+  storage: Storage,
+): PendingCreateTaskInput | null => {
+  const value = storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY);
+  if (value === null) return null;
+  storage.removeItem(PENDING_CREATE_TASK_STORAGE_KEY);
+  return parsePendingCreateTask(value);
+};
+
+// The stored entry is removed only after the submit settles, so a reload
+// during the submit leaves it for the next page load to resume. An entry the
+// attempt saved again for another reload is kept.
 export const resumePendingCreateTask = async (
   storage: Storage,
   submit: (input: PendingCreateTaskInput) => Promise<void>,
 ): Promise<boolean> => {
-  const input = takePendingCreateTask(storage);
-  if (input === null) return false;
-  await submit(input);
+  const raw = storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY);
+  if (raw === null) return false;
+  const input = parsePendingCreateTask(raw);
+  if (input === null) {
+    removePendingCreateTask(storage);
+    return false;
+  }
+  try {
+    await submit(input);
+  } finally {
+    if (storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY) === raw) {
+      removePendingCreateTask(storage);
+    }
+  }
   return true;
 };
 

@@ -12,6 +12,7 @@ import {
   postConsoleComment,
   postConsoleOperation,
 } from '../lib/consoleApi';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   ACTION_TOAST_DELAY_MS,
   type ConsoleToastColor,
@@ -67,6 +68,23 @@ export type ConsoleQueuedAction = {
   revertOptimistic?: () => void;
   offline?: ConsoleOfflinePayload[];
   composerDraft?: { projectItemId: string; body: string };
+};
+
+// A queued or in-flight action holds one reload gate hold from enqueue until
+// it settles, is undone, or is held offline / failed in airplane mode.
+// Without the hold, a skewed-version reload can drop the action silently.
+const reloadHoldByAction = new WeakMap<ConsoleQueuedAction, () => void>();
+
+const holdReloadFor = (action: ConsoleQueuedAction): void => {
+  if (reloadHoldByAction.has(action)) return;
+  reloadHoldByAction.set(action, consoleReloadGate.beginBusy());
+};
+
+const releaseReloadHoldFor = (action: ConsoleQueuedAction): void => {
+  const release = reloadHoldByAction.get(action);
+  if (release === undefined) return;
+  reloadHoldByAction.delete(action);
+  release();
 };
 
 export type ConsoleOfflineActionsCreateRequest = {
@@ -397,6 +415,7 @@ export const useConsoleActionQueue = (
       retryOfErrorId?: string,
     ): void => {
       const attempt = attemptRef.current + 1;
+      holdReloadFor(action);
       attemptRef.current = attempt;
       const errorId = retryOfErrorId ?? generateId();
       const applyError = (newError: {
@@ -452,6 +471,7 @@ export const useConsoleActionQueue = (
           });
           setWriteState({ status: 'failed', attempt });
         }
+        releaseReloadHoldFor(action);
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
@@ -463,6 +483,7 @@ export const useConsoleActionQueue = (
           )
       )
         .then(() => {
+          releaseReloadHoldFor(action);
           for (const payload of offlinePayloads) {
             const id = payload.id ?? '';
             removePersistedConsoleAction(id);
@@ -471,6 +492,7 @@ export const useConsoleActionQueue = (
           setWriteState({ status: 'succeeded', attempt });
         })
         .catch((cause: unknown) => {
+          releaseReloadHoldFor(action);
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -578,6 +600,7 @@ export const useConsoleActionQueue = (
       removePersistedConsoleAction(payloadId);
       removeOfflineQueueAction(payloadId);
     }
+    releaseReloadHoldFor(entry.action);
     entry.action.revertAdvance?.();
     entry.action.revertOptimistic?.();
     entry.action.onCancel?.();
@@ -711,6 +734,7 @@ export const useConsoleActionQueue = (
       if (persisted.length > 0) {
         saveOfflineQueue([...loadOfflineQueue(), ...persisted]);
       }
+      holdReloadFor(entryAction);
       const entryWithAction = { ...entry, action: entryAction };
       pendingEntriesRef.current.set(id, entryWithAction);
       setPending((prev) => [

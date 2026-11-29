@@ -123,6 +123,33 @@ const makeAction = (
 const flushMicrotasks = (): Promise<void> =>
   Promise.resolve().then(() => undefined);
 
+jest.mock('../lib/consoleReloadGate', () => {
+  let busyCount = 0;
+  return {
+    consoleReloadGate: {
+      beginBusy: (): (() => void) => {
+        busyCount += 1;
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          busyCount -= 1;
+        };
+      },
+      setUnsentInput: (): void => {},
+      requestReload: (): void => {},
+    },
+    getReloadHoldCount: (): number => busyCount,
+  };
+});
+
+const reloadHoldCount = (): number =>
+  (
+    jest.requireMock('../lib/consoleReloadGate') as {
+      getReloadHoldCount: () => number;
+    }
+  ).getReloadHoldCount();
+
 describe('useConsoleActionQueue', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -132,6 +159,55 @@ describe('useConsoleActionQueue', () => {
   afterEach(() => {
     jest.useRealTimers();
     localStorage.clear();
+  });
+
+  it('holds the reload gate from enqueue until a queued action commits', async () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const before = reloadHoldCount();
+
+    act(() => {
+      result.current.enqueue(makeAction());
+    });
+    expect(reloadHoldCount()).toBe(before + 1);
+
+    await act(async () => {
+      result.current.dismiss(result.current.pending[0].id);
+      await flushMicrotasks();
+    });
+    expect(reloadHoldCount()).toBe(before);
+  });
+
+  it('releases the reload gate hold when a queued action is undone', () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const before = reloadHoldCount();
+
+    act(() => {
+      result.current.enqueue(makeAction());
+    });
+    expect(reloadHoldCount()).toBe(before + 1);
+
+    act(() => {
+      result.current.undo(result.current.pending[0].id);
+    });
+    expect(reloadHoldCount()).toBe(before);
+  });
+
+  it('releases the reload gate hold when airplane mode discards a queued action', async () => {
+    const { result } = renderHook(() =>
+      useConsoleActionQueue({ isAirplaneModeOn: true }),
+    );
+    const before = reloadHoldCount();
+
+    act(() => {
+      result.current.enqueue(makeAction());
+    });
+    expect(reloadHoldCount()).toBe(before + 1);
+
+    await act(async () => {
+      result.current.dismiss(result.current.pending[0].id);
+      await flushMicrotasks();
+    });
+    expect(reloadHoldCount()).toBe(before);
   });
 
   it('invokes the queued-create release only when the action commits or is undone', async () => {
