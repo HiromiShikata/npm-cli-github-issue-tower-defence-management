@@ -143,6 +143,13 @@ jest.mock('../lib/consoleReloadGate', () => {
   };
 });
 
+jest.mock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
+
 const reloadHoldCount = (): number =>
   (
     jest.requireMock('../lib/consoleReloadGate') as {
@@ -470,6 +477,67 @@ describe('useConsoleActionQueue', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).toBe('[]');
+  });
+
+  it('pauses the item detail prefetch on an offline submit and resumes it only after the connectivity probe succeeds', async () => {
+    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
+      pauseConsoleItemDetailPrefetch: jest.Mock;
+      resumeConsoleItemDetailPrefetch: jest.Mock;
+    };
+    prefetch.pauseConsoleItemDetailPrefetch.mockClear();
+    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'queued',
+          actionId: 'queued',
+          message: 'queued',
+          color: 'green',
+          enqueuedAt: 1,
+          ...offlinePayload,
+        },
+      ]),
+    );
+    let consoleReachable = false;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/features' && consoleReachable) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    renderHook(() => useConsoleActionQueue());
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    const pausedWhileOffline =
+      prefetch.pauseConsoleItemDetailPrefetch.mock.calls.length;
+    const resumedWhileOffline =
+      prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length;
+
+    consoleReachable = true;
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 1000);
+    });
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+
+    expect({
+      pausedWhileOffline: pausedWhileOffline > 0,
+      resumedWhileOffline,
+      resumedAfterProbe:
+        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length,
+    }).toEqual({
+      pausedWhileOffline: true,
+      resumedWhileOffline: 0,
+      resumedAfterProbe: 1,
+    });
   });
 
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {

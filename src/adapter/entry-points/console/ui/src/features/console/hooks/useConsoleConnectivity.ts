@@ -30,6 +30,7 @@ export type ConsoleConnectivity = {
   lastProbeError: string | null;
   reportOffline: () => void;
   reportOnline: () => void;
+  checkNow: () => void;
 };
 
 export const useConsoleConnectivity = (options: {
@@ -125,5 +126,8 @@ export const useConsoleConnectivity = (options: {
     lastProbeError,
     reportOffline,
     reportOnline: markOnline,
+    checkNow: () => {
+      void checkRef.current();
+    },
   };
 };

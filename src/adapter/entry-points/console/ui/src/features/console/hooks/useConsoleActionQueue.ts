@@ -13,6 +13,7 @@ import {
   postConsoleOperation,
 } from '../lib/consoleApi';
 import {
+  pauseConsoleItemDetailPrefetch,
   resumeConsoleItemDetailPrefetch,
   setItemDetailPrefetchNetworkFailureHandler,
 } from '../lib/consoleItemDetailPrefetch';
@@ -324,6 +325,8 @@ export const useConsoleActionQueue = (
       replayRef.current();
     },
   });
+  const connectivityRef = useRef(connectivity);
+  connectivityRef.current = connectivity;
   useEffect(() => {
     setItemDetailPrefetchNetworkFailureHandler(() => {
       connectivity.reportOffline();
@@ -563,6 +566,7 @@ export const useConsoleActionQueue = (
             runCommitRef.current(action, sentStepCount, errorId, true);
             return;
           }
+          pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
           releaseReloadHoldFor(action);
           setWriteState({ status: 'offline', attempt });
@@ -899,10 +903,10 @@ export const useConsoleActionQueue = (
       }).then((outcome) => {
         syncPersistedSubmits();
         if (outcome === 'offline') {
+          pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
-        } else if (hadPendingSubmits) {
-          connectivity.reportOnline();
-          resumeConsoleItemDetailPrefetch();
+        } else if (hadPendingSubmits && !connectivityRef.current.isOnline) {
+          connectivityRef.current.checkNow();
         }
       });
     };
@@ -947,7 +951,10 @@ export const useConsoleActionQueue = (
           onDelivered: (action) => removeOfflineQueueAction(action.id),
           onFailed: reportSubmitFailure,
         }).then((outcome) => {
-          if (outcome === 'offline') connectivity.reportOffline();
+          if (outcome === 'offline') {
+            pauseConsoleItemDetailPrefetch();
+            connectivity.reportOffline();
+          }
         });
       }
     };

@@ -231,3 +231,7 @@ export const enqueueConsoleItemDetailPrefetch = (
 export const resumeConsoleItemDetailPrefetch = (): void => {
   sharedPrefetcher.resume();
 };
+
+export const pauseConsoleItemDetailPrefetch = (): void => {
+  sharedPrefetcher.pause();
+};
