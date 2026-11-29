@@ -45,13 +45,10 @@ import {
   createWebServer,
   startWebServer,
   stopWebServer,
-  authorizeConsoleRequest,
   formatPreviousConsoleAccessTokenLog,
   handleWebRequest,
 } from './webServer';
-import {
-  type PreviousConsoleAccessToken,
-} from './previousConsoleAccessToken';
+import { type PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -322,9 +319,23 @@ describe('webServer pure helpers', () => {
 });
 
 describe('previous console access token web server behavior', () => {
+  type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
+    writeHead: {
+      (
+        this: void,
+        statusCode: number,
+        statusMessage?: string,
+        headers?: http.OutgoingHttpHeaders,
+      ): http.ServerResponse;
+      (
+        this: void,
+        statusCode: number,
+        headers?: http.OutgoingHttpHeaders,
+      ): http.ServerResponse;
+    };
+  };
   const currentToken = 'current-console-token';
   const previousToken = 'previous-console-token';
-  const now = new Date('2026-11-29T00:00:00.000Z');
   const previousAccessToken: PreviousConsoleAccessToken = {
     token: previousToken,
     expiresAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -338,8 +349,8 @@ describe('previous console access token web server behavior', () => {
     return request;
   };
 
-  const responseFor = (): http.ServerResponse => {
-    const response = mock<http.ServerResponse>();
+  const responseFor = (): TestServerResponse => {
+    const response = mock<TestServerResponse>();
     return response;
   };
 
@@ -377,21 +388,21 @@ describe('previous console access token web server behavior', () => {
       userAgent: undefined,
       expectedUserAgent: '',
     },
-  ])('$name in the previous-token log', ({
-    pathname,
-    via,
-    userAgent,
-    expectedUserAgent,
-  }) => {
-    expect(
-      formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
-    ).toBe(
-      `consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
-    );
-  });
+  ])(
+    '$name in the previous-token log',
+    ({ pathname, via, userAgent, expectedUserAgent }) => {
+      expect(
+        formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
+      ).toBe(
+        `consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
+      );
+    },
+  );
 
   it('authorizes a previous token on HTTPS and refreshes the cookie to the current token', async () => {
-    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-static-'));
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
     fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
     const request = requestFor('/tdpm.txt?k=' + previousToken, {
       'user-agent': 'test-agent',
@@ -429,30 +440,46 @@ describe('previous console access token web server behavior', () => {
   });
 
   it.each([
-    { name: 'previous token', token: previousToken, expectedCookie: currentToken },
-    { name: 'current token', token: currentToken, expectedCookie: currentToken },
-    { name: 'unrecognized token', token: 'other-token', expectedCookie: 'other-token' },
-  ])('redirects / with the $name and stores the expected cookie', async ({
-    token,
-    expectedCookie,
-  }) => {
-    const request = requestFor(`/?k=${token}`);
-    const response = responseFor();
+    {
+      name: 'previous token',
+      token: previousToken,
+      expectedCookie: currentToken,
+    },
+    {
+      name: 'current token',
+      token: currentToken,
+      expectedCookie: currentToken,
+    },
+    {
+      name: 'unrecognized token',
+      token: 'other-token',
+      expectedCookie: 'other-token',
+    },
+  ])(
+    'redirects / with the $name and stores the expected cookie',
+    async ({ token, expectedCookie }) => {
+      const request = requestFor(`/?k=${token}`);
+      const response = responseFor();
 
-    await handleWebRequest(optionsFor(), request, response, true);
+      await handleWebRequest(optionsFor(), request, response, true);
 
-    expect(response.writeHead).toHaveBeenCalledWith(
-      302,
-      expect.objectContaining({
-        Location: '/',
-        'Set-Cookie': buildTokenCookie(expectedCookie, true),
-      }),
-    );
-  });
+      expect(response.writeHead).toHaveBeenCalledWith(
+        302,
+        expect.objectContaining({
+          Location: '/',
+          'Set-Cookie': buildTokenCookie(expectedCookie, true),
+        }),
+      );
+    },
+  );
 
   it('logs exactly one token-free line for a previous-token request and none for a current-token request', async () => {
-    const consoleInfoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
-    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-static-'));
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
     fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
     try {
       await handleWebRequest(
@@ -464,7 +491,7 @@ describe('previous console access token web server behavior', () => {
         true,
       );
       expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
-      const previousLog = consoleInfoSpy.mock.calls[0]?.[0];
+      const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
       expect(previousLog).toBe(
         formatPreviousConsoleAccessTokenLog({
           pathname: '/tdpm.txt',
@@ -484,9 +511,13 @@ describe('previous console access token web server behavior', () => {
         true,
       );
       expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+      const anythingMatcher: unknown = expect.anything();
+      const noSetCookieMatcher: unknown = expect.not.objectContaining({
+        'Set-Cookie': anythingMatcher,
+      });
       expect(currentResponse.writeHead).toHaveBeenCalledWith(
         200,
-        expect.not.objectContaining({ 'Set-Cookie': expect.anything() }),
+        noSetCookieMatcher,
       );
     } finally {
       consoleInfoSpy.mockRestore();
@@ -3359,45 +3390,54 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     }
   });
 
-  it.each([
+  it.each<{
+    name: string;
+    requestPath: string;
+    headers: Record<string, string>;
+  }>([
     {
       name: 'query parameter',
       requestPath: `/tdpm.txt?k=${testToken}`,
-      headers: {} as Record<string, string>,
+      headers: {},
     },
     {
       name: 'header',
       requestPath: '/tdpm.txt',
-      headers: { [CONSOLE_TOKEN_HEADER]: testToken } as Record<string, string>,
+      headers: { [CONSOLE_TOKEN_HEADER]: testToken },
     },
     {
       name: 'cookie',
       requestPath: '/tdpm.txt',
       headers: {
         Cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
-      } as Record<string, string>,
+      },
     },
-  ])('returns 200 for GET /tdpm.txt with the current token via $name', async ({
-    requestPath,
-    headers,
-  }) => {
-    const staticDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'dashboard-static-'),
-    );
-    writeStaticDashboard(staticDir);
-    const { server, tmpDir } = await startServer({
-      dashboardDir: staticDir,
-      dashboardDataDir: null,
-    });
-    try {
-      const response = await requestServer(server, requestPath, 'GET', headers);
-      expect(response.statusCode).toBe(200);
-    } finally {
-      await closeServer(server);
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      fs.rmSync(staticDir, { recursive: true, force: true });
-    }
-  });
+  ])(
+    'returns 200 for GET /tdpm.txt with the current token via $name',
+    async ({ requestPath, headers }) => {
+      const staticDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'dashboard-static-'),
+      );
+      writeStaticDashboard(staticDir);
+      const { server, tmpDir } = await startServer({
+        dashboardDir: staticDir,
+        dashboardDataDir: null,
+      });
+      try {
+        const response = await requestServer(
+          server,
+          requestPath,
+          'GET',
+          headers,
+        );
+        expect(response.statusCode).toBe(200);
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        fs.rmSync(staticDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('webServer image proxy', () => {
