@@ -103,6 +103,11 @@ export const STATUS_DOT_DISPLAY_WIDTH = 2;
 
 const SEVERITY_BLANK = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH);
 
+const COMPOSED_AT_STAMP_WIDTH = 8;
+
+const MACHINE_NAME_MIN_WIDTH =
+  COMPOSED_AT_STAMP_WIDTH - STATUS_DOT_DISPLAY_WIDTH;
+
 const TOKEN_NAME_WIDTH = 2;
 
 export const TOKEN_UTILIZATION_WIDTH = 2;
@@ -183,18 +188,31 @@ const capTwoDigits = (value: number): string =>
 const padEndByCodePoint = (value: string, width: number): string =>
   value + ' '.repeat(Math.max(0, width - [...value].length));
 
+export const formatComposedAtStamp = (composedAtMs: number): string => {
+  const composedAt = new Date(composedAtMs);
+  const day = padStartZero(String(composedAt.getUTCDate()), 2);
+  const hours = padStartZero(String(composedAt.getUTCHours()), 2);
+  const minutes = padStartZero(String(composedAt.getUTCMinutes()), 2);
+  return `${day} ${hours}:${minutes}`;
+};
+
 export const formatMachineStatusLines = (
   machineStatus: ComposeDashboardMachineStatus | null,
   remoteMachines: ComposeDashboardRemoteMachine[] | null = null,
+  composedAtMs: number,
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
   const rowNames = ['main', ...remoteRows.map((remote) => remote.name)];
   const nameWidth = Math.max(
+    MACHINE_NAME_MIN_WIDTH,
     ...rowNames.map((name) => [...name].length),
     machineStatus?.disks?.length ? 8 : 0,
   );
   const header =
-    ' '.repeat(STATUS_DOT_DISPLAY_WIDTH + nameWidth) +
+    padEndByCodePoint(
+      formatComposedAtStamp(composedAtMs),
+      STATUS_DOT_DISPLAY_WIDTH + nameWidth,
+    ) +
     ['M', 'C', 'D', 'S', 'cy', 'LA']
       .map((label) => ` ${padStart(label, 2)}`)
       .join('');
@@ -231,7 +249,6 @@ export const formatMachineStatusLines = (
       .map((value, index) => {
         const text =
           typeof value === 'string' ? value : formatValue(value, index >= 5);
-        if (index === 0 && nameWidth === 4) return `   ${text}`;
         return ` ${padStart(text, 2)}`;
       })
       .join('');
@@ -641,6 +658,7 @@ export class ComposeDashboardUseCase {
     const statsLines = formatMachineStatusLines(
       input.machineStatus,
       input.remoteMachines ?? null,
+      input.nowMs ?? Date.now(),
     );
     const projectLines = [
       formatProjectTotalLine(input.projects),
