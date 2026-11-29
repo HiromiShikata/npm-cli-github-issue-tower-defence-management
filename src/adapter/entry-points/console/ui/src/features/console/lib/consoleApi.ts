@@ -36,7 +36,8 @@ export type ConsoleReviewRequest = {
   expectedStatusName?: string | null;
   actionId?: string;
   openedToActionMs?: number;
-  actionDescription?: string;
+  elapsedAction?: string;
+  elapsedValue?: string;
 };
 
 export type ConsoleTriageRequest = {
@@ -54,7 +55,8 @@ export type ConsoleTriageRequest = {
   expectedStatusName?: string | null;
   actionId?: string;
   openedToActionMs?: number;
-  actionDescription?: string;
+  elapsedAction?: string;
+  elapsedValue?: string;
 };
 
 export type ConsoleIntmuxRequest = {
@@ -65,7 +67,8 @@ export type ConsoleIntmuxRequest = {
   expectedStatusName?: string | null;
   actionId?: string;
   openedToActionMs?: number;
-  actionDescription?: string;
+  elapsedAction?: string;
+  elapsedValue?: string;
 };
 
 export type ConsoleReviewCommentSide = 'LEFT' | 'RIGHT';
@@ -404,7 +407,8 @@ export type ConsoleCommentRequest = {
   body: string;
   actionId?: string;
   openedToActionMs?: number;
-  actionDescription?: string;
+  elapsedAction?: string;
+  elapsedValue?: string;
 };
 
 export type ConsoleCommentResult =

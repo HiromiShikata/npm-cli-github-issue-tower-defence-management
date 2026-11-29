@@ -50,7 +50,7 @@ import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
 } from '../logic/commentDraftStorage';
-import { consoleActionButtonLabels } from '../logic/consoleActionButtonLabels';
+import type { ConsoleActionRecord } from '../logic/consoleActionRecord';
 import {
   type ConsoleActionTiming,
   computeOpenedToActionMs,
@@ -231,14 +231,14 @@ const OK_AND_CLOSE_COMMENT_BODY = 'ok';
 
 const consoleItemActionTiming = (
   item: ConsoleListItem,
-  actionDescription: string,
+  actionRecord: ConsoleActionRecord,
 ): ConsoleActionTiming => {
   const openedToActionMs = computeOpenedToActionMs(
     readConsoleItemOpenedAt(item.url),
     Date.now(),
   );
   return {
-    actionDescription,
+    actionRecord,
     ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
   };
 };
@@ -260,15 +260,14 @@ const SNOOZE_HOUR_COUNT: Partial<Record<ConsoleNextActionDateAction, number>> =
 
 const isoDateOf = (date: Date): string => date.toISOString().slice(0, 10);
 
-const nextActionDescription = (
+const nextActionRecord = (
   action: ConsoleNextActionDateAction,
   now: number,
-): string => {
-  const label = consoleActionButtonLabels[action];
+): ConsoleActionRecord => {
   const days = SNOOZE_DAY_COUNT[action];
   if (days !== undefined) {
     const target = isoDateOf(new Date(now + days * 24 * 60 * 60 * 1000));
-    return `「${label}」を押しました（Next Action Date を ${target} に設定）`;
+    return { action, value: target };
   }
   if (action === 'snooze_1month') {
     const current = new Date(now);
@@ -277,14 +276,14 @@ const nextActionDescription = (
     const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const day = Math.min(current.getUTCDate(), lastDay);
     const target = isoDateOf(new Date(Date.UTC(year, month, day)));
-    return `「${label}」を押しました（Next Action Date を ${target} に設定）`;
+    return { action, value: target };
   }
   const hours = SNOOZE_HOUR_COUNT[action];
   if (hours !== undefined) {
     const targetHour = (new Date(now).getUTCHours() + hours) % 24;
-    return `「${label}」を押しました（Next Action Hour を ${targetHour} 時 に設定）`;
+    return { action, value: String(targetHour) };
   }
-  return `「${label}」を押しました`;
+  return { action };
 };
 
 const notifyCommentError = (
@@ -458,12 +457,14 @@ export const ConsoleItemDetailContainer = ({
   const addComment = useCallback(
     async (
       body: string,
-      timingOverride?: { openedToActionMs?: number; actionDescription: string },
+      timingOverride?: {
+        openedToActionMs?: number;
+        actionRecord: ConsoleActionRecord;
+      },
     ): Promise<ConsoleCommentSubmitResult> => {
       const actionId = generateCommentActionId();
       const timing =
-        timingOverride ??
-        consoleItemActionTiming(item, 'コメントを投稿しました');
+        timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
       const commentHoldOffline = (
         projectCode: string,
       ): ConsoleCommentSubmitResult => {
@@ -511,7 +512,7 @@ export const ConsoleItemDetailContainer = ({
           body,
           actionId,
           timing.openedToActionMs,
-          timing.actionDescription,
+          timing.actionRecord,
         );
         if (pjcode != null) removePersistedConsoleAction(actionId);
         setPostedComments((previous) => [...previous, comment]);
@@ -535,10 +536,7 @@ export const ConsoleItemDetailContainer = ({
           item.url);
       const reviewComments =
         action === 'request_changes' ? pendingReviewComments : [];
-      const timing = consoleItemActionTiming(
-        item,
-        `「${consoleActionButtonLabels[action]}」を押しました`,
-      );
+      const timing = consoleItemActionTiming(item, { action });
       onQueueAction({
         kind: { type: 'review', action },
         item,
@@ -550,7 +548,7 @@ export const ConsoleItemDetailContainer = ({
             reviewComments,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -573,8 +571,10 @@ export const ConsoleItemDetailContainer = ({
     },
     onSetNextActionDate: (action) => {
       const actionId = generateCommentActionId();
-      const actionDescription = nextActionDescription(action, Date.now());
-      const timing = consoleItemActionTiming(item, actionDescription);
+      const timing = consoleItemActionTiming(
+        item,
+        nextActionRecord(action, Date.now()),
+      );
       onQueueAction({
         kind: { type: 'next_action_date', action },
         item,
@@ -584,7 +584,7 @@ export const ConsoleItemDetailContainer = ({
             action,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -600,10 +600,10 @@ export const ConsoleItemDetailContainer = ({
     },
     onSetStory: (option: ConsoleFieldOption) => {
       const actionId = generateCommentActionId();
-      const timing = consoleItemActionTiming(
-        item,
-        `「${option.name}」を押しました（Story を ${option.name} に変更）`,
-      );
+      const timing = consoleItemActionTiming(item, {
+        action: 'set_story',
+        value: option.name,
+      });
       onQueueAction({
         kind: { type: 'set_story', optionName: option.name },
         item,
@@ -613,7 +613,7 @@ export const ConsoleItemDetailContainer = ({
             option,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           );
         },
         offline:
@@ -636,10 +636,10 @@ export const ConsoleItemDetailContainer = ({
     },
     onSetAgent: (option: ConsoleFieldOption) => {
       const actionId = generateCommentActionId();
-      const timing = consoleItemActionTiming(
-        item,
-        `「${option.name}」を押しました（Agent を ${option.name} に変更）`,
-      );
+      const timing = consoleItemActionTiming(item, {
+        action: 'set_agent',
+        value: option.name,
+      });
       onQueueAction({
         kind: { type: 'set_agent', optionName: option.name },
         item,
@@ -649,7 +649,7 @@ export const ConsoleItemDetailContainer = ({
             option,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -667,10 +667,10 @@ export const ConsoleItemDetailContainer = ({
       });
     },
     onSetStatus: (option: ConsoleFieldOption) => {
-      const timing = consoleItemActionTiming(
-        item,
-        `「${option.name}」を押しました（Status を ${option.name} に変更）`,
-      );
+      const timing = consoleItemActionTiming(item, {
+        action: 'set_status',
+        value: option.name,
+      });
       onQueueAction({
         kind: { type: 'set_status', optionName: option.name },
         item,
@@ -680,7 +680,7 @@ export const ConsoleItemDetailContainer = ({
             option,
             undefined,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         commitWithActionId: (_sentStepCount, actionId) =>
           operations.setStatus(
@@ -688,7 +688,7 @@ export const ConsoleItemDetailContainer = ({
             option,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -709,10 +709,10 @@ export const ConsoleItemDetailContainer = ({
     },
     onSetInTmuxByHuman: (option: ConsoleFieldOption) => {
       const actionId = generateCommentActionId();
-      const timing = consoleItemActionTiming(
-        item,
-        `「${option.name}」を押しました（Status を ${option.name} に変更）`,
-      );
+      const timing = consoleItemActionTiming(item, {
+        action: 'set_status',
+        value: option.name,
+      });
       onQueueAction({
         kind: { type: 'set_in_tmux_by_human', optionName: option.name },
         item,
@@ -722,7 +722,7 @@ export const ConsoleItemDetailContainer = ({
             option,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -741,10 +741,7 @@ export const ConsoleItemDetailContainer = ({
     },
     onClose: (action) => {
       const actionId = generateCommentActionId();
-      const timing = consoleItemActionTiming(
-        item,
-        `「${consoleActionButtonLabels[action]}」を押しました`,
-      );
+      const timing = consoleItemActionTiming(item, { action });
       onQueueAction({
         kind: { type: 'close', action },
         item,
@@ -754,7 +751,7 @@ export const ConsoleItemDetailContainer = ({
             action,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -769,10 +766,10 @@ export const ConsoleItemDetailContainer = ({
       });
     },
     onOkAndAwaitingWorkspace: (option: ConsoleFieldOption) => {
-      const timing = consoleItemActionTiming(
-        item,
-        `「OK & Awaiting Workspace」を押しました（Status を ${option.name} に変更）`,
-      );
+      const timing = consoleItemActionTiming(item, {
+        action: 'ok_and_awaiting_workspace',
+        value: option.name,
+      });
       onQueueAction({
         kind: { type: 'ok_and_awaiting_workspace' },
         item,
@@ -783,7 +780,7 @@ export const ConsoleItemDetailContainer = ({
             0,
             undefined,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         commitWithActionId: (sentStepCount, actionId) =>
           operations.okAndMoveToAwaitingWorkspace(
@@ -792,7 +789,7 @@ export const ConsoleItemDetailContainer = ({
             sentStepCount,
             actionId,
             timing.openedToActionMs,
-            timing.actionDescription,
+            timing.actionRecord,
           ),
         offline:
           pjcode != null
@@ -821,19 +818,17 @@ export const ConsoleItemDetailContainer = ({
     onSetDependedIssueUrl:
       pjcode != null
         ? async (dependedIssueUrl: string) => {
-            const timing = consoleItemActionTiming(
-              item,
-              dependedIssueUrl === ''
-                ? '「Set Depended Issue」を押しました（Depended Issue URL を解除）'
-                : `「Set Depended Issue」を押しました（Depended Issue URL を ${dependedIssueUrl} に設定）`,
-            );
+            const timing = consoleItemActionTiming(item, {
+              action: 'set_depended_issue_url',
+              value: dependedIssueUrl,
+            });
             if (dependedIssueUrl === '' || awaitingWorkspaceOption === null) {
               const baseUrls = item.dependedIssueUrls;
               await operations.replaceDependedIssueUrl(
                 item,
                 dependedIssueUrl,
                 timing.openedToActionMs,
-                timing.actionDescription,
+                timing.actionRecord,
               );
               recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
               return;
@@ -869,7 +864,7 @@ export const ConsoleItemDetailContainer = ({
                             item,
                             dependedIssueUrl,
                             timing.openedToActionMs,
-                            timing.actionDescription,
+                            timing.actionRecord,
                           )
                           .then(() =>
                             recordSavedDependedIssueUrls(
@@ -1021,10 +1016,10 @@ export const ConsoleItemDetailContainer = ({
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
               let commentPostAssumedAlreadySucceededSoRetryOnlyUpdatesStatus = false;
-              const timing = consoleItemActionTiming(
-                item,
-                `コメントを投稿して「${awaitingWorkspaceOption.name}」に変更しました`,
-              );
+              const timing = consoleItemActionTiming(item, {
+                action: 'comment_and_awaiting_workspace',
+                value: awaitingWorkspaceOption.name,
+              });
               const rejectWithMessage = (message: string, cause: unknown) => {
                 notifyCommentError(onCommentError, message, cause);
                 reject(cause);
@@ -1072,7 +1067,7 @@ export const ConsoleItemDetailContainer = ({
                         awaitingWorkspaceOption,
                         undefined,
                         timing.openedToActionMs,
-                        timing.actionDescription,
+                        timing.actionRecord,
                       );
                     setPostedComments((previous) => [...previous, comment]);
                     resolve(comment);
@@ -1115,7 +1110,7 @@ export const ConsoleItemDetailContainer = ({
                     awaitingWorkspaceOption,
                     actionId,
                     timing.openedToActionMs,
-                    timing.actionDescription,
+                    timing.actionRecord,
                   );
                 },
                 offline:
@@ -1181,10 +1176,9 @@ export const ConsoleItemDetailContainer = ({
   );
 
   const commentAndClose = async (body: string): Promise<void> => {
-    const timing = consoleItemActionTiming(
-      item,
-      'コメントを投稿して閉じました',
-    );
+    const timing = consoleItemActionTiming(item, {
+      action: 'comment_and_close',
+    });
     if (pjcode == null) {
       await addComment(body, timing);
       await operations.closeIssue(item, 'close', generateCommentActionId());
@@ -1204,7 +1198,7 @@ export const ConsoleItemDetailContainer = ({
                 body,
                 commentActionId,
                 timing.openedToActionMs,
-                timing.actionDescription,
+                timing.actionRecord,
               );
               setPostedComments((previous) => [...previous, comment]);
             },
@@ -1243,7 +1237,7 @@ export const ConsoleItemDetailContainer = ({
   };
 
   const okAndClose = async (): Promise<void> => {
-    const timing = consoleItemActionTiming(item, '「OK & Close」を押しました');
+    const timing = consoleItemActionTiming(item, { action: 'ok_and_close' });
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
     onQueueAction({
@@ -1258,7 +1252,7 @@ export const ConsoleItemDetailContainer = ({
                 OK_AND_CLOSE_COMMENT_BODY,
                 commentActionId,
                 timing.openedToActionMs,
-                timing.actionDescription,
+                timing.actionRecord,
               );
             },
             () =>

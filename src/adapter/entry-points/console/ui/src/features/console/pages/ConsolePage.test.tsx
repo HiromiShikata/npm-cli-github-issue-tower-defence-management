@@ -7772,7 +7772,7 @@ describe('ConsolePage airplane mode write guard', () => {
             body: 'Written above the clouds.',
             actionId: expect.any(String),
             openedToActionMs: 2501,
-            actionDescription: 'コメントを投稿しました',
+            elapsedAction: 'comment',
           },
         }),
       ]);
@@ -7796,7 +7796,7 @@ describe('ConsolePage airplane mode write guard', () => {
           body: 'Written above the clouds.',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: 'コメントを投稿しました',
+          elapsedAction: 'comment',
         },
       }),
     ]);
@@ -7824,7 +7824,7 @@ describe('ConsolePage airplane mode write guard', () => {
           body: 'ok',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: '「OK & Close」を押しました',
+          elapsedAction: 'ok_and_close',
         },
       }),
       expect.objectContaining({
@@ -7868,7 +7868,7 @@ describe('ConsolePage airplane mode write guard', () => {
           body: 'Closing above the clouds.',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: 'コメントを投稿して閉じました',
+          elapsedAction: 'comment_and_close',
         },
       }),
       expect.objectContaining({
@@ -11553,7 +11553,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'Looks good from here.',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: 'コメントを投稿しました',
+        elapsedAction: 'comment',
       },
     ]);
     expect(readStoredOfflineQueue()).toEqual([]);
@@ -11731,7 +11731,7 @@ describe('ConsolePage offline action queue', () => {
             body: 'Written in a tunnel.',
             actionId: expect.any(String),
             openedToActionMs: 2501,
-            actionDescription: 'コメントを投稿しました',
+            elapsedAction: 'comment',
           },
         }),
       ]);
@@ -11766,7 +11766,7 @@ describe('ConsolePage offline action queue', () => {
     for (const entry of entriesForAction) {
       const requestBody = entry.requestBody as Record<string, unknown>;
       expect(requestBody.openedToActionMs).toBe(2501);
-      expect(requestBody.actionDescription).toBe('コメントを投稿しました');
+      expect(requestBody.elapsedAction).toBe('comment');
     }
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -11783,7 +11783,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/comment')).toContainEqual(
       expect.objectContaining({
         openedToActionMs: 2501,
-        actionDescription: 'コメントを投稿しました',
+        elapsedAction: 'comment',
       }),
     );
   });
@@ -11810,7 +11810,7 @@ describe('ConsolePage offline action queue', () => {
           body: 'ok',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: '「OK & Close」を押しました',
+          elapsedAction: 'ok_and_close',
         },
       }),
       expect.objectContaining({
@@ -11921,7 +11921,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -11955,7 +11955,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -11988,7 +11988,7 @@ describe('ConsolePage offline action queue', () => {
           body: 'Closing in a tunnel.',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: 'コメントを投稿して閉じました',
+          elapsedAction: 'comment_and_close',
         },
       }),
       expect.objectContaining({
@@ -12049,7 +12049,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
 
@@ -12105,7 +12105,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'Posted before the tunnel.',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: 'コメントを投稿して閉じました',
+        elapsedAction: 'comment_and_close',
       },
     ]);
   });
@@ -12213,15 +12213,15 @@ describe('ConsolePage offline action queue', () => {
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription:
-          '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        elapsedAction: 'ok_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'ok',
         openedToActionMs: 2501,
-        actionDescription:
-          '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        elapsedAction: 'ok_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
     },
     {
@@ -12239,15 +12239,15 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'Moving after the outage.',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription:
-          'コメントを投稿して「Awaiting Workspace」に変更しました',
+        elapsedAction: 'comment_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'Moving after the outage.',
         openedToActionMs: 2501,
-        actionDescription:
-          'コメントを投稿して「Awaiting Workspace」に変更しました',
+        elapsedAction: 'comment_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       },
     },
     {
@@ -12300,10 +12300,10 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
-                actionDescription:
+                elapsedAction:
                   expectedCommentBody === 'ok'
-                    ? '「OK & Close」を押しました'
-                    : 'コメントを投稿して閉じました',
+                    ? 'ok_and_close'
+                    : 'comment_and_close',
               },
             ],
       );
@@ -12323,10 +12323,10 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
-                actionDescription:
+                elapsedAction:
                   expectedCommentBody === 'ok'
-                    ? '「OK & Close」を押しました'
-                    : 'コメントを投稿して閉じました',
+                    ? 'ok_and_close'
+                    : 'comment_and_close',
               },
             ],
       );
@@ -12384,10 +12384,10 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
-                actionDescription:
+                elapsedAction:
                   expectedCommentBody === 'ok'
-                    ? '「OK & Close」を押しました'
-                    : 'コメントを投稿して閉じました',
+                    ? 'ok_and_close'
+                    : 'comment_and_close',
               },
             ],
       );
@@ -12522,10 +12522,10 @@ describe('ConsolePage offline action queue', () => {
                   body: expectedCommentBody,
                   actionId: expect.any(String),
                   openedToActionMs: 2501,
-                  actionDescription:
+                  elapsedAction:
                     expectedCommentBody === 'ok'
-                      ? '「OK & Close」を押しました'
-                      : 'コメントを投稿して閉じました',
+                      ? 'ok_and_close'
+                      : 'comment_and_close',
                 },
               ],
         );
@@ -12582,7 +12582,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
       {
         pjcode: 'acme',
@@ -12590,7 +12590,7 @@ describe('ConsolePage offline action queue', () => {
         body: 'ok',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        actionDescription: '「OK & Close」を押しました',
+        elapsedAction: 'ok_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -12629,7 +12629,7 @@ describe('ConsolePage offline action queue', () => {
           body: 'ok',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          actionDescription: '「OK & Close」を押しました',
+          elapsedAction: 'ok_and_close',
         },
       }),
       expect.objectContaining({

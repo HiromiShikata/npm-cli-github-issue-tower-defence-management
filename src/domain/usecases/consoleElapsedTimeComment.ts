@@ -1,12 +1,25 @@
 export const CONSOLE_ELAPSED_TIME_MARKER = '<!-- tdpm-console-elapsed-time -->';
 
+export type ConsoleElapsedTimeRecord = {
+  openedToActionMs: number;
+  action: string;
+  value?: string;
+};
+
+// One compact JSON object followed by the marker, e.g.
+// {"openedToActionMs":79123,"action":"set_status","value":"In Tmux by human"}<!-- tdpm-console-elapsed-time -->
 export const formatConsoleElapsedTimeLine = (
-  elapsedMs: number,
-  actionDescription: string,
+  record: ConsoleElapsedTimeRecord,
 ): string => {
-  const minutes = Math.floor(elapsedMs / 60_000);
-  const seconds = Math.floor((elapsedMs % 60_000) / 1_000);
-  return `コンソールで開いてから ${minutes}分${seconds}秒 で${actionDescription}${CONSOLE_ELAPSED_TIME_MARKER}`;
+  const fields =
+    record.value === undefined
+      ? { openedToActionMs: record.openedToActionMs, action: record.action }
+      : {
+          openedToActionMs: record.openedToActionMs,
+          action: record.action,
+          value: record.value,
+        };
+  return `${JSON.stringify(fields)}${CONSOLE_ELAPSED_TIME_MARKER}`;
 };
 
 export const appendConsoleElapsedTimeLine = (
