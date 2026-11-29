@@ -21,6 +21,8 @@ new_seed() {
 }
 
 mutate_none() { :; }
+mutate_new_src() { printf 'export const b = 2\n' > "$1/src/b.ts"; }
+mutate_rename_src() { git -C "$1" mv src/a.ts src/renamed.ts; }
 mutate_src() { printf 'const a = 1;\n' > "$1/src/a.ts"; }
 mutate_github() { printf 'name: changed\n' > "$1/.github/workflows/test.yml"; }
 mutate_new_github() { printf 'on: push\n' > "$1/.github/workflows/evil.yml"; }
@@ -68,6 +70,12 @@ expect() {
 
 prepare src-normal mutate_src
 expect "normal apply" 0 true
+
+prepare src-new-file mutate_new_src
+expect "apply new file outside .github" 0 true
+
+prepare src-rename mutate_rename_src
+expect "apply rename outside .github" 0 true
 
 prepare github-edit mutate_github
 expect "refuse edit under .github" 1 false
