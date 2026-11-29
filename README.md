@@ -942,8 +942,9 @@ The command accepts these options:
 
 ```
 --port <number>      default 9981; 9980 is rejected
---dataDir <path>     default: a new temporary directory
 ```
+
+The data directory is always a new temporary directory.
 
 The environment replaces GitHub with an in-memory project board and issue store. The authenticated login is a fixed development login, and console lists are written from the in-memory state.
 

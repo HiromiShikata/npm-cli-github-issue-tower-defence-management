@@ -13,24 +13,21 @@ import {
 } from './consoleDevBoard';
 import { startWebServer, stopWebServer } from '../webServer';
 
-export function resolveConsoleDevServeOptions(input: {
-  port: string;
-  dataDir: string | undefined;
-}): { port: number; dataDir: string } {
-  const port = Number(input.port);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid console development port: ${input.port}`);
+export function resolveConsoleDevPort(port: string): number {
+  const resolvedPort = Number(port);
+  if (
+    !Number.isInteger(resolvedPort) ||
+    resolvedPort < 1 ||
+    resolvedPort > 65535
+  ) {
+    throw new Error(`Invalid console development port: ${port}`);
   }
-  if (port === 9980) {
+  if (resolvedPort === 9980) {
     throw new Error(
       '9980 is the production console port and must not be used by the development environment',
     );
   }
-  return {
-    port,
-    dataDir:
-      input.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
-  };
+  return resolvedPort;
 }
 
 export const startConsoleDevEnvironment = async (input: {
@@ -88,20 +85,46 @@ export const startConsoleDevEnvironment = async (input: {
 export const createConsoleDevAccessToken = (): string =>
   randomBytes(24).toString('hex');
 
-export const runConsoleDevEnvironment = async (options: {
-  port: number;
-  dataDir: string;
-  uiDistDir: string;
-}): Promise<never> => {
+export function formatConsoleDevStartupLines(url: string): string[] {
+  return [
+    `Console development environment: ${url}`,
+    'Mock stand-ins only: no GitHub access, no production data.',
+  ];
+}
+
+export const runConsoleDevEnvironment = async (
+  options: {
+    port: number;
+    uiDistDir: string;
+  },
+  dependencies?: {
+    makeDataDir: () => string;
+    waitForShutdown: () => Promise<void>;
+    log: (line: string) => void;
+    exit: (code: number) => void;
+  },
+): Promise<void> => {
+  const resolvedDependencies = {
+    makeDataDir: () => fs.mkdtempSync(path.join(os.tmpdir(), 'console-dev-')),
+    waitForShutdown: () =>
+      new Promise<void>((resolve) => {
+        process.once('SIGINT', () => resolve());
+      }),
+    log: (line: string) => console.log(line),
+    exit: (code: number) => process.exit(code),
+    ...dependencies,
+  };
+  const dataDir = resolvedDependencies.makeDataDir();
   const environment = await startConsoleDevEnvironment({
-    ...options,
+    port: options.port,
+    uiDistDir: options.uiDistDir,
+    dataDir,
     accessToken: createConsoleDevAccessToken(),
   });
-  console.log(`Console development environment: ${environment.url}`);
-  console.log('Mock stand-ins only: no GitHub access, no production data.');
-  await new Promise<void>((resolve) => {
-    process.once('SIGINT', resolve);
-  });
+  for (const line of formatConsoleDevStartupLines(environment.url)) {
+    resolvedDependencies.log(line);
+  }
+  await resolvedDependencies.waitForShutdown();
   await environment.stop();
-  process.exit(0);
+  resolvedDependencies.exit(0);
 };

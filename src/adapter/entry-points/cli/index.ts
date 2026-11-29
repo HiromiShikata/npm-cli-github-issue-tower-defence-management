@@ -106,7 +106,7 @@ import {
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
 import {
-  resolveConsoleDevServeOptions,
+  resolveConsoleDevPort,
   runConsoleDevEnvironment,
 } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
@@ -1684,18 +1684,9 @@ addServeWebOptions(program.command('serveConsole'))
 program
   .command('serveConsoleDev')
   .option('--port <number>', 'Port for the console development server', '9981')
-  .option(
-    '--dataDir <path>',
-    'Directory where console development data files are written',
-  )
-  .action(async (options: { port: string; dataDir?: string }) => {
-    const resolved = resolveConsoleDevServeOptions({
-      port: options.port,
-      dataDir: options.dataDir,
-    });
+  .action(async (options: { port: string }) => {
     await runConsoleDevEnvironment({
-      port: resolved.port,
-      dataDir: resolved.dataDir,
+      port: resolveConsoleDevPort(options.port),
       uiDistDir: path.join(__dirname, '..', 'console', 'ui-dist'),
     });
   });
