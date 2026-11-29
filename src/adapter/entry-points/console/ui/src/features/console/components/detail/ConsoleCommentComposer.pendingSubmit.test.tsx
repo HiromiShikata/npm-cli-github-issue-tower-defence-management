@@ -26,18 +26,21 @@ describe('ConsoleCommentComposer pending comment submission', () => {
   it.each([
     ['leading spaces', '  a comment with leading spaces'],
     ['trailing spaces', 'a comment with trailing spaces  '],
-  ])('submits exactly the %s when Comment is pressed', async (_caseName, text) => {
-    const onSubmit = jest.fn(async (body: string) => submittedComment(body));
-    const { getByPlaceholderText, getByRole } = render(
-      <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
-    );
-    const textarea = getByPlaceholderText('Leave a comment…');
+  ])(
+    'submits exactly the %s when Comment is pressed',
+    async (_caseName, text) => {
+      const onSubmit = jest.fn(async (body: string) => submittedComment(body));
+      const { getByPlaceholderText, getByRole } = render(
+        <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
+      );
+      const textarea = getByPlaceholderText('Leave a comment…');
 
-    fireEvent.change(textarea, { target: { value: text } });
-    fireEvent.click(getByRole('button', { name: 'Comment' }));
+      fireEvent.change(textarea, { target: { value: text } });
+      fireEvent.click(getByRole('button', { name: 'Comment' }));
 
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(text.trim()));
-  });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(text.trim()));
+    },
+  );
 
   it('preserves text typed while an earlier Comment press is pending', async () => {
     const earlierSubmission = createDeferred<ConsoleComment>();
