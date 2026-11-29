@@ -1,5 +1,6 @@
 const SHELL_CACHE = 'console-shell-v1';
-const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'tdpm-airplane-v1'];
+const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'console-api-v1'];
+const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
@@ -58,7 +59,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
-      .keys()
+      .delete(RETIRED_AIRPLANE_CACHE)
+      .then(() => caches.keys())
       .then((names) =>
         Promise.all(
           names

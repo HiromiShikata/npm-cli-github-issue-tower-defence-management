@@ -9,8 +9,8 @@ import {
   TODO_STATUS_NAME,
 } from '../../entities/WorkflowStatus';
 import { issueReactivationTriggerIsPending } from '../issueReactivationTriggerIsPending';
-import { encodeForURI } from '../utils';
 import { pullRequestReferencedIssueUrls } from '../pullRequestReferencedIssueUrls';
+import { encodeForURI } from '../utils';
 
 export type ConsoleColor = FieldOption['color'];
 
@@ -33,6 +33,7 @@ export type ConsoleListItem = {
   dependedIssueUrls: string[];
   labels: string[];
   createdAt: string;
+  updatedAt: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };
@@ -384,6 +385,8 @@ export class GenerateConsoleListsUseCase {
     dependedIssueUrls: issue.dependedIssueUrls,
     labels: issue.labels,
     createdAt: issue.createdAt.toISOString(),
+    updatedAt:
+      issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
     relatedOpenPullRequestUrls,
   });
 

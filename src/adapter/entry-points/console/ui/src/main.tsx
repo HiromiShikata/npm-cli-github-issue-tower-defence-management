@@ -2,8 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
+import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAirplaneModeFlag';
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
+
+removeRetiredAirplaneModeFlag(window.localStorage);
 
 const reloadGate = consoleReloadGate;
 window.fetch = wrapFetchWithVersionObserver(
