@@ -105,7 +105,7 @@ describe('formatMachineStatusLines remote machine table', () => {
   it('forces all columns red when the main machine status is null', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '29 13:17  M  C  D  S cy LA',
-      '🔴main   ?  ?  ?  ?  ?  ?  ?  ?',
+      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
 });

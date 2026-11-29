@@ -153,7 +153,7 @@ describe('formatMachineStatusLines', () => {
   it('falls back to placeholders when the machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '29 13:17  M  C  D  S cy LA',
-      '🔴main   ?  ?  ?  ?  ?  ?  ?  ?',
+      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
 
@@ -172,7 +172,7 @@ describe('formatMachineStatusLines', () => {
       ),
     ).toEqual([
       '29 13:17  M  C  D  S cy LA',
-      '🟢main   1  2  3  -  -  0  0  0',
+      '🟢main    1  2  3  -  -  0  0  0',
     ]);
   });
 
@@ -322,7 +322,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢main   0 79  0  -  -  0  0  0');
+    ).toBe('🟢main    0 79  0  -  -  0  0  0');
     expect(
       formatMachineStatusLines(
         {
@@ -335,7 +335,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡main   0 80  0  -  -  0  0  0');
+    ).toBe('🟡main    0 80  0  -  -  0  0  0');
     expect(
       formatMachineStatusLines(
         {
@@ -348,7 +348,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴main   0 90  0  -  -  0  0  0');
+    ).toBe('🔴main    0 90  0  -  -  0  0  0');
   });
 
   it('prefixes disk with yellow dot at 80% and red dot at 90%', () => {
@@ -364,7 +364,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢main   0  0 79  -  -  0  0  0');
+    ).toBe('🟢main    0  0 79  -  -  0  0  0');
     expect(
       formatMachineStatusLines(
         {
@@ -377,7 +377,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡main   0  0 80  -  -  0  0  0');
+    ).toBe('🟡main    0  0 80  -  -  0  0  0');
     expect(
       formatMachineStatusLines(
         {
@@ -390,7 +390,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴main   0  0 90  -  -  0  0  0');
+    ).toBe('🔴main    0  0 90  -  -  0  0  0');
   });
 
   it('prefixes load line with yellow dot at 1-min load 5 and red dot at 10', () => {
@@ -405,7 +405,7 @@ describe('formatMachineStatusLines', () => {
       null,
       composedAtMs,
     );
-    expect(below[1]).toBe('🟢main   0  0  0  -  -  5  0  0');
+    expect(below[1]).toBe('🟢main    0  0  0  -  -  5  0  0');
 
     const warning = formatMachineStatusLines(
       {
@@ -418,7 +418,7 @@ describe('formatMachineStatusLines', () => {
       null,
       composedAtMs,
     );
-    expect(warning[1]).toBe('🟡main   0  0  0  -  -  5  0  0');
+    expect(warning[1]).toBe('🟡main    0  0  0  -  -  5  0  0');
 
     const danger = formatMachineStatusLines(
       {
@@ -431,7 +431,7 @@ describe('formatMachineStatusLines', () => {
       null,
       composedAtMs,
     );
-    expect(danger[1]).toBe('🔴main   0  0  0  -  - 10  0  0');
+    expect(danger[1]).toBe('🔴main    0  0  0  -  - 10  0  0');
   });
 
   it('renders worst-case host metrics as a single line', () => {
@@ -1094,7 +1094,7 @@ describe('ComposeDashboardUseCase', () => {
     });
     expect(
       output.startsWith(
-        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
+        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
       ),
     ).toBe(true);
   });
