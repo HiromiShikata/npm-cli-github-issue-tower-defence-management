@@ -1350,8 +1350,6 @@ describe('postConsoleCreateIssue error body', () => {
     actionId: 'action-gateway-1',
   };
 
-  // A response whose body can be read only once, as a real fetch Response is:
-  // a second read of the same body (text() after json(), or the reverse) throws.
   const singleReadResponse = (
     status: number,
     contentType: string,

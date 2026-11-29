@@ -2026,9 +2026,6 @@ export const handleAttachmentUpload = async (
   };
 };
 
-// GitHub's issue listing can lag behind a successful create. Each entry is the
-// wait before one more listing attempt; the sum is the window, about 30 seconds,
-// after which a missing issue is treated as absent.
 const CREATED_ISSUE_LISTING_DELAYS_MS: readonly number[] = [
   1000, 2000, 4000, 8000, 15000,
 ];
@@ -2475,8 +2472,6 @@ const handleCreateIssueImpl = async (
         )
       : [],
   );
-  // A recreate may have left a second issue beside the first; the duplicate
-  // check then runs as a recorded step so that a retry resumes it.
   const duplicateCheckPending =
     recreatedThisRun ||
     pendingIntent?.recreated === true ||

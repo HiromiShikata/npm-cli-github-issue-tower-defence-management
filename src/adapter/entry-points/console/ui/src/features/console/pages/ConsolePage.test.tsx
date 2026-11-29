@@ -115,8 +115,6 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
-// A test that fails before its own cleanup must not leave fake timers or a spied
-// setTimeout in place for the next test, which would then wait on timers that never fire.
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
@@ -8616,7 +8614,6 @@ describe('ConsolePage task creation action queue', () => {
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
 
-    // The automatic retries wait 500 ms and 1000 ms before the Edit button appears.
     await waitFor(
       () => {
         expect(getByRole('button', { name: 'Edit' })).toBeInTheDocument();

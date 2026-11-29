@@ -257,8 +257,6 @@ describe('createIssueWithRetry', () => {
     expect(send.mock.calls[1][0]).toEqual(request);
   });
 
-  // An incomplete post-creation step is resumed by re-sending the same actionId,
-  // so the server finishes the remaining steps without creating a second issue.
   it.each([
     {
       name: 'a retry that completes the remaining steps',
