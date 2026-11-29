@@ -39,6 +39,7 @@ export type DuplicateSweepRecord = {
     agentOptionId: string | null;
   };
   creationRequest?: DuplicateSweepCreationRequest;
+  resumePending?: boolean;
 };
 
 export type DuplicateSweepRegistration = Omit<
@@ -107,6 +108,8 @@ const isDuplicateSweepRecord = (
     typeof settings.storyName === 'string' &&
     (settings.agentOptionId === null ||
       typeof settings.agentOptionId === 'string') &&
+    (value.resumePending === undefined ||
+      typeof value.resumePending === 'boolean') &&
     (value.creationRequest === undefined ||
       isDuplicateSweepCreationRequest(value.creationRequest))
   );
@@ -194,7 +197,9 @@ export const createDuplicateSweeper = (
   const isExpired = (record: DuplicateSweepRecord, nowMs: number): boolean =>
     nowMs - record.createdAtMs >= expiryMs;
   const isExhausted = (record: DuplicateSweepRecord): boolean =>
-    record.nextDelayIndex >= delaysMs.length && record.creator !== null;
+    record.nextDelayIndex >= delaysMs.length &&
+    record.creator !== null &&
+    record.resumePending !== true;
   const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
     Math.max(0, record.createdAtMs + delaysMs[record.nextDelayIndex] - nowMs);
   const retryDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
@@ -287,11 +292,112 @@ export const createDuplicateSweeper = (
     }
   };
 
-  const finishExpiry = (record: DuplicateSweepRecord): void => {
+  const finishExpiry = async (record: DuplicateSweepRecord): Promise<void> => {
+    const openIssueUrls: string[] = [];
+    if (record.keptIssueUrl !== null) openIssueUrls.push(record.keptIssueUrl);
+    try {
+      const { owner, repositoryName } = repositoryPartsOf(record.nameWithOwner);
+      const issueRepository = resolveIssueRepository(
+        `https://github.com/${record.nameWithOwner}/issues/0`,
+      );
+      const creator =
+        record.creator ??
+        (await lookupCreator(issueRepository, record.actionId));
+      if (creator !== null) {
+        const listed = await issueRepository.listIssuesCreatedSince({
+          owner,
+          repositoryName,
+          creator,
+          title: record.title,
+          actionId: record.actionId,
+        });
+        const openUrls = openUrlsMarkedFor(
+          listed,
+          createActionMarkerLine(record.actionId),
+        );
+        for (const url of openUrls) {
+          if (!openIssueUrls.includes(url)) openIssueUrls.push(url);
+        }
+        const keptIssueUrl =
+          record.keptIssueUrl ??
+          completedIssueUrlOf(storeDir, record.actionId) ??
+          oldestUrlOf(openUrls);
+        if (keptIssueUrl !== null) {
+          await closeDuplicates(
+            issueRepository,
+            { ...record, keptIssueUrl },
+            openUrls.filter((url) => url !== keptIssueUrl),
+          );
+        }
+      }
+    } catch (expiryError) {
+      console.error(
+        '[duplicateSweep] final duplicate listing at expiry failed:',
+        { actionId: record.actionId },
+        expiryError,
+      );
+    }
     removeRecord(record.actionId);
     console.error(
-      `[duplicateSweep] sweep record expired: actionId=${record.actionId} keptIssueUrl=${record.keptIssueUrl ?? 'null'}`,
+      `[duplicateSweep] sweep record expired: actionId=${record.actionId} keptIssueUrl=${record.keptIssueUrl ?? 'null'} resumePending=${String(record.resumePending === true)} openIssueUrls=${openIssueUrls.join(',')}`,
     );
+  };
+
+  const attemptAdoptedResume = async (
+    record: DuplicateSweepRecord,
+  ): Promise<boolean> => {
+    const resumeAdoptedCreation =
+      adoptionResumes.get(record.actionId) ??
+      options.resumeAdoptedCreationFor?.(record);
+    if (resumeAdoptedCreation === undefined) {
+      console.error(
+        `[duplicateSweep] adopted creation cannot be resumed; no continuation could be rebuilt: actionId=${record.actionId}`,
+        { actionId: record.actionId },
+      );
+      return false;
+    }
+    try {
+      const resumeResult: unknown = await resumeAdoptedCreation();
+      if (!isRecord(resumeResult) || !isRecord(resumeResult.body)) {
+        console.error(
+          `[duplicateSweep] adopted creation resume returned an unrecognized result: actionId=${record.actionId}`,
+        );
+        return false;
+      }
+      const { statusCode } = resumeResult;
+      const ok = resumeResult.body.ok;
+      if (
+        typeof statusCode !== 'number' ||
+        statusCode < 200 ||
+        statusCode >= 300 ||
+        ok !== true
+      ) {
+        console.error(
+          `[duplicateSweep] adopted creation resume returned a non-success result: actionId=${record.actionId} statusCode=${String(statusCode)} body.ok=${String(ok)}`,
+        );
+        return false;
+      }
+      const recorded = writeConsoleActionRecord(
+        storeDir,
+        record.actionId,
+        { recordedAtMs: now(), statusCode, body: resumeResult.body },
+        now(),
+      );
+      if (!recorded) {
+        console.error(
+          '[duplicateSweep] adopted creation success could not be recorded:',
+          { actionId: record.actionId },
+        );
+      }
+      return recorded;
+    } catch (resumeError) {
+      console.error(
+        '[duplicateSweep] adopted creation resume failed:',
+        { actionId: record.actionId },
+        resumeError,
+      );
+      return false;
+    }
   };
 
   const sweepDuplicates = async (
@@ -316,6 +422,7 @@ export const createDuplicateSweeper = (
       });
       const openUrls = openUrlsMarkedFor(listed, marker);
       let keptIssueUrl = record.keptIssueUrl;
+      let resumePending = record.resumePending === true;
       if (keptIssueUrl === null) {
         keptIssueUrl = completedIssueUrlOf(storeDir, record.actionId);
       }
@@ -339,60 +446,25 @@ export const createDuplicateSweeper = (
           now(),
         );
         if (!adopted) return record;
-        const resumeAdoptedCreation =
-          adoptionResumes.get(record.actionId) ??
-          options.resumeAdoptedCreationFor?.(record);
-        if (resumeAdoptedCreation === undefined) {
-          console.error(
-            `[duplicateSweep] adopted creation cannot be resumed; no continuation could be rebuilt: actionId=${record.actionId}`,
-            { actionId: record.actionId },
-          );
-        } else {
-          try {
-            const resumeResult: unknown = await resumeAdoptedCreation();
-            if (isRecord(resumeResult) && isRecord(resumeResult.body)) {
-              const { statusCode } = resumeResult;
-              const ok = resumeResult.body.ok;
-              if (
-                typeof statusCode !== 'number' ||
-                statusCode < 200 ||
-                statusCode >= 300 ||
-                ok !== true
-              ) {
-                console.error(
-                  `[duplicateSweep] adopted creation resume returned a non-success result: actionId=${record.actionId} statusCode=${String(statusCode)} body.ok=${String(ok)}`,
-                );
-              } else if (
-                !writeConsoleActionRecord(
-                  storeDir,
-                  record.actionId,
-                  {
-                    recordedAtMs: now(),
-                    statusCode,
-                    body: resumeResult.body,
-                  },
-                  now(),
-                )
-              ) {
-                console.error(
-                  '[duplicateSweep] adopted creation success could not be recorded:',
-                  { actionId: record.actionId },
-                );
-              }
-            }
-          } catch (resumeError) {
-            console.error(
-              '[duplicateSweep] adopted creation resume failed:',
-              { actionId: record.actionId },
-              resumeError,
-            );
-          }
-        }
+        resumePending = true;
+      }
+      if (
+        resumePending &&
+        completedIssueUrlOf(storeDir, record.actionId) !== null
+      ) {
+        resumePending = false;
+      }
+      if (resumePending) {
+        resumePending = !(await attemptAdoptedResume({
+          ...record,
+          keptIssueUrl,
+        }));
       }
       const swept: DuplicateSweepRecord & { keptIssueUrl: string } = {
         ...record,
         creator,
         keptIssueUrl,
+        resumePending,
       };
       const duplicateUrls = openUrls.filter((url) => url !== keptIssueUrl);
       await closeDuplicates(issueRepository, swept, duplicateUrls);
@@ -412,7 +484,7 @@ export const createDuplicateSweeper = (
     if (record === null) return;
     const nowAtRun = now();
     if (isExpired(record, nowAtRun)) {
-      finishExpiry(record);
+      await finishExpiry(record);
       return;
     }
     if (isExhausted(record)) {
@@ -460,6 +532,7 @@ export const createDuplicateSweeper = (
       ...registration,
       createdAtMs: continuing?.createdAtMs ?? nowAtSchedule,
       nextDelayIndex: continuing?.nextDelayIndex ?? 0,
+      ...(continuing?.resumePending === true ? { resumePending: true } : {}),
     };
     writeRecord(record);
     arm(registration.actionId, retryDelayMs(record, nowAtSchedule));
@@ -478,14 +551,17 @@ export const createDuplicateSweeper = (
         continue;
       }
       if (isExpired(sweep, nowAtResume)) {
-        finishExpiry(sweep);
+        void finishExpiry(sweep);
         continue;
       }
       if (isExhausted(sweep)) {
         removeRecord(actionId);
         continue;
       }
-      arm(actionId, retryDelayMs(sweep, nowAtResume));
+      arm(
+        actionId,
+        sweep.resumePending === true ? 0 : retryDelayMs(sweep, nowAtResume),
+      );
     }
   };
 
