@@ -162,7 +162,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     {
       packageName: 'dompurify',
       lockfileKey: 'node_modules/dompurify',
-      requiredMinimumVersion: '3.4.17',
+      requiredMinimumVersion: '3.5.0',
     },
     {
       packageName: 'fast-uri',
