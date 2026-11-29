@@ -7930,6 +7930,154 @@ describe('consoleOperationApi', () => {
         );
       });
 
+      it.each([
+        ['a network error', () => new Error('network unreachable')],
+        [
+          'a 503 response',
+          () =>
+            Object.assign(new Error('Service Unavailable'), { status: 503 }),
+        ],
+      ])(
+        'settles the duplicates of a legacy action with no stored creator when the creator lookup fails with %s, keeps the created issue, and logs the lookup failure',
+        async (_name, lookupFailure) => {
+          const consoleErrorSpy = jest
+            .spyOn(console, 'error')
+            .mockImplementation(() => {});
+          const actionId = 'legacy-lookup-failure';
+          issueRepository.getAuthenticatedUserLogin.mockRejectedValueOnce(
+            lookupFailure(),
+          );
+          issueRepository.listIssuesCreatedSince.mockResolvedValue([
+            {
+              ...listedIssueAt(originalIssueUrl, 'Legacy task', actionId),
+              state: 'open',
+            },
+            {
+              ...listedIssueAt(createdIssueUrl, 'Legacy task', actionId),
+              state: 'open',
+            },
+          ]);
+          const context: ConsoleOperationContext = {
+            ...listingContext(),
+            duplicateSweeper: createDuplicateSweeper({
+              storeDir: baseDir,
+              resolveIssueRepository: () => issueRepository,
+            }),
+            actionOnceClaimed: true,
+            priorAttempt: {
+              recordedAtMs: Date.now(),
+              statusCode: 500,
+              body: {
+                ok: false,
+                issueCreated: true,
+                issueUrl: originalIssueUrl,
+                completedSteps: [],
+                duplicateCheckPending: true,
+              },
+            },
+          };
+
+          await handleCreateIssue(context, createBody('Legacy task', actionId));
+          await jest.runAllTimersAsync();
+
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            '[handleCreateIssue] duplicate check creator lookup failed:',
+            expect.any(Error),
+          );
+          expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+          expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+            createdIssueUrl,
+            'not_planned',
+          );
+          expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+            originalIssueUrl,
+            expect.anything(),
+          );
+          consoleErrorSpy.mockRestore();
+        },
+      );
+
+      it('completes project placement, Story and Agent on the issue the duplicate sweep adopts after an unconfirmed create, without a resubmission', async () => {
+        const actionId = 'adopt-unconfirmed-create';
+        const agentField = {
+          name: 'Agent',
+          fieldId: 'agentField',
+          options: [
+            {
+              id: 'agent_opt_developer',
+              name: 'developer',
+              color: 'GRAY' as const,
+              description: '',
+            },
+          ],
+        };
+        const projectWithAgent: Project = {
+          ...projectWithStory(),
+          agent: agentField,
+        };
+        const context: ConsoleOperationContext = {
+          ...contextWithCreateIssueProjectRepository(
+            () => ({
+              getProject: jest.fn().mockResolvedValue(projectWithAgent),
+              updateStoryList: jest.fn(),
+            }),
+            projectWithAgent,
+          ),
+          duplicateSweeper: createDuplicateSweeper({
+            storeDir: baseDir,
+            resolveIssueRepository: () => issueRepository,
+          }),
+        };
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince
+          .mockRejectedValueOnce(new Error('network unreachable'))
+          .mockResolvedValue([
+            {
+              ...listedIssueAt(originalIssueUrl, 'Adopted task', actionId),
+              state: 'open',
+            },
+          ]);
+
+        const first = await handleCreateIssue(context, {
+          ...createBody('Adopted task', actionId),
+          agentOptionId: 'agent_opt_developer',
+        });
+        expect(first.statusCode).toBe(500);
+
+        await jest.runAllTimersAsync();
+
+        const record = consoleActionResultStore.readConsoleActionRecords(
+          baseDir,
+          Date.now(),
+        )[actionId];
+        expect(record?.statusCode).toBeGreaterThanOrEqual(200);
+        expect(record?.statusCode).toBeLessThan(300);
+        expect(record?.body).toMatchObject({
+          ok: true,
+          issueUrl: originalIssueUrl,
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          originalIssueUrl,
+        );
+        expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'opt_blue',
+        );
+        expect(issueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+        expect(issueRepository.setIssueAgentField).toHaveBeenCalledWith(
+          originalIssueUrl,
+          expect.anything(),
+          'agent_opt_developer',
+        );
+      });
+
       it('adopts an issue that the duplicate sweep finds after an unconfirmed create, so a resubmission with the same action completes as created without creating again', async () => {
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
