@@ -55,7 +55,10 @@ import { useConsoleProjectSettings } from '../hooks/useConsoleProjectSettings';
 import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
-import { useConsoleTabData } from '../hooks/useConsoleTabData';
+import {
+  isConsoleActiveTabLoading,
+  useConsoleTabData,
+} from '../hooks/useConsoleTabData';
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
@@ -624,7 +627,7 @@ export const ConsolePage = () => {
   useEffect(() => {
     pjcodeRef.current = pjcode;
   }, [pjcode]);
-  const { snapshots, isLoading, error, refreshSingleTab } =
+  const { snapshots, settledTabs, isAllTabsSettled, error, refreshSingleTab } =
     useConsoleTabData(pjcode);
   const {
     timerMode,
@@ -650,7 +653,7 @@ export const ConsolePage = () => {
     isLoading: isLoadingPjcodes,
     error: projectListError,
     refetch: refetchProjectList,
-  } = useConsoleProjectList(timerMode, isLoading);
+  } = useConsoleProjectList(timerMode, !isAllTabsSettled);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -757,7 +760,7 @@ export const ConsolePage = () => {
     pjcode,
     activeTab,
     pjcodes,
-    isLoading,
+    !isAllTabsSettled,
     timerMode,
   );
 
@@ -1013,6 +1016,10 @@ export const ConsolePage = () => {
   );
 
   const activeSnapshot = snapshots[activeTab];
+  const isActiveTabLoading = isConsoleActiveTabLoading(
+    settledTabs[activeTab],
+    activeSnapshot,
+  );
   const pendingItems = useMemo(() => {
     if (activeSnapshot === null) {
       return [];
@@ -2523,7 +2530,7 @@ export const ConsolePage = () => {
         <div className="console-list-screen">
           <ConsoleStoryList
             stories={storyEntriesWithClosedOverlay}
-            isLoading={isLoading}
+            isLoading={isActiveTabLoading}
             error={error}
             showArchived={showArchived}
             showDone={showDone}
@@ -2573,7 +2580,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               agentOptions={agentOptions}
               activeItemId={null}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
             />
@@ -2592,7 +2599,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               activeItemId={null}
               now={now}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
               executiveSummaries={
@@ -2615,7 +2622,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               activeItemId={null}
               now={now}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
             />
