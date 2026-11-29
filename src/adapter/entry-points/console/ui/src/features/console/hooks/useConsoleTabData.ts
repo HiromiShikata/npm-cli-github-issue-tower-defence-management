@@ -281,6 +281,10 @@ export const refreshProjectTabsToCache = async (
 const fetchSnapshots = async (
   pjcode: string,
   previous: Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+  onSnapshot?: (
+    tabName: ConsoleTabName,
+    snapshot: ConsoleTabSnapshot | null,
+  ) => void,
 ): Promise<FetchSnapshotsResult> => {
   const results = await Promise.all(
     CONSOLE_TABS.map(async (tab) => {
@@ -288,6 +292,7 @@ const fetchSnapshots = async (
         pjcode,
         tab.name,
       );
+      onSnapshot?.(tab.name, snapshot);
       return { tabName: tab.name, snapshot, error, networkFailed };
     }),
   );
@@ -411,6 +416,18 @@ export const useConsoleTabData = (
       const result = await fetchSnapshots(
         pjcode,
         snapshotRegistry.current.get(pjcode),
+        (tabName, snapshot) => {
+          if (cancelled || snapshot === null) {
+            return;
+          }
+          freshDataReceived = true;
+          const current =
+            snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
+          const next = { ...current, [tabName]: snapshot };
+          snapshotRegistry.current.set(pjcode, next);
+          setVisible({ pjcode, snapshots: next });
+          setIsLoading(false);
+        },
       );
       if (result.networkFailed) {
         throw new ListNetworkFailure(result);

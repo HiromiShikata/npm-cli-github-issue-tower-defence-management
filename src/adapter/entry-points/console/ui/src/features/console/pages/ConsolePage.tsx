@@ -973,6 +973,7 @@ export const ConsolePage = () => {
   );
 
   const activeSnapshot = snapshots[activeTab];
+  const isActiveTabLoading = isLoading && activeSnapshot === null;
   const pendingItems = useMemo(() => {
     if (activeSnapshot === null) {
       return [];
@@ -2395,7 +2396,7 @@ export const ConsolePage = () => {
         <div className="console-list-screen">
           <ConsoleStoryList
             stories={storyEntriesWithClosedOverlay}
-            isLoading={isLoading}
+            isLoading={isActiveTabLoading}
             error={error}
             showArchived={showArchived}
             showDone={showDone}
@@ -2445,7 +2446,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               agentOptions={agentOptions}
               activeItemId={null}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
             />
@@ -2464,7 +2465,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               activeItemId={null}
               now={now}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
               executiveSummaries={
@@ -2487,7 +2488,7 @@ export const ConsolePage = () => {
               statusOptions={statusOptions}
               activeItemId={null}
               now={now}
-              isLoading={isLoading}
+              isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
             />

@@ -87,6 +87,31 @@ describe('useConsoleTabData', () => {
     );
   });
 
+  it('renders a tab as soon as its list response arrives', async () => {
+    const prsPayload = makeTabPayload({
+      items: [{ number: 1, itemId: 'PR_1', projectItemId: 'PR_1' }],
+    });
+    global.fetch = jest.fn((url: string) => {
+      if (url.includes('/prs/')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => prsPayload,
+        });
+      }
+      return new Promise(() => undefined);
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.snapshots.prs?.items).toEqual([
+      expect.objectContaining({ projectItemId: 'PR_1' }),
+    ]);
+  });
+
   it('sets fromCache false when data is loaded from the network', async () => {
     installNetworkFetch();
     const { result } = renderHook(() => useConsoleTabData('acme'));
