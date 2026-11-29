@@ -68,8 +68,8 @@ import {
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   isServerVersionSkewed,
+  isVersionReloadBlocked,
   removePendingCreateTask,
-  requestVersionReload,
   resumePendingCreateTask,
   savePendingCreateTask,
 } from '../lib/consoleVersionSkew';
@@ -255,13 +255,22 @@ export const createIssueWithAttachments = async (
     storage: Storage;
   } = {
     bundleVersion: __CONSOLE_BUNDLE_VERSION__,
-    reloadPage: (serverVersion) =>
-      requestVersionReload(
-        window.sessionStorage,
-        __CONSOLE_BUNDLE_VERSION__,
-        serverVersion,
-        () => window.location.reload(),
-      ),
+    reloadPage: (serverVersion) => {
+      if (
+        isVersionReloadBlocked(
+          window.sessionStorage,
+          __CONSOLE_BUNDLE_VERSION__,
+          serverVersion,
+        )
+      ) {
+        console.error(
+          `Console version mismatch persists for ${__CONSOLE_BUNDLE_VERSION__}->${serverVersion}`,
+        );
+        return false;
+      }
+      consoleReloadGate.requestReload(serverVersion);
+      return true;
+    },
     storage: window.localStorage,
   },
 ): Promise<void> => {
@@ -790,20 +799,23 @@ export const ConsolePage = () => {
     };
   }, [isDialogOpen, isFleetTaskCreateDialogOpen, createIssueNotice]);
   useEffect(() => {
-    void resumePendingCreateTask(window.localStorage, (input) =>
-      createIssueWithAttachments(
-        input.pjcode,
-        input.nameWithOwner,
-        {
-          title: input.title,
-          storyName: input.storyName,
-          agentOptionId: input.agentOptionId,
-          body: input.body,
-          files: [],
-        },
-        createEmptyAttachmentSubmissionProgress(),
-        setCreateIssueNotice,
-      ),
+    void resumePendingCreateTask(
+      window.localStorage,
+      (input) =>
+        createIssueWithAttachments(
+          input.pjcode,
+          input.nameWithOwner,
+          {
+            title: input.title,
+            storyName: input.storyName,
+            agentOptionId: input.agentOptionId,
+            body: input.body,
+            files: [],
+          },
+          createEmptyAttachmentSubmissionProgress(),
+          setCreateIssueNotice,
+        ),
+      (error) => error instanceof TaskCreationUnconfirmedError,
     ).catch((error: unknown) => {
       console.error('Failed to resume pending console create task', error);
       setCreateIssueNotice(

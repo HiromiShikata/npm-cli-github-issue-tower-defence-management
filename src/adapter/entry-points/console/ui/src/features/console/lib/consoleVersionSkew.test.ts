@@ -2,6 +2,7 @@ import {
   CONSOLE_VERSION_HEADER,
   createConsoleReloadGate,
   isServerVersionSkewed,
+  isVersionReloadBlocked,
   PENDING_CREATE_TASK_STORAGE_KEY,
   type PendingCreateTaskInput,
   requestVersionReload,
@@ -125,6 +126,45 @@ describe('console version skew helpers', () => {
     );
     expect(storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY)).toBeNull();
   });
+
+  it('keeps the stored create task when the submission saves an identical entry again', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, pendingInput);
+    const submit = jest.fn(async () => {
+      savePendingCreateTask(storage, pendingInput);
+    });
+
+    await expect(resumePendingCreateTask(storage, submit)).resolves.toBe(true);
+    expect(takePendingCreateTask(storage)).toEqual(pendingInput);
+  });
+
+  it('keeps the stored create task when the submission fails with a retryable error', async () => {
+    const storage = new MapStorage();
+    savePendingCreateTask(storage, pendingInput);
+    const submit = jest.fn().mockRejectedValue(new Error('unconfirmed'));
+
+    await expect(
+      resumePendingCreateTask(storage, submit, () => true),
+    ).rejects.toThrow('unconfirmed');
+    expect(takePendingCreateTask(storage)).toEqual(pendingInput);
+  });
+
+  it.each([
+    ['1.0.0', '2.0.0', '1.0.0->2.0.0', true],
+    ['1.0.0', '2.0.0', '1.0.0->3.0.0', false],
+    ['1.0.0', '2.0.0', null, false],
+  ])(
+    'reports a blocked version reload for bundle %s and server %s when stored pair is %s',
+    (bundleVersion, serverVersion, storedPair, expected) => {
+      const storage = new MapStorage();
+      if (storedPair !== null) {
+        storage.setItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY, storedPair);
+      }
+      expect(
+        isVersionReloadBlocked(storage, bundleVersion, serverVersion),
+      ).toBe(expected);
+    },
+  );
 
   it('removes invalid pending input and reports the invalid value', () => {
     const storage = new MapStorage();

@@ -177,6 +177,31 @@ describe('useConsoleActionQueue', () => {
     expect(reloadHoldCount()).toBe(before);
   });
 
+  it('releases the reload gate hold when a hidden tab hands a queued action off', async () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const before = reloadHoldCount();
+    const action = makeAction();
+
+    act(() => {
+      result.current.enqueue(action);
+    });
+    expect(reloadHoldCount()).toBe(before + 1);
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(action.commit).toHaveBeenCalledTimes(1);
+    expect(reloadHoldCount()).toBe(before);
+  });
+
   it('releases the reload gate hold when a queued action is undone', () => {
     const { result } = renderHook(() => useConsoleActionQueue());
     const before = reloadHoldCount();

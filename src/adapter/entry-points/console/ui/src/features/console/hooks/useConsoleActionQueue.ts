@@ -794,22 +794,26 @@ export const useConsoleActionQueue = (
         const offlinePayloads = entry.action.offline ?? [];
         if (offlinePayloads.length > 0) {
           entry.action.onUncommitted?.({ status: 'held_offline' });
+          releaseReloadHoldFor(entry.action);
         } else {
-          void entry.action.commit(0).catch((cause: unknown) => {
-            if (
-              entry.action.composerDraft !== undefined &&
-              notPostedByServer(cause)
-            ) {
-              restoreCommentDraftRef.current?.(
-                entry.action.composerDraft.projectItemId,
-                entry.action.composerDraft.body,
-              );
-            }
-            appendError({
-              message: entry.action.message,
-              reason: errorReason(cause),
+          void entry.action
+            .commit(0)
+            .finally(() => releaseReloadHoldFor(entry.action))
+            .catch((cause: unknown) => {
+              if (
+                entry.action.composerDraft !== undefined &&
+                notPostedByServer(cause)
+              ) {
+                restoreCommentDraftRef.current?.(
+                  entry.action.composerDraft.projectItemId,
+                  entry.action.composerDraft.body,
+                );
+              }
+              appendError({
+                message: entry.action.message,
+                reason: errorReason(cause),
+              });
             });
-          });
         }
         for (const payload of offlinePayloads) {
           const action = loadPersistedConsoleActions().find(

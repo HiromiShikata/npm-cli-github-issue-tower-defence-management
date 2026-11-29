@@ -11,6 +11,14 @@ export const isServerVersionSkewed = (
   bundleVersion: string,
 ): boolean => serverVersion !== null && serverVersion !== bundleVersion;
 
+export const isVersionReloadBlocked = (
+  storage: Storage,
+  bundleVersion: string,
+  serverVersion: string,
+): boolean =>
+  storage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY) ===
+  `${bundleVersion}->${serverVersion}`;
+
 export const requestVersionReload = (
   storage: Storage,
   bundleVersion: string,
@@ -38,8 +46,12 @@ export type PendingCreateTaskInput = {
 
 export const PENDING_CREATE_TASK_STORAGE_KEY = 'tdpm-console.pendingCreateTask';
 
+export const PENDING_CREATE_TASK_SAVE_ID_STORAGE_KEY =
+  'tdpm-console.pendingCreateTaskSaveId';
+
 export const removePendingCreateTask = (storage: Storage): void => {
   storage.removeItem(PENDING_CREATE_TASK_STORAGE_KEY);
+  storage.removeItem(PENDING_CREATE_TASK_SAVE_ID_STORAGE_KEY);
 };
 
 export const savePendingCreateTask = (
@@ -47,6 +59,10 @@ export const savePendingCreateTask = (
   input: PendingCreateTaskInput,
 ): void => {
   storage.setItem(PENDING_CREATE_TASK_STORAGE_KEY, JSON.stringify(input));
+  storage.setItem(
+    PENDING_CREATE_TASK_SAVE_ID_STORAGE_KEY,
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+  );
 };
 
 const isPendingCreateTaskInput = (
@@ -83,28 +99,35 @@ export const takePendingCreateTask = (
 ): PendingCreateTaskInput | null => {
   const value = storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY);
   if (value === null) return null;
-  storage.removeItem(PENDING_CREATE_TASK_STORAGE_KEY);
+  removePendingCreateTask(storage);
   return parsePendingCreateTask(value);
 };
 
 export const resumePendingCreateTask = async (
   storage: Storage,
   submit: (input: PendingCreateTaskInput) => Promise<void>,
+  isRetryableError: (error: unknown) => boolean = () => false,
 ): Promise<boolean> => {
   const raw = storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY);
   if (raw === null) return false;
+  const saveId = storage.getItem(PENDING_CREATE_TASK_SAVE_ID_STORAGE_KEY);
   const input = parsePendingCreateTask(raw);
   if (input === null) {
     removePendingCreateTask(storage);
     return false;
   }
+  const isReplacedDuringSubmit = (): boolean =>
+    storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY) !== raw ||
+    storage.getItem(PENDING_CREATE_TASK_SAVE_ID_STORAGE_KEY) !== saveId;
   try {
     await submit(input);
-  } finally {
-    if (storage.getItem(PENDING_CREATE_TASK_STORAGE_KEY) === raw) {
+  } catch (error: unknown) {
+    if (!isRetryableError(error) && !isReplacedDuringSubmit()) {
       removePendingCreateTask(storage);
     }
+    throw error;
   }
+  if (!isReplacedDuringSubmit()) removePendingCreateTask(storage);
   return true;
 };
 
