@@ -303,6 +303,22 @@ describe('consoleActionDelivery persisted flush', () => {
       ).toBe(1);
     });
 
+    it('keeps the stored files and marks the entry failed with the reported reason when the replay reports a failure', async () => {
+      await attachmentBlobStore.putAttachments('att-5', [storedFile()]);
+      persistConsoleAction(attachmentEntry('att-5'));
+      setAttachmentTaskDeliverer(async () => {
+        throw new Error('The attachment a.txt could not be uploaded.');
+      });
+
+      expect(await flushPersistedConsoleActions()).toBe('drained');
+      expect(
+        loadPersistedConsoleActions().map((action) => action.failedReason),
+      ).toEqual(['The attachment a.txt could not be uploaded.']);
+      expect(
+        (await attachmentBlobStore.loadAttachments('att-5', 1)).length,
+      ).toBe(1);
+    });
+
     it('marks the entry failed with a visible reason when no replay is available, and keeps it', async () => {
       persistConsoleAction(attachmentEntry('att-3'));
 

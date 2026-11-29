@@ -213,7 +213,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
   });
 
   it.each([
-    ['not posted', false, 1],
+    ['not posted', false, 0],
     ['posted before the status change was refused', true, 0],
   ])(
     'hands a persisted comment back on replay when the comment was %s',
@@ -255,7 +255,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     },
   );
 
-  it('discards a persisted comment that the server definitively rejects on replay, after handing it back', async () => {
+  it('keeps a persisted comment the server definitively rejects on replay as a failed submit with its reason, and does not hand its draft back', async () => {
     const rejection = { error: STALE_STATUS_MESSAGE, commentPosted: false };
     localStorage.setItem(
       CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
@@ -286,12 +286,12 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
     await flush();
 
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+    expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(
       JSON.parse(
         localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
       ),
-    ).toHaveLength(0);
+    ).toEqual([expect.objectContaining({ failedReason: expect.any(String) })]);
   });
 
   it('keeps a persisted comment and hands nothing back when the replay fails on the network', async () => {
@@ -363,7 +363,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
     await flush();
 
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+    expect(restoreCommentDraft).not.toHaveBeenCalled();
   });
 
   it('hands the comment back to the composer and offers no Retry when the server did not post it', async () => {
@@ -398,7 +398,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     ['the server refused it', 'comment rejected', 422],
     ['the server failed', 'upstream failure', 500],
   ])(
-    'a persisted comment that %s on replay is handed back to the composer and dropped',
+    'a persisted comment that %s on replay stays as a failed submit with its reason and retry, and its draft is not restored',
     async (_name, reason, status) => {
       const rejection = { error: reason, commentPosted: false };
       localStorage.setItem(
@@ -433,13 +433,15 @@ describe('useConsoleActionQueue comment draft restore', () => {
       await flush();
       await flush();
 
-      expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+      expect(restoreCommentDraft).not.toHaveBeenCalled();
       expect(
         JSON.parse(
           localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
         ),
-      ).toHaveLength(0);
-      expect(result.current.error[0]?.retry).toBeUndefined();
+      ).toEqual([
+        expect.objectContaining({ failedReason: expect.any(String) }),
+      ]);
+      expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
     },
   );
 
@@ -688,7 +690,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
     await flush();
 
-    expect(restoreCommentDraft).toHaveBeenCalledWith(ITEM_KEY, COMMENT_BODY);
+    expect(restoreCommentDraft).not.toHaveBeenCalled();
   });
 
   it('keeps a persisted comment with its replay when the server does not say whether it was posted', async () => {

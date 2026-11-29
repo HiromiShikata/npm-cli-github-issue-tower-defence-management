@@ -403,22 +403,19 @@ export const useConsoleActionQueue = (
       cause: unknown,
       kind: PersistentSubmitFailureKind,
     ): void => {
-      const handedBack =
-        kind === 'rejected' && handBackDefinitiveRejection(action, cause);
+      void kind;
       syncPersistedSubmits();
       appendError({
         message: action.message,
         reason: errorReason(cause),
-        retry: handedBack
-          ? undefined
-          : () => {
-              retryFailedPersistedConsoleAction(action.id);
-              syncPersistedSubmits();
-              replayRef.current();
-            },
+        retry: () => {
+          retryFailedPersistedConsoleAction(action.id);
+          syncPersistedSubmits();
+          replayRef.current();
+        },
       });
     },
-    [appendError, handBackDefinitiveRejection, syncPersistedSubmits],
+    [appendError, syncPersistedSubmits],
   );
 
   const runCommit = useCallback(

@@ -577,7 +577,7 @@ describe('useConsoleActionQueue', () => {
     });
   });
 
-  it('shows the server reason for a rejected comment submit with no retry, because its draft is handed back', async () => {
+  it('shows the server reason for a rejected comment submit as a failed submit that can be retried', async () => {
     localStorage.setItem(
       DELIVERY_QUEUE_STORAGE_KEY,
       JSON.stringify([
@@ -610,7 +610,7 @@ describe('useConsoleActionQueue', () => {
         reason: error.reason,
         hasRetry: error.retry !== undefined,
       })),
-    ).toEqual([{ reason: 'comment rejected', hasRetry: false }]);
+    ).toEqual([{ reason: 'comment rejected', hasRetry: true }]);
   });
 
   it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {

@@ -205,6 +205,7 @@ setAttachmentTaskDeliverer(async (action) => {
     action.id,
     typeof body.attachmentCount === 'number' ? body.attachmentCount : 0,
   );
+  const notices: string[] = [];
   await createIssueWithAttachments(
     String(body.pjcode),
     String(body.nameWithOwner),
@@ -222,7 +223,13 @@ setAttachmentTaskDeliverer(async (action) => {
       uploadedMarkdownByFileName: new Map(),
       commentedFileNames: new Set(),
     },
+    (message) => {
+      notices.push(message);
+    },
   );
+  if (notices.length > 0) {
+    throw new Error(notices.join(' '));
+  }
 });
 
 export const createTaskOfflinePayloads = (
