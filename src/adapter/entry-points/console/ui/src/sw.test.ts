@@ -39,6 +39,8 @@ type MockCacheEntry = {
   put: jest.Mock;
   match: jest.Mock;
   add: jest.Mock;
+  keys: jest.Mock;
+  delete: jest.Mock;
 };
 
 type MockCacheStorage = {
@@ -97,6 +99,26 @@ function createMockCacheStorage(): {
       add: jest.fn((key: CacheKeyable) => {
         store.set(cacheKeyFor(key), undefined);
         return Promise.resolve(undefined);
+      }),
+      keys: jest.fn(() =>
+        Promise.resolve(
+          Array.from(store.keys(), (key) => ({
+            url: new URL(key, 'http://localhost').href,
+          })),
+        ),
+      ),
+      delete: jest.fn((request: CacheKeyable) => {
+        const requestKey = cacheKeyFor(request);
+        if (store.delete(requestKey)) {
+          return Promise.resolve(true);
+        }
+        for (const storedKey of store.keys()) {
+          if (new URL(storedKey, 'http://localhost').href === requestKey) {
+            store.delete(storedKey);
+            return Promise.resolve(true);
+          }
+        }
+        return Promise.resolve(false);
       }),
     };
     namedCaches.set(cacheName, newEntry);

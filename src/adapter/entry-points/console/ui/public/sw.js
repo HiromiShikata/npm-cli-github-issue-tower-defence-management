@@ -1,7 +1,6 @@
 const SHELL_CACHE = 'console-shell-v1';
 const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'tdpm-airplane-v1'];
 const SHELL_DOCUMENT_URL = '/';
-// Mirrors the content-hashed asset path rule in staticAssetDelivery.ts.
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(pathname);
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
@@ -31,10 +30,7 @@ const precacheAppShell = async () => {
       console.warn('Shell bundle precache failed:', result.reason);
     }
   }
-  const cachedRequests =
-    typeof cache.keys === 'function'
-      ? await cache.keys()
-      : Array.from(cache.store?.keys?.() ?? [], (url) => ({ url }));
+  const cachedRequests = await cache.keys();
   await Promise.all(
     cachedRequests
       .filter((request) => {
@@ -43,11 +39,7 @@ const precacheAppShell = async () => {
           isContentHashedAssetPathname(pathname) && !bundleUrls.has(pathname)
         );
       })
-      .map((request) =>
-        typeof cache.delete === 'function'
-          ? cache.delete(request)
-          : cache.store?.delete?.(request.url),
-      ),
+      .map((request) => cache.delete(request)),
   );
 };
 
