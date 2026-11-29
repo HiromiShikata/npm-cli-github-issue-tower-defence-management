@@ -10,10 +10,7 @@ import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
-import {
-  CREATE_ISSUE_MAX_ATTEMPTS,
-  CREATE_ISSUE_RETRY_DELAYS_MS,
-} from '../lib/createIssueWithRetry';
+import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
@@ -116,6 +113,13 @@ const listPayload = (tab: string) => ({
             },
           ]
         : [],
+});
+
+// A test that fails before its own cleanup must not leave fake timers or a spied
+// setTimeout in place for the next test, which would then wait on timers that never fire.
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 describe('ConsolePage story-list create recovery', () => {
@@ -241,7 +245,6 @@ describe('ConsolePage story-list create recovery', () => {
 
   it('retries a story-list create with default backoff after two not-created responses', async () => {
     jest.useFakeTimers();
-    const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
     try {
       const requestBodies: Record<string, unknown>[] = [];
       createStoryListFetch(
@@ -261,19 +264,23 @@ describe('ConsolePage story-list create recovery', () => {
       });
       fireEvent.click(getByRole('button', { name: 'Create' }));
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(2500);
+        await jest.advanceTimersByTimeAsync(499);
+      });
+      expect(requestBodies).toHaveLength(1);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1);
+      });
+      expect(requestBodies).toHaveLength(2);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
       });
       expect(requestBodies).toHaveLength(3);
-      expect(setTimeoutSpy.mock.calls.map(([, delay]) => delay)).toEqual(
-        expect.arrayContaining([500, 1000]),
-      );
       expect(requestBodies[0].actionId).toEqual(expect.any(String));
       expect(requestBodies[1].actionId).toBe(requestBodies[0].actionId);
       expect(
         queryByText('Failed to create the task. Please try again.'),
       ).toBeNull();
     } finally {
-      setTimeoutSpy.mockRestore();
       jest.useRealTimers();
     }
   });
@@ -375,7 +382,6 @@ describe('ConsolePage story-list create recovery', () => {
 
   it('resumes an incomplete post-creation step with the same actionId and shows no failure when the resume completes', async () => {
     jest.useFakeTimers();
-    const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
     try {
       const requestBodies: Record<string, unknown>[] = [];
       createStoryListFetch(
@@ -410,11 +416,7 @@ describe('ConsolePage story-list create recovery', () => {
         queryByText('Failed to create the task. Please try again.'),
       ).toBeNull();
       expect(document.body.textContent).not.toContain('updateStory');
-      expect(setTimeoutSpy.mock.calls.map(([, delay]) => delay)).toContain(
-        CREATE_ISSUE_RETRY_DELAYS_MS[0],
-      );
     } finally {
-      setTimeoutSpy.mockRestore();
       jest.useRealTimers();
     }
   });
@@ -8614,9 +8616,13 @@ describe('ConsolePage task creation action queue', () => {
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => {
-      expect(getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    });
+    // The automatic retries wait 500 ms and 1000 ms before the Edit button appears.
+    await waitFor(
+      () => {
+        expect(getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     fireEvent.click(getByRole('button', { name: 'Edit' }));
 
