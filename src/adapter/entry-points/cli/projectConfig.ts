@@ -33,6 +33,8 @@ export type ConfigFile = {
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
   consoleAccessToken?: string;
+  previousConsoleAccessToken?: string;
+  previousConsoleAccessTokenExpiresAt?: string;
   consoleProjects?: Record<string, string>;
   consoleGithubTokens?: Record<string, string>;
   consoleGithubAppPrivateKeyPaths?: Record<string, string[]>;
@@ -280,6 +282,14 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
+      previousConsoleAccessToken: getStringValue(
+        parsed,
+        'previousConsoleAccessToken',
+      ),
+      previousConsoleAccessTokenExpiresAt: getStringValue(
+        parsed,
+        'previousConsoleAccessTokenExpiresAt',
+      ),
       consoleProjects: getStringRecordValue(parsed, 'consoleProjects'),
       consoleGithubTokens: getStringRecordValue(parsed, 'consoleGithubTokens'),
       consoleGithubAppPrivateKeyPaths: getStringArrayRecordValue(
