@@ -24,9 +24,6 @@ export type DuplicateSweepRecord = {
   nameWithOwner: string;
   creator: string;
   title: string;
-  // null while the create attempt was unconfirmed and no issue is known yet;
-  // the first sweep that finds an open issue for the action adopts the oldest
-  // one and records it as the action's result.
   keptIssueUrl: string | null;
   createdAtMs: number;
   nextDelayIndex: number;

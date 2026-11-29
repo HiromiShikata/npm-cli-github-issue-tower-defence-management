@@ -7934,8 +7934,6 @@ describe('consoleOperationApi', () => {
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockRejectedValueOnce(ambiguousFailure());
-        // The request's own listing never sees the issue (GitHub lag longer
-        // than the window); only the later duplicate sweep does.
         const sweepRepository = mock<IssueRepository>();
         sweepRepository.listIssuesCreatedSince.mockResolvedValue([
           {

@@ -2342,9 +2342,6 @@ const handleCreateIssueImpl = async (
       deleteConsoleActionRecord(actionStoreDir, actionId, Date.now());
     }
   };
-  // The creator is resolved once per request and reused by the create, the
-  // recovery and the duplicate check, so a transient second lookup cannot
-  // silently skip the duplicate settle.
   const creatorCache: { login: string | null } = { login: null };
   const resolveCreator = async (): Promise<string> => {
     if (creatorCache.login === null) {
@@ -2456,10 +2453,6 @@ const handleCreateIssueImpl = async (
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
   if (typeof issueUrlResult !== 'string') {
-    // An unconfirmed create may still have produced the issue, and GitHub can
-    // list it only after this request's listing window. The delayed sweep
-    // adopts it and records it as this action's result, so a resubmission
-    // completes as created instead of creating again.
     if (
       actionId !== null &&
       issueUrlResult.issueCreated !== false &&
@@ -2577,8 +2570,6 @@ const handleCreateIssueImpl = async (
         '[handleCreateIssue] duplicate check creator lookup failed:',
         error,
       );
-      // The issue exists and its duplicate check is still pending, so this
-      // must not report success; the next attempt re-runs the check.
       return {
         statusCode: 500,
         body: {
