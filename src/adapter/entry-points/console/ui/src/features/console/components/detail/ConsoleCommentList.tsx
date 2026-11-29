@@ -259,7 +259,6 @@ export const ConsoleCommentList = ({
               }
               return commentBlockquote;
             })(),
-            storyName: null,
             agentOptionId: null,
           }}
         />

@@ -697,18 +697,12 @@ export const ConsolePage = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isFleetTaskCreateDialogOpen, setIsFleetTaskCreateDialogOpen] =
     useState(false);
-  const [fleetDialogDraft, setFleetDialogDraft] = useState<IssueCreateDraft>({
-    title: '',
-    body: null,
-    storyName: null,
-    agentOptionId: null,
-  });
-  const [dialogDraft, setDialogDraft] = useState<IssueCreateDraft>({
-    title: '',
-    body: null,
-    storyName: null,
-    agentOptionId: null,
-  });
+  const [fleetDialogDraft, setFleetDialogDraft] = useState<
+    IssueCreateDraft | undefined
+  >();
+  const [dialogDraft, setDialogDraft] = useState<
+    IssueCreateDraft | undefined
+  >();
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
     reason: string | null;
@@ -1537,12 +1531,7 @@ export const ConsolePage = () => {
             }),
         advance: () => {},
       });
-      setDialogDraft({
-        title: '',
-        body: null,
-        storyName: null,
-        agentOptionId: null,
-      });
+      setDialogDraft(undefined);
       return Promise.resolve();
     },
     [pjcode, defaultNameWithOwner, actionQueue, dialogSubmitFailure],
@@ -1615,12 +1604,7 @@ export const ConsolePage = () => {
             }),
         advance: () => {},
       });
-      setFleetDialogDraft({
-        title: '',
-        body: null,
-        storyName: null,
-        agentOptionId: null,
-      });
+      setFleetDialogDraft(undefined);
       return Promise.resolve();
     },
     [fleetTaskCreateUrl, pjcode, actionQueue, fleetDialogSubmitFailure],

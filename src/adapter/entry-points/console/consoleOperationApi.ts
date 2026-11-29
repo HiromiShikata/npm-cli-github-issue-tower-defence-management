@@ -2072,14 +2072,12 @@ const handleCreateIssueImpl = async (
   const actionStoreDir =
     context.consoleActionStoreDir ?? context.consoleDataOutputDir;
   const title = body.title;
-  const storyName = body.storyName;
+  const storyName = typeof body.storyName === 'string' ? body.storyName : '';
   const nameWithOwner = body.nameWithOwner;
   if (!isNonEmptyString(title)) {
     return badRequest('title is required');
   }
-  if (!isNonEmptyString(storyName)) {
-    return badRequest('storyName is required');
-  }
+  const hasStoryName = storyName.length > 0;
   if (!isNonEmptyString(nameWithOwner)) {
     return badRequest('nameWithOwner is required');
   }
@@ -2107,31 +2105,33 @@ const handleCreateIssueImpl = async (
   }
   const { project } = binding;
 
-  if (project.story === null) {
+  if (hasStoryName && project.story === null) {
     return badRequest('project does not have a story field');
   }
 
   const cachedProjectStory = project.story;
-  const cachedStoryOption = cachedProjectStory.stories.find(
-    (s) => s.name === storyName,
-  );
   let preloadedFreshProject: Project | null = null;
-  let resolvedStoryOption: FieldOption;
-  if (cachedStoryOption !== undefined) {
-    resolvedStoryOption = cachedStoryOption;
-  } else {
-    if (context.resolveProjectRepository !== null) {
-      preloadedFreshProject = await context
-        .resolveProjectRepository(project.url)
-        .getProject(project.id);
-    }
-    const freshStoryOption = preloadedFreshProject?.story?.stories.find(
+  let resolvedStoryOption: FieldOption | null = null;
+  if (hasStoryName) {
+    const cachedStoryOption = cachedProjectStory?.stories.find(
       (s) => s.name === storyName,
     );
-    if (freshStoryOption === undefined) {
-      return badRequest(`story option "${storyName}" not found in project`);
+    if (cachedStoryOption !== undefined) {
+      resolvedStoryOption = cachedStoryOption;
+    } else {
+      if (context.resolveProjectRepository !== null) {
+        preloadedFreshProject = await context
+          .resolveProjectRepository(project.url)
+          .getProject(project.id);
+      }
+      const freshStoryOption = preloadedFreshProject?.story?.stories.find(
+        (s) => s.name === storyName,
+      );
+      if (freshStoryOption === undefined) {
+        return badRequest(`story option "${storyName}" not found in project`);
+      }
+      resolvedStoryOption = freshStoryOption;
     }
-    resolvedStoryOption = freshStoryOption;
   }
 
   const agentOptionId =
@@ -2684,17 +2684,19 @@ const handleCreateIssueImpl = async (
   }
   if (addedIssue !== null) {
     const issue = addedIssue;
-    const storyOption =
-      effectiveStory.stories.find((s) => s.name === storyName) ??
-      resolvedStoryOption;
-    const storyFailure = await runStep('updateStory', () =>
-      issueRepository.updateStory(
-        { ...effectiveProject, story: effectiveStory },
-        issue,
-        storyOption.id,
-      ),
-    );
-    if (storyFailure !== null) return storyFailure;
+    const story = effectiveStory;
+    if (hasStoryName && resolvedStoryOption !== null && story !== null) {
+      const storyOption =
+        story.stories.find((s) => s.name === storyName) ?? resolvedStoryOption;
+      const storyFailure = await runStep('updateStory', () =>
+        issueRepository.updateStory(
+          { ...effectiveProject, story },
+          issue,
+          storyOption.id,
+        ),
+      );
+      if (storyFailure !== null) return storyFailure;
+    }
     if (agentOptionId !== null && effectiveProject.agent !== null) {
       const agentFailure = await runStep('setIssueAgentField', async () => {
         await issueRepository.setIssueAgentField(
