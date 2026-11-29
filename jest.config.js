@@ -8,6 +8,7 @@ const consoleUiRoot = path.join(
   'console',
   'ui',
 );
+const consolePackageVersion = require('./package.json').version;
 
 module.exports = {
   maxWorkers: 2,
@@ -59,6 +60,7 @@ module.exports = {
     },
     {
       displayName: 'console-ui',
+      globals: { __CONSOLE_BUNDLE_VERSION__: consolePackageVersion },
       rootDir: consoleUiRoot,
       testEnvironment: 'jsdom',
       setupFiles: ['<rootDir>/jest-globals.cjs'],

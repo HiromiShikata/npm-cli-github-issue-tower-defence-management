@@ -1,13 +1,13 @@
+import { expect as jestExpect } from '@jest/globals';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as net from 'net';
-import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as zlib from 'zlib';
-import { execFileSync } from 'child_process';
 import { promisify } from 'util';
-import { expect as jestExpect } from '@jest/globals';
+import * as zlib from 'zlib';
 
 jest.mock('zlib', () => ({
   ...jest.requireActual<typeof import('zlib')>('zlib'),
@@ -27,55 +27,57 @@ const parseJsonBody = (text: string): unknown => toUnknown(JSON.parse(text));
 
 import { mock } from 'jest-mock-extended';
 import { parseAllDocuments } from 'yaml';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { formatProjectRowLine } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
+import { toDashboardDisplayLabel } from '../../../domain/usecases/dashboard/DashboardProjectCode';
+import { toTmuxSessionName } from '../../../domain/usecases/intmux/InTmuxByHumanSessionReconcileUseCase';
+import { ownerCallFileRelativePath } from '../../../domain/usecases/intmux/OwnerCallFile';
+import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { ownerCallFileAppend } from '../handlers/ownerCallFileStore';
+import { readConsoleActionRecords } from './consoleActionResultStore';
+import { CONSOLE_VERSION_HEADER } from './consoleBundleVersion';
+import { readDoneProjectItemIds } from './consoleDoneStore';
 import {
-  DEFAULT_WEB_PORT,
-  CONSOLE_TOKEN_HEADER,
-  CONSOLE_TOKEN_COOKIE,
-  CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
-  buildTokenCookie,
-  hasDotSegment,
-  requiresToken,
-  isTokenValid,
-  isConsoleAppRoute,
-  extractProvidedToken,
-  extractCookieToken,
-  isOwnerCallFileRequestPath,
-  resolveFlatInTmuxFilePath,
-  resolveDashboardFilePath,
-  createWebServer,
-  startWebServer,
-  stopWebServer,
-  formatPreviousConsoleAccessTokenLog,
-  handleWebRequest,
-} from './webServer';
-import { type PreviousConsoleAccessToken } from './previousConsoleAccessToken';
+  createActionMarkerLine,
+  DUPLICATE_SWEEP_KEY_PREFIX,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
+import type { ImageFetcher } from './consoleImageProxy';
+import { readProjectTimer } from './consoleProjectTimerStore';
+import { IssueTitleStateCache, PullRequestStatusCache } from './consoleReadApi';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
   CERTIFICATE_RENEWAL_INTERVAL_MS,
   LETS_ENCRYPT_STAGING_DIRECTORY_URL,
 } from './dockerLegoCertificate';
-import type { ImageFetcher } from './consoleImageProxy';
-import { IssueTitleStateCache, PullRequestStatusCache } from './consoleReadApi';
-import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
-import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
-import { readDoneProjectItemIds } from './consoleDoneStore';
-import { readProjectTimer } from './consoleProjectTimerStore';
-import { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { Project } from '../../../domain/entities/Project';
-import { Issue } from '../../../domain/entities/Issue';
-import { ownerCallFileRelativePath } from '../../../domain/usecases/intmux/OwnerCallFile';
-import { toTmuxSessionName } from '../../../domain/usecases/intmux/InTmuxByHumanSessionReconcileUseCase';
-import { ownerCallFileAppend } from '../handlers/ownerCallFileStore';
-import { formatProjectRowLine } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
-import { toDashboardDisplayLabel } from '../../../domain/usecases/dashboard/DashboardProjectCode';
-import { readConsoleActionRecords } from './consoleActionResultStore';
-import {
-  createActionMarkerLine,
-  DUPLICATE_SWEEP_KEY_PREFIX,
-  type DuplicateSweeper,
-} from './consoleDuplicateSweep';
+import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
+import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/consoleBundleVersionMeta';
 import type { WebServerOptions } from './webServer';
+import {
+  buildTokenCookie,
+  CONSOLE_TOKEN_COOKIE,
+  CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+  CONSOLE_TOKEN_HEADER,
+  createWebServer,
+  DEFAULT_WEB_PORT,
+  extractCookieToken,
+  extractProvidedToken,
+  formatPreviousConsoleAccessTokenLog,
+  handleWebRequest,
+  hasDotSegment,
+  isConsoleAppRoute,
+  isOwnerCallFileRequestPath,
+  isTokenValid,
+  requiresToken,
+  resolveDashboardFilePath,
+  resolveFlatInTmuxFilePath,
+  startWebServer,
+  stopWebServer,
+} from './webServer';
 
 const reserveHttpsPort = (): Promise<number> =>
   new Promise<number>((resolve, reject) => {
@@ -482,6 +484,56 @@ describe('previous console access token web server behavior', () => {
     expect(response.writeHead).toHaveBeenCalledWith(
       401,
       expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
+  });
+
+  const consoleBundleVersionForHeaderTest = '9.9.9-header-test';
+  const uiDistDirWithBundleVersion = (): string => {
+    const uiDistDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-ui-dist-'),
+    );
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      injectConsoleBundleVersionMeta(
+        '<html><head></head><body></body></html>',
+        consoleBundleVersionForHeaderTest,
+      ),
+    );
+    return uiDistDir;
+  };
+
+  it.each(['/'] as const)(
+    'adds the console version header to the shell response',
+    async (pathname) => {
+      const response = responseFor();
+
+      await handleWebRequest(
+        { ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
+        requestFor(pathname),
+        response,
+        true,
+      );
+
+      expect(response.setHeader).toHaveBeenCalledWith(
+        CONSOLE_VERSION_HEADER,
+        consoleBundleVersionForHeaderTest,
+      );
+    },
+  );
+
+  it('adds the console version header to an api response', async () => {
+    const response = responseFor();
+
+    await handleWebRequest(
+      { ...optionsFor(), uiDistDir: uiDistDirWithBundleVersion() },
+      requestFor('/api/not-found?k=' + currentToken),
+      response,
+      true,
+    );
+
+    expect(response.setHeader).toHaveBeenCalledWith(
+      CONSOLE_VERSION_HEADER,
+      consoleBundleVersionForHeaderTest,
     );
   });
 

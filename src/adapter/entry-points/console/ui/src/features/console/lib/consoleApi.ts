@@ -10,6 +10,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import { readConsoleServerVersion } from './consoleVersionSkew';
 
 export type ConsoleApiClient = {
   fetchItemBody: (url: string) => Promise<string>;
@@ -657,7 +658,9 @@ export const postConsoleStoryColor = async (
 
 export const postConsoleCreateIssue = async (
   request: ConsoleCreateIssueRequest,
-): Promise<{ httpStatus: number; body: unknown } | string> => {
+): Promise<
+  { httpStatus: number; body: unknown; serverVersion?: string | null } | string
+> => {
   const response = await fetch(CREATE_ISSUE_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -665,10 +668,13 @@ export const postConsoleCreateIssue = async (
   });
   const httpStatus = response.status || (response.ok ? 200 : 500);
   const raw = await readOperationRawBody(response);
+  const serverVersion = readConsoleServerVersion(response);
+  const serverVersionFields = serverVersion === null ? {} : { serverVersion };
   try {
     return {
       httpStatus,
       body: JSON.parse(raw) as unknown,
+      ...serverVersionFields,
     };
   } catch {
     return {
@@ -677,6 +683,7 @@ export const postConsoleCreateIssue = async (
         ok: false,
         error: raw.trim().length === 0 ? `HTTP ${httpStatus}` : raw.trim(),
       },
+      ...serverVersionFields,
     };
   }
 };

@@ -1,7 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
+import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
+
+const reloadGate = consoleReloadGate;
+window.fetch = wrapFetchWithVersionObserver(
+  window.fetch.bind(window),
+  __CONSOLE_BUNDLE_VERSION__,
+  reloadGate,
+);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((e: unknown) => {

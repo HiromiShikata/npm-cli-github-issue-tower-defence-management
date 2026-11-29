@@ -1395,6 +1395,21 @@ describe('postConsoleCreateIssue error body', () => {
     });
   });
 
+  it('preserves the existing create response mapping', async () => {
+    global.fetch = jest.fn(async () =>
+      singleReadResponse(
+        400,
+        'application/json',
+        '{"error":"invalid request"}',
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(postConsoleCreateIssue(createRequest)).resolves.toEqual({
+      httpStatus: 400,
+      body: { error: 'invalid request' },
+    });
+  });
+
   it('classifies a non-JSON text/plain 500 create response as unconfirmed', async () => {
     global.fetch = jest.fn(async () =>
       singleReadResponse(500, 'text/plain', 'upstream gateway down'),

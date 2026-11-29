@@ -55,6 +55,7 @@ export type ConsoleQueuedAction = {
   message: string;
   color: ConsoleToastColor;
   commit: (sentStepCount: number) => Promise<void>;
+  onCancel?: () => void;
   onUncommitted?: (outcome: ConsoleUncommittedOutcome) => void;
   commitWithActionId?: (
     sentStepCount: number,
@@ -579,6 +580,7 @@ export const useConsoleActionQueue = (
     }
     entry.action.revertAdvance?.();
     entry.action.revertOptimistic?.();
+    entry.action.onCancel?.();
     entry.action.onUncommitted?.({ status: 'undone' });
   }, []);
 

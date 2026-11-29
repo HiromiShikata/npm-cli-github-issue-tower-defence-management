@@ -10,6 +10,7 @@ import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
@@ -674,6 +675,71 @@ describe('ConsolePage story-list create recovery', () => {
         queryByText('Failed to create the task. Please try again.'),
       ).toBeNull();
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('holds the reload gate while a create-flow notice is displayed', async () => {
+    const setUnsentInput = jest.spyOn(consoleReloadGate, 'setUnsentInput');
+    try {
+      createStoryListFetch(() => ({
+        ok: false,
+        issueCreated: true,
+        issueUrl: 'https://github.com/example/repo/issues/77',
+        failedStep: 'updateStory',
+        error: 'story update failed',
+      }));
+      const view = await openHeaderCreateDialog();
+      const { getByRole, getByLabelText } = view;
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'Notice reload hold task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await waitFor(
+        () => {
+          expect(getByRole('status')).toHaveTextContent('updateStory');
+        },
+        { timeout: ACTION_TOAST_DELAY_MS + 5000 },
+      );
+
+      expect(setUnsentInput).toHaveBeenLastCalledWith(true);
+      view.unmount();
+      expect(setUnsentInput).toHaveBeenLastCalledWith(false);
+    } finally {
+      setUnsentInput.mockRestore();
+    }
+  });
+
+  it('holds the reload gate before a queued create reaches its commit window', async () => {
+    jest.useFakeTimers();
+    const releaseQueuedCreate = jest.fn();
+    const beginBusy = jest
+      .spyOn(consoleReloadGate, 'beginBusy')
+      .mockReturnValue(releaseQueuedCreate);
+    try {
+      createStoryListFetch(() => ({ ok: true }));
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const view = render(<ConsolePage />);
+      await waitFor(() =>
+        expect(
+          view.getByRole('button', { name: 'Create new task' }),
+        ).toBeEnabled(),
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          view.getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(view.getByLabelText('Title'), {
+        target: { value: 'Queued reload hold task' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Create' }));
+
+      expect(beginBusy).toHaveBeenCalledTimes(1);
+      expect(releaseQueuedCreate).not.toHaveBeenCalled();
+    } finally {
+      beginBusy.mockRestore();
       jest.useRealTimers();
     }
   });

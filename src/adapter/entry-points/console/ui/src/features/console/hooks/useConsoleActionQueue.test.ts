@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { overlayStorageKey } from '../logic/overlay';
 import {
   ConsoleActionPartiallySentError,
@@ -131,6 +132,58 @@ describe('useConsoleActionQueue', () => {
   afterEach(() => {
     jest.useRealTimers();
     localStorage.clear();
+  });
+
+  it('invokes the queued-create release only when the action commits or is undone', async () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const release = jest.fn();
+    const commit = jest.fn<Promise<void>, []>().mockImplementation(async () => {
+      try {
+        await Promise.resolve();
+      } finally {
+        release();
+      }
+    });
+    const action = {
+      ...makeAction({ commit }),
+      onCancel: release,
+    } as unknown as Parameters<
+      ReturnType<typeof useConsoleActionQueue>['enqueue']
+    >[0];
+
+    act(() => {
+      result.current.enqueue(action);
+    });
+    expect(release).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.undo(result.current.pending[0].id);
+    });
+    expect(release).toHaveBeenCalledTimes(1);
+
+    const secondRelease = jest.fn();
+    const secondAction = {
+      ...makeAction({
+        commit: jest.fn<Promise<void>, []>().mockImplementation(async () => {
+          try {
+            await Promise.resolve();
+          } finally {
+            secondRelease();
+          }
+        }),
+      }),
+      onCancel: secondRelease,
+    } as unknown as Parameters<
+      ReturnType<typeof useConsoleActionQueue>['enqueue']
+    >[0];
+    act(() => {
+      result.current.enqueue(secondAction);
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(secondRelease).toHaveBeenCalledTimes(1);
   });
 
   it('advances immediately but only commits after the five second window', () => {
