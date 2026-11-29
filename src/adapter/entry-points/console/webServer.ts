@@ -659,8 +659,16 @@ const sendDataResponse = async (
   if (encoding !== 'identity') {
     try {
       const compressed = await new Promise<Buffer>((resolve, reject) => {
-        const compress = encoding === 'br' ? zlib.brotliCompress : zlib.gzip;
-        compress(body, (error, result) =>
+        if (encoding === 'br') {
+          zlib.brotliCompress(
+            body,
+            { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+            (error, result) =>
+              error === null ? resolve(result) : reject(error),
+          );
+          return;
+        }
+        zlib.gzip(body, (error, result) =>
           error === null ? resolve(result) : reject(error),
         );
       });

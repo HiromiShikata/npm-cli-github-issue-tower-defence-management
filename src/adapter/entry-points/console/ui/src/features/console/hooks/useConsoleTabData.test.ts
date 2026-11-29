@@ -3,6 +3,7 @@ import type { AirplaneSnapshot } from '../lib/airplaneSnapshot';
 import { CONSOLE_TABS } from '../logic/types';
 import {
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
+  isConsoleActiveTabLoading,
   useConsoleTabData,
 } from './useConsoleTabData';
 
@@ -66,6 +67,11 @@ describe('useConsoleTabData', () => {
     removeMockCaches();
   });
 
+  it('keeps the active tab loading before its snapshot arrives after another tab arrives', () => {
+    expect(isConsoleActiveTabLoading(false, null, null)).toBe(true);
+    expect(isConsoleActiveTabLoading(false, 'HTTP 500', null)).toBe(false);
+  });
+
   it('fetches every tab once at startup and parses snapshots', async () => {
     const fetchMock = installNetworkFetch((url) =>
       url.includes('/prs/')
@@ -110,6 +116,13 @@ describe('useConsoleTabData', () => {
     expect(result.current.snapshots.prs?.items).toEqual([
       expect.objectContaining({ projectItemId: 'PR_1' }),
     ]);
+    expect(
+      isConsoleActiveTabLoading(
+        false,
+        null,
+        result.current.snapshots['todo-by-human'],
+      ),
+    ).toBe(true);
   });
 
   it('sets fromCache false when data is loaded from the network', async () => {

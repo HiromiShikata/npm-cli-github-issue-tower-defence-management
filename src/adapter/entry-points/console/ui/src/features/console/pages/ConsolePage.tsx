@@ -48,7 +48,10 @@ import { useConsoleProjectSettings } from '../hooks/useConsoleProjectSettings';
 import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
-import { useConsoleTabData } from '../hooks/useConsoleTabData';
+import {
+  isConsoleActiveTabLoading,
+  useConsoleTabData,
+} from '../hooks/useConsoleTabData';
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
@@ -973,7 +976,11 @@ export const ConsolePage = () => {
   );
 
   const activeSnapshot = snapshots[activeTab];
-  const isActiveTabLoading = isLoading && activeSnapshot === null;
+  const isActiveTabLoading = isConsoleActiveTabLoading(
+    isLoading,
+    error,
+    activeSnapshot,
+  );
   const pendingItems = useMemo(() => {
     if (activeSnapshot === null) {
       return [];

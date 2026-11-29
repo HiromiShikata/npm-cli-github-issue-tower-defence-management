@@ -41,6 +41,12 @@ export type ConsoleTabDataVisibleState = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
 };
 
+export const isConsoleActiveTabLoading = (
+  isLoading: boolean,
+  error: string | null,
+  activeSnapshot: ConsoleTabSnapshot | null,
+): boolean => activeSnapshot === null && (isLoading || error === null);
+
 type FetchSnapshotsResult = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
   firstError: Error | null;
