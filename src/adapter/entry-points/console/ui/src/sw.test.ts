@@ -404,6 +404,29 @@ it('fetches and caches a hashed asset on a cache miss', async () => {
   );
 });
 
+it('returns a hashed asset when caching the miss fails and logs the failure', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/index-DMpT3DM0.js`,
+    mode: 'no-cors',
+  };
+  const networkResponse = new UndiciResponse('network');
+  const failure = new Error('cache unavailable');
+  harness.mockFetch.mockResolvedValue(networkResponse);
+  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockRejectedValue(failure);
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+  const event = dispatchFetchEvent(harness, request);
+
+  await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+    networkResponse,
+  );
+  await flushMicrotasks();
+  expect(warnSpy).toHaveBeenCalledWith('Shell cache put failed:', failure);
+  warnSpy.mockRestore();
+});
+
 it('keeps a fetched hashed asset response readable after caching a miss', async () => {
   const harness = createSwHarness();
   const request: FakeFetchRequest = {
@@ -481,6 +504,67 @@ it('prunes stale hashed bundles when the shell document is refreshed', async () 
   expect(harness.getCacheEntry('tdpm-airplane-v1').store.has('airplane')).toBe(
     true,
   );
+});
+
+it('prunes stale bundles after the navigation response body is read', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  const createResponseClone = () => {
+    let bodyUsed = false;
+    return {
+      text: jest.fn(async () => {
+        if (bodyUsed) {
+          throw new Error('body already used');
+        }
+        bodyUsed = true;
+        return shellDocument;
+      }),
+    };
+  };
+  let bodyUsed = false;
+  const navigationResponse = {
+    ok: true,
+    clone: jest.fn(() => {
+      if (bodyUsed) {
+        throw new Error('body already used');
+      }
+      return createResponseClone();
+    }),
+    text: jest.fn(async () => {
+      if (bodyUsed) {
+        throw new Error('body already used');
+      }
+      bodyUsed = true;
+      return shellDocument;
+    }),
+  };
+  harness.mockFetch.mockResolvedValue(navigationResponse);
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  const responsePassedToPage = await event.respondWith.mock.calls[0][0];
+  await responsePassedToPage.text();
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
 });
 
 it('uses the server source of truth when classifying service-worker assets', async () => {

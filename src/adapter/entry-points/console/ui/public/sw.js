@@ -110,12 +110,13 @@ self.addEventListener('fetch', (event) => {
       .then((response) => {
         if (response.ok) {
           const responseToCache = response.clone();
+          const responseToPrune = response.clone();
           caches
             .open(SHELL_CACHE)
             .then(async (cache) => {
               await cache.put(event.request, responseToCache);
               if (url.pathname === '/' || event.request.mode === 'navigate') {
-                const html = await response.clone().text();
+                const html = await responseToPrune.text();
                 const bundleUrls = new Set(
                   Array.from(
                     html.matchAll(SHELL_BUNDLE_REFERENCE),
