@@ -1,3 +1,10 @@
+## [2.221.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.7...v2.221.8) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** default the new task Story to No story ([#3825](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3825)) ([1998a7e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1998a7e584b619ec44346efe9aa1ff1f58e5809f))
+
 ## [2.221.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.6...v2.221.7) (2026-11-29)
 
 
