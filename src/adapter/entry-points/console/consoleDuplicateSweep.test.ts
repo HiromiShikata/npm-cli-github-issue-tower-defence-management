@@ -1,0 +1,468 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import {
+  ACTION_RESULTS_FILE_NAME,
+  deleteConsoleActionRecord,
+  readConsoleActionRecords,
+  writeConsoleActionRecord,
+} from './consoleActionResultStore';
+import {
+  createActionMarkerLine,
+  createDuplicateSweeper,
+  type DuplicateSweepIssueRepository,
+  type DuplicateSweepRecord,
+  type DuplicateSweepRegistration,
+  DUPLICATE_SWEEP_DELAYS_MS,
+  DUPLICATE_SWEEP_EXPIRY_MS,
+  DUPLICATE_SWEEP_KEY_PREFIX,
+} from './consoleDuplicateSweep';
+
+const MINUTE_MS = 60_000;
+const T0 = Date.parse('2026-01-10T12:00:00Z');
+const KEPT_URL = 'https://github.com/acme-labs/portal/issues/77';
+const ORIGINAL_URL = 'https://github.com/acme-labs/portal/issues/70';
+const ACTION_ID = 'act-1';
+
+const registration: DuplicateSweepRegistration = {
+  actionId: ACTION_ID,
+  nameWithOwner: 'acme-labs/portal',
+  creator: 'alice',
+  title: 'Task',
+  keptIssueUrl: KEPT_URL,
+  requestedSettings: {
+    projectUrl: 'https://github.com/orgs/acme-labs/projects/1',
+    storyName: 'Portal redesign',
+    agentOptionId: 'opt_blue',
+  },
+};
+
+const listedItem = (url: string, actionId: string, state: string = 'open') => ({
+  url,
+  title: 'Task',
+  number: url.slice(url.lastIndexOf('/') + 1),
+  body: `Task body\n\n${createActionMarkerLine(actionId)}`,
+  state,
+});
+
+const closeComment = (keptUrl: string): string =>
+  `Closed as not planned: duplicate of ${keptUrl}. GitHub created this issue for the same task submission as ${keptUrl}; the issue reported to the user is kept.`;
+
+type ArmedTimer = { run: () => void; delayMs: number };
+
+const flushAsync = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+};
+
+describe('consoleDuplicateSweep', () => {
+  let storeDir: string;
+  let nowMs: number;
+  let issueRepository: ReturnType<typeof mock<DuplicateSweepIssueRepository>>;
+  let activeTimers: ArmedTimer[];
+  let setTimer: jest.Mock;
+  let clearTimer: jest.Mock;
+  let consoleErrorSpy: jest.SpyInstance;
+
+  const createSweeper = () =>
+    createDuplicateSweeper({
+      storeDir,
+      resolveIssueRepository: () => issueRepository,
+      now: () => nowMs,
+      setTimer,
+      clearTimer,
+    });
+
+  const fireArmedTimer = async (): Promise<void> => {
+    const timer = activeTimers.shift();
+    if (timer === undefined) {
+      throw new Error('expected an armed duplicate sweep timer');
+    }
+    timer.run();
+    await flushAsync();
+  };
+
+  const readRawStore = (): unknown => {
+    const filePath = path.join(storeDir, ACTION_RESULTS_FILE_NAME);
+    if (!fs.existsSync(filePath)) return {};
+    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return parsed;
+  };
+
+  const storedSweep = (actionId: string): unknown =>
+    readConsoleActionRecords(storeDir, nowMs)[
+      `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`
+    ]?.body.duplicateSweep;
+
+  const seedSweepRecord = (seed: {
+    createdAtMs: number;
+    nextDelayIndex: number;
+  }): void => {
+    const record: DuplicateSweepRecord = {
+      ...registration,
+      createdAtMs: seed.createdAtMs,
+      nextDelayIndex: seed.nextDelayIndex,
+    };
+    expect(
+      writeConsoleActionRecord(
+        storeDir,
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+        {
+          recordedAtMs: seed.createdAtMs,
+          statusCode: 200,
+          body: { duplicateSweep: record },
+        },
+        seed.createdAtMs,
+      ),
+    ).toBe(true);
+  };
+
+  beforeEach(() => {
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'duplicate-sweep-'));
+    nowMs = T0;
+    activeTimers = [];
+    setTimer = jest.fn((run: () => void, delayMs: number): ArmedTimer => {
+      const timer: ArmedTimer = { run, delayMs };
+      activeTimers.push(timer);
+      return timer;
+    });
+    clearTimer = jest.fn((handle: unknown) => {
+      const index = activeTimers.findIndex((timer) => timer === handle);
+      if (index >= 0) activeTimers.splice(index, 1);
+    });
+    issueRepository = mock<DuplicateSweepIssueRepository>();
+    issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+    issueRepository.createCommentByUrl.mockResolvedValue(undefined);
+    issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+    fs.rmSync(storeDir, { recursive: true, force: true });
+  });
+
+  it.each([
+    [
+      'the marker line of an action id',
+      'act-1',
+      '<!-- tdpm-create-action-id: act-1 -->',
+    ],
+    [
+      'the marker line of a longer action id',
+      'create-2026-01-10-abc',
+      '<!-- tdpm-create-action-id: create-2026-01-10-abc -->',
+    ],
+  ])('createActionMarkerLine renders %s', (_name, actionId, expected) => {
+    expect(createActionMarkerLine(actionId)).toBe(expected);
+  });
+
+  describe('scheduling and the delayed run', () => {
+    it('arms the first delay from the creation time and closes a late-appearing original issue as not planned, never the kept issue', async () => {
+      createSweeper().schedule(registration);
+
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([MINUTE_MS]);
+
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith({
+        owner: 'acme-labs',
+        repositoryName: 'portal',
+        creator: 'alice',
+        title: 'Task',
+        actionId: ACTION_ID,
+      });
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        closeComment(KEPT_URL),
+      );
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalledWith(
+        KEPT_URL,
+        expect.anything(),
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        KEPT_URL,
+        expect.anything(),
+      );
+      expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 1 });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        2 * MINUTE_MS,
+      ]);
+    });
+
+    it.each([
+      [
+        'a duplicate that is already closed',
+        listedItem(ORIGINAL_URL, ACTION_ID, 'closed'),
+      ],
+      [
+        'an issue without the action marker',
+        {
+          ...listedItem(ORIGINAL_URL, ACTION_ID),
+          body: 'Written by a person',
+        },
+      ],
+      [
+        'an issue marked for another action',
+        listedItem(ORIGINAL_URL, 'act-other'),
+      ],
+    ])('does not close %s', async (_name, item) => {
+      createSweeper().schedule(registration);
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        item,
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    });
+
+    it('retries a failed close at the next delay, which lists the duplicate again and closes it', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+      issueRepository.closeIssueByUrl.mockRejectedValueOnce(
+        new Error('close refused'),
+      );
+      createSweeper().schedule(registration);
+
+      nowMs = T0 + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 1 });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        2 * MINUTE_MS,
+      ]);
+
+      nowMs = T0 + 3 * MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(2);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(2);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenLastCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        7 * MINUTE_MS,
+      ]);
+    });
+
+    it('logs a listing failure, does not throw out of the run, and arms the next delay', async () => {
+      issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+        new Error('network unreachable'),
+      );
+      createSweeper().schedule(registration);
+
+      nowMs = T0 + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 1 });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        2 * MINUTE_MS,
+      ]);
+    });
+
+    it('does nothing when the record is gone from the store at run time', async () => {
+      createSweeper().schedule(registration);
+      deleteConsoleActionRecord(
+        storeDir,
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+        T0,
+      );
+
+      nowMs = T0 + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(activeTimers).toEqual([]);
+    });
+
+    it('closes duplicates at each delay and deletes the record after the last delay', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+      createSweeper().schedule(registration);
+
+      for (const delayMinutes of DUPLICATE_SWEEP_DELAYS_MS.map(
+        (delayMs) => delayMs / MINUTE_MS,
+      )) {
+        nowMs = T0 + delayMinutes * MINUTE_MS;
+        await fireArmedTimer();
+      }
+
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(
+        DUPLICATE_SWEEP_DELAYS_MS.length,
+      );
+      expect(activeTimers).toEqual([]);
+      expect(readRawStore()).not.toHaveProperty([
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+      ]);
+    });
+  });
+
+  describe('expiry', () => {
+    it('deletes the record without any GitHub call when the run happens after the 24 hour expiry', async () => {
+      createSweeper().schedule(registration);
+
+      nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(readRawStore()).not.toHaveProperty([
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+      ]);
+      expect(activeTimers).toEqual([]);
+    });
+
+    it.each([
+      [
+        'created exactly 24 hours earlier',
+        { createdAtMs: T0 - DUPLICATE_SWEEP_EXPIRY_MS, nextDelayIndex: 0 },
+      ],
+      [
+        'created more than 24 hours earlier',
+        {
+          createdAtMs: T0 - DUPLICATE_SWEEP_EXPIRY_MS - MINUTE_MS,
+          nextDelayIndex: 0,
+        },
+      ],
+      [
+        'past its last delay',
+        { createdAtMs: T0 - 2 * MINUTE_MS, nextDelayIndex: 5 },
+      ],
+    ])(
+      'resume drops a record %s with no timer armed and no GitHub call',
+      (_name, seed) => {
+        seedSweepRecord(seed);
+
+        nowMs = T0;
+        createSweeper().resume();
+
+        expect(readRawStore()).not.toHaveProperty([
+          `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+        ]);
+        expect(activeTimers).toEqual([]);
+        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('resume', () => {
+    it('arms the remaining time to the next delay of a record created 5 minutes earlier, and running it closes the duplicate', async () => {
+      seedSweepRecord({ createdAtMs: T0 - 5 * MINUTE_MS, nextDelayIndex: 2 });
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      nowMs = T0;
+      createSweeper().resume();
+
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        5 * MINUTE_MS,
+      ]);
+
+      nowMs = T0 + 5 * MINUTE_MS;
+      await fireArmedTimer();
+
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        KEPT_URL,
+        expect.anything(),
+      );
+      expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 3 });
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+        20 * MINUTE_MS,
+      ]);
+    });
+
+    it('runs a record whose due time has passed in a fresh process at once (0 ms)', async () => {
+      seedSweepRecord({ createdAtMs: T0 - 30 * MINUTE_MS, nextDelayIndex: 0 });
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      nowMs = T0;
+      createSweeper().resume();
+
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([0]);
+
+      await fireArmedTimer();
+
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        KEPT_URL,
+        expect.anything(),
+      );
+    });
+
+    it('arms nothing when the store holds no duplicate sweep record', () => {
+      nowMs = T0;
+      createSweeper().resume();
+
+      expect(setTimer).not.toHaveBeenCalled();
+      expect(readConsoleActionRecords(storeDir, nowMs)).toEqual({});
+    });
+  });
+
+  describe('scheduling the same action twice', () => {
+    it('keeps the original creation time and index, and leaves exactly one armed timer', () => {
+      const sweeper = createSweeper();
+      sweeper.schedule(registration);
+
+      nowMs = T0 + 10_000;
+      sweeper.schedule(registration);
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({ createdAtMs: T0 });
+      expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 0 });
+      expect(clearTimer).toHaveBeenCalledTimes(1);
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([50_000]);
+    });
+
+    it('stop clears the timer that is still armed', () => {
+      const sweeper = createSweeper();
+      sweeper.schedule(registration);
+      nowMs = T0 + 10_000;
+      sweeper.schedule(registration);
+
+      sweeper.stop();
+
+      expect(activeTimers).toEqual([]);
+      expect(clearTimer).toHaveBeenCalledTimes(2);
+    });
+  });
+});

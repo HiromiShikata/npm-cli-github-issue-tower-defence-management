@@ -80,6 +80,10 @@ import {
 } from './consoleOperationApi';
 import { ImageFetcher, fetchProxiedImage } from './consoleImageProxy';
 import {
+  createDuplicateSweeper,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
+import {
   ConsoleGithubTokenResolver,
   ConsoleGithubTokenByRepositoryResolver,
   extractRepositoryReference,
@@ -324,6 +328,8 @@ export type WebServerOptions = {
   accessToken: string;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
+  consoleActionStoreDir?: string | null;
+  createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
   dashboardDataDir: string | null;
@@ -908,6 +914,28 @@ const dispatchOperation = (
   }
 };
 
+const duplicateSweepersByStoreDir = new Map<string, DuplicateSweeper>();
+
+const resolveDuplicateSweeper = (
+  options: WebServerOptions,
+): DuplicateSweeper | null => {
+  const storeDir =
+    options.consoleActionStoreDir ?? options.consoleDataOutputDir;
+  const issueRepository = options.issueRepository ?? null;
+  if (storeDir === null || issueRepository === null) return null;
+  const existing = duplicateSweepersByStoreDir.get(storeDir);
+  if (existing !== undefined) return existing;
+  const sweeper = createDuplicateSweeper({
+    storeDir,
+    resolveIssueRepository:
+      options.resolveIssueRepository ??
+      ((): IssueRepository => issueRepository),
+  });
+  sweeper.resume();
+  duplicateSweepersByStoreDir.set(storeDir, sweeper);
+  return sweeper;
+};
+
 const handleOperationApi = async (
   options: WebServerOptions,
   requestPath: string,
@@ -975,6 +1003,9 @@ const handleOperationApi = async (
     isPjcodeConfigured,
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
+    consoleActionStoreDir: options.consoleActionStoreDir ?? null,
+    createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
+    duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
     resolveProjectRepository: options.resolveProjectRepository ?? null,
     invalidateProject: options.invalidateProject ?? null,
@@ -1685,8 +1716,10 @@ const createRequestHandler =
     });
   };
 
-export const createWebServer = (options: WebServerOptions): http.Server =>
-  http.createServer(createRequestHandler(options, false));
+export const createWebServer = (options: WebServerOptions): http.Server => {
+  resolveDuplicateSweeper(options);
+  return http.createServer(createRequestHandler(options, false));
+};
 
 export type StartWebServerOptions = WebServerOptions & {
   port: number;

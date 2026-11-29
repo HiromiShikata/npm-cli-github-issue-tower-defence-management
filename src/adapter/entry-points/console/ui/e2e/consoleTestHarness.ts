@@ -746,6 +746,7 @@ const createStubIssueRepository = (
     return 9001;
   },
   searchIssue: () => notImplemented('searchIssue'),
+  listIssuesCreatedSince: async () => [],
   updateIssue: async (issue): Promise<void> => {
     renameIssueCalls.push({ issueUrl: issue.url, newTitle: issue.title });
   },
@@ -1129,6 +1130,7 @@ export const startConsoleE2eHarness = async (options?: {
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
     isRepositoryConfigured: () => true,
+    createdIssueListingDelaysMs: [],
     uiDistDir,
     consoleDataOutputDir,
     issueAttachmentRepository: {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import fs from 'fs';
+import os from 'os';
 import {
   isIpv4Address,
   LETS_ENCRYPT_STAGING_DIRECTORY_URL,
@@ -304,6 +305,15 @@ const DEFAULT_IN_TMUX_DATA_DIR =
 const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
+
+const defaultConsoleActionsDir = (
+  env: NodeJS.ProcessEnv = process.env,
+): string =>
+  path.join(
+    env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'),
+    'github-issue-tower-defence-management',
+    'console-actions',
+  );
 
 export const parseDashboardProjectNames = (
   raw: string | undefined,
@@ -1527,7 +1537,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   );
 
   const uiDistDir = path.join(__dirname, '..', 'console', 'ui-dist');
-  const consoleDataOutputDir = options.consoleDataOutputDir ?? null;
+  const consoleDataOutputDir =
+    options.consoleDataOutputDir ?? config.consoleDataOutputDir ?? null;
+  const consoleActionStoreDir =
+    consoleDataOutputDir ?? defaultConsoleActionsDir();
   const inTmuxDataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
   const dashboardDir = options.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
   const dashboardDataDir =
@@ -1550,6 +1563,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     accessToken,
     uiDistDir,
     consoleDataOutputDir,
+    consoleActionStoreDir,
     inTmuxDataDir,
     dashboardDir,
     dashboardDataDir,

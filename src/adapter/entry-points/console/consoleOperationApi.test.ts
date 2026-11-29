@@ -12,6 +12,7 @@ import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/aut
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import * as projectConfig from '../cli/projectConfig';
+import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { countCloseEvents } from './consoleCloseEventStore';
 import {
@@ -54,6 +55,12 @@ const hasErrorMessage = (body: unknown): body is { error: string } =>
   body !== null &&
   'error' in body &&
   typeof body.error === 'string';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const hasBooleanIssueCreated = (value: unknown): boolean =>
+  isRecord(value) && typeof value.issueCreated === 'boolean';
 
 const storySetAtMsOf = (body: unknown): number | null => {
   if (
@@ -2761,12 +2768,15 @@ describe('consoleOperationApi', () => {
             (response) => {
               const chunks: Uint8Array[] = [];
               response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-              response.on('end', () =>
+              response.on('end', () => {
+                const body: unknown = JSON.parse(
+                  Buffer.concat(chunks).toString('utf8'),
+                );
                 resolve({
                   statusCode: response.statusCode ?? 0,
-                  body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
-                }),
-              );
+                  body,
+                });
+              });
               response.on('error', reject);
             },
           );
@@ -6126,6 +6136,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-1',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6177,6 +6188,9 @@ describe('consoleOperationApi', () => {
         secondStatus: 200,
         secondBody: first.body,
       });
+      expect(issueRepository.createNewIssue.mock.calls[0][3]).toMatch(
+        /<!-- tdpm-create-action-id: create-issue-once-1 -->$/,
+      );
     });
 
     it('uses the fresh story fieldId when the cached fieldId is stale', async () => {
@@ -6230,6 +6244,7 @@ describe('consoleOperationApi', () => {
           cachedProject,
         ),
         {
+          actionId: 'action-2',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6274,6 +6289,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-3',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6290,7 +6306,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-3 -->',
         ['authenticated-user'],
         [],
       );
@@ -6321,6 +6337,7 @@ describe('consoleOperationApi', () => {
       issueRepository.get.mockResolvedValue(null);
 
       const response = await handleCreateIssue(recordingContext, {
+        actionId: 'action-4',
         pjcode: 'acme',
         title: 'Task',
         storyName: 'Portal redesign',
@@ -6333,7 +6350,7 @@ describe('consoleOperationApi', () => {
       );
     });
 
-    it('skips updateStory when get returns null after addIssueToProject', async () => {
+    it('fails the step when the issue re-read is empty after addIssueToProject, without updating the story', async () => {
       issueRepository.get.mockResolvedValue(null);
 
       const response = await handleCreateIssue(
@@ -6342,6 +6359,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-5',
           pjcode: 'acme',
           title: 'Task without project item',
           storyName: 'Move to Okinawa',
@@ -6349,9 +6367,159 @@ describe('consoleOperationApi', () => {
         },
       );
 
-      expect(response.statusCode).toBe(200);
       await response.backgroundTask;
+      expect(response.statusCode).toBe(500);
+      expect(response.body).not.toHaveProperty('ok', true);
+      expect(response.body).toMatchObject({ failedStep: 'addIssueToProject' });
       expect(issueRepository.updateStory).not.toHaveBeenCalled();
+    });
+
+    it('does not report success when the resumed issue re-read is empty', async () => {
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: 'https://github.com/acme-labs/portal/issues/42',
+        itemId: 'PVTI_new',
+      };
+      issueRepository.get.mockResolvedValueOnce(createdIssue);
+      issueRepository.updateStory.mockRejectedValueOnce(
+        new Error('updateStory failed'),
+      );
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+      const body = {
+        pjcode: 'acme',
+        title: 'New task title',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId: 'create-issue-resume-empty-reread-1',
+      };
+
+      const first = await handleCreateIssue(operationContext, body);
+      await first.backgroundTask;
+      expect(first.statusCode).toBe(500);
+      expect(first.body).toMatchObject({ failedStep: 'updateStory' });
+
+      issueRepository.get.mockResolvedValue(null);
+      const second = await handleCreateIssue(operationContext, body);
+      await second.backgroundTask;
+
+      expect(second.statusCode).toBe(500);
+      expect(second.body).not.toHaveProperty('ok', true);
+      expect(second.body).toMatchObject({ failedStep: 'addIssueToProject' });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not create when the creation intent cannot be written durably', async () => {
+      const writeSpy = jest
+        .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+        .mockImplementation(() => {
+          throw new Error('EIO: intent store write failed');
+        });
+      try {
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          {
+            pjcode: 'acme',
+            title: 'New task title',
+            storyName: 'Portal redesign',
+            nameWithOwner: 'acme-labs/portal',
+            actionId: 'create-issue-intent-write-fails-1',
+          },
+        );
+
+        expect(response.statusCode).toBe(500);
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      } finally {
+        writeSpy.mockRestore();
+      }
+    });
+
+    it('does not report success when the fresh issue re-read is empty', async () => {
+      issueRepository.get.mockResolvedValue(null);
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+
+      const response = await handleCreateIssue(operationContext, {
+        pjcode: 'acme',
+        title: 'New task title',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId: 'create-issue-fresh-empty-reread-1',
+      });
+
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toMatchObject({
+        failedStep: 'addIssueToProject',
+      });
+      expect(response.body).not.toMatchObject({ ok: true });
+      expect(issueRepository.updateStory).not.toHaveBeenCalled();
+    });
+
+    it('keeps the creation intent durable across a restart in the console data directory', async () => {
+      const dataDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-restart-'),
+      );
+      try {
+        const createdIssue: Issue = {
+          ...mock<Issue>(),
+          url: 'https://github.com/acme-labs/portal/issues/42',
+          itemId: 'PVTI_new',
+        };
+        const actionId = 'create-issue-restart-durable-1';
+        const marker = `<!-- tdpm-create-action-id: ${actionId} -->`;
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          new Error('socket hang up'),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+          {
+            url: 'https://github.com/acme-labs/portal/issues/42',
+            title: 'New task title',
+            number: '42',
+            body: marker,
+          },
+        ]);
+        issueRepository.get.mockResolvedValue(createdIssue);
+        issueRepository.addIssueToProject.mockRejectedValueOnce(
+          new Error('addIssueToProject failed'),
+        );
+        const restartContext = {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          consoleDataOutputDir: dataDir,
+        };
+        const body = {
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+        };
+
+        const first = await handleCreateIssue(restartContext, body);
+        await first.backgroundTask;
+        expect(first.statusCode).toBe(500);
+
+        let handleAfterRestart: typeof handleCreateIssue = handleCreateIssue;
+        await jest.isolateModulesAsync(async () => {
+          const restartedModule = await import('./consoleOperationApi');
+          handleAfterRestart = restartedModule.handleCreateIssue;
+        });
+        const second = await handleAfterRestart(restartContext, body);
+        await second.backgroundTask;
+
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      } finally {
+        fs.rmSync(dataDir, { recursive: true, force: true });
+      }
     });
 
     it('rejects when title is missing', async () => {
@@ -6405,6 +6573,7 @@ describe('consoleOperationApi', () => {
 
     it('rejects when pjcode is not configured', async () => {
       const response = await handleCreateIssue(context, {
+        actionId: 'action-6',
         pjcode: 'unknown',
         title: 'Task',
         storyName: 'Portal redesign',
@@ -6422,6 +6591,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateIssue(
         contextForProject(projectWithoutStory),
         {
+          actionId: 'action-7',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Portal redesign',
@@ -6443,6 +6613,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-8',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6471,6 +6642,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateIssue(
         contextForProject(storyProject),
         {
+          actionId: 'action-9',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Portal redesign',
@@ -6498,6 +6670,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-10',
           pjcode: 'acme',
           title: 'Task',
           storyName: 'Nonexistent story',
@@ -6569,6 +6742,7 @@ describe('consoleOperationApi', () => {
           cachedProjectWithoutStory,
         ),
         {
+          actionId: 'action-11',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6593,6 +6767,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-12',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6605,7 +6780,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Task body content here',
+        'Task body content here\n<!-- tdpm-create-action-id: action-12 -->',
         ['authenticated-user'],
         [],
       );
@@ -6619,6 +6794,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-13',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6632,7 +6808,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Task body content here\n\nRelated: https://github.com/owner/repo/issues/99',
+        'Task body content here\n\nRelated: https://github.com/owner/repo/issues/99\n<!-- tdpm-create-action-id: action-13 -->',
         ['authenticated-user'],
         [],
       );
@@ -6646,6 +6822,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-14',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6658,7 +6835,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-14 -->',
         ['authenticated-user'],
         [],
       );
@@ -6672,6 +6849,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-15',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6684,7 +6862,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        'Related: https://github.com/owner/repo/issues/99',
+        'Related: https://github.com/owner/repo/issues/99\n<!-- tdpm-create-action-id: action-15 -->',
         ['authenticated-user'],
         [],
       );
@@ -6698,6 +6876,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-16',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6709,7 +6888,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-16 -->',
         ['authenticated-user'],
         [],
       );
@@ -6747,6 +6926,7 @@ describe('consoleOperationApi', () => {
           projectWithStoryAndAgent(),
         ),
         {
+          actionId: 'action-17',
           pjcode: 'acme',
           title: 'Task with agent',
           storyName: 'Portal redesign',
@@ -6818,6 +6998,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-18',
           pjcode: 'acme',
           title: 'New task title',
           storyName: 'Portal redesign',
@@ -6830,7 +7011,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'New task title',
-        '',
+        '<!-- tdpm-create-action-id: action-18 -->',
         ['authenticated-user'],
         [],
       );
@@ -6845,6 +7026,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-19',
           pjcode: 'acme',
           title: longTitle,
           storyName: 'Portal redesign',
@@ -6856,7 +7038,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'A'.repeat(256),
-        longTitle,
+        `${longTitle}\n<!-- tdpm-create-action-id: action-19 -->`,
         ['authenticated-user'],
         [],
       );
@@ -6871,6 +7053,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-20',
           pjcode: 'acme',
           title: longTitle,
           storyName: 'Portal redesign',
@@ -6883,7 +7066,7 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         'B'.repeat(256),
-        `${'B'.repeat(257)}\n\nexisting body`,
+        `${'B'.repeat(257)}\n\nexisting body\n<!-- tdpm-create-action-id: action-20 -->`,
         ['authenticated-user'],
         [],
       );
@@ -6898,6 +7081,7 @@ describe('consoleOperationApi', () => {
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-21',
           pjcode: 'acme',
           title: exactTitle,
           storyName: 'Portal redesign',
@@ -6909,20 +7093,25 @@ describe('consoleOperationApi', () => {
         'acme-labs',
         'portal',
         exactTitle,
-        '',
+        '<!-- tdpm-create-action-id: action-21 -->',
         ['authenticated-user'],
         [],
       );
     });
 
     it('completes project setup synchronously before returning 200 and does not expose backgroundTask', async () => {
-      issueRepository.get.mockResolvedValue(null);
+      issueRepository.get.mockResolvedValue({
+        ...mock<Issue>(),
+        url: 'https://github.com/acme-labs/portal/issues/21',
+        itemId: 'PVTI_sync',
+      });
       const response = await handleCreateIssue(
         contextWithCreateIssueProjectRepository(() => ({
           getProject: jest.fn().mockResolvedValue(projectWithStory()),
           updateStoryList: jest.fn(),
         })),
         {
+          actionId: 'action-22',
           pjcode: 'acme',
           title: 'Sync task',
           storyName: 'Portal redesign',
@@ -6934,23 +7123,69 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.addIssueToProject).toHaveBeenCalled();
     });
 
-    it('propagates background task errors so they surface as HTTP 502 via handleOperationApi', async () => {
+    it('reports a failed post-creation step as HTTP 500 with the failed step when actionId is present', async () => {
       const setupError = new Error('project field update failed');
       issueRepository.addIssueToProject.mockRejectedValue(setupError);
-      await expect(
-        handleCreateIssue(
-          contextWithCreateIssueProjectRepository(() => ({
-            getProject: jest.fn().mockResolvedValue(projectWithStory()),
-            updateStoryList: jest.fn(),
-          })),
-          {
-            pjcode: 'acme',
-            title: 'Failing task',
-            storyName: 'Portal redesign',
-            nameWithOwner: 'acme-labs/portal',
-          },
-        ),
-      ).rejects.toThrow('project field update failed');
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          actionId: 'action-23',
+          pjcode: 'acme',
+          title: 'Failing task',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+        },
+      );
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toMatchObject({
+        ok: false,
+        issueCreated: true,
+        failedStep: 'addIssueToProject',
+        error: 'project field update failed',
+      });
+      expect(response.body).toHaveProperty('issueUrl', expect.any(String));
+    });
+
+    it('resumes the remaining updateStory step under the same actionId without creating or adding again', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/77';
+      issueRepository.createNewIssue.mockResolvedValue(77);
+      issueRepository.updateStory.mockRejectedValueOnce(
+        new Error('story update failed'),
+      );
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+      const body = {
+        actionId: 'action-resume-update-story',
+        pjcode: 'acme',
+        title: 'Resume story task',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+      };
+
+      const first = await handleCreateIssue(operationContext, body);
+      const second = await handleCreateIssue(operationContext, body);
+
+      expect(first.statusCode).toBe(500);
+      expect(first.body).toEqual(
+        expect.objectContaining({
+          ok: false,
+          issueCreated: true,
+          failedStep: 'updateStory',
+          issueUrl,
+        }),
+      );
+      expect(second).toEqual({
+        statusCode: 200,
+        body: { ok: true, issueUrl },
+      });
+      expect(issueRepository.updateStory).toHaveBeenCalledTimes(2);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
     });
 
     describe('workflow-destination project binding', () => {
@@ -7036,6 +7271,7 @@ describe('consoleOperationApi', () => {
         };
 
         const response = await handleCreateIssue(workflowContext, {
+          actionId: 'action-24',
           pjcode: 'acme',
           title: 'Fleet task title',
           storyName: 'Fleet task',
@@ -7087,6 +7323,7 @@ describe('consoleOperationApi', () => {
         const response = await handleCreateIssue(
           contextWithUnconfiguredWorkflowResolver,
           {
+            actionId: 'action-25',
             pjcode: 'acme',
             title: 'New task title',
             storyName: 'Portal redesign',
@@ -7106,6 +7343,737 @@ describe('consoleOperationApi', () => {
           'opt_blue',
         );
       });
+    });
+    describe('listing-based recovery after an ambiguous create', () => {
+      type ListingStep = 'found' | 'empty' | 'fail';
+      const recoveredUrl = 'https://github.com/acme-labs/portal/issues/77';
+      const recoveredIssue: Issue = {
+        ...mock<Issue>(),
+        url: recoveredUrl,
+        itemId: 'PVTI_recovered',
+      };
+      const markerLine = (actionId: string) =>
+        `<!-- tdpm-create-action-id: ${actionId} -->`;
+      const listedMatch = (title: string, actionId: string) => [
+        {
+          url: recoveredUrl,
+          title,
+          number: '77',
+          body: `Task body\n\n${markerLine(actionId)}`,
+        },
+      ];
+      let duplicateSweeperSchedule: jest.Mock;
+      const listingContext = (): ConsoleOperationContext => {
+        duplicateSweeperSchedule = jest.fn();
+        return {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          duplicateSweeper: { schedule: duplicateSweeperSchedule },
+        };
+      };
+      const createBody = (title: string, actionId: string) => ({
+        pjcode: 'acme',
+        title,
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId,
+      });
+      const runCreate = async (body: ReturnType<typeof createBody>) => {
+        const pending = handleCreateIssue(listingContext(), body);
+        await jest.runAllTimersAsync();
+        return pending;
+      };
+      const ambiguousFailure = (): Error => new Error('response lost');
+      const listingFailures: Array<[string, () => Error]> = [
+        ['a network error', () => new Error('network unreachable')],
+        [
+          'a 503 response',
+          () =>
+            Object.assign(new Error('Service Unavailable'), { status: 503 }),
+        ],
+      ];
+      const applyListingSteps = (
+        steps: ListingStep[],
+        title: string,
+        actionId: string,
+      ): void => {
+        for (const step of steps) {
+          if (step === 'fail') {
+            issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+              new Error('network unreachable'),
+            );
+          } else {
+            issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+              step === 'found' ? listedMatch(title, actionId) : [],
+            );
+          }
+        }
+      };
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        issueRepository.get.mockResolvedValue(recoveredIssue);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('adopts the issue found by the first listing attempt and creates nothing again', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+          listedMatch('Listed task', 'listing-first-attempt'),
+        );
+
+        const response = await runCreate(
+          createBody('Listed task', 'listing-first-attempt'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({
+            creator: 'authenticated-user',
+            title: 'Listed task',
+            actionId: 'listing-first-attempt',
+          }),
+        );
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          recoveredUrl,
+        );
+        expect(issueRepository.updateStory).toHaveBeenCalledWith(
+          expect.anything(),
+          recoveredIssue,
+          'opt_blue',
+        );
+      });
+
+      it('lists the creator issues with no since bound', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+          listedMatch('Sub-second task', 'listing-since-margin'),
+        );
+
+        const response = await runCreate(
+          createBody('Sub-second task', 'listing-since-margin'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({
+            creator: 'authenticated-user',
+            title: 'Sub-second task',
+          }),
+        );
+        const [listingQuery] =
+          issueRepository.listIssuesCreatedSince.mock.calls[0];
+        expect(listingQuery).not.toHaveProperty('since');
+      });
+
+      it('does not adopt a same-title issue without the marker and recreates once under the same actionId', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        const unmarkedItem = {
+          url: 'https://github.com/acme-labs/portal/issues/5',
+          title: 'Unmarked task',
+          number: '5',
+          body: 'Written by a person, no marker',
+        };
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+          unmarkedItem,
+        ]);
+
+        const response = await runCreate(
+          createBody('Unmarked task', 'unmarked-same-title'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(issueRepository.createNewIssue.mock.calls[1][3]).toMatch(
+          /<!-- tdpm-create-action-id: unmarked-same-title -->$/,
+        );
+      });
+
+      it('adopts the issue found by the second listing attempt after a listing without it', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+        issueRepository.listIssuesCreatedSince
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce(
+            listedMatch('Lagged task', 'listing-second-attempt'),
+          );
+
+        const response = await runCreate(
+          createBody('Lagged task', 'listing-second-attempt'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(2);
+      });
+
+      it('creates the issue once more under the same action when the whole listing window finds nothing', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+
+        const response = await runCreate(
+          createBody('Unlisted task', 'listing-not-found'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(
+          12,
+        );
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.every(
+            ([query]) => query.title === 'Unlisted task',
+          ),
+        ).toBe(true);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.every(
+            ([query]) => !('since' in query),
+          ),
+        ).toBe(true);
+      });
+
+      const originalIssueUrl = 'https://github.com/acme-labs/portal/issues/70';
+      const createdIssueUrl = 'https://github.com/acme-labs/portal/issues/77';
+      const listedIssueAt = (
+        issueUrl: string,
+        title: string,
+        actionId: string,
+      ) => ({
+        url: issueUrl,
+        title,
+        number: issueUrl.slice(issueUrl.lastIndexOf('/') + 1),
+        body: `Task body\n\n${markerLine(actionId)}`,
+      });
+      const emptyListingAttempts = (count: number): void => {
+        for (let attempt = 0; attempt < count; attempt += 1) {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
+        }
+      };
+
+      it('waits about 30 seconds of listing attempts before it recreates the issue', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        const pending = handleCreateIssue(
+          listingContext(),
+          createBody('Slow listing task', 'listing-window-timing'),
+        );
+
+        await jest.advanceTimersByTimeAsync(29_000);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+
+        await jest.advanceTimersByTimeAsync(1_000);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+
+        await jest.runAllTimersAsync();
+        await pending;
+      });
+
+      it('closes the newer duplicate after a recreate, keeps the oldest issue and returns it', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(
+            originalIssueUrl,
+            'Duplicate task',
+            'close-newer-duplicate',
+          ),
+          listedIssueAt(
+            createdIssueUrl,
+            'Duplicate task',
+            'close-newer-duplicate',
+          ),
+        ]);
+
+        const response = await runCreate(
+          createBody('Duplicate task', 'close-newer-duplicate'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          expect.stringContaining(originalIssueUrl),
+        );
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          originalIssueUrl,
+        );
+      });
+
+      it('keeps the original issue when it becomes visible only during the duplicate check', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6 + 5);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Lagged task', 'lagged-original'),
+          listedIssueAt(createdIssueUrl, 'Lagged task', 'lagged-original'),
+        ]);
+
+        const response = await runCreate(
+          createBody('Lagged task', 'lagged-original'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+          originalIssueUrl,
+          expect.anything(),
+        );
+      });
+
+      it('reports a failed duplicate close as success on the kept issue and leaves the retry to the duplicate sweep', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(
+            originalIssueUrl,
+            'Refused close task',
+            'refused-close',
+          ),
+          listedIssueAt(createdIssueUrl, 'Refused close task', 'refused-close'),
+        ]);
+        issueRepository.closeIssueByUrl.mockRejectedValueOnce(
+          new Error('close refused'),
+        );
+
+        const response = await runCreate(
+          createBody('Refused close task', 'refused-close'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({ keptIssueUrl: originalIssueUrl }),
+        );
+      });
+
+      it('registers the duplicate sweep once after a recreate with the kept issue, the creator and the requested settings', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Swept task', 'swept-task'),
+          listedIssueAt(createdIssueUrl, 'Swept task', 'swept-task'),
+        ]);
+
+        const response = await runCreate(
+          createBody('Swept task', 'swept-task'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actionId: 'swept-task',
+            nameWithOwner: 'acme-labs/portal',
+            creator: 'authenticated-user',
+            title: 'Swept task',
+            keptIssueUrl: originalIssueUrl,
+          }),
+        );
+      });
+
+      it('keeps the recreated issue and still succeeds when the duplicate listing is unavailable during the settle', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockRejectedValue(
+          new Error('network unreachable'),
+        );
+
+        const response = await runCreate(
+          createBody('Unlisted settle task', 'unlisted-settle'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: createdIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+        expect(duplicateSweeperSchedule).toHaveBeenCalledTimes(1);
+        expect(duplicateSweeperSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({ keptIssueUrl: createdIssueUrl }),
+        );
+      });
+
+      it('creates the issue once under the same action when a same-key retry with a pending intent finds nothing', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+          new Error('network unreachable'),
+        );
+        const body = createBody('Pending intent task', 'pending-intent-retry');
+
+        const first = await runCreate(body);
+        const createCallsAfterFirst =
+          issueRepository.createNewIssue.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBeGreaterThanOrEqual(500);
+        expect(createCallsAfterFirst).toBe(1);
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recoveredUrl },
+        });
+        expect(
+          issueRepository.createNewIssue.mock.calls.length -
+            createCallsAfterFirst,
+        ).toBe(1);
+      });
+
+      it('recreates again under the same actionId in a later request after a recreate rejected with a definite 422, because GitHub did not create the issue', async () => {
+        const recreatedUrl = 'https://github.com/acme-labs/portal/issues/78';
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Validation Failed'), { status: 422 }),
+          )
+          .mockResolvedValueOnce(78);
+        const body = createBody('Rejected recreate', 'rejected-recreate');
+
+        const first = await runCreate(body);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        const listingCallsAfterFirst =
+          issueRepository.listIssuesCreatedSince.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).toHaveProperty('issueCreated', false);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.length -
+            listingCallsAfterFirst,
+        ).toBe(12);
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: recreatedUrl },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(3);
+        expect(issueRepository.createNewIssue.mock.calls[2][3]).toMatch(
+          /<!-- tdpm-create-action-id: rejected-recreate -->/,
+        );
+      });
+
+      it('never repeats a recreate after an ambiguous recreate, so a later request whose listing finds nothing does not create again', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockRejectedValueOnce(ambiguousFailure());
+        const body = createBody(
+          'Recreate once task',
+          'recreate-once-per-action',
+        );
+
+        const first = await runCreate(body);
+        const listingCallsAfterFirst =
+          issueRepository.listIssuesCreatedSince.mock.calls.length;
+        const second = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).not.toHaveProperty('issueCreated');
+        expect(second.statusCode).toBe(500);
+        expect(second.body).not.toHaveProperty('issueCreated');
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        expect(
+          issueRepository.listIssuesCreatedSince.mock.calls.length -
+            listingCallsAfterFirst,
+        ).toBe(6);
+      });
+
+      it('does not create again when the recreated flag cannot be recorded after an ambiguous recreate', async () => {
+        const writeRecord = consoleActionResultStore.writeConsoleActionRecord;
+        const writeSpy = jest
+          .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+          .mockImplementation((dir, actionId, record, nowMs) => {
+            if (record.body.recreated === true) {
+              throw new Error('EIO: recreated flag write failed');
+            }
+            return writeRecord(dir, actionId, record, nowMs);
+          });
+        try {
+          issueRepository.createNewIssue
+            .mockRejectedValueOnce(ambiguousFailure())
+            .mockRejectedValueOnce(ambiguousFailure());
+          const body = createBody(
+            'Recreated flag write fails',
+            'recreated-flag-write-fails',
+          );
+
+          const first = await runCreate(body);
+          const second = await runCreate(body);
+
+          expect(first.statusCode).toBe(500);
+          expect(first.body).not.toHaveProperty('issueCreated');
+          expect(second.statusCode).toBe(500);
+          expect(second.body).not.toHaveProperty('issueCreated');
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        } finally {
+          writeSpy.mockRestore();
+        }
+      });
+
+      test.each(listingFailures)(
+        'returns a retryable server error without issueCreated false when the listing fails with %s',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue.mockRejectedValueOnce(
+            ambiguousFailure(),
+          );
+          issueRepository.listIssuesCreatedSince.mockRejectedValueOnce(
+            listingError(),
+          );
+
+          const response = await runCreate(
+            createBody('Unreachable listing', 'listing-unavailable'),
+          );
+
+          expect(response.statusCode).toBeGreaterThanOrEqual(500);
+          expect(response.statusCode).toBeLessThan(600);
+          expect(
+            isRecord(response.body) && response.body.issueCreated === false,
+          ).toBe(false);
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      test.each(listingFailures)(
+        'adopts the issue on a same-key retry after the listing failed with %s',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue.mockRejectedValueOnce(
+            ambiguousFailure(),
+          );
+          issueRepository.listIssuesCreatedSince
+            .mockRejectedValueOnce(listingError())
+            .mockResolvedValueOnce(
+              listedMatch('Unreachable listing', 'listing-unavailable-found'),
+            );
+          const body = createBody(
+            'Unreachable listing',
+            'listing-unavailable-found',
+          );
+
+          await runCreate(body);
+          const retry = await runCreate(body);
+
+          expect(retry).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      test.each(listingFailures)(
+        'creates the issue once on a same-key retry when the listing failed with %s and then finds nothing',
+        async (_label, listingError) => {
+          issueRepository.createNewIssue
+            .mockRejectedValueOnce(ambiguousFailure())
+            .mockResolvedValueOnce(77);
+          issueRepository.listIssuesCreatedSince
+            .mockRejectedValueOnce(listingError())
+            .mockResolvedValueOnce([]);
+          const body = createBody(
+            'Unreachable then empty',
+            'listing-unavailable-empty',
+          );
+
+          const first = await runCreate(body);
+          const createCallsAfterFirst =
+            issueRepository.createNewIssue.mock.calls.length;
+          const retry = await runCreate(body);
+
+          expect(first.statusCode).toBeGreaterThanOrEqual(500);
+          expect(createCallsAfterFirst).toBe(1);
+          expect(retry).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      test.each<[string, 'resolve' | 'ambiguous', ListingStep[]]>([
+        ['the first creation succeeded', 'resolve', []],
+        [
+          'the listing finds the issue on the first attempt',
+          'ambiguous',
+          ['found'],
+        ],
+        [
+          'the listing fails once and then finds the issue',
+          'ambiguous',
+          ['fail', 'found'],
+        ],
+      ])(
+        'never calls createNewIssue twice for one action when %s',
+        async (_label, firstCreate, steps) => {
+          const title = 'Single creation task';
+          if (firstCreate === 'resolve') {
+            issueRepository.createNewIssue.mockResolvedValueOnce(77);
+          } else {
+            issueRepository.createNewIssue.mockRejectedValueOnce(
+              ambiguousFailure(),
+            );
+          }
+          applyListingSteps(steps, title, 'single-creation-action');
+          const body = createBody(title, 'single-creation-action');
+
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            await runCreate(body);
+          }
+
+          expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('lists only issues created by the authenticated user', async () => {
+        issueRepository.createNewIssue.mockRejectedValueOnce(
+          ambiguousFailure(),
+        );
+
+        await runCreate(createBody('Owned by me', 'creator-scoped'));
+
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({ creator: 'authenticated-user' }),
+        );
+      });
+    });
+
+    it('resumes after the post-add read-back fails without creating a duplicate', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/78';
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: issueUrl,
+        itemId: 'PVTI_readback',
+      };
+      issueRepository.get
+        .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockResolvedValue(createdIssue);
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+      const body = {
+        pjcode: 'acme',
+        title: 'Read-back retry',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId: 'read-back-retry',
+      };
+
+      const first = await handleCreateIssue(operationContext, body);
+      const second = await handleCreateIssue(operationContext, body);
+
+      expect(first.statusCode).toBe(500);
+      expect(first.body).toEqual(
+        expect.objectContaining({
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: 'addIssueToProject',
+        }),
+      );
+      expect(second).toEqual({ statusCode: 200, body: { ok: true, issueUrl } });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed when the action record directory is a regular file, without creating the issue', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/79';
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: issueUrl,
+        itemId: 'PVTI_file_store',
+      };
+      const regularFile = path.join(baseDir, 'not-a-directory');
+      fs.writeFileSync(regularFile, 'not a directory');
+      const operationContext = contextWithCreateIssueProjectRepository(() => ({
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      }));
+      const fileContext = {
+        ...operationContext,
+        consoleDataOutputDir: regularFile,
+      };
+      issueRepository.createNewIssue.mockResolvedValue(79);
+      issueRepository.get.mockResolvedValue(createdIssue);
+      const body = {
+        pjcode: 'acme',
+        title: 'Regular file action store',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId: 'regular-file-action-store',
+      };
+
+      const first = await handleCreateIssue(fileContext, body);
+      const second = await handleCreateIssue(fileContext, body);
+
+      expect(first.statusCode).toBe(500);
+      expect(first.body).not.toHaveProperty('ok', true);
+      expect(second.statusCode).toBe(500);
+      expect(second.body).not.toHaveProperty('ok', true);
+      expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
     });
   });
 
@@ -12159,6 +13127,7 @@ describe('consoleOperationApi', () => {
       },
     };
     const createIssueBody = {
+      actionId: 'action-26',
       pjcode: 'acme',
       title: 'Task',
       body: 'Task body',
@@ -12700,6 +13669,274 @@ describe('consoleOperationApi', () => {
 
       expect(response.statusCode).toBe(200);
       expect(issueRepository.updateStatus).toHaveBeenCalled();
+    });
+  });
+  describe('handleCreateIssue idempotent retry contract', () => {
+    const storyProject = (): Project => ({
+      ...project,
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'story-option',
+            name: 'Portal redesign',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    });
+
+    const createContext = (): ConsoleOperationContext => ({
+      ...contextForProject(storyProject()),
+      resolveProjectRepository: () => ({
+        getProject: jest.fn().mockResolvedValue(storyProject()),
+        updateStoryList: jest.fn(),
+      }),
+    });
+
+    const body = {
+      pjcode: 'acme',
+      title: 'Retryable task',
+      storyName: 'Portal redesign',
+      nameWithOwner: 'acme-labs/portal',
+      actionId: 'action-123',
+    };
+
+    beforeEach(() => {
+      issueRepository.createNewIssue.mockResolvedValue(42);
+      issueRepository.get.mockResolvedValue({
+        ...mock<Issue>(),
+        url: 'https://github.com/acme-labs/portal/issues/42',
+        itemId: 'PVTI_created',
+      });
+      issueRepository.addIssueToProject.mockResolvedValue('');
+      issueRepository.updateStory.mockResolvedValue(undefined);
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+    });
+
+    it('persists the issue URL before a failed post-creation step and resumes that step on retry', async () => {
+      issueRepository.addIssueToProject
+        .mockRejectedValueOnce(new Error('project unavailable'))
+        .mockResolvedValue('');
+
+      const first = await handleCreateIssue(createContext(), body);
+      const second = await handleCreateIssue(createContext(), body);
+
+      expect(first).toEqual({
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          failedStep: 'addIssueToProject',
+          error: 'project unavailable',
+        },
+      });
+      expect(second).toEqual({
+        statusCode: 200,
+        body: {
+          ok: true,
+          issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+        },
+      });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns the completed result for a repeated action without rerunning creation or project setup', async () => {
+      const first = await handleCreateIssue(createContext(), body);
+      const second = await handleCreateIssue(createContext(), body);
+
+      expect(second).toEqual(first);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('serializes concurrent requests with the same actionId so creation runs once', async () => {
+      let releaseCreate!: () => void;
+      const createBarrier = new Promise<void>((resolve) => {
+        releaseCreate = resolve;
+      });
+      issueRepository.createNewIssue.mockImplementation(async () => {
+        await createBarrier;
+        return 42;
+      });
+
+      const firstPromise = handleCreateIssue(createContext(), body);
+      const secondPromise = handleCreateIssue(createContext(), body);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await Promise.resolve();
+      }
+      releaseCreate();
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    const runCreate = async (
+      requestBody: typeof body,
+      context: ConsoleOperationContext = createContext(),
+    ) => {
+      jest.useFakeTimers();
+      const pending = handleCreateIssue(context, requestBody);
+      await jest.runAllTimersAsync();
+      return pending;
+    };
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('keeps a failed creation unknown and pending across retries', async () => {
+      issueRepository.createNewIssue.mockRejectedValue(
+        new Error('GitHub rejected create'),
+      );
+
+      const first = await runCreate(body);
+      const second = await runCreate(body);
+
+      expect(first.statusCode).toBe(500);
+      expect(hasBooleanIssueCreated(first.body)).toBe(false);
+      expect(second.statusCode).toBe(500);
+      expect(hasBooleanIssueCreated(second.body)).toBe(false);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalled();
+      expect(issueRepository.searchIssue).not.toHaveBeenCalled();
+    });
+
+    it('keeps an ambiguous failed creation pending until a later listing finds the issue', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/81';
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: issueUrl,
+        itemId: 'PVTI_pending_recovery',
+      };
+      issueRepository.createNewIssue.mockRejectedValueOnce(
+        new Error('response lost'),
+      );
+      const markedItem = {
+        url: issueUrl,
+        title: body.title,
+        number: '81',
+        body: `Task body\n\n<!-- tdpm-create-action-id: ${body.actionId} -->`,
+      };
+      issueRepository.listIssuesCreatedSince
+        .mockRejectedValueOnce(new Error('network unreachable'))
+        .mockResolvedValueOnce([markedItem]);
+      issueRepository.get.mockResolvedValue(createdIssue);
+
+      const first = await runCreate(body);
+      const second = await runCreate(body);
+
+      expect(first.statusCode).toBe(500);
+      expect(hasBooleanIssueCreated(first.body)).toBe(false);
+      expect(second).toEqual({
+        statusCode: 200,
+        body: { ok: true, issueUrl },
+      });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry creation while an ambiguous action remains unconfirmed', async () => {
+      issueRepository.createNewIssue.mockRejectedValue(
+        new Error('response lost'),
+      );
+      issueRepository.listIssuesCreatedSince.mockRejectedValue(
+        new Error('network unreachable'),
+      );
+
+      const responses = [
+        await runCreate(body),
+        await runCreate(body),
+        await runCreate(body),
+      ];
+
+      for (const response of responses) {
+        expect(response.statusCode).toBe(500);
+        expect(hasBooleanIssueCreated(response.body)).toBe(false);
+      }
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+    });
+
+    it('recovers an ambiguous action after recreating the server context', async () => {
+      const issueUrl = 'https://github.com/acme-labs/portal/issues/82';
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: issueUrl,
+        itemId: 'PVTI_restart_recovery',
+      };
+      issueRepository.createNewIssue.mockRejectedValueOnce(
+        new Error('response lost'),
+      );
+      const markedItem = {
+        url: issueUrl,
+        title: body.title,
+        number: '82',
+        body: `Task body\n\n<!-- tdpm-create-action-id: ${body.actionId} -->`,
+      };
+      issueRepository.listIssuesCreatedSince
+        .mockRejectedValueOnce(new Error('network unreachable'))
+        .mockResolvedValueOnce([markedItem]);
+      issueRepository.get.mockResolvedValue(createdIssue);
+
+      await runCreate(body);
+      const restartedContext = {
+        ...createContext(),
+        consoleDataOutputDir: baseDir,
+      };
+      const response = await runCreate(body, restartedContext);
+
+      expect(response).toEqual({
+        statusCode: 200,
+        body: { ok: true, issueUrl },
+      });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    });
+
+    it('lists an ambiguous creation by the requested title and authenticated creator', async () => {
+      issueRepository.createNewIssue.mockRejectedValueOnce(
+        new Error('response lost'),
+      );
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+
+      const response = await runCreate(body);
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.searchIssue).not.toHaveBeenCalled();
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(12);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creator: 'authenticated-user',
+          title: body.title,
+        }),
+      );
+      expect(
+        issueRepository.listIssuesCreatedSince.mock.calls.every(
+          ([query]) => !('since' in query),
+        ),
+      ).toBe(true);
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects a request without an actionId with 400 before creating or listing', async () => {
+      const bodyWithoutActionId = Object.fromEntries(
+        Object.entries(body).filter(([key]) => key !== 'actionId'),
+      );
+
+      const response = await handleCreateIssue(
+        createContext(),
+        bodyWithoutActionId,
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
     });
   });
 });

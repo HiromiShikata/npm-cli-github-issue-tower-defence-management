@@ -25,20 +25,33 @@ const isConsoleActionRecord = (value: unknown): value is ConsoleActionRecord =>
   Number.isInteger(value.statusCode) &&
   isRecord(value.body);
 
+const isPendingIntent = (record: ConsoleActionRecord): boolean =>
+  (record.body.ok === false && record.body.issueCreated === true) ||
+  (!('issueUrl' in record.body) &&
+    (record.body.issueCreationPending === true ||
+      record.body.issueCreated === false));
+
 const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
+  let contents: string;
   try {
-    const parsed: unknown = JSON.parse(
-      fs.readFileSync(actionResultsFilePath(consoleDataOutputDir), 'utf-8'),
+    contents = fs.readFileSync(
+      actionResultsFilePath(consoleDataOutputDir),
+      'utf-8',
     );
-    return parsed;
   } catch (error) {
     const errorCode =
       error !== null && typeof error === 'object' && 'code' in error
         ? error.code
         : null;
-    if (errorCode === 'ENOENT') return null;
+    if (errorCode === 'ENOENT' || errorCode === 'ENOTDIR') return null;
+    throw error;
+  }
+  try {
+    const parsed: unknown = JSON.parse(contents);
+    return parsed;
+  } catch (error) {
     console.error(
-      '[consoleActionResultStore] failed to read action results',
+      '[consoleActionResultStore] failed to parse action results',
       error,
     );
     return null;
@@ -66,9 +79,31 @@ export const readConsoleActionRecords = (
       );
       continue;
     }
-    if (nowMs - value.recordedAtMs <= ACTION_RESULT_RETENTION_MS) {
+    if (
+      isPendingIntent(value) ||
+      nowMs - value.recordedAtMs <= ACTION_RESULT_RETENTION_MS
+    ) {
       records[actionId] = value;
     }
+  }
+  return records;
+};
+
+const isRetainedRecord = (
+  record: ConsoleActionRecord,
+  nowMs: number,
+): boolean =>
+  isPendingIntent(record) ||
+  nowMs - record.recordedAtMs <= ACTION_RESULT_RETENTION_MS;
+
+export const readRawConsoleActionRecords = (
+  consoleDataOutputDir: string,
+): Record<string, ConsoleActionRecord> => {
+  const parsed = readActionResultsFile(consoleDataOutputDir);
+  if (!isRecord(parsed)) return {};
+  const records: Record<string, ConsoleActionRecord> = {};
+  for (const [actionId, value] of Object.entries(parsed)) {
+    if (isConsoleActionRecord(value)) records[actionId] = value;
   }
   return records;
 };
@@ -78,14 +113,21 @@ export const writeConsoleActionRecord = (
   actionId: string,
   record: ConsoleActionRecord,
   nowMs: number,
-): void => {
+): boolean => {
   const records = readConsoleActionRecords(consoleDataOutputDir, nowMs);
   records[actionId] = record;
   const entries = Object.entries(records)
     .filter(
-      ([, value]) => nowMs - value.recordedAtMs <= ACTION_RESULT_RETENTION_MS,
+      ([, value]) =>
+        isPendingIntent(value) ||
+        nowMs - value.recordedAtMs <= ACTION_RESULT_RETENTION_MS,
     )
-    .sort(([, first], [, second]) => first.recordedAtMs - second.recordedAtMs)
+    .sort(([, first], [, second]) => {
+      const firstPending = isPendingIntent(first);
+      const secondPending = isPendingIntent(second);
+      if (firstPending !== secondPending) return firstPending ? 1 : -1;
+      return first.recordedAtMs - second.recordedAtMs;
+    })
     .slice(-ACTION_RESULT_LIMIT);
   const retained = Object.fromEntries(entries);
   const filePath = actionResultsFilePath(consoleDataOutputDir);
@@ -94,10 +136,40 @@ export const writeConsoleActionRecord = (
     const temporaryFilePath = `${filePath}.tmp`;
     fs.writeFileSync(temporaryFilePath, JSON.stringify(retained));
     fs.renameSync(temporaryFilePath, filePath);
+    return true;
   } catch (error) {
     console.error(
       '[consoleActionResultStore] failed to write action results',
       error,
     );
+    return false;
+  }
+};
+
+export const deleteConsoleActionRecord = (
+  consoleDataOutputDir: string,
+  actionId: string,
+  nowMs: number,
+): boolean => {
+  const records = readRawConsoleActionRecords(consoleDataOutputDir);
+  if (!(actionId in records)) return true;
+  delete records[actionId];
+  const retained = Object.fromEntries(
+    Object.entries(records).filter(([, value]) =>
+      isRetainedRecord(value, nowMs),
+    ),
+  );
+  const filePath = actionResultsFilePath(consoleDataOutputDir);
+  try {
+    const temporaryFilePath = `${filePath}.tmp`;
+    fs.writeFileSync(temporaryFilePath, JSON.stringify(retained));
+    fs.renameSync(temporaryFilePath, filePath);
+    return true;
+  } catch (error) {
+    console.error(
+      '[consoleActionResultStore] failed to delete action result',
+      error,
+    );
+    return false;
   }
 };

@@ -65,6 +65,7 @@ import {
   postConsoleUpdateStoryDescription,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
+import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
   actionAdvances,
@@ -184,34 +185,46 @@ const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
 export type AttachmentSubmissionProgress = {
+  actionId?: string;
   issueUrl: string | null;
+  postCreationStepsIncomplete?: boolean;
   uploadedMarkdownByFileName: Map<string, string>;
   commentedFileNames: Set<string>;
 };
 
 export const createEmptyAttachmentSubmissionProgress =
   (): AttachmentSubmissionProgress => ({
+    actionId: generateActionId(),
     issueUrl: null,
     uploadedMarkdownByFileName: new Map(),
     commentedFileNames: new Set(),
   });
 
-export const buildAttachmentSubmissionFailureMessage = (
+export class TaskCreationUnconfirmedError extends Error {}
+
+export const buildCreatedWithAttachmentFailureMessage = (
   issueUrl: string,
   failedFileNames: string[],
   commentPostError: string | null,
 ): string => {
-  const parts: string[] = [];
+  const sentences: string[] = [];
   if (failedFileNames.length > 0) {
-    parts.push(
-      `${failedFileNames.length} file(s) failed to upload: ${failedFileNames.join(', ')}`,
+    sentences.push(
+      `${failedFileNames.length} file(s) failed to upload and must be attached again: ${failedFileNames.join(', ')}.`,
     );
   }
   if (commentPostError !== null) {
-    parts.push(`the summary comment failed to post: ${commentPostError}`);
+    sentences.push(`The summary comment failed to post: ${commentPostError}.`);
   }
-  return `Task ${issueUrl} was created, but ${parts.join('; and ')}.`;
+  return `Task ${issueUrl} was created. ${sentences.join(' ')}`;
 };
+
+export const buildCreatedWithIncompleteStepMessage = (
+  issueUrl: string,
+  failedStep: string,
+  reason: string,
+): string =>
+  `Task ${issueUrl} was created, but ${failedStep} did not complete: ${reason}`;
 
 export const attachmentSubmissionParamsChanged = (
   previous: IssueCreateParams,
@@ -227,24 +240,65 @@ export const createIssueWithAttachments = async (
   nameWithOwner: string,
   { title, storyName, agentOptionId, body, files }: IssueCreateParams,
   progress: AttachmentSubmissionProgress,
+  onNotice?: (message: string) => void,
 ): Promise<void> => {
+  const actionId = progress.actionId ?? generateActionId();
+  progress.actionId = actionId;
   let issueUrl = progress.issueUrl;
-  if (issueUrl === null) {
-    try {
-      issueUrl = await postConsoleCreateIssue({
+  if (issueUrl === null || progress.postCreationStepsIncomplete === true) {
+    const outcome = await createIssueWithRetry(
+      async (request) => {
+        const response: unknown = await postConsoleCreateIssue(request);
+        if (typeof response === 'string') {
+          return { httpStatus: 200, body: { ok: true, issueUrl: response } };
+        }
+        return response as { httpStatus: number; body: unknown };
+      },
+      {
         pjcode,
         title,
         storyName: storyName ?? '',
         nameWithOwner,
+        actionId,
         agentOptionId: agentOptionId ?? null,
         body: body ?? null,
-      });
-    } catch (cause: unknown) {
+      },
+    );
+    if (outcome.kind === 'notCreated') {
       console.error(
         'createIssueWithAttachments: failed to create issue',
-        cause,
+        outcome.reason,
       );
       throw new Error('Failed to create the task. Please try again.');
+    }
+    if (outcome.kind === 'unconfirmed') {
+      console.error(
+        'createIssueWithAttachments: creation state was unconfirmed',
+        outcome.reason,
+      );
+      if (outcome.listingUnavailable === true) {
+        throw new TaskCreationUnconfirmedError(
+          'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
+        );
+      }
+      throw new TaskCreationUnconfirmedError(
+        'The task creation could not be confirmed; it may already exist on the board.',
+      );
+    }
+    issueUrl = outcome.issueUrl;
+    if (outcome.kind === 'createdWithIncompleteStep') {
+      const message = buildCreatedWithIncompleteStepMessage(
+        outcome.issueUrl,
+        outcome.failedStep,
+        outcome.reason,
+      );
+      console.error(message);
+      onNotice?.(
+        `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`,
+      );
+      progress.postCreationStepsIncomplete = true;
+    } else {
+      progress.postCreationStepsIncomplete = false;
     }
     progress.issueUrl = issueUrl;
   }
@@ -307,13 +361,13 @@ export const createIssueWithAttachments = async (
   }
 
   if (failedFileNames.length > 0 || commentPostError !== null) {
-    throw new Error(
-      buildAttachmentSubmissionFailureMessage(
-        issueUrl,
-        failedFileNames,
-        commentPostError,
-      ),
+    const message = buildCreatedWithAttachmentFailureMessage(
+      issueUrl,
+      failedFileNames,
+      commentPostError,
     );
+    console.error(message);
+    onNotice?.(message);
   }
 };
 
@@ -615,6 +669,9 @@ export const ConsolePage = () => {
     },
     [actionQueue.showError, operations, persistCommentDrafts],
   );
+  const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
+    null,
+  );
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => {
@@ -654,12 +711,18 @@ export const ConsolePage = () => {
   });
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
-    reason: string;
+    reason: string | null;
+    unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
-    reason: string;
+    reason: string | null;
+    unresolved: boolean;
+    progress: AttachmentSubmissionProgress;
+  } | null>(null);
+  const [storyListSubmitFailure, setStoryListSubmitFailure] = useState<{
+    params: IssueCreateParams;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
 
@@ -1375,14 +1438,40 @@ export const ConsolePage = () => {
       if (defaultNameWithOwner === null) {
         throw new Error('No repository configured for this project.');
       }
-      await postConsoleCreateIssue({
-        pjcode,
+      const capturedParams = {
         title,
         storyName,
-        nameWithOwner: defaultNameWithOwner,
-      });
+        agentOptionId: null,
+        body: null,
+        files: [],
+      };
+      const progress =
+        storyListSubmitFailure !== null &&
+        !attachmentSubmissionParamsChanged(
+          storyListSubmitFailure.params,
+          capturedParams,
+        )
+          ? storyListSubmitFailure.progress
+          : createEmptyAttachmentSubmissionProgress();
+      try {
+        await createIssueWithAttachments(
+          pjcode,
+          defaultNameWithOwner,
+          capturedParams,
+          progress,
+          setCreateIssueNotice,
+        );
+        setStoryListSubmitFailure(
+          progress.postCreationStepsIncomplete === true
+            ? { params: capturedParams, progress }
+            : null,
+        );
+      } catch (cause: unknown) {
+        setStoryListSubmitFailure({ params: capturedParams, progress });
+        throw cause;
+      }
     },
-    [pjcode, defaultNameWithOwner],
+    [pjcode, defaultNameWithOwner, storyListSubmitFailure],
   );
 
   const handleCreateIssueFromDialog = useCallback(
@@ -1416,17 +1505,36 @@ export const ConsolePage = () => {
             capturedNameWithOwner,
             capturedParams,
             progress,
-          ).catch((cause: unknown) => {
-            if (pjcodeRef.current === capturedPjcode) {
-              setDialogSubmitFailure({
-                params: capturedParams,
-                reason: cause instanceof Error ? cause.message : String(cause),
-                progress,
-              });
-              setIsDialogOpen(true);
-            }
-            throw cause;
-          }),
+            setCreateIssueNotice,
+          )
+            .then(() => {
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
+                });
+                return;
+              }
+              setDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsDialogOpen(true);
+              }
+              throw cause;
+            }),
         advance: () => {},
       });
       setDialogDraft({
@@ -1475,17 +1583,36 @@ export const ConsolePage = () => {
             nameWithOwner,
             capturedParams,
             progress,
-          ).catch((cause: unknown) => {
-            if (pjcodeRef.current === capturedPjcode) {
-              setFleetDialogSubmitFailure({
-                params: capturedParams,
-                reason: cause instanceof Error ? cause.message : String(cause),
-                progress,
-              });
-              setIsFleetTaskCreateDialogOpen(true);
-            }
-            throw cause;
-          }),
+            setCreateIssueNotice,
+          )
+            .then(() => {
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
+                });
+                return;
+              }
+              setFleetDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsFleetTaskCreateDialogOpen(true);
+              }
+              throw cause;
+            }),
         advance: () => {},
       });
       setFleetDialogDraft({
@@ -1907,6 +2034,11 @@ export const ConsolePage = () => {
         onDismiss={actionQueue.dismiss}
         onDismissError={actionQueue.dismissError}
       />
+      {createIssueNotice !== null && (
+        <div className="console-create-issue-notice" role="status">
+          {createIssueNotice}
+        </div>
+      )}
       <ConsoleOfflinePendingActionsPanel
         actions={offlinePanelActions}
         isOnline={isOnline}
@@ -1999,6 +2131,7 @@ export const ConsolePage = () => {
                 </button>
                 {isDialogOpen && (
                   <IssueCreateModalDialog
+                    key={dialogSubmitFailure?.progress.actionId ?? 'new'}
                     storyEntries={storyEntries}
                     agentOptions={agentOptions}
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
@@ -2012,7 +2145,12 @@ export const ConsolePage = () => {
                     }
                     onClose={() => {
                       setIsDialogOpen(false);
-                      setDialogSubmitFailure(null);
+                      setDialogSubmitFailure((current) =>
+                        current?.unresolved === true ||
+                        current?.progress.postCreationStepsIncomplete === true
+                          ? current
+                          : null,
+                      );
                     }}
                     initialDraft={
                       dialogSubmitFailure !== null
@@ -2079,7 +2217,12 @@ export const ConsolePage = () => {
           onSubmitWorkflow={handleCreateFleetTaskFromDialog}
           onClose={() => {
             setIsFleetTaskCreateDialogOpen(false);
-            setFleetDialogSubmitFailure(null);
+            setFleetDialogSubmitFailure((current) =>
+              current?.unresolved === true ||
+              current?.progress.postCreationStepsIncomplete === true
+                ? current
+                : null,
+            );
           }}
           containerClassName="console-fleet-task-create-dialog-container"
         />

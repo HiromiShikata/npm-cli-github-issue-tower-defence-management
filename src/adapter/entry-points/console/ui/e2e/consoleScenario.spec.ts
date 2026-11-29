@@ -524,7 +524,9 @@ test('create-task dialog submits agent, body, and file attachment correctly', as
     .toBe(initialCreateCount + 1);
   const created = harness.createIssueCalls.at(-1);
   expect(created?.title).toBe('Task with all fields');
-  expect(created?.body).toBe('My task body');
+  expect(created?.body).toMatch(
+    /^My task body\n<!-- tdpm-create-action-id: [^ ]+ -->$/,
+  );
 
   await expect
     .poll(() => harness.setAgentCalls.length, { timeout: 10000 })
@@ -2237,6 +2239,12 @@ test.describe('story task create with server failure', () => {
     });
     await addTaskDialog.locator('.console-modal-input').fill('My draft task');
     await addTaskDialog.getByRole('button', { name: 'Create' }).click();
+
+    const unconfirmedNotice = addTaskDialog.getByRole('alert');
+    await expect(unconfirmedNotice).toHaveText(
+      /The task creation could not be confirmed; it may already exist on the board\./,
+      { timeout: 10000 },
+    );
 
     const editButton = addTaskDialog.getByRole('button', { name: 'Edit' });
     await expect(editButton).toBeVisible({ timeout: 10000 });

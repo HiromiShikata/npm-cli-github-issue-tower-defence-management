@@ -10,12 +10,23 @@ import {
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
 
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return { ...actual, readFileSync: jest.fn(actual.readFileSync) };
+});
+
 const nowMs = Date.parse('2026-01-02T00:00:00.000Z');
 
 const record = (recordedAtMs: number): ConsoleActionRecord => ({
   recordedAtMs,
   statusCode: 200,
   body: { ok: true },
+});
+
+const completedRecord = (recordedAtMs: number): ConsoleActionRecord => ({
+  recordedAtMs,
+  statusCode: 200,
+  body: { ok: true, issueUrl: 'https://github.com/example/repo/issues/1' },
 });
 
 describe('console action result store', () => {
@@ -70,11 +81,11 @@ describe('console action result store', () => {
       {
         name: 'expired entries and entries at the retention boundary',
         contents: JSON.stringify({
-          expired: record(nowMs - ACTION_RESULT_RETENTION_MS - 1),
-          boundary: record(nowMs - ACTION_RESULT_RETENTION_MS),
+          expired: completedRecord(nowMs - ACTION_RESULT_RETENTION_MS - 1),
+          boundary: completedRecord(nowMs - ACTION_RESULT_RETENTION_MS),
         }),
         expected: {
-          boundary: record(nowMs - ACTION_RESULT_RETENTION_MS),
+          boundary: completedRecord(nowMs - ACTION_RESULT_RETENTION_MS),
         },
         errorCount: 0,
       },
@@ -118,6 +129,82 @@ describe('console action result store', () => {
       'action-1': actionRecord,
     });
   });
+
+  it('retains a pending intent after the retention time has passed', () => {
+    const pendingRecord: ConsoleActionRecord = {
+      recordedAtMs: nowMs - ACTION_RESULT_RETENTION_MS - 1,
+      statusCode: 500,
+      body: { ok: false, issueCreated: false, error: 'create failed' },
+    };
+    fs.writeFileSync(
+      path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME),
+      JSON.stringify({ pending: pendingRecord }),
+    );
+
+    expect(readConsoleActionRecords(consoleDataOutputDir, nowMs)).toEqual({
+      pending: pendingRecord,
+    });
+  });
+
+  it.each([
+    {
+      name: 'incomplete placement record with issueUrl is retained',
+      entry: {
+        recordedAtMs: nowMs - 2 * ACTION_RESULT_RETENTION_MS,
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/example/repo/issues/1',
+          completedSteps: ['addIssueToProject'],
+          failedStep: 'updateStory',
+        },
+      },
+      retained: true,
+    },
+    {
+      name: 'complete success record is pruned',
+      entry: completedRecord(nowMs - 2 * ACTION_RESULT_RETENTION_MS),
+      retained: false,
+    },
+    {
+      name: 'pending intent without issueCreated or issueUrl is pruned',
+      entry: {
+        recordedAtMs: nowMs - 2 * ACTION_RESULT_RETENTION_MS,
+        statusCode: 500,
+        body: { ok: false, error: 'create failed' },
+      },
+      retained: false,
+    },
+  ])(
+    'retention after a later write: $name',
+    ({
+      entry,
+      retained,
+    }: {
+      entry: ConsoleActionRecord;
+      retained: boolean;
+    }) => {
+      fs.writeFileSync(
+        path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME),
+        JSON.stringify({ aged: entry }),
+      );
+
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'later',
+        record(nowMs),
+        nowMs,
+      );
+
+      const expected = retained
+        ? { aged: entry, later: record(nowMs) }
+        : { later: record(nowMs) };
+      expect(readConsoleActionRecords(consoleDataOutputDir, nowMs)).toEqual(
+        expected,
+      );
+    },
+  );
 
   it('drops expired entries when writing a record', () => {
     fs.writeFileSync(
@@ -195,5 +282,57 @@ describe('console action result store', () => {
       ),
     ).not.toThrow();
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  it('surfaces a non-missing read error instead of dropping pending intents', () => {
+    const filePath = path.join(consoleDataOutputDir, ACTION_RESULTS_FILE_NAME);
+    const pendingIntent: ConsoleActionRecord = {
+      recordedAtMs: nowMs,
+      statusCode: 500,
+      body: {
+        ok: false,
+        issueCreationPending: true,
+        effectiveTitle: 'Task',
+        createdFrom: '2026-01-02T00:00:00.000Z',
+        assignee: 'octocat',
+      },
+    };
+    const original = JSON.stringify({ 'intent-1': pendingIntent });
+    fs.writeFileSync(filePath, original);
+    const accessDenied = Object.assign(new Error('EACCES: permission denied'), {
+      code: 'EACCES',
+    });
+    const readFileSyncMock = jest.mocked(fs.readFileSync);
+    const denyRead = () => {
+      throw accessDenied;
+    };
+    readFileSyncMock
+      .mockImplementationOnce(denyRead)
+      .mockImplementationOnce(denyRead);
+
+    expect(() => readConsoleActionRecords(consoleDataOutputDir, nowMs)).toThrow(
+      accessDenied,
+    );
+    expect(() =>
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'action-2',
+        record(nowMs),
+        nowMs,
+      ),
+    ).toThrow(accessDenied);
+
+    expect(fs.readFileSync(filePath, 'utf-8')).toBe(original);
+    expect(
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        'action-2',
+        record(nowMs),
+        nowMs,
+      ),
+    ).toBe(true);
+    expect(
+      Object.keys(readConsoleActionRecords(consoleDataOutputDir, nowMs)).sort(),
+    ).toEqual(['action-2', 'intent-1']);
   });
 });

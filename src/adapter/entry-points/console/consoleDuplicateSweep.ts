@@ -1,0 +1,298 @@
+import {
+  createActionMarkerLine,
+  type IssueRepository,
+} from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import {
+  deleteConsoleActionRecord,
+  readRawConsoleActionRecords,
+  writeConsoleActionRecord,
+} from './consoleActionResultStore';
+
+export { createActionMarkerLine };
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+export const DUPLICATE_SWEEP_DELAYS_MS: readonly number[] = [
+  1, 3, 10, 30, 60,
+].map((minutes) => minutes * MINUTE_MS);
+export const DUPLICATE_SWEEP_EXPIRY_MS = 24 * HOUR_MS;
+export const DUPLICATE_SWEEP_KEY_PREFIX = 'duplicate-sweep:';
+
+export type DuplicateSweepRecord = {
+  actionId: string;
+  nameWithOwner: string;
+  creator: string;
+  title: string;
+  keptIssueUrl: string;
+  createdAtMs: number;
+  nextDelayIndex: number;
+  requestedSettings: {
+    projectUrl: string;
+    storyName: string;
+    agentOptionId: string | null;
+  };
+};
+
+export type DuplicateSweepRegistration = Omit<
+  DuplicateSweepRecord,
+  'createdAtMs' | 'nextDelayIndex'
+>;
+
+export type DuplicateSweepIssueRepository = Pick<
+  IssueRepository,
+  'listIssuesCreatedSince' | 'closeIssueByUrl'
+> & {
+  createCommentByUrl: (
+    issueOrPrUrl: string,
+    commentBody: string,
+  ) => Promise<unknown>;
+};
+
+export type DuplicateSweeperOptions = {
+  storeDir: string;
+  resolveIssueRepository: (proxyUrl: string) => DuplicateSweepIssueRepository;
+  delaysMs?: readonly number[];
+  expiryMs?: number;
+  now?: () => number;
+  setTimer?: (run: () => void, delayMs: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+};
+
+export type DuplicateSweeper = {
+  schedule(registration: DuplicateSweepRegistration): void;
+  resume(): void;
+  stop(): void;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const isDuplicateSweepRecord = (
+  value: unknown,
+): value is DuplicateSweepRecord => {
+  if (!isRecord(value)) return false;
+  const settings: unknown = value.requestedSettings;
+  return (
+    typeof value.actionId === 'string' &&
+    typeof value.nameWithOwner === 'string' &&
+    typeof value.creator === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.keptIssueUrl === 'string' &&
+    typeof value.createdAtMs === 'number' &&
+    typeof value.nextDelayIndex === 'number' &&
+    isRecord(settings) &&
+    typeof settings.projectUrl === 'string' &&
+    typeof settings.storyName === 'string' &&
+    (settings.agentOptionId === null ||
+      typeof settings.agentOptionId === 'string')
+  );
+};
+
+const isNodeTimer = (
+  handle: unknown,
+): handle is ReturnType<typeof setTimeout> =>
+  handle instanceof Object && 'hasRef' in handle && 'unref' in handle;
+
+const closeCommentFor = (keptIssueUrl: string): string =>
+  `Closed as not planned: duplicate of ${keptIssueUrl}. GitHub created this issue for the same task submission as ${keptIssueUrl}; the issue reported to the user is kept.`;
+
+export const createDuplicateSweeper = (
+  options: DuplicateSweeperOptions,
+): DuplicateSweeper => {
+  const { storeDir, resolveIssueRepository } = options;
+  const delaysMs = options.delaysMs ?? DUPLICATE_SWEEP_DELAYS_MS;
+  const expiryMs = options.expiryMs ?? DUPLICATE_SWEEP_EXPIRY_MS;
+  const now = options.now ?? Date.now;
+  const setTimer =
+    options.setTimer ??
+    ((run: () => void, delayMs: number): unknown => {
+      const handle = setTimeout(run, delayMs);
+      handle.unref();
+      return handle;
+    });
+  const clearTimer =
+    options.clearTimer ??
+    ((handle: unknown): void => {
+      if (isNodeTimer(handle)) clearTimeout(handle);
+    });
+  const armedTimers = new Map<string, unknown>();
+
+  const keyOf = (actionId: string): string =>
+    `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`;
+  const isExpired = (record: DuplicateSweepRecord, nowMs: number): boolean =>
+    nowMs - record.createdAtMs >= expiryMs;
+  const isExhausted = (record: DuplicateSweepRecord): boolean =>
+    record.nextDelayIndex >= delaysMs.length;
+  const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
+    Math.max(0, record.createdAtMs + delaysMs[record.nextDelayIndex] - nowMs);
+
+  const readRecord = (actionId: string): DuplicateSweepRecord | null => {
+    const entry = readRawConsoleActionRecords(storeDir)[keyOf(actionId)];
+    if (entry === undefined) return null;
+    const sweep: unknown = entry.body.duplicateSweep;
+    return isDuplicateSweepRecord(sweep) ? sweep : null;
+  };
+  const writeRecord = (record: DuplicateSweepRecord): void => {
+    writeConsoleActionRecord(
+      storeDir,
+      keyOf(record.actionId),
+      {
+        recordedAtMs: record.createdAtMs,
+        statusCode: 200,
+        body: { duplicateSweep: record },
+      },
+      now(),
+    );
+  };
+  const removeRecord = (actionId: string): void => {
+    deleteConsoleActionRecord(storeDir, keyOf(actionId), now());
+  };
+
+  const cancel = (actionId: string): void => {
+    if (!armedTimers.has(actionId)) return;
+    clearTimer(armedTimers.get(actionId));
+    armedTimers.delete(actionId);
+  };
+  const arm = (actionId: string, delayMs: number): void => {
+    cancel(actionId);
+    const handle = setTimer(() => {
+      armedTimers.delete(actionId);
+      void runSweep(actionId);
+    }, delayMs);
+    armedTimers.set(actionId, handle);
+  };
+
+  const closeDuplicates = async (
+    issueRepository: DuplicateSweepIssueRepository,
+    record: DuplicateSweepRecord,
+    duplicateUrls: string[],
+  ): Promise<void> => {
+    for (const duplicateUrl of duplicateUrls) {
+      try {
+        await issueRepository.createCommentByUrl(
+          duplicateUrl,
+          closeCommentFor(record.keptIssueUrl),
+        );
+      } catch (commentError) {
+        console.error(
+          '[duplicateSweep] duplicate issue comment failed:',
+          { actionId: record.actionId, duplicateUrl },
+          commentError,
+        );
+      }
+      try {
+        await issueRepository.closeIssueByUrl(duplicateUrl, 'not_planned');
+      } catch (closeError) {
+        console.error(
+          '[duplicateSweep] duplicate issue close failed:',
+          { actionId: record.actionId, duplicateUrl },
+          closeError,
+        );
+      }
+    }
+  };
+
+  const sweepDuplicates = async (
+    record: DuplicateSweepRecord,
+  ): Promise<void> => {
+    const slashIndex = record.nameWithOwner.indexOf('/');
+    const owner = record.nameWithOwner.slice(0, slashIndex);
+    const repositoryName = record.nameWithOwner.slice(slashIndex + 1);
+    const marker = createActionMarkerLine(record.actionId);
+    try {
+      const issueRepository = resolveIssueRepository(
+        `https://github.com/${record.nameWithOwner}/issues/0`,
+      );
+      const listed = await issueRepository.listIssuesCreatedSince({
+        owner,
+        repositoryName,
+        creator: record.creator,
+        title: record.title,
+        actionId: record.actionId,
+      });
+      const duplicateUrls = listed
+        .filter(
+          (item) =>
+            item.body.includes(marker) &&
+            item.state === 'open' &&
+            item.url !== record.keptIssueUrl,
+        )
+        .map((item) => item.url);
+      await closeDuplicates(issueRepository, record, duplicateUrls);
+    } catch (listingError) {
+      console.error(
+        '[duplicateSweep] duplicate listing failed:',
+        { actionId: record.actionId },
+        listingError,
+      );
+    }
+  };
+
+  const runSweep = async (actionId: string): Promise<void> => {
+    const record = readRecord(actionId);
+    if (record === null) return;
+    const nowAtRun = now();
+    if (isExpired(record, nowAtRun) || isExhausted(record)) {
+      removeRecord(actionId);
+      return;
+    }
+    await sweepDuplicates(record);
+    const next: DuplicateSweepRecord = {
+      ...record,
+      nextDelayIndex: record.nextDelayIndex + 1,
+    };
+    if (isExhausted(next)) {
+      removeRecord(actionId);
+      return;
+    }
+    writeRecord(next);
+    arm(actionId, dueDelayMs(next, now()));
+  };
+
+  const schedule = (registration: DuplicateSweepRegistration): void => {
+    const nowAtSchedule = now();
+    const existing = readRecord(registration.actionId);
+    const continuing =
+      existing !== null &&
+      !isExpired(existing, nowAtSchedule) &&
+      !isExhausted(existing)
+        ? existing
+        : null;
+    const record: DuplicateSweepRecord = {
+      ...registration,
+      createdAtMs: continuing?.createdAtMs ?? nowAtSchedule,
+      nextDelayIndex: continuing?.nextDelayIndex ?? 0,
+    };
+    writeRecord(record);
+    arm(registration.actionId, dueDelayMs(record, nowAtSchedule));
+  };
+
+  const resume = (): void => {
+    const nowAtResume = now();
+    for (const [key, entry] of Object.entries(
+      readRawConsoleActionRecords(storeDir),
+    )) {
+      if (!key.startsWith(DUPLICATE_SWEEP_KEY_PREFIX)) continue;
+      const actionId = key.slice(DUPLICATE_SWEEP_KEY_PREFIX.length);
+      const sweep: unknown = entry.body.duplicateSweep;
+      if (!isDuplicateSweepRecord(sweep)) {
+        console.error('[duplicateSweep] invalid record skipped:', { key });
+        continue;
+      }
+      if (isExpired(sweep, nowAtResume) || isExhausted(sweep)) {
+        removeRecord(actionId);
+        continue;
+      }
+      arm(actionId, dueDelayMs(sweep, nowAtResume));
+    }
+  };
+
+  const stop = (): void => {
+    for (const actionId of [...armedTimers.keys()]) {
+      cancel(actionId);
+    }
+  };
+
+  return { schedule, resume, stop };
+};

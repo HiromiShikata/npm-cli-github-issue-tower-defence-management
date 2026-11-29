@@ -10,13 +10,13 @@ import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
+import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
 import {
   type AttachmentSubmissionProgress,
   attachmentSubmissionParamsChanged,
-  buildAttachmentSubmissionFailureMessage,
   ConsolePage,
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
@@ -113,6 +113,570 @@ const listPayload = (tab: string) => ({
             },
           ]
         : [],
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('ConsolePage story-list create recovery', () => {
+  const createStoryListFetch = (
+    createResponse: (attempt: number) => Record<string, unknown>,
+    onRequest?: (url: string, body: Record<string, unknown>) => void,
+  ): jest.Mock => {
+    let createAttempts = 0;
+    const fetchMock = jest.fn(
+      async (url: string, options?: { body?: string }) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...(tab === 'stories'
+                ? listPayload('stories')
+                : listPayload(tab)),
+              defaultNameWithOwner: 'o/r',
+            }),
+          };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        if (url === '/api/createissue') {
+          const body = JSON.parse(options?.body ?? '{}') as Record<
+            string,
+            unknown
+          >;
+          onRequest?.(url, body);
+          createAttempts += 1;
+          const responseBody = createResponse(createAttempts);
+          return {
+            ok: responseBody.ok === true,
+            status: responseBody.ok === true ? 200 : 500,
+            json: async () => responseBody,
+          };
+        }
+        if (url === '/api/upload') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              markdown: '![attachment.png](https://example.com/attachment.png)',
+            }),
+          };
+        }
+        if (url === '/api/comment') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              comment: {
+                id: 1,
+                author: 'bot',
+                body: 'attachment',
+                createdAt: '2026-06-19T00:00:00.000Z',
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      },
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const openStoryCreateDialog = async (): Promise<{
+    getByRole: ReturnType<typeof render>['getByRole'];
+    getByPlaceholderText: ReturnType<typeof render>['getByPlaceholderText'];
+    queryByText: ReturnType<typeof render>['queryByText'];
+  }> => {
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: '+ Add task' }),
+      ).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByRole('button', { name: '+ Add task' }));
+    await waitFor(() => {
+      expect(
+        view.getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+      ).toBeInTheDocument();
+    });
+    return view;
+  };
+
+  const openHeaderCreateDialog = async (): Promise<
+    ReturnType<typeof render>
+  > => {
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Create new task' }),
+      ).toBeEnabled();
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Create new task' }));
+    await waitFor(() => {
+      expect(
+        view.getByRole('dialog', { name: 'Create new task' }),
+      ).toBeInTheDocument();
+    });
+    return view;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('retries a story-list create with default backoff after two not-created responses', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        (attempt) =>
+          attempt <= 2
+            ? { ok: false, issueCreated: false, error: 'temporary failure' }
+            : {
+                ok: true,
+                issueUrl: 'https://github.com/example/repo/issues/77',
+              },
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText, queryByText } =
+        await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Story-list retry task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(499);
+      });
+      expect(requestBodies).toHaveLength(1);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1);
+      });
+      expect(requestBodies).toHaveLength(2);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+      expect(requestBodies).toHaveLength(3);
+      expect(requestBodies[0].actionId).toEqual(expect.any(String));
+      expect(requestBodies[1].actionId).toBe(requestBodies[0].actionId);
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('tells the owner GitHub could not be reached and that creating again will not make a second issue after automatic retries are exhausted', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = createStoryListFetch(() => ({
+        ok: false,
+        error: 'Failed to create the task. Please try again.',
+        listingUnavailable: true,
+      }));
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Listing unavailable task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([callUrl]: [string]) => callUrl === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(CREATE_ISSUE_MAX_ATTEMPTS);
+      const text = document.body.textContent ?? '';
+      expect(text).toMatch(/GitHub/);
+      expect(text).toMatch(/could not be reached/i);
+      expect(text).toMatch(/second issue/i);
+      expect(text).toMatch(/same title and settings/i);
+      expect(text).not.toMatch(/may already exist/i);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the may-already-exist wording for a plain HTTP 500 without the listing-unavailable marker', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = createStoryListFetch(() => ({
+        ok: false,
+        error: 'Failed to create the task. Please try again.',
+      }));
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Plain server error task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([callUrl]: [string]) => callUrl === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(CREATE_ISSUE_MAX_ATTEMPTS);
+      const text = document.body.textContent ?? '';
+      expect(text).toMatch(/may already exist/i);
+      expect(text).not.toMatch(/could not be reached/i);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows the issue URL and incomplete step without reporting task creation failure', async () => {
+    jest.useFakeTimers();
+    try {
+      createStoryListFetch(() => ({
+        ok: false,
+        issueCreated: true,
+        issueUrl: 'https://github.com/example/repo/issues/77',
+        failedStep: 'updateStory',
+        error: 'story update failed',
+      }));
+      const { getByRole, getByLabelText, queryByText } =
+        await openHeaderCreateDialog();
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'Incomplete story task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 10; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 20; j += 1) await Promise.resolve();
+        });
+      }
+      expect(document.body.textContent).toContain(
+        'https://github.com/example/repo/issues/77',
+      );
+      expect(document.body.textContent).toContain('updateStory');
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('resumes an incomplete post-creation step with the same actionId and shows no failure when the resume completes', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        (attempt) =>
+          attempt === 1
+            ? {
+                ok: false,
+                issueCreated: true,
+                issueUrl: 'https://github.com/example/repo/issues/77',
+                failedStep: 'updateStory',
+                error: 'story update failed',
+              }
+            : {
+                ok: true,
+                issueUrl: 'https://github.com/example/repo/issues/77',
+              },
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText, queryByText } =
+        await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Resumed story-list task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2500);
+      });
+      expect(requestBodies).toHaveLength(2);
+      expect(requestBodies[0].actionId).toEqual(expect.any(String));
+      expect(requestBodies[1].actionId).toBe(requestBodies[0].actionId);
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain('updateStory');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('resumes an incomplete placement with the same actionId after the created notice', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({
+          ok: false,
+          issueCreated: true,
+          issueUrl: 'https://github.com/example/repo/issues/77',
+          failedStep: 'updateStory',
+          error: 'story update failed',
+        }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Incomplete placement task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(document.body.textContent ?? '').toContain('updateStory');
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Incomplete placement task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reuses the actionId when resubmitting the unchanged story-list dialog after an unknown failure', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({ ok: false, error: 'unknown creation state' }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Unknown story-list task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 8; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 12; j += 1) await Promise.resolve();
+        });
+      }
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 8; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 12; j += 1) await Promise.resolve();
+        });
+      }
+
+      expect(requestBodies).toHaveLength(6);
+      expect(
+        requestBodies.every(
+          (requestBody) => requestBody.actionId === requestBodies[0].actionId,
+        ),
+      ).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('starts a new actionId when the story-list title changes before resubmission', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({ ok: false, error: 'unknown creation state' }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      const titleInput = getByPlaceholderText('Issue title');
+      fireEvent.change(titleInput, {
+        target: { value: 'Original story-list task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 8; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 12; j += 1) await Promise.resolve();
+        });
+      }
+      fireEvent.change(titleInput, {
+        target: { value: 'Changed story-list task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 8; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 12; j += 1) await Promise.resolve();
+        });
+      }
+
+      expect(requestBodies).toHaveLength(6);
+      expect(requestBodies[3].actionId).not.toBe(requestBodies[0].actionId);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reuses the actionId when the owner closes and reopens the dialog after the listing-unavailable notice, and uses a new actionId once the title changes', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Record<string, unknown>[] = [];
+      createStoryListFetch(
+        () => ({
+          ok: false,
+          error: 'Failed to create the task. Please try again.',
+          listingUnavailable: true,
+        }),
+        (_url, body) => requestBodies.push(body),
+      );
+      const { getByRole, getByPlaceholderText } = await openStoryCreateDialog();
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Reopened listing task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Reopened listing task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      fireEvent.click(getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(getByRole('button', { name: '+ Add task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Add task to TDPM Console port' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByPlaceholderText('Issue title'), {
+        target: { value: 'Changed reopened task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('uploads attachments to an incompletely created issue and names the failed project step', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = createStoryListFetch(() => ({
+        ok: false,
+        issueCreated: true,
+        issueUrl: 'https://github.com/example/repo/issues/77',
+        failedStep: 'addIssueToProject',
+        error: 'project add failed',
+      }));
+      const { getByRole, getByLabelText, queryByText } =
+        await openHeaderCreateDialog();
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'Incomplete attachment task' },
+      });
+      const file = new File(['x'], 'attachment.png', { type: 'image/png' });
+      (
+        file as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }
+      ).arrayBuffer = async () => new Uint8Array([120]).buffer;
+      const fileInput = document.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+      Object.defineProperty(fileInput, 'files', {
+        value: [file],
+        configurable: true,
+      });
+      await act(async () => fireEvent.change(fileInput));
+      await waitFor(() =>
+        expect(
+          document.querySelector('.console-task-create-dialog-file-name'),
+        ).toBeInTheDocument(),
+      );
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      for (let i = 0; i < 10; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+          jest.advanceTimersByTime(1000);
+          for (let j = 0; j < 20; j += 1) await Promise.resolve();
+        });
+      }
+      const uploads = fetchMock.mock.calls.filter(
+        ([url]: [string]) => url === '/api/upload',
+      );
+      expect(uploads).toHaveLength(1);
+      expect(
+        JSON.parse(
+          (uploads[0] as unknown as [string, RequestInit])[1].body as string,
+        ),
+      ).toEqual(
+        expect.objectContaining({
+          url: 'https://github.com/example/repo/issues/77',
+        }),
+      );
+      expect(document.body.textContent).toContain('addIssueToProject');
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 const actionableCountsWithBetaTodoByHumanItem = {
@@ -7687,7 +8251,11 @@ describe('ConsolePage task creation action queue', () => {
         return {
           ok: false,
           status: 500,
-          text: async () => 'Internal Server Error',
+          json: async () => ({
+            ok: false,
+            issueCreated: false,
+            error: 'Failed to create the task. Please try again.',
+          }),
         };
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
@@ -8046,9 +8614,12 @@ describe('ConsolePage task creation action queue', () => {
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => {
-      expect(getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     fireEvent.click(getByRole('button', { name: 'Edit' }));
 
@@ -8114,11 +8685,14 @@ describe('ConsolePage task creation action queue', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          getByRole('dialog', { name: 'Create new task' }),
-        ).toBeInTheDocument();
-      });
+      await waitFor(
+        () => {
+          expect(
+            getByRole('dialog', { name: 'Create new task' }),
+          ).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
       const reopenedDialog = getByRole('dialog', { name: 'Create new task' });
       expect(within(reopenedDialog).getByLabelText('Title')).toHaveValue(
         'Failing project task',
@@ -8144,6 +8718,227 @@ describe('ConsolePage task creation action queue', () => {
       expect(within(reopenedDialog).getByRole('alert').textContent).toBe(
         'Failed to create the task. Please try again.',
       );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reuses the actionId when the owner closes and reopens the create-task dialog after the listing-unavailable notice, and uses a new actionId once the title changes', async () => {
+    jest.useFakeTimers();
+    try {
+      const requestBodies: Array<{ actionId?: string }> = [];
+      const fetchMock = jest.fn(
+        async (url: string, options?: { body?: string }) => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            const tab = listMatch[1];
+            return {
+              ok: true,
+              status: 200,
+              json: async () =>
+                tab === 'stories' ? storiesTabPayload() : listPayload(tab),
+            };
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            };
+          }
+          if (url === '/api/createissue') {
+            requestBodies.push(
+              JSON.parse(options?.body ?? '{}') as { actionId?: string },
+            );
+            return {
+              ok: false,
+              status: 500,
+              json: async () => ({
+                ok: false,
+                listingUnavailable: true,
+                error: 'Failed to create the task. Please try again.',
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ body: '# body' }),
+          };
+        },
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+
+      const openCreateDialog = async (): Promise<void> => {
+        fireEvent.click(getByRole('button', { name: 'Create new task' }));
+        await waitFor(() => {
+          expect(
+            getByRole('dialog', { name: 'Create new task' }),
+          ).toBeInTheDocument();
+        });
+      };
+
+      const submitWithTitle = async (title: string): Promise<void> => {
+        const dialog = getByRole('dialog', { name: 'Create new task' });
+        fireEvent.change(within(dialog).getByLabelText('Title'), {
+          target: { value: title },
+        });
+        fireEvent.change(within(dialog).getByLabelText('Body'), {
+          target: { value: 'Reopened body' },
+        });
+        for (const name of [/TDPM Console port/, /^developer$/i]) {
+          const option = within(dialog).getByRole('button', { name });
+          if (option.getAttribute('aria-pressed') !== 'true') {
+            fireEvent.click(option);
+          }
+        }
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30000);
+        });
+      };
+
+      const closeCreateDialog = (): void => {
+        const dialog = getByRole('dialog', { name: 'Create new task' });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      };
+
+      await openCreateDialog();
+      await submitWithTitle('Reopened listing task');
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      closeCreateDialog();
+      await openCreateDialog();
+      await submitWithTitle('Reopened listing task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      closeCreateDialog();
+      await openCreateDialog();
+      await submitWithTitle('Changed reopened task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows a created notice naming the issue URL and the failed attachment, and no failure dialog, when an upload fails after the issue was created', async () => {
+    jest.useFakeTimers();
+    try {
+      const issueUrl = 'https://github.com/example/repo/issues/77';
+      const fetchMock = jest.fn(async (url: string) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () =>
+              tab === 'stories' ? storiesTabPayload() : listPayload(tab),
+          };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        if (url === '/api/createissue') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, issueUrl }),
+          };
+        }
+        if (url === '/api/upload') {
+          return {
+            ok: false,
+            status: 500,
+            text: async () => 'upload failed',
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+
+      const openDialog = getByRole('dialog', { name: 'Create new task' });
+      fireEvent.change(within(openDialog).getByLabelText('Title'), {
+        target: { value: 'Created with failing attachment' },
+      });
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: /TDPM Console port/ }),
+      );
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: /^developer$/i }),
+      );
+
+      const testFile = new File(['x'], 'attachment.png', {
+        type: 'image/png',
+      });
+      (
+        testFile as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }
+      ).arrayBuffer = async () => new Uint8Array([120]).buffer;
+      const fileInput = document.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+      Object.defineProperty(fileInput, 'files', {
+        value: [testFile],
+        configurable: true,
+      });
+      await act(async () => {
+        fireEvent.change(fileInput);
+      });
+      await waitFor(() => {
+        expect(
+          document.querySelector('.console-task-create-dialog-file-name'),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(
+        within(openDialog).getByRole('button', { name: 'Create' }),
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
+
+      expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      const createdNotice = document.querySelector(
+        '.console-create-issue-notice',
+      );
+      expect(createdNotice?.textContent ?? '').toContain(issueUrl);
+      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
     } finally {
       jest.useRealTimers();
     }
@@ -8181,11 +8976,14 @@ describe('ConsolePage task creation action queue', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          container.querySelector('.console-error-toast-message'),
-        ).not.toBeNull();
-      });
+      await waitFor(
+        () => {
+          expect(
+            container.querySelector('.console-error-toast-message'),
+          ).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
       const toastTitle = container.querySelector('.console-error-toast-title');
       const toastMessage = container.querySelector(
         '.console-error-toast-message',
@@ -8197,10 +8995,9 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('does not create a duplicate GitHub issue when the dialog Create button is clicked again after a partial attachment upload failure', async () => {
+  it('shows the created notice naming the failed attachment, and no failure dialog, when the upload fails after an incomplete create step', async () => {
     jest.useFakeTimers();
     try {
-      let uploadAttemptCount = 0;
       const fetchMock = jest.fn(async (url: string) => {
         const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
@@ -8221,42 +9018,22 @@ describe('ConsolePage task creation action queue', () => {
         }
         if (url === '/api/createissue') {
           return {
-            ok: true,
-            status: 200,
+            ok: false,
+            status: 500,
             json: async () => ({
-              issueUrl: 'https://github.com/o/r/issues/777',
+              ok: false,
+              issueCreated: true,
+              issueUrl: 'https://github.com/example/repo/issues/77',
+              failedStep: 'updateStory',
+              error: 'story update failed',
             }),
           };
         }
         if (url === '/api/upload') {
-          uploadAttemptCount += 1;
-          if (uploadAttemptCount === 1) {
-            return {
-              ok: false,
-              status: 500,
-              text: async () => 'upload failed',
-            };
-          }
           return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              markdown: '![attachment.png](https://example.com/attachment.png)',
-            }),
-          };
-        }
-        if (url === '/api/comment') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              comment: {
-                id: 1,
-                author: 'bot',
-                body: '![attachment.png](https://example.com/attachment.png)',
-                createdAt: '2026-06-19T00:00:00.000Z',
-              },
-            }),
+            ok: false,
+            status: 500,
+            text: async () => 'upload failed',
           };
         }
         return {
@@ -8322,53 +9099,37 @@ describe('ConsolePage task creation action queue', () => {
       );
 
       await act(async () => {
-        jest.advanceTimersByTime(5100);
-        for (let i = 0; i < 10; i++) {
-          await Promise.resolve();
-        }
+        await jest.advanceTimersByTimeAsync(30000);
       });
 
-      await waitFor(() => {
-        expect(
-          getByRole('dialog', { name: 'Create new task' }),
-        ).toBeInTheDocument();
-      });
-      const reopenedDialog = getByRole('dialog', { name: 'Create new task' });
-      expect(within(reopenedDialog).getByLabelText('Title')).toHaveValue(
-        'Task with a failing attachment',
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
+      const createdNotice = document.querySelector(
+        '.console-create-issue-notice',
       );
-      expect(within(reopenedDialog).getByLabelText('Body')).toHaveValue(
-        'Body text for the retried task',
+      expect(createdNotice?.textContent ?? '').toContain(
+        'https://github.com/example/repo/issues/77',
       );
-      expect(
-        within(reopenedDialog)
-          .getByRole('button', { name: /TDPM Console port/ })
-          .getAttribute('aria-pressed'),
-      ).toBe('true');
-      expect(
-        within(reopenedDialog)
-          .getByRole('button', { name: /^developer$/i })
-          .getAttribute('aria-pressed'),
-      ).toBe('true');
-      expect(within(reopenedDialog).getByRole('alert').textContent).toContain(
-        'attachment.png',
-      );
-
-      fireEvent.click(
-        within(reopenedDialog).getByRole('button', { name: 'Create' }),
-      );
-
-      await act(async () => {
-        jest.advanceTimersByTime(5100);
-        for (let i = 0; i < 10; i++) {
-          await Promise.resolve();
-        }
-      });
+      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
 
       const createIssueCalls = fetchMock.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
+      ) as unknown as Array<[string, RequestInit]>;
+      expect(createIssueCalls.length).toBeGreaterThan(0);
+      const createRequestBodies = createIssueCalls.map(
+        ([, options]: [string, RequestInit]) =>
+          JSON.parse(options.body as string) as { actionId?: string },
       );
-      expect(createIssueCalls.length).toBe(1);
+      expect(
+        createRequestBodies.every(
+          (requestBody) =>
+            requestBody.actionId === createRequestBodies[0].actionId,
+        ),
+      ).toBe(true);
+      const uploadCalls = fetchMock.mock.calls.filter(
+        ([callUrl]: [string]) => callUrl === '/api/upload',
+      );
+      expect(uploadCalls).toHaveLength(1);
     } finally {
       jest.useRealTimers();
     }
@@ -8707,7 +9468,11 @@ describe('ConsolePage workflow issue creation', () => {
           return {
             ok: false,
             status: 500,
-            text: async () => 'Internal Server Error',
+            json: async () => ({
+              ok: false,
+              issueCreated: false,
+              error: 'Failed to create the task. Please try again.',
+            }),
           };
         }
         return {
@@ -8936,13 +9701,16 @@ describe('ConsolePage workflow issue creation', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      await waitFor(() => {
-        expect(
-          getByText(
-            'Operation failed: Failed to create the task. Please try again.',
-          ),
-        ).toBeInTheDocument();
-      });
+      await waitFor(
+        () => {
+          expect(
+            getByText(
+              'Operation failed: Failed to create the task. Please try again.',
+            ),
+          ).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
       const reopenedDialog = getByRole('dialog');
       expect(reopenedDialog).toBeInTheDocument();
       expect(getByLabelText('Title')).toHaveValue('Failing task');
@@ -9103,6 +9871,13 @@ describe('ConsolePage workflow issue creation', () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
+        jest.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(1500);
       });
 
       const fleetDialogContainer = document.body.querySelector(
@@ -9209,6 +9984,97 @@ describe('ConsolePage workflow issue creation', () => {
       });
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
       expect(navigatePush).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reuses the actionId for the fleet dialog after the listing-unavailable notice when the owner closes and reopens it', async () => {
+    jest.useFakeTimers();
+    try {
+      installFetchWithFleetUrl(
+        'https://github.com/HiromiShikata/secretary/issues/new',
+      );
+      const baseFetch = global.fetch as unknown as jest.Mock;
+      const requestBodies: Array<{ actionId?: string }> = [];
+      global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+        if (url === '/api/createissue') {
+          requestBodies.push(
+            JSON.parse(options?.body as string) as { actionId?: string },
+          );
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({
+              ok: false,
+              listingUnavailable: true,
+              error: 'Failed to create the task. Please try again.',
+            }),
+          };
+        }
+        return baseFetch(url, options);
+      }) as unknown as typeof fetch;
+
+      const { getByRole } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(
+          getByRole('button', { name: 'Create fleet task' }),
+        ).toBeInTheDocument();
+      });
+
+      const fleetDialog = (): HTMLElement =>
+        within(
+          document.body.querySelector(
+            '.console-fleet-task-create-dialog-container',
+          ) as HTMLElement,
+        ).getByRole('dialog');
+      const openFleetDialog = async (): Promise<void> => {
+        fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
+        await waitFor(() => {
+          expect(fleetDialog()).toBeInTheDocument();
+        });
+      };
+      const submitWithTitle = async (title: string): Promise<void> => {
+        fireEvent.change(within(fleetDialog()).getByLabelText('Title'), {
+          target: { value: title },
+        });
+        fireEvent.click(
+          within(fleetDialog()).getByRole('button', { name: /^create$/i }),
+        );
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30000);
+        });
+      };
+      const closeFleetDialog = (): void => {
+        fireEvent.click(
+          within(fleetDialog()).getByRole('button', { name: 'Cancel' }),
+        );
+      };
+
+      await openFleetDialog();
+      await submitWithTitle('Reopened fleet task');
+      expect(document.body.textContent ?? '').toMatch(/could not be reached/i);
+      const firstActionId = requestBodies[0].actionId;
+      const requestsAfterFirstSubmit = requestBodies.length;
+
+      closeFleetDialog();
+      await openFleetDialog();
+      await submitWithTitle('Reopened fleet task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterFirstSubmit);
+      expect(requestBodies[requestsAfterFirstSubmit].actionId).toBe(
+        firstActionId,
+      );
+      const requestsAfterSecondSubmit = requestBodies.length;
+
+      closeFleetDialog();
+      await openFleetDialog();
+      await submitWithTitle('Changed reopened fleet task');
+
+      expect(requestBodies.length).toBeGreaterThan(requestsAfterSecondSubmit);
+      expect(requestBodies[requestsAfterSecondSubmit].actionId).not.toBe(
+        firstActionId,
+      );
     } finally {
       jest.useRealTimers();
     }
@@ -9671,7 +10537,11 @@ describe('ConsolePage task-creation failure toast after navigating away before t
           return {
             ok: false,
             status: 500,
-            text: async () => 'Internal Server Error',
+            json: async () => ({
+              ok: false,
+              issueCreated: false,
+              error: 'Failed to create the task. Please try again.',
+            }),
           };
         }
         return {
@@ -9739,11 +10609,14 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          container.querySelector('.console-error-toast-message'),
-        ).not.toBeNull();
-      });
+      await waitFor(
+        () => {
+          expect(
+            container.querySelector('.console-error-toast-message'),
+          ).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
       expect(
         container.querySelector('.console-error-toast-message')?.textContent,
       ).toBe('Operation failed: Failed to create the task. Please try again.');
@@ -9815,21 +10688,33 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      const retryButton = await waitFor(() => {
-        const button = container.querySelector('.console-error-toast-retry');
-        expect(button).not.toBeNull();
-        return button as HTMLElement;
-      });
-      expect(createIssueCallsFrom(fetchMock).length).toBe(1);
+      const retryButton = await waitFor(
+        () => {
+          const button = container.querySelector('.console-error-toast-retry');
+          expect(button).not.toBeNull();
+          return button as HTMLElement;
+        },
+        { timeout: 5000 },
+      );
+      expect(createIssueCallsFrom(fetchMock).length).toBe(
+        CREATE_ISSUE_MAX_ATTEMPTS,
+      );
 
       await act(async () => {
         fireEvent.click(retryButton);
         await Promise.resolve();
         await Promise.resolve();
+        jest.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(1500);
       });
 
       const createIssueCalls = createIssueCallsFrom(fetchMock);
-      expect(createIssueCalls.length).toBe(2);
+      expect(createIssueCalls.length).toBe(CREATE_ISSUE_MAX_ATTEMPTS * 2);
       const retriedRequestBody = JSON.parse(
         createIssueCalls[1][1].body as string,
       ) as Record<string, unknown>;
@@ -9879,25 +10764,40 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      const retryButton = await waitFor(() => {
-        const button = container.querySelector('.console-error-toast-retry');
-        expect(button).not.toBeNull();
-        return button as HTMLElement;
-      });
+      const retryButton = await waitFor(
+        () => {
+          const button = container.querySelector('.console-error-toast-retry');
+          expect(button).not.toBeNull();
+          return button as HTMLElement;
+        },
+        { timeout: 5000 },
+      );
 
       await act(async () => {
         fireEvent.click(retryButton);
         await Promise.resolve();
         await Promise.resolve();
+        jest.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(1500);
       });
 
-      expect(createIssueCallsFrom(fetchMock).length).toBe(2);
+      expect(createIssueCallsFrom(fetchMock).length).toBe(
+        CREATE_ISSUE_MAX_ATTEMPTS * 2,
+      );
       expect(queryByRole('dialog', { name: 'Create new task' })).toBeNull();
-      await waitFor(() => {
-        expect(
-          container.querySelector('.console-error-toast-message'),
-        ).not.toBeNull();
-      });
+      await waitFor(
+        () => {
+          expect(
+            container.querySelector('.console-error-toast-message'),
+          ).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
       expect(container.querySelector('.console-error-toast-retry')).not.toBe(
         null,
       );
@@ -9944,11 +10844,14 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          container.querySelector('.console-error-toast-message'),
-        ).not.toBeNull();
-      });
+      await waitFor(
+        () => {
+          expect(
+            container.querySelector('.console-error-toast-message'),
+          ).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
       expect(queryByRole('dialog', { name: 'Create new task' })).toBeNull();
 
       const dismissButton = container.querySelector(
@@ -9961,7 +10864,9 @@ describe('ConsolePage task-creation failure toast after navigating away before t
           container.querySelector('.console-error-toast-message'),
         ).toBeNull();
       });
-      expect(createIssueCallsFrom(fetchMock).length).toBe(1);
+      expect(createIssueCallsFrom(fetchMock).length).toBe(
+        CREATE_ISSUE_MAX_ATTEMPTS,
+      );
     } finally {
       jest.useRealTimers();
     }
@@ -10005,11 +10910,14 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          container.querySelector('.console-error-toast-message'),
-        ).not.toBeNull();
-      });
+      await waitFor(
+        () => {
+          expect(
+            container.querySelector('.console-error-toast-message'),
+          ).not.toBeNull();
+        },
+        { timeout: 5000 },
+      );
       expect(
         container.querySelector('.console-error-toast-message')?.textContent,
       ).toBe('Operation failed: Failed to create the task. Please try again.');
@@ -10070,21 +10978,33 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         await Promise.resolve();
       });
 
-      const retryButton = await waitFor(() => {
-        const button = container.querySelector('.console-error-toast-retry');
-        expect(button).not.toBeNull();
-        return button as HTMLElement;
-      });
-      expect(createIssueCallsFrom(fetchMock).length).toBe(1);
+      const retryButton = await waitFor(
+        () => {
+          const button = container.querySelector('.console-error-toast-retry');
+          expect(button).not.toBeNull();
+          return button as HTMLElement;
+        },
+        { timeout: 5000 },
+      );
+      expect(createIssueCallsFrom(fetchMock).length).toBe(
+        CREATE_ISSUE_MAX_ATTEMPTS,
+      );
 
       await act(async () => {
         fireEvent.click(retryButton);
         await Promise.resolve();
         await Promise.resolve();
+        jest.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(1500);
       });
 
       const createIssueCalls = createIssueCallsFrom(fetchMock);
-      expect(createIssueCalls.length).toBe(2);
+      expect(createIssueCalls.length).toBe(CREATE_ISSUE_MAX_ATTEMPTS * 2);
       const retriedRequestBody = JSON.parse(
         createIssueCalls[1][1].body as string,
       ) as Record<string, unknown>;
@@ -11531,7 +12451,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
     | { kind: 'resolves' }
     | { kind: 'rejectsPropagated'; message: string }
     | {
-        kind: 'rejectsWrapped';
+        kind: 'createdWithNotice';
         failedFileNames: string[];
         commentPostError: string | null;
       };
@@ -11586,7 +12506,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('A.png')],
     },
     {
-      name: 'row 3: fresh, [A,B], A succeeds/B fails -> comment with A only, rejects naming B',
+      name: 'row 3: fresh, [A,B], A succeeds/B fails -> comment with A only, created notice naming B',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -11600,7 +12520,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['B.png'],
         commentPostError: null,
       },
@@ -11609,7 +12529,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('A.png')],
     },
     {
-      name: 'row 4: fresh, [A,B], A fails but B still succeeds independently -> comment with B only, rejects naming A',
+      name: 'row 4: fresh, [A,B], A fails but B still succeeds independently -> comment with B only, created notice naming A',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -11623,7 +12543,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['A.png'],
         commentPostError: null,
       },
@@ -11632,7 +12552,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('B.png')],
     },
     {
-      name: 'row 5: fresh, [A,B] both fail -> no comment, rejects naming both',
+      name: 'row 5: fresh, [A,B] both fail -> no comment, created notice naming both',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -11646,7 +12566,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 0,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['A.png', 'B.png'],
         commentPostError: null,
       },
@@ -11654,7 +12574,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectFinalCommented: [],
     },
     {
-      name: 'row 6: fresh, [A,B] both succeed but the comment-post call itself fails -> rejects distinctly, keeps both uploads',
+      name: 'row 6: fresh, [A,B] both succeed but the comment-post call itself fails -> created notice naming the comment failure, keeps both uploads',
       priorIssueUrl: null,
       priorUploaded: [],
       priorCommented: [],
@@ -11668,7 +12588,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 2,
       expectCommentCalls: 1,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: [],
         commentPostError: 'comment post failed',
       },
@@ -11693,7 +12613,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectCommentBodyIncludes: [markdownFor('B.png')],
     },
     {
-      name: 'row 8: existing issue, B still pending, B fails again -> no duplicate issue, rejects naming B with the same issue url',
+      name: 'row 8: existing issue, B still pending, B fails again -> no duplicate issue, created notice naming B with the same issue url',
       priorIssueUrl: ISSUE_URL,
       priorUploaded: [],
       priorCommented: [],
@@ -11704,7 +12624,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       expectAttachmentCalls: 1,
       expectCommentCalls: 0,
       expectOutcome: {
-        kind: 'rejectsWrapped',
+        kind: 'createdWithNotice',
         failedFileNames: ['B.png'],
         commentPostError: null,
       },
@@ -11738,12 +12658,13 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [{ name: 'A.png', outcome: 'success' }],
       createIssueBehavior: 'failure',
       commentBehavior: 'notCalled',
-      expectCreateIssueCalls: 1,
+      expectCreateIssueCalls: 3,
       expectAttachmentCalls: 0,
       expectCommentCalls: 0,
       expectOutcome: {
         kind: 'rejectsPropagated',
-        message: 'Failed to create the task. Please try again.',
+        message:
+          'The task creation could not be confirmed; it may already exist on the board.',
       },
       expectFinalUploaded: [],
       expectFinalCommented: [],
@@ -11811,8 +12732,15 @@ describe('createIssueWithAttachments attachment submission progress', () => {
 
     let thrown: unknown = null;
     let resolved = false;
+    const notices: string[] = [];
     try {
-      await createIssueWithAttachments(pjcode, nameWithOwner, params, progress);
+      await createIssueWithAttachments(
+        pjcode,
+        nameWithOwner,
+        params,
+        progress,
+        (message) => notices.push(message),
+      );
       resolved = true;
     } catch (error) {
       thrown = error;
@@ -11820,21 +12748,21 @@ describe('createIssueWithAttachments attachment submission progress', () => {
 
     if (row.expectOutcome.kind === 'resolves') {
       expect(resolved).toBe(true);
+      expect(notices).toEqual([]);
     } else if (row.expectOutcome.kind === 'rejectsPropagated') {
       expect(resolved).toBe(false);
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).toBe(row.expectOutcome.message);
+      expect(notices).toEqual([]);
     } else {
-      expect(resolved).toBe(false);
-      expect(thrown).toBeInstanceOf(Error);
+      expect(resolved).toBe(true);
+      expect(thrown).toBeNull();
       expect(progress.issueUrl).not.toBeNull();
-      expect((thrown as Error).message).toBe(
-        buildAttachmentSubmissionFailureMessage(
-          progress.issueUrl as string,
-          row.expectOutcome.failedFileNames,
-          row.expectOutcome.commentPostError,
-        ),
-      );
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain(progress.issueUrl as string);
+      for (const fileName of row.expectOutcome.failedFileNames) {
+        expect(notices[0]).toContain(fileName);
+      }
     }
 
     expect(createIssueSpy).toHaveBeenCalledTimes(row.expectCreateIssueCalls);
@@ -11903,21 +12831,17 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let firstError: unknown = null;
-    try {
-      await createIssueWithAttachments(
-        pjcode,
-        nameWithOwner,
-        firstParams,
-        progress,
-      );
-    } catch (error) {
-      firstError = error;
-    }
-    expect(firstError).toBeInstanceOf(Error);
-    expect((firstError as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(ISSUE_URL, ['B.png'], null),
+    const firstNotices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      firstParams,
+      progress,
+      (message) => firstNotices.push(message),
     );
+    expect(firstNotices).toHaveLength(1);
+    expect(firstNotices[0]).toContain(ISSUE_URL);
+    expect(firstNotices[0]).toContain('B.png');
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(progress.issueUrl).toBe(ISSUE_URL);
     expect(Array.from(progress.uploadedMarkdownByFileName.keys())).toEqual([
@@ -12003,28 +12927,16 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let firstError: unknown = null;
-    try {
-      await createIssueWithAttachments(
-        pjcode,
-        nameWithOwner,
-        firstParams,
-        progress,
-      );
-    } catch (error) {
-      firstError = error;
-    }
-    expect(firstError).toBeInstanceOf(Error);
-    expect((firstError as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(
-        ISSUE_URL,
-        [],
-        'comment post failed',
-      ),
+    const firstNotices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      firstParams,
+      progress,
+      (message) => firstNotices.push(message),
     );
-    expect((firstError as Error).message).not.toMatch(
-      /file\(s\) failed to upload/,
-    );
+    expect(firstNotices).toHaveLength(1);
+    expect(firstNotices[0]).toContain(ISSUE_URL);
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(attachmentSpy).toHaveBeenCalledTimes(2);
     expect(
@@ -12085,22 +12997,18 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       files: [makeFile('A.png'), makeFile('B.png')],
     };
 
-    let thrown: unknown = null;
-    try {
-      await createIssueWithAttachments(pjcode, nameWithOwner, params, progress);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).toBe(
-      buildAttachmentSubmissionFailureMessage(
-        ISSUE_URL,
-        [],
-        'posting the summary comment failed unexpectedly',
-      ),
+    const notices: string[] = [];
+    await createIssueWithAttachments(
+      pjcode,
+      nameWithOwner,
+      params,
+      progress,
+      (message) => notices.push(message),
     );
-    expect((thrown as Error).message).not.toContain('network exploded');
+
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain(ISSUE_URL);
+    expect(notices[0]).not.toContain('network exploded');
     expect(createIssueSpy).toHaveBeenCalledTimes(1);
     expect(attachmentSpy).toHaveBeenCalledTimes(2);
     expect(commentSpy).toHaveBeenCalledTimes(1);
@@ -15590,5 +16498,109 @@ describe('ConsolePage hide triggered and hide empty switches', () => {
     const { findByRole } = render(<ConsolePage />);
     fireEvent.click(await findByRole('switch', { name: 'Hide empty' }));
     expect(localStorage.getItem('console-story-hide-empty')).toBe('true');
+  });
+});
+
+describe('ConsolePage create-task idempotent retry', () => {
+  it('retries a not-created response with the same actionId and reports no creation failure', async () => {
+    jest.useFakeTimers();
+    try {
+      localStorage.clear();
+      window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+      let createAttempts = 0;
+      const fetchMock = jest.fn(async (url: string) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...listPayload(listMatch[1]),
+              defaultNameWithOwner: 'o/r',
+            }),
+          };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        if (url === '/api/createissue') {
+          createAttempts += 1;
+          return createAttempts === 1
+            ? {
+                ok: false,
+                status: 500,
+                json: async () => ({
+                  ok: false,
+                  issueCreated: false,
+                  error: 'temporary create failure',
+                }),
+              }
+            : {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  ok: true,
+                  issueUrl: 'https://github.com/o/r/issues/42',
+                }),
+              };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { getByRole, getByLabelText, queryByText } = render(
+        <ConsolePage />,
+      );
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'Retryable task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+
+      await act(async () => {
+        jest.advanceTimersByTime(5100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([url]: [string]) => url === '/api/createissue',
+      );
+      expect(createIssueCalls).toHaveLength(2);
+      const requestBodies = (
+        createIssueCalls as unknown as Array<[string, RequestInit]>
+      ).map(
+        ([, options]: [string, RequestInit]) =>
+          JSON.parse(options.body as string) as { actionId?: string },
+      );
+      expect(requestBodies[0].actionId).toBeTruthy();
+      expect(requestBodies[1].actionId).toBe(requestBodies[0].actionId);
+      expect(
+        queryByText('Failed to create the task. Please try again.'),
+      ).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

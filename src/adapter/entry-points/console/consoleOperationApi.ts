@@ -7,9 +7,9 @@ import {
 } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
-import type {
-  IssueRepository,
-  PullRequestReviewCommentSide,
+import {
+  type IssueRepository,
+  type PullRequestReviewCommentSide,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import {
@@ -19,6 +19,10 @@ import {
   recordDoneProjectItemIdForTabs,
 } from './consoleDoneStore';
 import { appendCloseEvent } from './consoleCloseEventStore';
+import {
+  createActionMarkerLine,
+  type DuplicateSweeper,
+} from './consoleDuplicateSweep';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   extractProjectOwner,
@@ -40,6 +44,7 @@ import { IssueCloseOutcomeConfirmUseCase } from '../../../domain/usecases/IssueC
 import {
   type ConsoleActionRecord,
   ACTION_RESULT_LIMIT,
+  deleteConsoleActionRecord,
   readConsoleActionRecords,
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
@@ -81,6 +86,9 @@ export type ConsoleOperationContext = {
   isRepositoryConfigured:
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
+  consoleActionStoreDir?: string | null;
+  createdIssueListingDelaysMs?: readonly number[];
+  duplicateSweeper?: Pick<DuplicateSweeper, 'schedule'> | null;
   issueAttachmentRepository: IssueAttachmentRepository | null;
   resolveProjectRepository: ConsoleProjectRepositoryResolver | null;
   invalidateProject: ((pjcode: string) => void) | null;
@@ -116,6 +124,12 @@ const pendingActionResults = new Map<
   string,
   Promise<{ statusCode: number; body: unknown }>
 >();
+
+const isHttpStatusError = (error: unknown): error is { status: number } =>
+  error !== null &&
+  typeof error === 'object' &&
+  'status' in error &&
+  typeof error.status === 'number';
 
 const badRequest = (message: string): ConsoleOperationResponse => ({
   statusCode: 400,
@@ -1815,7 +1829,7 @@ export const runConsoleOperationOnce = async (
   const stored =
     context.consoleDataOutputDir === null
       ? (inMemoryActionRecords.get(actionId) ?? null)
-      : (records?.[actionId] ?? null);
+      : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
   if (
     stored !== null &&
     stored.statusCode >= 200 &&
@@ -1860,13 +1874,15 @@ export const runConsoleOperationOnce = async (
       };
       if (context.consoleDataOutputDir === null) {
         inMemoryActionRecords.set(actionId, record);
-      } else {
-        writeConsoleActionRecord(
+      } else if (
+        !writeConsoleActionRecord(
           context.consoleDataOutputDir,
           actionId,
           record,
           Date.now(),
-        );
+        )
+      ) {
+        inMemoryActionRecords.set(actionId, record);
       }
     }
     return response;
@@ -2014,13 +2030,35 @@ export const handleAttachmentUpload = async (
   };
 };
 
+const CREATED_ISSUE_LISTING_DELAYS_MS: readonly number[] = [
+  1000, 2000, 4000, 8000, 15000,
+];
+
+const issueNumberOf = (issueUrl: string): number =>
+  Number(issueUrl.slice(issueUrl.lastIndexOf('/') + 1));
+
+const oldestIssueOf = <T extends { url: string }>(
+  issues: readonly T[],
+): T | null =>
+  issues.reduce<T | null>(
+    (oldest, issue) =>
+      oldest === null || issueNumberOf(issue.url) < issueNumberOf(oldest.url)
+        ? issue
+        : oldest,
+    null,
+  );
+
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
   requireOperationResponse(
     await runConsoleOperationOnce(
-      context,
+      {
+        ...context,
+        consoleDataOutputDir:
+          context.consoleActionStoreDir ?? context.consoleDataOutputDir,
+      },
       body.actionId,
       (attemptContext) => handleCreateIssueImpl(attemptContext, body),
       { markDuplicate: false },
@@ -2031,6 +2069,8 @@ const handleCreateIssueImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const actionStoreDir =
+    context.consoleActionStoreDir ?? context.consoleDataOutputDir;
   const title = body.title;
   const storyName = body.storyName;
   const nameWithOwner = body.nameWithOwner;
@@ -2056,6 +2096,9 @@ const handleCreateIssueImpl = async (
   );
   if (repositoryFailure !== null) {
     return repositoryFailure;
+  }
+  if (!isNonEmptyString(body.actionId)) {
+    return badRequest('actionId is required');
   }
 
   const binding = await resolveBinding(context, body);
@@ -2126,49 +2169,496 @@ const handleCreateIssueImpl = async (
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
   const issueRepository = context.resolveIssueRepository(proxyUrl);
-  const authenticatedUser = await issueRepository.getAuthenticatedUserLogin();
-  const issueNumber = await issueRepository.createNewIssue(
-    org,
-    repo,
-    effectiveTitle,
-    effectiveBody,
-    [authenticatedUser],
-    [],
-  );
-  const issueUrl = `https://github.com/${nameWithOwner}/issues/${issueNumber}`;
-
-  await (async () => {
-    await issueRepository.addIssueToProject(project, issueUrl);
-    const addedIssue = await issueRepository.get(issueUrl, project);
-    if (addedIssue !== null) {
-      const projectRepository =
-        context.resolveProjectRepository !== null
-          ? context.resolveProjectRepository(project.url)
-          : null;
-      const freshProject =
-        preloadedFreshProject ??
-        (projectRepository !== null
-          ? await projectRepository.getProject(project.id)
-          : null);
-      const effectiveProject = freshProject ?? project;
-      const effectiveStory = freshProject?.story ?? cachedProjectStory;
-      const storyOption =
-        effectiveStory.stories.find((s) => s.name === storyName) ??
-        resolvedStoryOption;
-      await issueRepository.updateStory(
-        { ...effectiveProject, story: effectiveStory },
-        addedIssue,
-        storyOption.id,
+  const actionId = isNonEmptyString(body.actionId) ? body.actionId : null;
+  const createdBody =
+    actionId === null
+      ? effectiveBody
+      : effectiveBody.length > 0
+        ? `${effectiveBody}\n${createActionMarkerLine(actionId)}`
+        : createActionMarkerLine(actionId);
+  const priorBody = context.priorAttempt?.body;
+  const priorIssueUrl =
+    priorBody !== undefined && typeof priorBody.issueUrl === 'string'
+      ? priorBody.issueUrl
+      : null;
+  const pendingIntent =
+    priorBody?.issueCreationPending === true &&
+    typeof priorBody.effectiveTitle === 'string' &&
+    typeof priorBody.createdFrom === 'string' &&
+    typeof priorBody.assignee === 'string'
+      ? {
+          effectiveTitle: priorBody.effectiveTitle,
+          createdFrom: priorBody.createdFrom,
+          assignee: priorBody.assignee,
+          recreated: priorBody.recreated === true,
+        }
+      : null;
+  const listingUnavailableMessage =
+    'GitHub could not be reached to confirm the task creation.';
+  const unconfirmedCreationMessage =
+    'The task creation could not be confirmed; it may already exist on the board.';
+  const sleepBeforeListing = (delayMs: number): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+  const listingWaitsMs: readonly number[] = [
+    0,
+    ...(context.createdIssueListingDelaysMs ?? CREATED_ISSUE_LISTING_DELAYS_MS),
+  ];
+  const listMarkedIssuesOnce = async (
+    assignee: string,
+  ): Promise<
+    | { kind: 'listed'; issues: { url: string; state?: string }[] }
+    | { kind: 'unavailable' }
+  > => {
+    if (actionId === null) return { kind: 'unavailable' };
+    try {
+      const matches = await issueRepository.listIssuesCreatedSince({
+        owner: org,
+        repositoryName: repo,
+        creator: assignee,
+        title: effectiveTitle,
+        actionId,
+      });
+      const marker = createActionMarkerLine(actionId);
+      return {
+        kind: 'listed',
+        issues: (matches ?? [])
+          .filter((match) => match.body.includes(marker))
+          .map((match) => ({ url: match.url, state: match.state })),
+      };
+    } catch (listingError) {
+      console.error(
+        '[handleCreateIssue] issue creation listing failed:',
+        listingError,
       );
-      if (agentOptionId !== null && effectiveProject.agent !== null) {
+      return { kind: 'unavailable' };
+    }
+  };
+  const findCreatedIssueWithinWindow = async (
+    assignee: string,
+  ): Promise<
+    | { kind: 'found'; url: string }
+    | { kind: 'absent' }
+    | { kind: 'unavailable' }
+  > => {
+    for (const waitMs of listingWaitsMs) {
+      if (waitMs > 0) await sleepBeforeListing(waitMs);
+      const listing = await listMarkedIssuesOnce(assignee);
+      if (listing.kind === 'unavailable') return listing;
+      const oldest = oldestIssueOf(listing.issues);
+      if (oldest !== null) return { kind: 'found', url: oldest.url };
+    }
+    return { kind: 'absent' };
+  };
+  const settleDuplicateCreatedIssues = async (
+    assignee: string,
+    currentUrl: string,
+  ): Promise<string> => {
+    const createdUrlByNumber = new Map<number, string>();
+    createdUrlByNumber.set(issueNumberOf(currentUrl), currentUrl);
+    let listingAvailable = true;
+    for (const waitMs of listingWaitsMs) {
+      if (waitMs > 0) await sleepBeforeListing(waitMs);
+      const listing = await listMarkedIssuesOnce(assignee);
+      if (listing.kind === 'unavailable') {
+        listingAvailable = false;
+        break;
+      }
+      for (const issue of listing.issues) {
+        if (issue.state === 'closed') continue;
+        createdUrlByNumber.set(issueNumberOf(issue.url), issue.url);
+      }
+    }
+    if (!listingAvailable) return currentUrl;
+    const candidates = [...createdUrlByNumber.values()].map((url) => ({
+      url,
+    }));
+    const keptUrl = oldestIssueOf(candidates)?.url ?? currentUrl;
+    for (const duplicate of candidates) {
+      if (duplicate.url === keptUrl) continue;
+      const closeComment = `Closed as not planned: duplicate of ${keptUrl}. GitHub created this issue for the same task submission as ${keptUrl}; the oldest one is kept.`;
+      try {
+        await issueRepository.createCommentByUrl(duplicate.url, closeComment);
+      } catch (commentError) {
+        console.error(
+          '[handleCreateIssue] duplicate issue comment failed:',
+          commentError,
+        );
+      }
+      try {
+        await issueRepository.closeIssueByUrl(duplicate.url, 'not_planned');
+      } catch (closeError) {
+        console.error(
+          '[handleCreateIssue] duplicate issue close failed:',
+          closeError,
+        );
+      }
+    }
+    return keptUrl;
+  };
+  const persistCreationIntent = (
+    createdFrom: string,
+    assignee: string,
+    recreated: boolean,
+  ): string | null => {
+    if (actionId === null) return null;
+    const intentRecord: ConsoleActionRecord = {
+      recordedAtMs: Date.now(),
+      statusCode: 500,
+      body: {
+        ok: false,
+        issueCreationPending: true,
+        effectiveTitle,
+        createdFrom,
+        assignee,
+        recreated,
+      },
+    };
+    if (actionStoreDir === null) {
+      inMemoryActionRecords.set(actionId, intentRecord);
+      return null;
+    }
+    try {
+      if (
+        writeConsoleActionRecord(
+          actionStoreDir,
+          actionId,
+          intentRecord,
+          Date.now(),
+        )
+      ) {
+        return null;
+      }
+    } catch (error) {
+      console.error('[handleCreateIssue] creation intent write failed:', error);
+      return error instanceof Error ? error.message : String(error);
+    }
+    const message = `creation intent for action ${actionId} could not be written to the console action store`;
+    console.error(`[handleCreateIssue] ${message}`);
+    return message;
+  };
+  const releaseCreationIntent = (): void => {
+    inMemoryActionRecords.delete(actionId ?? '');
+    if (actionId !== null && actionStoreDir !== null) {
+      deleteConsoleActionRecord(actionStoreDir, actionId, Date.now());
+    }
+  };
+  const attemptCreate = async (
+    assignee: string,
+  ): Promise<
+    | { kind: 'created'; url: string }
+    | { kind: 'rejected'; error: string }
+    | { kind: 'ambiguous'; error: string }
+  > => {
+    try {
+      const issueNumber = await issueRepository.createNewIssue(
+        org,
+        repo,
+        effectiveTitle,
+        createdBody,
+        [assignee],
+        [],
+      );
+      return {
+        kind: 'created',
+        url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error('[handleCreateIssue] issue creation failed:', error);
+      if (
+        isHttpStatusError(error) &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        return { kind: 'rejected', error: errorMessage };
+      }
+      return { kind: 'ambiguous', error: errorMessage };
+    }
+  };
+  const recoverUnconfirmedCreation = async (
+    assignee: string,
+    recreated: boolean,
+  ): Promise<
+    | string
+    | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
+  > => {
+    const listing = await findCreatedIssueWithinWindow(assignee);
+    if (listing.kind === 'found') return listing.url;
+    if (listing.kind === 'unavailable') {
+      return { error: listingUnavailableMessage, listingUnavailable: true };
+    }
+    if (recreated) return { error: unconfirmedCreationMessage };
+    const refreshedCreatedFrom = new Date().toISOString();
+    const recreateIntentError = persistCreationIntent(
+      refreshedCreatedFrom,
+      assignee,
+      true,
+    );
+    if (recreateIntentError !== null) return { error: recreateIntentError };
+    recreatedThisRun = true;
+    const retried = await attemptCreate(assignee);
+    if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'rejected') {
+      persistCreationIntent(refreshedCreatedFrom, assignee, false);
+      return { error: retried.error, issueCreated: false };
+    }
+    return { error: retried.error };
+  };
+  let recreatedThisRun = false;
+  const issueUrlResult =
+    priorIssueUrl ??
+    (await (async () => {
+      let authenticatedUser: string;
+      let createdFrom: string;
+      try {
+        authenticatedUser =
+          pendingIntent?.assignee ??
+          (await issueRepository.getAuthenticatedUserLogin());
+        createdFrom = pendingIntent?.createdFrom ?? new Date().toISOString();
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        console.error(
+          '[handleCreateIssue] issue creation preparation failed:',
+          error,
+        );
+        return { error: errorMessage, issueCreated: false };
+      }
+      if (pendingIntent !== null) {
+        return recoverUnconfirmedCreation(
+          authenticatedUser,
+          pendingIntent.recreated,
+        );
+      }
+      const intentError = persistCreationIntent(
+        createdFrom,
+        authenticatedUser,
+        false,
+      );
+      if (intentError !== null) return { error: intentError };
+      const created = await attemptCreate(authenticatedUser);
+      if (created.kind === 'created') return created.url;
+      if (created.kind === 'rejected') {
+        releaseCreationIntent();
+        return { error: created.error, issueCreated: false };
+      }
+      return recoverUnconfirmedCreation(authenticatedUser, false);
+    })());
+  if (typeof issueUrlResult !== 'string') {
+    return {
+      statusCode: 500,
+      body: {
+        ok: false,
+        ...(issueUrlResult.issueCreated === false
+          ? { issueCreated: false }
+          : {}),
+        ...(issueUrlResult.listingUnavailable === true
+          ? { listingUnavailable: true }
+          : {}),
+        error: issueUrlResult.error,
+      },
+    };
+  }
+  let issueUrl = issueUrlResult;
+
+  const completedSteps = new Set(
+    priorBody !== undefined && Array.isArray(priorBody.completedSteps)
+      ? priorBody.completedSteps.filter(
+          (step): step is string => typeof step === 'string',
+        )
+      : [],
+  );
+  const duplicateCheckPending =
+    recreatedThisRun ||
+    pendingIntent?.recreated === true ||
+    priorBody?.duplicateCheckPending === true;
+  const persistProgress = (): void => {
+    if (actionId === null) return;
+    const record: ConsoleActionRecord = {
+      recordedAtMs: Date.now(),
+      statusCode: 500,
+      body: {
+        ok: false,
+        issueCreated: true,
+        issueUrl,
+        completedSteps: [...completedSteps],
+        duplicateCheckPending,
+      },
+    };
+    if (actionStoreDir === null) {
+      inMemoryActionRecords.set(actionId, record);
+    } else {
+      if (
+        !writeConsoleActionRecord(actionStoreDir, actionId, record, Date.now())
+      ) {
+        inMemoryActionRecords.set(actionId, record);
+      }
+    }
+  };
+  persistProgress();
+
+  const runStep = async (
+    step: string,
+    operation: () => Promise<void>,
+  ): Promise<ConsoleOperationResponse | null> => {
+    if (completedSteps.has(step)) return null;
+    try {
+      await operation();
+      completedSteps.add(step);
+      persistProgress();
+      return null;
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error(`[handleCreateIssue] ${step} failed:`, error);
+      if (actionId === null) throw error;
+      persistProgress();
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: step,
+          error: errorMessage,
+        },
+      };
+    }
+  };
+
+  if (duplicateCheckPending && actionId !== null) {
+    let duplicateCheckCreator: string | null = null;
+    try {
+      duplicateCheckCreator =
+        pendingIntent?.assignee ??
+        (await issueRepository.getAuthenticatedUserLogin());
+    } catch (error) {
+      console.error(
+        '[handleCreateIssue] duplicate check creator lookup failed:',
+        error,
+      );
+    }
+    if (duplicateCheckCreator !== null) {
+      if (!completedSteps.has('closeDuplicateIssues')) {
+        issueUrl = await settleDuplicateCreatedIssues(
+          duplicateCheckCreator,
+          issueUrl,
+        );
+        completedSteps.add('closeDuplicateIssues');
+        persistProgress();
+      }
+      try {
+        context.duplicateSweeper?.schedule({
+          actionId,
+          nameWithOwner,
+          creator: duplicateCheckCreator,
+          title: effectiveTitle,
+          keptIssueUrl: issueUrl,
+          requestedSettings: {
+            projectUrl: project.url,
+            storyName,
+            agentOptionId,
+          },
+        });
+      } catch (error) {
+        console.error(
+          '[handleCreateIssue] duplicate sweep registration failed:',
+          error,
+        );
+      }
+    }
+  }
+
+  let addedIssue: Issue | null = null;
+  let effectiveProject = project;
+  let effectiveStory = cachedProjectStory;
+  const applyAddedIssueProject = async (): Promise<void> => {
+    if (addedIssue === null) return;
+    const projectRepository =
+      context.resolveProjectRepository !== null
+        ? context.resolveProjectRepository(project.url)
+        : null;
+    const freshProject =
+      preloadedFreshProject ??
+      (projectRepository !== null
+        ? await projectRepository.getProject(project.id)
+        : null);
+    effectiveProject = freshProject ?? project;
+    effectiveStory = freshProject?.story ?? cachedProjectStory;
+  };
+  const addProjectAlreadyDone = completedSteps.has('addIssueToProject');
+  const addProjectFailure = await runStep('addIssueToProject', async () => {
+    await issueRepository.addIssueToProject(project, issueUrl);
+    try {
+      addedIssue = await issueRepository.get(issueUrl, project);
+    } catch (error) {
+      try {
+        const recoveredIssue = await issueRepository.get(issueUrl, project);
+        if (recoveredIssue !== null) issueUrl = recoveredIssue.url;
+      } catch {
+        throw error;
+      }
+      throw error;
+    }
+    if (addedIssue === null) {
+      throw new Error(
+        `issue ${issueUrl} was not found when re-reading it after adding it to the project`,
+      );
+    }
+    await applyAddedIssueProject();
+  });
+  if (addProjectFailure !== null) return addProjectFailure;
+  if (addProjectAlreadyDone) {
+    try {
+      addedIssue = await issueRepository.get(issueUrl, project);
+      if (addedIssue === null) {
+        throw new Error(
+          `issue ${issueUrl} was not found when re-reading it on resume`,
+        );
+      }
+      await applyAddedIssueProject();
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error('[handleCreateIssue] addIssueToProject failed:', error);
+      persistProgress();
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: 'addIssueToProject',
+          error: errorMessage,
+        },
+      };
+    }
+  }
+  if (addedIssue !== null) {
+    const issue = addedIssue;
+    const storyOption =
+      effectiveStory.stories.find((s) => s.name === storyName) ??
+      resolvedStoryOption;
+    const storyFailure = await runStep('updateStory', () =>
+      issueRepository.updateStory(
+        { ...effectiveProject, story: effectiveStory },
+        issue,
+        storyOption.id,
+      ),
+    );
+    if (storyFailure !== null) return storyFailure;
+    if (agentOptionId !== null && effectiveProject.agent !== null) {
+      const agentFailure = await runStep('setIssueAgentField', async () => {
         await issueRepository.setIssueAgentField(
           issueUrl,
           effectiveProject,
           agentOptionId,
         );
-      }
+      });
+      if (agentFailure !== null) return agentFailure;
     }
-  })();
+  }
 
   return { statusCode: 200, body: { ok: true, issueUrl } };
 };

@@ -6,6 +6,9 @@ import { SearchedIssue } from '../../entities/SearchedIssue';
 import { StoryObjectMap } from '../../entities/StoryObjectMap';
 import { ProjectFieldWriteOutcome } from '../../entities/ProjectFieldWriteOutcome';
 
+export const createActionMarkerLine = (actionId: string): string =>
+  `<!-- tdpm-create-action-id: ${actionId} -->`;
+
 export type PullRequestCiStatusAvailability = 'AVAILABLE' | 'UNAVAILABLE';
 
 export type RelatedPullRequest = {
@@ -123,6 +126,21 @@ export interface IssueRepository {
       url: string;
       title: string;
       number: string;
+    }[]
+  >;
+  listIssuesCreatedSince: (query: {
+    owner: string;
+    repositoryName: string;
+    creator: string;
+    title: string;
+    actionId: string;
+  }) => Promise<
+    {
+      url: string;
+      title: string;
+      number: string;
+      body: string;
+      state?: string;
     }[]
   >;
   updateIssue: (issue: Issue) => Promise<void>;
