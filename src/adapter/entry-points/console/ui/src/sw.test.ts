@@ -429,11 +429,13 @@ it('keeps a fetched hashed asset response readable after caching a miss', async 
     ...createResponse(),
   };
   harness.mockFetch.mockResolvedValue(networkResponse);
-  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockImplementation(
-    async (_key: CacheKeyable, response: { text: () => Promise<string> }) => {
-      await response.text();
-    },
-  );
+  harness
+    .getCacheEntry(SHELL_CACHE_NAME)
+    .put.mockImplementation(
+      async (_key: CacheKeyable, response: { text: () => Promise<string> }) => {
+        await response.text();
+      },
+    );
 
   const event = dispatchFetchEvent(harness, request);
   const resolvedResponse = await event.respondWith.mock.calls[0][0];
