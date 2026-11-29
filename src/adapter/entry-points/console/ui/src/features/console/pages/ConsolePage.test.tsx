@@ -17121,6 +17121,8 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
         ).toBeNull();
       });
     };
+    const titleOfDialog = (dialog: HTMLElement): string =>
+      (within(dialog).getByLabelText('Title') as HTMLInputElement).value;
 
     const headerDialog = await openNamedDialog('Create new task');
     fireEvent.change(within(headerDialog).getByLabelText('Title'), {
@@ -17165,12 +17167,11 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
       ).toBeNull();
     });
 
-    expect(
-      (
-        within(await openNamedDialog('Create new task')).getByLabelText(
-          'Title',
-        ) as HTMLInputElement
-      ).value,
-    ).toBe('header draft kept');
+    const reopenedHeaderDialog = await openNamedDialog('Create new task');
+    expect(titleOfDialog(reopenedHeaderDialog)).toBe('header draft kept');
+    await closeNamedDialog(reopenedHeaderDialog);
+    expect(titleOfDialog(await openNamedDialog('Create fleet task'))).toBe(
+      'fleet draft kept',
+    );
   });
 });
