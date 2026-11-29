@@ -1,16 +1,16 @@
-import type { Comment } from '../entities/Comment';
-import type { Issue } from '../entities/Issue';
-import type { Project } from '../entities/Project';
-import {
-  AGENT_FIELD_NAME,
-  NO_STORY_STORY_NAME,
-} from '../entities/RequiredProjectField';
-import type { StoryObjectMap } from '../entities/StoryObjectMap';
+import { NotifyFinishedIssuePreparationUseCase } from './NotifyFinishedIssuePreparationUseCase';
 import {
   RATE_LIMIT_SESSION_END_MESSAGE,
   SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
 } from './autoStatusCheckComments';
-import { NotifyFinishedIssuePreparationUseCase } from './NotifyFinishedIssuePreparationUseCase';
+import { Issue } from '../entities/Issue';
+import { Project } from '../entities/Project';
+import { Comment } from '../entities/Comment';
+import { StoryObjectMap } from '../entities/StoryObjectMap';
+import {
+  AGENT_FIELD_NAME,
+  NO_STORY_STORY_NAME,
+} from '../entities/RequiredProjectField';
 
 const createMockProject = (overrides: Partial<Project> = {}): Project => ({
   id: 'project-1',
@@ -4107,12 +4107,18 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
   describe('consoleTabsRepository integration', () => {
     let mockConsoleTabsRepository: {
-      patchIssueTabTransition: jest.Mock;
+      patchIssueTabTransition: jest.Mock<
+        void,
+        [{ item: { updatedAt: string | null } }]
+      >;
     };
 
     beforeEach(() => {
       mockConsoleTabsRepository = {
-        patchIssueTabTransition: jest.fn(),
+        patchIssueTabTransition: jest.fn<
+          void,
+          [{ item: { updatedAt: string | null } }]
+        >(),
       };
       useCase = new NotifyFinishedIssuePreparationUseCase(
         mockProjectRepository,
@@ -4249,7 +4255,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           missingRequiredCheckNames: [],
         },
       ]);
-      let capturedArg: unknown;
+      let capturedArg: unknown = undefined;
       mockConsoleTabsRepository.patchIssueTabTransition.mockImplementation(
         (arg: unknown) => {
           capturedArg = arg;
@@ -4327,7 +4333,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
           createMockComment({ content: lastCommentContent }),
         ]);
-        let capturedArg: unknown;
+        let capturedArg: unknown = undefined;
         mockConsoleTabsRepository.patchIssueTabTransition.mockImplementation(
           (arg: unknown) => {
             capturedArg = arg;

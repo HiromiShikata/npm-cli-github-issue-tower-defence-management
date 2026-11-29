@@ -606,6 +606,60 @@ describe('useConsoleActionQueue', () => {
     });
   });
 
+  it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
+    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
+      resumeConsoleItemDetailPrefetch: jest.Mock;
+      setItemDetailPrefetchNetworkFailureHandler: jest.Mock<
+        void,
+        [(() => void) | null]
+      >;
+    };
+    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
+    let consoleReachable = false;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/features' && consoleReachable) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    renderHook(() => useConsoleActionQueue());
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    const handlers =
+      prefetch.setItemDetailPrefetchNetworkFailureHandler.mock.calls;
+    const networkFailureHandler = handlers[handlers.length - 1][0];
+    act(() => {
+      networkFailureHandler?.();
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    const resumedWhileUnreachable =
+      prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length;
+
+    consoleReachable = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+
+    expect({
+      resumedWhileUnreachable,
+      resumedWhenReachable:
+        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length,
+    }).toEqual({ resumedWhileUnreachable: 0, resumedWhenReachable: 1 });
+  });
+
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {
     localStorage.setItem(
       DELIVERY_QUEUE_STORAGE_KEY,
