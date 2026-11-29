@@ -812,7 +812,15 @@ const buildActionableCounts = (
   const todoByHumanCounts: Record<string, number> = {};
   const awaitingOwnerCounts: Record<string, number> = {};
   for (const pjcode of options.dashboardProjectNames) {
-    const { row } = readProjectRowWithFreshness(dashboardDataDir, pjcode);
+    let row: ReturnType<typeof readProjectRowWithFreshness>['row'] = null;
+    try {
+      row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
+    } catch (error) {
+      console.error(
+        `[/api/projects] failed to read the dashboard row for "${pjcode}"; its counts will be 0:`,
+        error,
+      );
+    }
     todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
     awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
   }

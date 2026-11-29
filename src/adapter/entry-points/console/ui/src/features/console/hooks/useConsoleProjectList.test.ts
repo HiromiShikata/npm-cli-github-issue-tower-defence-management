@@ -660,3 +660,143 @@ describe('useConsoleProjectList', () => {
     });
   });
 });
+
+describe('useConsoleProjectList retry and refetch with Timer Mode off', () => {
+  const okResponse = (pjcodes: string[]) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ pjcodes }),
+  });
+  const failedResponse = () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({}),
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('retries a failed initial load until it succeeds even when enabled is false', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(failedResponse())
+      .mockResolvedValueOnce(okResponse(['acme', 'beta']));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleProjectList(false, false));
+    await waitFor(() => {
+      expect(result.current.error?.message).toBe('HTTP 503');
+    });
+    expect(result.current.pjcodes).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    await waitFor(() => {
+      expect(result.current.pjcodes).toEqual(['acme', 'beta']);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('backs off exponentially between failed retries', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(failedResponse())
+      .mockResolvedValueOnce(failedResponse())
+      .mockResolvedValueOnce(okResponse(['acme']));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleProjectList(false, false));
+    await waitFor(() => {
+      expect(result.current.error).not.toBeNull();
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(result.current.pjcodes).toEqual(['acme']);
+    });
+    expect(result.current.error).toBeNull();
+  });
+
+  it('does not poll on the refresh interval after a successful load when enabled is false', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest.fn(async () => okResponse(['acme']));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleProjectList(false, false));
+    await waitFor(() => {
+      expect(result.current.pjcodes).toEqual(['acme']);
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS * 3);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetch fetches the project list immediately and applies the new result', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(okResponse(['acme']))
+      .mockResolvedValueOnce(okResponse(['acme', 'beta']));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleProjectList(false, false));
+    await waitFor(() => {
+      expect(result.current.pjcodes).toEqual(['acme']);
+    });
+
+    act(() => {
+      result.current.refetch();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(result.current.pjcodes).toEqual(['acme', 'beta']);
+    });
+  });
+
+  it('refetch recovers a list that failed to load', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(failedResponse())
+      .mockResolvedValueOnce(okResponse(['acme']));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleProjectList(false, false));
+    await waitFor(() => {
+      expect(result.current.error?.message).toBe('HTTP 503');
+    });
+
+    act(() => {
+      result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(result.current.pjcodes).toEqual(['acme']);
+    });
+    expect(result.current.error).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

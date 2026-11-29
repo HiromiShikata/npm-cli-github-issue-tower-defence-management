@@ -46,6 +46,27 @@ export const OpenLoading: Story = {
   args: {
     isOpen: true,
     isLoadingPjcodes: true,
+    pjcodes: [],
+  },
+};
+
+export const OpenLoadFailed: Story = {
+  args: {
+    isOpen: true,
+    isLoadingPjcodes: false,
+    pjcodes: [],
+    projectListError: new Error('HTTP 503'),
+    onRetryProjects: () => {},
+  },
+};
+
+export const OpenLoadFailedRetrying: Story = {
+  args: {
+    isOpen: true,
+    isLoadingPjcodes: true,
+    pjcodes: [],
+    projectListError: new Error('HTTP 503'),
+    onRetryProjects: () => {},
   },
 };
 

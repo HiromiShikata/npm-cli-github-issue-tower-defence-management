@@ -426,7 +426,24 @@ export const ConsolePage = () => {
     workflowAgentOptions,
     actionableCounts,
     isLoading: isLoadingPjcodes,
+    error: projectListError,
+    refetch: refetchProjectList,
   } = useConsoleProjectList(timerMode && airplaneSnapshot === null, isLoading);
+  const handleOpenSettings = useCallback(() => {
+    openSettings();
+    if (
+      !isLoadingPjcodes &&
+      (pjcodes.length === 0 || projectListError !== null)
+    ) {
+      refetchProjectList();
+    }
+  }, [
+    openSettings,
+    isLoadingPjcodes,
+    pjcodes.length,
+    projectListError,
+    refetchProjectList,
+  ]);
   const projectTodoByHumanCounts = useMemo(
     () => actionableCounts?.todoByHumanCounts ?? {},
     [actionableCounts],
@@ -2076,7 +2093,9 @@ export const ConsolePage = () => {
               projectMinutes={draftProjectMinutes}
               pjcodes={pjcodes}
               isLoadingPjcodes={isLoadingPjcodes}
-              onOpen={openSettings}
+              projectListError={projectListError}
+              onRetryProjects={refetchProjectList}
+              onOpen={handleOpenSettings}
               onToggleTimerMode={toggleDraftTimerMode}
               onChangeMinutes={changeDraftMinutes}
               onSave={saveSettings}

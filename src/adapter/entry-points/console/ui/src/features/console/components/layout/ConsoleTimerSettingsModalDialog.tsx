@@ -11,6 +11,8 @@ export type ConsoleTimerSettingsModalDialogProps = {
   projectMinutes: Record<string, number>;
   pjcodes: string[];
   isLoadingPjcodes: boolean;
+  projectListError?: Error | null;
+  onRetryProjects?: () => void;
   onOpen: () => void;
   onToggleTimerMode: (enabled: boolean) => void;
   onChangeMinutes: (pjcode: string, minutes: number) => void;
@@ -26,6 +28,8 @@ export const ConsoleTimerSettingsModalDialog = ({
   projectMinutes,
   pjcodes,
   isLoadingPjcodes,
+  projectListError = null,
+  onRetryProjects,
   onOpen,
   onToggleTimerMode,
   onChangeMinutes,
@@ -110,9 +114,23 @@ export const ConsoleTimerSettingsModalDialog = ({
               }
             >
               <h2 className="console-timer-settings-title">Settings</h2>
-              {isLoadingPjcodes ? (
+              {isLoadingPjcodes && pjcodes.length === 0 ? (
                 <div className="console-timer-settings-loading">
                   Loading projects...
+                </div>
+              ) : projectListError !== null && pjcodes.length === 0 ? (
+                <div className="console-timer-settings-error" role="alert">
+                  <p className="console-timer-settings-error-message">
+                    Failed to load projects. Retrying automatically.
+                  </p>
+                  <button
+                    type="button"
+                    className="console-timer-settings-retry"
+                    onClick={onRetryProjects}
+                    disabled={onRetryProjects === undefined}
+                  >
+                    Retry
+                  </button>
                 </div>
               ) : (
                 <table className="console-timer-settings-project-table">

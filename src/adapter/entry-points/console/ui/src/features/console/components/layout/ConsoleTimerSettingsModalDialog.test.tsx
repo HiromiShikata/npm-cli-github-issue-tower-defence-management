@@ -97,16 +97,65 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     );
   });
 
-  it('shows loading state when isLoadingPjcodes is true', () => {
+  it('shows loading state when isLoadingPjcodes is true and no projects are held', () => {
     const { getByText, queryByRole } = render(
       <ConsoleTimerSettingsModalDialog
         {...baseProps}
         isOpen={true}
+        pjcodes={[]}
         isLoadingPjcodes={true}
       />,
     );
     expect(getByText('Loading projects...')).toBeInTheDocument();
     expect(queryByRole('table')).toBeNull();
+  });
+
+  it('keeps the held project rows visible while a refresh is in flight', () => {
+    const { queryByText, getByRole } = render(
+      <ConsoleTimerSettingsModalDialog
+        {...baseProps}
+        isOpen={true}
+        pjcodes={['alpha']}
+        isLoadingPjcodes={true}
+      />,
+    );
+    expect(queryByText('Loading projects...')).toBeNull();
+    expect(getByRole('table')).toBeInTheDocument();
+  });
+
+  it('shows an error and a retry button instead of an empty table when the project list failed to load', () => {
+    const onRetryProjects = jest.fn();
+    const { getByRole, queryByRole, queryByText } = render(
+      <ConsoleTimerSettingsModalDialog
+        {...baseProps}
+        isOpen={true}
+        pjcodes={[]}
+        isLoadingPjcodes={false}
+        projectListError={new Error('HTTP 503')}
+        onRetryProjects={onRetryProjects}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      'Failed to load projects. Retrying automatically.',
+    );
+    expect(queryByRole('table')).toBeNull();
+    expect(queryByText('Loading projects...')).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'Retry' }));
+    expect(onRetryProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows loading instead of the error while a retry is in flight', () => {
+    const { getByText, queryByRole } = render(
+      <ConsoleTimerSettingsModalDialog
+        {...baseProps}
+        isOpen={true}
+        pjcodes={[]}
+        isLoadingPjcodes={true}
+        projectListError={new Error('HTTP 503')}
+      />,
+    );
+    expect(getByText('Loading projects...')).toBeInTheDocument();
+    expect(queryByRole('alert')).toBeNull();
   });
 
   it('renders per-project minute inputs when loaded', () => {
