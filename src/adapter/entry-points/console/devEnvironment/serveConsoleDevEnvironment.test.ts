@@ -36,6 +36,14 @@ declare module './serveConsoleDevEnvironment' {
 
 const temporaryDirectories: string[] = [];
 const realFetch = globalThis.fetch;
+const nonLoopbackIPv4Addresses = Object.values(os.networkInterfaces())
+  .flatMap((interfaces) => interfaces ?? [])
+  .filter(
+    (networkInterface) =>
+      networkInterface.family === 'IPv4' && !networkInterface.internal,
+  )
+  .map((networkInterface) => networkInterface.address);
+const bindingTest = nonLoopbackIPv4Addresses.length === 0 ? test.skip : test;
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -303,6 +311,31 @@ describe('served console development environment', () => {
       await environment.stop();
       if (previousToken === undefined) delete process.env.GH_TOKEN;
       else process.env.GH_TOKEN = previousToken;
+    }
+  });
+
+  bindingTest('binds the development server to loopback only', async () => {
+    const environment = await startConsoleDevEnvironment({
+      port: 0,
+      uiDistDir: path.resolve(__dirname, '..', 'ui-dist'),
+      dataDir: createTemporaryDirectory(),
+      accessToken: 'console-dev-binding-token',
+    });
+    const environmentUrl = new URL(environment.url);
+    const nonLoopbackUrl = new URL(environment.url);
+    const nonLoopbackAddress = nonLoopbackIPv4Addresses[0];
+    nonLoopbackUrl.hostname = nonLoopbackAddress;
+
+    try {
+      expect(environmentUrl.hostname).toBe('127.0.0.1');
+      await expect(requestWithNodeHttp(environment.url)).resolves.toEqual(
+        expect.objectContaining({ status: 200 }),
+      );
+      await expect(
+        requestWithNodeHttp(nonLoopbackUrl.toString()),
+      ).rejects.toThrow();
+    } finally {
+      await environment.stop();
     }
   });
 

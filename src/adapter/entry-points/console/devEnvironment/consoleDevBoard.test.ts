@@ -301,6 +301,101 @@ describe('console development board', () => {
     );
   });
 
+  test.each([
+    {
+      operation: 'addIssueToProject',
+      invoke: async (
+        repository: ReturnType<typeof createConsoleDevIssueRepository>,
+        board: ReturnType<typeof createConsoleDevBoard>,
+        missingUrl: string,
+      ) => repository.addIssueToProject(board.project, missingUrl),
+    },
+    {
+      operation: 'updateStory',
+      invoke: async (
+        repository: ReturnType<typeof createConsoleDevIssueRepository>,
+        board: ReturnType<typeof createConsoleDevBoard>,
+        missingUrl: string,
+      ) => {
+        const issue = await repository.get(missingUrl, board.project);
+        if (issue !== null) throw new Error('The missing issue must not exist');
+        const existingIssue = await repository.get(
+          'https://github.com/acme/tasks/issues/1',
+          board.project,
+        );
+        if (existingIssue === null) {
+          throw new Error('The existing issue must exist');
+        }
+        if (board.project.story === null) {
+          throw new Error('The development board must define a story field');
+        }
+        return repository.updateStory(
+          { ...board.project, story: board.project.story },
+          { ...existingIssue, url: missingUrl, itemId: '' },
+          'workflow',
+        );
+      },
+    },
+    {
+      operation: 'updateStatus',
+      invoke: async (
+        repository: ReturnType<typeof createConsoleDevIssueRepository>,
+        board: ReturnType<typeof createConsoleDevBoard>,
+        missingUrl: string,
+      ) => {
+        const existingIssue = await repository.get(
+          'https://github.com/acme/tasks/issues/1',
+          board.project,
+        );
+        if (existingIssue === null) {
+          throw new Error('The existing issue must exist');
+        }
+        return repository.updateStatus(
+          board.project,
+          { ...existingIssue, url: missingUrl, itemId: '' },
+          'awaiting-workspace',
+        );
+      },
+    },
+    {
+      operation: 'setIssueAgentField',
+      invoke: async (
+        repository: ReturnType<typeof createConsoleDevIssueRepository>,
+        board: ReturnType<typeof createConsoleDevBoard>,
+        missingUrl: string,
+      ) =>
+        repository.setIssueAgentField(missingUrl, board.project, 'developer'),
+    },
+    {
+      operation: 'createCommentByUrl',
+      invoke: async (
+        repository: ReturnType<typeof createConsoleDevIssueRepository>,
+        _board: ReturnType<typeof createConsoleDevBoard>,
+        missingUrl: string,
+      ) => repository.createCommentByUrl(missingUrl, 'missing issue comment'),
+    },
+  ])('rejects a missing issue for $operation', async ({ invoke }) => {
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir: createTemporaryDirectory(),
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    const missingUrl = 'https://github.com/acme/tasks/issues/404';
+    await repository.createNewIssue(
+      'acme',
+      'tasks',
+      'existing issue',
+      'body',
+      [],
+      [],
+    );
+
+    await expect(invoke(repository, board, missingUrl)).rejects.toThrow(
+      missingUrl,
+    );
+  });
+
   test.each(['status', 'comment'])(
     'rejects a missing issue URL for %s operations',
     async (operation) => {
