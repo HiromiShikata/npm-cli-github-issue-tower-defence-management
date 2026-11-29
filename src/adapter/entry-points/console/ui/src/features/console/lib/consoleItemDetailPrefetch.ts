@@ -2,7 +2,9 @@ import {
   type ConsoleApiClient,
   ConsoleNetworkError,
   ConsoleUpstreamUnavailableError,
+  consoleItemDetailCacheKeys,
   createConsoleApiClient,
+  hasLocalCopyForKeys,
 } from './consoleApi';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
@@ -11,28 +13,36 @@ const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export const hashListItemSignature = (
-  item: Record<string, unknown>,
-): string => {
-  const text = JSON.stringify([
-    item.number,
-    item.title,
-    item.status,
-    item.story,
-    item.agent,
-    item.nextActionDate,
-    item.nextActionHour,
-    item.labels,
-    item.isClosed,
-    item.relatedOpenPullRequestUrls,
-    item.dependedIssueUrls,
-    item.isPr,
-  ]);
+const hashText = (text: string): string => {
   let hash = 5381;
   for (let index = 0; index < text.length; index += 1) {
     hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
   }
   return `${hash.toString(36)}:${text.length}`;
+};
+
+export const listItemChangeSignature = (
+  item: Record<string, unknown>,
+): string => {
+  if (typeof item.updatedAt === 'string') {
+    return `updated:${item.updatedAt}`;
+  }
+  return `fields:${hashText(
+    JSON.stringify([
+      item.number,
+      item.title,
+      item.status,
+      item.story,
+      item.agent,
+      item.nextActionDate,
+      item.nextActionHour,
+      item.labels,
+      item.isClosed,
+      item.relatedOpenPullRequestUrls,
+      item.dependedIssueUrls,
+      item.isPr,
+    ]),
+  )}`;
 };
 
 export type ItemDetailPrefetchTarget = {
@@ -53,7 +63,7 @@ export const itemDetailTargetsFromListPayload = (
     .map((item) => ({
       url: item.url as string,
       isPr: item.isPr === true,
-      signature: hashListItemSignature(item),
+      signature: listItemChangeSignature(item),
     }));
 };
 
@@ -63,7 +73,7 @@ export type ItemDetailSignatureStore = {
 };
 
 export type ItemDetailPrefetcher = {
-  enqueue: (targets: ItemDetailPrefetchTarget[]) => void;
+  enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
   pendingCount: () => number;
@@ -92,10 +102,17 @@ const fetchItemDetail = async (
 export const createItemDetailPrefetcher = (options: {
   client: ConsoleApiClient;
   signatureStore: ItemDetailSignatureStore;
+  hasLocalCopy: (target: ItemDetailPrefetchTarget) => Promise<boolean>;
   concurrency: number;
   onNetworkFailure: () => void;
 }): ItemDetailPrefetcher => {
-  const { client, signatureStore, concurrency, onNetworkFailure } = options;
+  const {
+    client,
+    signatureStore,
+    hasLocalCopy,
+    concurrency,
+    onNetworkFailure,
+  } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
   let inFlight = 0;
@@ -137,12 +154,19 @@ export const createItemDetailPrefetcher = (options: {
     }
   };
 
+  const needsFetch = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<boolean> => {
+    const signatures = signatureStore.load();
+    if (signatures[target.url] !== target.signature) return true;
+    return !(await hasLocalCopy(target));
+  };
+
   return {
-    enqueue: (targets: ItemDetailPrefetchTarget[]): void => {
-      const signatures = signatureStore.load();
+    enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
       for (const target of targets) {
-        if (signatures[target.url] === target.signature) continue;
         if (queuedUrls.has(target.url)) continue;
+        if (!(await needsFetch(target))) continue;
         queuedUrls.add(target.url);
         queue.push(target);
       }
@@ -184,8 +208,10 @@ export const setItemDetailPrefetchNetworkFailureHandler = (
 };
 
 const sharedPrefetcher = createItemDetailPrefetcher({
-  client: createConsoleApiClient(),
+  client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
+  hasLocalCopy: (target) =>
+    hasLocalCopyForKeys(consoleItemDetailCacheKeys(target.url, target.isPr)),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   onNetworkFailure: () => {
     networkFailureHandler?.();
@@ -195,7 +221,11 @@ const sharedPrefetcher = createItemDetailPrefetcher({
 export const enqueueConsoleItemDetailPrefetch = (
   listPayload: unknown,
 ): void => {
-  sharedPrefetcher.enqueue(itemDetailTargetsFromListPayload(listPayload));
+  sharedPrefetcher
+    .enqueue(itemDetailTargetsFromListPayload(listPayload))
+    .catch((cause: unknown) => {
+      console.warn('Failed to queue the item detail prefetch:', cause);
+    });
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

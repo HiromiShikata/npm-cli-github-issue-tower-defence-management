@@ -326,6 +326,7 @@ describe('GenerateConsoleListsUseCase', () => {
           'story',
           'storyOptionId',
           'title',
+          'updatedAt',
           'url',
         ].sort(),
       );

@@ -5,10 +5,10 @@ import {
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,
-  hashListItemSignature,
   type ItemDetailPrefetchTarget,
   type ItemDetailSignatureStore,
   itemDetailTargetsFromListPayload,
+  listItemChangeSignature,
 } from './consoleItemDetailPrefetch';
 
 const tick = (): Promise<void> =>
@@ -122,7 +122,7 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
     for (const [name, item, same] of cases) {
       expect({
         name,
-        same: hashListItemSignature(item) === hashListItemSignature(base),
+        same: listItemChangeSignature(item) === listItemChangeSignature(base),
       }).toEqual({ name, same });
     }
   });
@@ -149,11 +149,12 @@ describe('createItemDetailPrefetcher', () => {
     const prefetcher = createItemDetailPrefetcher({
       client,
       signatureStore: store,
+      hasLocalCopy: async () => true,
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
 
-    prefetcher.enqueue([
+    await prefetcher.enqueue([
       target('u-same', false, 'sig-same'),
       target('u-new', false),
     ]);
@@ -167,11 +168,12 @@ describe('createItemDetailPrefetcher', () => {
     const prefetcher = createItemDetailPrefetcher({
       client,
       signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
 
-    prefetcher.enqueue([target('pr', true), target('issue', false)]);
+    await prefetcher.enqueue([target('pr', true), target('issue', false)]);
     await flushAll();
 
     const methodsFor = (url: string) =>
@@ -198,11 +200,12 @@ describe('createItemDetailPrefetcher', () => {
     const prefetcher = createItemDetailPrefetcher({
       client,
       signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
 
-    prefetcher.enqueue(
+    await prefetcher.enqueue(
       Array.from({ length: 10 }, (_unused, index) => target(`u${index}`)),
     );
     await flushAll();
@@ -220,6 +223,7 @@ describe('createItemDetailPrefetcher', () => {
     const prefetcher = createItemDetailPrefetcher({
       client,
       signatureStore: store,
+      hasLocalCopy: async () => true,
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
@@ -227,7 +231,7 @@ describe('createItemDetailPrefetcher', () => {
       .spyOn(console, 'warn')
       .mockImplementation(() => undefined);
 
-    prefetcher.enqueue([target('u-bad')]);
+    await prefetcher.enqueue([target('u-bad')]);
     await flushAll();
     warn.mockRestore();
 
@@ -256,11 +260,12 @@ describe('createItemDetailPrefetcher', () => {
       const prefetcher = createItemDetailPrefetcher({
         client,
         signatureStore: store,
+        hasLocalCopy: async () => true,
         concurrency: 1,
         onNetworkFailure,
       });
 
-      prefetcher.enqueue([target('u1'), target('u2')]);
+      await prefetcher.enqueue([target('u1'), target('u2')]);
       await flushAll();
 
       expect({
@@ -294,6 +299,7 @@ describe('createItemDetailPrefetcher', () => {
     const prefetcher = createItemDetailPrefetcher({
       client,
       signatureStore: store,
+      hasLocalCopy: async () => true,
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
@@ -301,10 +307,64 @@ describe('createItemDetailPrefetcher', () => {
       .spyOn(console, 'warn')
       .mockImplementation(() => undefined);
 
-    prefetcher.enqueue([target('u1', false, 'new')]);
+    await prefetcher.enqueue([target('u1', false, 'new')]);
     await flushAll();
     warn.mockRestore();
 
     expect(store.data).toEqual({ u1: 'old' });
+  });
+
+  it('refetches an item whose Cache Storage copy is missing even when its signature matches', async () => {
+    const { client, calls } = createClient();
+    const store = createSignatureStore({ u1: 'sig' });
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store,
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+    });
+
+    await prefetcher.enqueue([target('u1', false, 'sig')]);
+    await flushAll();
+
+    expect(new Set(calls.map((call) => call.url))).toEqual(new Set(['u1']));
+  });
+
+  it('refetches an item when its updatedAt changed, and does not refetch it while updatedAt is unchanged', async () => {
+    const { client, calls } = createClient();
+    const store = createSignatureStore();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store,
+      hasLocalCopy: async () => true,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+    });
+    const first = itemDetailTargetsFromListPayload({
+      items: [{ url: 'u1', isPr: false, updatedAt: '2026-11-29T00:00:00Z' }],
+    });
+    await prefetcher.enqueue(first);
+    await flushAll();
+    const afterFirst = calls.length;
+
+    await prefetcher.enqueue(first);
+    await flushAll();
+    const unchangedCalls = calls.length - afterFirst;
+
+    await prefetcher.enqueue(
+      itemDetailTargetsFromListPayload({
+        items: [{ url: 'u1', isPr: false, updatedAt: '2026-11-29T01:00:00Z' }],
+      }),
+    );
+    await flushAll();
+
+    expect({
+      unchangedCalls,
+      changedCalls: calls.length - afterFirst - unchangedCalls,
+    }).toEqual({
+      unchangedCalls: 0,
+      changedCalls: 3,
+    });
   });
 });

@@ -93,6 +93,45 @@ const getBoolean = (value: unknown): boolean => value === true;
 
 const CONSOLE_API_CACHE_NAME = 'console-api-v1';
 
+const consoleItemDetailCacheKey = (
+  apiPath: string,
+  resourceUrl: string,
+): string => `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
+
+export const consoleItemDetailCacheKeys = (
+  resourceUrl: string,
+  isPr: boolean,
+): string[] => {
+  const apiPaths = [
+    '/api/itembody',
+    '/api/comments',
+    '/api/issuetitle',
+    ...(isPr
+      ? [
+          '/api/prfiles',
+          '/api/prcommits',
+          '/api/pullrequeststatus',
+          '/api/relatedprs',
+        ]
+      : []),
+  ];
+  return apiPaths.map((apiPath) =>
+    consoleItemDetailCacheKey(apiPath, resourceUrl),
+  );
+};
+
+export const hasLocalCopyForKeys = async (keys: string[]): Promise<boolean> => {
+  if (!('caches' in globalThis)) return false;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const matches = await Promise.all(keys.map((key) => cache.match(key)));
+    return matches.every((match) => match !== undefined);
+  } catch (e: unknown) {
+    console.warn('Failed to check the local copy of a console item:', e);
+    return false;
+  }
+};
+
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -156,6 +195,7 @@ const storeLocalCopyJson = async (
 export const readJsonWithLocalCopy = async (
   url: string,
   readFromNetwork: () => Promise<unknown>,
+  serveOnNetworkFailure = true,
 ): Promise<unknown> => {
   let payload: unknown;
   try {
@@ -164,7 +204,7 @@ export const readJsonWithLocalCopy = async (
     const isUnreachable =
       cause instanceof ConsoleNetworkError ||
       cause instanceof ConsoleUpstreamUnavailableError;
-    if (!isUnreachable) throw cause;
+    if (!isUnreachable || !serveOnNetworkFailure) throw cause;
     const localCopy = await matchLocalCopyJson(url);
     if (localCopy === undefined) throw cause;
     return localCopy;
@@ -176,34 +216,39 @@ export const readJsonWithLocalCopy = async (
 const requestJson = async (
   apiPath: string,
   resourceUrl: string,
+  serveOnNetworkFailure = true,
 ): Promise<unknown> => {
-  const url = `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
-  return readJsonWithLocalCopy(url, async () => {
-    const response = await fetchResponseOrNetworkError(url);
-    if (!response.ok) {
-      let errorMessage = `HTTP ${response.status}`;
-      try {
-        const payload: unknown = await response.json();
-        if (
-          isRecord(payload) &&
-          typeof payload.error === 'string' &&
-          payload.error.length > 0
-        ) {
-          errorMessage = payload.error;
+  const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
+  return readJsonWithLocalCopy(
+    url,
+    async () => {
+      const response = await fetchResponseOrNetworkError(url);
+      if (!response.ok) {
+        let errorMessage = `HTTP ${response.status}`;
+        try {
+          const payload: unknown = await response.json();
+          if (
+            isRecord(payload) &&
+            typeof payload.error === 'string' &&
+            payload.error.length > 0
+          ) {
+            errorMessage = payload.error;
+          }
+        } catch (e: unknown) {
+          console.warn('Failed to parse error body from non-ok response:', e);
         }
-      } catch (e: unknown) {
-        console.warn('Failed to parse error body from non-ok response:', e);
+        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
+          throw new ConsoleUpstreamUnavailableError(
+            errorMessage,
+            response.status,
+          );
+        }
+        throw new Error(errorMessage);
       }
-      if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
-        throw new ConsoleUpstreamUnavailableError(
-          errorMessage,
-          response.status,
-        );
-      }
-      throw new Error(errorMessage);
-    }
-    return response.json();
-  });
+      return response.json();
+    },
+    serveOnNetworkFailure,
+  );
 };
 
 const parseComments = (payload: unknown): ConsoleComment[] => {
@@ -349,24 +394,31 @@ const parseState = (payload: unknown): ConsoleIssueState => {
   };
 };
 
-export const createConsoleApiClient = (): ConsoleApiClient => ({
-  fetchItemBody: async (url) => {
-    const payload = await requestJson('/api/itembody', url);
-    return isRecord(payload) ? getString(payload.body) : '';
-  },
-  fetchComments: async (url) =>
-    parseComments(await requestJson('/api/comments', url)),
-  fetchPrFiles: async (url) =>
-    parseFiles(await requestJson('/api/prfiles', url)),
-  fetchPrCommits: async (url) =>
-    parseCommits(await requestJson('/api/prcommits', url)),
-  fetchRelatedPrs: async (url) =>
-    parseRelatedPrs(await requestJson('/api/relatedprs', url)),
-  fetchIssueState: async (url) =>
-    parseState(await requestJson('/api/issuetitle', url)),
-  fetchPullRequestStatus: async (url) =>
-    parsePullRequestStatus(await requestJson('/api/pullrequeststatus', url)),
-});
+export const createConsoleApiClient = (
+  options: { localCopyFallback?: boolean } = {},
+): ConsoleApiClient => {
+  const serveOnNetworkFailure = options.localCopyFallback ?? true;
+  const readDetail = (apiPath: string, url: string): Promise<unknown> =>
+    requestJson(apiPath, url, serveOnNetworkFailure);
+  return {
+    fetchItemBody: async (url) => {
+      const payload = await readDetail('/api/itembody', url);
+      return isRecord(payload) ? getString(payload.body) : '';
+    },
+    fetchComments: async (url) =>
+      parseComments(await readDetail('/api/comments', url)),
+    fetchPrFiles: async (url) =>
+      parseFiles(await readDetail('/api/prfiles', url)),
+    fetchPrCommits: async (url) =>
+      parseCommits(await readDetail('/api/prcommits', url)),
+    fetchRelatedPrs: async (url) =>
+      parseRelatedPrs(await readDetail('/api/relatedprs', url)),
+    fetchIssueState: async (url) =>
+      parseState(await readDetail('/api/issuetitle', url)),
+    fetchPullRequestStatus: async (url) =>
+      parsePullRequestStatus(await readDetail('/api/pullrequeststatus', url)),
+  };
+};
 
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;

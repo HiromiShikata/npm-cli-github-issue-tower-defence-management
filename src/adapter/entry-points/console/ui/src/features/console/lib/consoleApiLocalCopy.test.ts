@@ -1,7 +1,9 @@
 import {
   ConsoleNetworkError,
+  consoleItemDetailCacheKeys,
   createConsoleApiClient,
   fetchProjectList,
+  hasLocalCopyForKeys,
   readJsonWithLocalCopy,
 } from './consoleApi';
 
@@ -182,5 +184,58 @@ describe('readJsonWithLocalCopy', () => {
     const projects = await fetchProjectList();
 
     expect(projects.pjcodes).toEqual(['stored']);
+  });
+
+  it('throws a network failure instead of serving a stored copy when the local-copy fallback is off, so a prefetch can pause', async () => {
+    const { entries } = installFakeCaches();
+    entries.set(
+      '/api/comments?url=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fissues%2F1',
+      JSON.stringify({ comments: [] }),
+    );
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    await expect(
+      createConsoleApiClient({ localCopyFallback: false }).fetchComments(
+        'https://github.com/o/r/issues/1',
+      ),
+    ).rejects.toBeInstanceOf(ConsoleNetworkError);
+  });
+
+  it('lists the detail cache keys of an issue and of a pull request', () => {
+    const url = 'https://github.com/o/r/pull/1';
+    const encoded = encodeURIComponent(url);
+    expect({
+      issue: consoleItemDetailCacheKeys(url, false),
+      pullRequest: consoleItemDetailCacheKeys(url, true),
+    }).toEqual({
+      issue: [
+        `/api/itembody?url=${encoded}`,
+        `/api/comments?url=${encoded}`,
+        `/api/issuetitle?url=${encoded}`,
+      ],
+      pullRequest: [
+        `/api/itembody?url=${encoded}`,
+        `/api/comments?url=${encoded}`,
+        `/api/issuetitle?url=${encoded}`,
+        `/api/prfiles?url=${encoded}`,
+        `/api/prcommits?url=${encoded}`,
+        `/api/pullrequeststatus?url=${encoded}`,
+        `/api/relatedprs?url=${encoded}`,
+      ],
+    });
+  });
+
+  it('reports a copy as present only when every key of the item is stored', async () => {
+    const { entries } = installFakeCaches();
+    const keys = ['/api/itembody?url=a', '/api/comments?url=a'];
+    entries.set(keys[0], '{}');
+
+    const partial = await hasLocalCopyForKeys(keys);
+    entries.set(keys[1], '{}');
+    const complete = await hasLocalCopyForKeys(keys);
+
+    expect({ partial, complete }).toEqual({ partial: false, complete: true });
   });
 });
