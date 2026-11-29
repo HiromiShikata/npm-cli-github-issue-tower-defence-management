@@ -141,7 +141,7 @@ export const useConsoleConnectivity = (options: {
       mountedRef.current = false;
       clearTimer();
     };
-  }, [clearTimer]);
+  }, [clearTimer, markOnline]);
 
   return {
     isOnline,

@@ -1356,7 +1356,7 @@ describe('useConsoleTabData network retry', () => {
     const { result } = renderedHook;
     try {
       await waitFor(() => expect(result.current.isLoading).toBe(false));
-      const failedTab = CONSOLE_TABS.find((tab) => tab.name === 'prs')!.name;
+      const failedTab = 'prs';
       const oldSnapshots = result.current.snapshots;
       periodicRefreshStarted = true;
 
