@@ -37,5 +37,7 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
         working-directory: scripts/typescript
       - name: Test (changed since base)
-        run: npx jest --changedSince=origin/${{ github.event.pull_request.base.ref }}
+        run: npx jest --changedSince="origin/$BASE_REF"
         working-directory: scripts/typescript
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
