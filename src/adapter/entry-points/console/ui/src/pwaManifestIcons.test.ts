@@ -235,6 +235,40 @@ const manifest: Manifest = JSON.parse(
   fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf-8'),
 );
 
+const sharpColourAt = (
+  shapes: SvgShape[],
+  viewBoxSize: number,
+  size: number,
+  pixelX: number,
+  pixelY: number,
+): Rgb | null => {
+  const scale = viewBoxSize / size;
+  const pointX = (pixelX + 0.5) * scale;
+  const pointY = (pixelY + 0.5) * scale;
+  let colour: Rgb | null = null;
+  for (const shape of shapes) {
+    if (isInsideRoundedShape(shape, pointX, pointY)) {
+      colour = shape.fill;
+    }
+  }
+  return colour;
+};
+
+const outerCornerSquareSize = (
+  size: number,
+  viewBoxSize: number,
+  cornerRadius: number,
+): number => (cornerRadius * size) / viewBoxSize;
+
+const isInOuterCornerSquare = (
+  pixelX: number,
+  pixelY: number,
+  size: number,
+  cornerSquareSize: number,
+): boolean =>
+  (pixelX < cornerSquareSize || pixelX >= size - cornerSquareSize) &&
+  (pixelY < cornerSquareSize || pixelY >= size - cornerSquareSize);
+
 describe('PWA manifest background colour', () => {
   it('equals the navy fill of the favicon.svg background shape', () => {
     expect(manifest.background_color).toBe(expectedBackgroundColour);
@@ -243,16 +277,93 @@ describe('PWA manifest background colour', () => {
 
 describe('PWA manifest icons', () => {
   test.each(manifest.icons)(
-    'renders $src as a sharp rasterisation of favicon.svg at $sizes',
+    'renders $src at the declared pixel size $sizes',
     (icon) => {
       const declaredSize = Number(icon.sizes.split('x')[0]);
       const png = decodePng(fs.readFileSync(path.join(publicDir, icon.src)));
       expect(png.width).toBe(declaredSize);
       expect(png.height).toBe(declaredSize);
+    },
+  );
 
+  test.each(manifest.icons)(
+    'matches favicon.svg exactly outside the outer rounded corners of $src at $sizes',
+    (icon) => {
+      const size = Number(icon.sizes.split('x')[0]);
+      const png = decodePng(fs.readFileSync(path.join(publicDir, icon.src)));
+      const cornerSquareSize = outerCornerSquareSize(
+        size,
+        parsedSvg.viewBoxSize,
+        backgroundShape.rx,
+      );
+      const mismatches: string[] = [];
+      let comparedPixels = 0;
+      for (let pixelY = 0; pixelY < size; pixelY++) {
+        for (let pixelX = 0; pixelX < size; pixelX++) {
+          if (isInOuterCornerSquare(pixelX, pixelY, size, cornerSquareSize)) {
+            continue;
+          }
+          comparedPixels++;
+          const expected = sharpColourAt(
+            parsedSvg.shapes,
+            parsedSvg.viewBoxSize,
+            size,
+            pixelX,
+            pixelY,
+          );
+          if (expected === null) {
+            throw new Error(
+              `favicon.svg has no opaque shape at pixel (${pixelX}, ${pixelY})`,
+            );
+          }
+          const index = (pixelY * size + pixelX) * 4;
+          const actual = [
+            png.pixels[index],
+            png.pixels[index + 1],
+            png.pixels[index + 2],
+            png.pixels[index + 3],
+          ];
+          const expectedRgba = [
+            expected.red,
+            expected.green,
+            expected.blue,
+            255,
+          ];
+          if (
+            actual.some((value, channel) => value !== expectedRgba[channel])
+          ) {
+            mismatches.push(
+              `(${pixelX},${pixelY}) actual ${actual.join(',')} expected ${expectedRgba.join(',')}`,
+            );
+          }
+        }
+      }
+      expect(comparedPixels).toBe(
+        size * size - 4 * cornerSquareSize * cornerSquareSize,
+      );
+      expect(mismatches.slice(0, 10)).toEqual([]);
+      expect(mismatches.length).toBe(0);
+    },
+  );
+
+  test.each(manifest.icons)(
+    'matches favicon.svg within antialiasing tolerance inside the outer rounded corners of $src at $sizes',
+    (icon) => {
+      const size = Number(icon.sizes.split('x')[0]);
+      const png = decodePng(fs.readFileSync(path.join(publicDir, icon.src)));
+      const cornerSquareSize = outerCornerSquareSize(
+        size,
+        parsedSvg.viewBoxSize,
+        backgroundShape.rx,
+      );
+      let cornerPixels = 0;
       let mismatchedPixels = 0;
       for (let pixelY = 0; pixelY < png.height; pixelY++) {
         for (let pixelX = 0; pixelX < png.width; pixelX++) {
+          if (!isInOuterCornerSquare(pixelX, pixelY, size, cornerSquareSize)) {
+            continue;
+          }
+          cornerPixels++;
           const expected = rasteriseSvgPixel(
             parsedSvg.shapes,
             parsedSvg.viewBoxSize,
@@ -284,8 +395,8 @@ describe('PWA manifest icons', () => {
           }
         }
       }
-      const totalPixels = png.width * png.height;
-      expect(mismatchedPixels / totalPixels).toBeLessThanOrEqual(
+      expect(cornerPixels).toBe(4 * cornerSquareSize * cornerSquareSize);
+      expect(mismatchedPixels / cornerPixels).toBeLessThanOrEqual(
         MAX_MISMATCHED_PIXEL_RATIO,
       );
     },
