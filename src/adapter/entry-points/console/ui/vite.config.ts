@@ -56,13 +56,40 @@ export default defineConfig(({ mode }) => {
           ? { 'mermaid-frame': path.resolve(__dirname, 'mermaid-frame.html') }
           : { index: path.resolve(__dirname, 'index.html') },
         output: {
-          codeSplitting: false,
           format: isMermaidFrameBuild ? 'iife' : 'es',
           entryFileNames: isMermaidFrameBuild
             ? 'assets/mermaid-frame.js'
             : 'assets/[name]-[hash].js',
+          ...(isMermaidFrameBuild
+            ? { codeSplitting: false }
+            : {
+                advancedChunks: {
+                  groups: [
+                    {
+                      name: 'library',
+                      test: /[\\/]node_modules[\\/]/,
+                    },
+                  ],
+                },
+                chunkFileNames: 'assets/[name]-[hash].js',
+              }),
         },
       },
+      ...(isMermaidFrameBuild
+        ? {}
+        : {
+            modulePreload: {
+              resolveDependencies: (
+                _filename: string,
+                dependencies: string[],
+              ) =>
+                dependencies.toSorted((left, right) => {
+                  const leftIsLibrary = left.includes('/library-');
+                  const rightIsLibrary = right.includes('/library-');
+                  return Number(rightIsLibrary) - Number(leftIsLibrary);
+                }),
+            },
+          }),
     },
   };
 });
