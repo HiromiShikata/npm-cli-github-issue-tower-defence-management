@@ -50,6 +50,32 @@ test('the active tab list renders while the other tab lists are still pending', 
   }
 });
 
+test('the queued tab list renders while the other tab lists are still pending', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  const QUEUED_ITEM_TITLE = 'Add telemetry to the TDPM cost dashboard';
+  try {
+    await page.route('**/projects/**/list.json', async (route) => {
+      const url = route.request().url();
+      if (
+        ['prs', 'todo-by-human', 'workflow-blocker', 'failed-preparation'].some(
+          (tab) => url.includes(`/${tab}/list.json`),
+        )
+      ) {
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(harness.appUrl.replace('/prs?', '/queued?'));
+    await expect(page.getByText(QUEUED_ITEM_TITLE)).toBeVisible({
+      timeout: 5000,
+    });
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('an airplane snapshot without an entry for the active tab shows the empty state, not a spinner', async ({
   page,
 }) => {
