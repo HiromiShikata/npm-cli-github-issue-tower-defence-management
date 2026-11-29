@@ -134,6 +134,9 @@ export const useConsoleConnectivity = (options: {
 
   useEffect(() => {
     mountedRef.current = true;
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      markOnline();
+    }
     return () => {
       mountedRef.current = false;
       clearTimer();

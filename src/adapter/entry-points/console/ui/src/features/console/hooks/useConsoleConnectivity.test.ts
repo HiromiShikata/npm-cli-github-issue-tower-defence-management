@@ -207,4 +207,19 @@ describe('useConsoleConnectivity', () => {
 
     await expect(probe).rejects.toThrow();
   });
+
+  it('records the last online time at mount when the browser reports online, and keeps the stored time across a remount', () => {
+    localStorage.removeItem('console-last-online-at');
+    const { probe } = createControlledProbe();
+    const first = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
+    );
+    expect(first.result.current.lastOnlineAt).toBe(START_TIME.toISOString());
+    first.unmount();
+
+    const second = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
+    );
+    expect(second.result.current.lastOnlineAt).toBe(START_TIME.toISOString());
+  });
 });
