@@ -1,4 +1,7 @@
-import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import {
+  ConsoleNetworkError,
+  ConsoleOperationRejectedError,
+} from '../lib/consoleApi';
 import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
@@ -50,16 +53,26 @@ export const removePersistedConsoleAction = (id: string): void => {
   );
 };
 
-export const deliverConsoleAction = async (
+export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
+const GATEWAY_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
+
+const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
-  keepalive = false,
+  keepalive: boolean,
+  signal: AbortSignal,
 ): Promise<unknown> => {
   const response = await fetch(action.apiPath, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
+    signal,
     ...(keepalive ? { keepalive: true } : {}),
   });
+  if (GATEWAY_UNAVAILABLE_STATUSES.includes(response.status)) {
+    throw new ConsoleNetworkError(
+      `Console server unavailable: HTTP ${response.status}`,
+    );
+  }
   const payload: unknown =
     typeof response.json === 'function'
       ? await response
@@ -102,6 +115,34 @@ export const deliverConsoleAction = async (
         : null,
     );
   }
+  return payload;
+};
+
+export const deliverConsoleAction = async (
+  action: ConsoleOfflineQueuedAction,
+  keepalive = false,
+): Promise<unknown> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, SUBMIT_REQUEST_TIMEOUT_MS);
+  let payload: unknown;
+  try {
+    payload = await deliverConsoleActionRequest(
+      action,
+      keepalive,
+      controller.signal,
+    );
+  } catch (cause: unknown) {
+    if (controller.signal.aborted) {
+      throw new ConsoleNetworkError(
+        `Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`,
+      );
+    }
+    throw cause;
+  } finally {
+    clearTimeout(timer);
+  }
   overlayCloseSuccessRecord(action.requestBody, payload);
   return payload;
 };
@@ -143,7 +184,8 @@ const persistedSubmitQueue =
     deliver: async (action) => {
       await deliverConsoleAction(action, submitKeepalive);
     },
-    isNetworkFailure: (cause: unknown): boolean => cause instanceof TypeError,
+    isNetworkFailure: (cause: unknown): boolean =>
+      cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     describeFailure: (cause: unknown): string =>
       cause instanceof Error ? cause.message : String(cause),
   });

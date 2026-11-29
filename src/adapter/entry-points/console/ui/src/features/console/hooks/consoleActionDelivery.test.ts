@@ -5,6 +5,7 @@ import {
   loadPersistedConsoleActions,
   persistConsoleAction,
   retryFailedPersistedConsoleAction,
+  SUBMIT_REQUEST_TIMEOUT_MS,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -193,5 +194,44 @@ describe('consoleActionDelivery persisted flush', () => {
 
     await flushPersistedConsoleActions({ keepalive: true });
     expect(keepaliveFlags).toEqual([true, true]);
+  });
+  it('treats a gateway unavailable response as a network failure and keeps the action pending', async () => {
+    persistConsoleAction(makeAction('a'));
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'upstream down' }),
+    })) as unknown as typeof fetch;
+
+    expect(await flushPersistedConsoleActions()).toBe('offline');
+    expect(
+      loadPersistedConsoleActions().map((action) => ({
+        id: action.id,
+        failedReason: action.failedReason,
+      })),
+    ).toEqual([{ id: 'a', failedReason: undefined }]);
+  });
+
+  it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
+    jest.useFakeTimers();
+    try {
+      persistConsoleAction(makeAction('a'));
+      global.fetch = jest.fn(
+        (_url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'));
+            });
+          }),
+      ) as unknown as typeof fetch;
+
+      const outcome = flushPersistedConsoleActions();
+      jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+
+      expect(await outcome).toBe('offline');
+      expect(storedIds()).toEqual(['a']);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

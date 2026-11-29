@@ -112,12 +112,59 @@ export const fetchResponseOrNetworkError = async (
   }
 };
 
+const matchLocalCopyJson = async (url: string): Promise<unknown> => {
+  if (!('caches' in globalThis)) return undefined;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const cached = await cache.match(url);
+    return cached === undefined ? undefined : await cached.json();
+  } catch (e: unknown) {
+    console.warn('Failed to read the local copy of a console response:', e);
+    return undefined;
+  }
+};
+
+const storeLocalCopyJson = async (
+  url: string,
+  payload: unknown,
+): Promise<void> => {
+  if (!('caches' in globalThis)) return;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    await cache.put(
+      url,
+      new Response(JSON.stringify(payload), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  } catch (e: unknown) {
+    console.warn('Failed to store the local copy of a console response:', e);
+  }
+};
+
+export const readJsonWithLocalCopy = async (
+  url: string,
+  readFromNetwork: () => Promise<unknown>,
+): Promise<unknown> => {
+  let payload: unknown;
+  try {
+    payload = await readFromNetwork();
+  } catch (cause: unknown) {
+    if (!(cause instanceof ConsoleNetworkError)) throw cause;
+    const localCopy = await matchLocalCopyJson(url);
+    if (localCopy === undefined) throw cause;
+    return localCopy;
+  }
+  void storeLocalCopyJson(url, payload);
+  return payload;
+};
+
 const requestJson = async (
   apiPath: string,
   resourceUrl: string,
 ): Promise<unknown> => {
   const url = `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
-  try {
+  return readJsonWithLocalCopy(url, async () => {
     const response = await fetchResponseOrNetworkError(url);
     if (!response.ok) {
       let errorMessage = `HTTP ${response.status}`;
@@ -135,39 +182,8 @@ const requestJson = async (
       }
       throw new Error(errorMessage);
     }
-    const payload: unknown = await response.json();
-    try {
-      if ('caches' in globalThis) {
-        globalThis.caches
-          .open(CONSOLE_API_CACHE_NAME)
-          .then((cache) =>
-            cache.put(
-              url,
-              new Response(JSON.stringify(payload), {
-                headers: { 'Content-Type': 'application/json' },
-              }),
-            ),
-          )
-          .catch((e: unknown) => {
-            console.warn('Failed to persist API response to cache:', e);
-          });
-      }
-    } catch (e: unknown) {
-      console.warn('Failed to access cache storage:', e);
-    }
-    return payload;
-  } catch (e: unknown) {
-    try {
-      if ('caches' in globalThis) {
-        const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-        const cached = await cache.match(url);
-        if (cached !== undefined) {
-          return cached.json();
-        }
-      }
-    } catch {}
-    throw e;
-  }
+    return response.json();
+  });
 };
 
 const parseComments = (payload: unknown): ConsoleComment[] => {
@@ -859,11 +875,16 @@ const parseWorkflowAgentOptions = (
     : null;
 
 export const fetchProjectList = async (): Promise<ProjectListResponse> => {
-  const response = await fetch('/api/projects');
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  const payload: unknown = await response.json();
+  const payload: unknown = await readJsonWithLocalCopy(
+    '/api/projects',
+    async () => {
+      const response = await fetchResponseOrNetworkError('/api/projects');
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return response.json();
+    },
+  );
   if (
     payload === null ||
     typeof payload !== 'object' ||

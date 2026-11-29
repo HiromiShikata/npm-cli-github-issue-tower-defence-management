@@ -263,6 +263,8 @@ export const consoleActionStepsRun = async (
   }
 };
 
+const QUEUED_ACTIONS_NOT_SENT_REASON =
+  'Earlier queued actions could not be sent. This action waits for them.';
 const AIRPLANE_MODE_ERROR_MESSAGE = 'Airplane mode';
 const AIRPLANE_MODE_ERROR_REASON =
   'This action requires a network connection. Turn off airplane mode and try again.';
@@ -290,6 +292,8 @@ export type ConsoleActionQueue = {
   dismissError: (id: string) => void;
   confirmOfflineAction: (id: string) => Promise<void>;
   discardOfflineAction: (id: string) => void;
+  consoleQueuedSubmits: ConsoleOfflineQueuedAction[];
+  consoleFailedSubmits: ConsoleOfflineQueuedAction[];
   consoleOnline: boolean;
   consoleLastOnlineAt: string | null;
   consoleNextCheckAt: string | null;
@@ -367,6 +371,7 @@ export const useConsoleActionQueue = (
       action: ConsoleQueuedAction,
       sentStepCount: number,
       retryOfErrorId?: string,
+      queueDrained?: boolean,
     ) => void
   >(() => {});
   const attemptRef = useRef(0);
@@ -388,6 +393,35 @@ export const useConsoleActionQueue = (
       ]);
     },
     [],
+  );
+
+  const [persistedSubmits, setPersistedSubmits] = useState<
+    ConsoleOfflineQueuedAction[]
+  >(loadPersistedConsoleActions);
+  const syncPersistedSubmits = useCallback((): void => {
+    setPersistedSubmits(loadPersistedConsoleActions());
+  }, []);
+  const reportSubmitFailure = useCallback(
+    (
+      action: ConsoleOfflineQueuedAction,
+      cause: unknown,
+      kind: PersistentSubmitFailureKind,
+    ): void => {
+      const handedBack =
+        kind === 'rejected' && handBackDefinitiveRejection(action, cause);
+      syncPersistedSubmits();
+      if (handedBack) return;
+      appendError({
+        message: action.message,
+        reason: errorReason(cause),
+        retry: () => {
+          retryFailedPersistedConsoleAction(action.id);
+          syncPersistedSubmits();
+          replayRef.current();
+        },
+      });
+    },
+    [appendError, handBackDefinitiveRejection, syncPersistedSubmits],
   );
 
   const offlineActionsCreate = useCallback(
@@ -425,6 +459,7 @@ export const useConsoleActionQueue = (
       action: ConsoleQueuedAction,
       sentStepCount: number,
       retryOfErrorId?: string,
+      queueDrained = false,
     ): void => {
       const attempt = attemptRef.current + 1;
       holdReloadFor(action);
@@ -497,6 +532,31 @@ export const useConsoleActionQueue = (
         action.onUncommitted?.({ status: 'held_offline' });
         setWriteState({ status: 'offline', attempt });
         replayRef.current();
+        return;
+      }
+      if (
+        !queueDrained &&
+        offlinePayloads.length === 0 &&
+        hasPendingPersistedConsoleActions()
+      ) {
+        void flushPersistedConsoleActions({
+          onDelivered: (delivered) => removeOfflineQueueAction(delivered.id),
+          onFailed: reportSubmitFailure,
+        }).then((outcome) => {
+          syncPersistedSubmits();
+          if (outcome === 'drained') {
+            runCommitRef.current(action, sentStepCount, errorId, true);
+            return;
+          }
+          connectivity.reportOffline();
+          releaseReloadHoldFor(action);
+          setWriteState({ status: 'offline', attempt });
+          applyError({
+            message: action.message,
+            reason: QUEUED_ACTIONS_NOT_SENT_REASON,
+            retry: () => runCommitRef.current(action, sentStepCount, errorId),
+          });
+        });
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
@@ -573,7 +633,12 @@ export const useConsoleActionQueue = (
           }
         });
     },
-    [offlineActionsCreate],
+    [
+      offlineActionsCreate,
+      reportSubmitFailure,
+      syncPersistedSubmits,
+      connectivity.reportOffline,
+    ],
   );
   runCommitRef.current = runCommit;
 
@@ -759,6 +824,7 @@ export const useConsoleActionQueue = (
       if (persisted.length > 0) {
         saveOfflineQueue([...loadOfflineQueue(), ...persisted]);
       }
+      syncPersistedSubmits();
       holdReloadFor(entryAction);
       const entryWithAction = { ...entry, action: entryAction };
       pendingEntriesRef.current.set(id, entryWithAction);
@@ -780,27 +846,10 @@ export const useConsoleActionQueue = (
         }
       }, COUNTDOWN_TICK_MS);
     },
-    [commitEntry],
+    [commitEntry, syncPersistedSubmits],
   );
 
   useLayoutEffect(() => {
-    const reportSubmitFailure = (
-      action: ConsoleOfflineQueuedAction,
-      cause: unknown,
-      kind: PersistentSubmitFailureKind,
-    ): void => {
-      if (kind === 'rejected' && handBackDefinitiveRejection(action, cause)) {
-        return;
-      }
-      appendError({
-        message: action.message,
-        reason: errorReason(cause),
-        retry: () => {
-          retryFailedPersistedConsoleAction(action.id);
-          replayRef.current();
-        },
-      });
-    };
     const replay = (): void => {
       const persistedActions = loadPersistedConsoleActions();
       if (
@@ -833,6 +882,7 @@ export const useConsoleActionQueue = (
         onDelivered: (action) => removeOfflineQueueAction(action.id),
         onFailed: reportSubmitFailure,
       }).then((outcome) => {
+        syncPersistedSubmits();
         if (outcome === 'offline') {
           connectivity.reportOffline();
         } else if (hadPendingSubmits) {
@@ -888,9 +938,14 @@ export const useConsoleActionQueue = (
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
     };
+    const onWindowOnline = (): void => {
+      replayRef.current();
+    };
+    window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       deliverPending();
@@ -898,6 +953,8 @@ export const useConsoleActionQueue = (
   }, [
     appendError,
     handBackDefinitiveRejection,
+    reportSubmitFailure,
+    syncPersistedSubmits,
     connectivity.reportOffline,
     connectivity.reportOnline,
   ]);
@@ -916,6 +973,12 @@ export const useConsoleActionQueue = (
     dismissError,
     confirmOfflineAction,
     discardOfflineAction,
+    consoleQueuedSubmits: persistedSubmits.filter(
+      (submit) => submit.failedReason === undefined,
+    ),
+    consoleFailedSubmits: persistedSubmits.filter(
+      (submit) => submit.failedReason !== undefined,
+    ),
     consoleOnline: connectivity.isOnline,
     consoleLastOnlineAt: connectivity.lastOnlineAt,
     consoleNextCheckAt: connectivity.nextCheckAt,

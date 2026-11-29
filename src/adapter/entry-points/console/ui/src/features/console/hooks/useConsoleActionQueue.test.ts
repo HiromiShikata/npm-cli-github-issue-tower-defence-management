@@ -472,6 +472,62 @@ describe('useConsoleActionQueue', () => {
     expect(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).toBe('[]');
   });
 
+  it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {
+    localStorage.setItem(
+      DELIVERY_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'earlier',
+          actionId: 'earlier',
+          message: 'earlier',
+          color: 'green',
+          enqueuedAt: 1,
+          ...offlinePayload,
+          apiPath: '/api/earlier',
+        },
+      ]),
+    );
+    const attempted: string[] = [];
+    let releaseEarlier: (() => void) | undefined;
+    global.fetch = jest.fn(async (url: string) => {
+      attempted.push(url);
+      if (url === '/api/earlier') {
+        await new Promise<void>((resolve) => {
+          releaseEarlier = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const commit = jest.fn(async () => undefined);
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(makeAction({ commit }));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect({ attempted, commitCalls: commit.mock.calls.length }).toEqual({
+      attempted: ['/api/earlier'],
+      commitCalls: 0,
+    });
+
+    await act(async () => {
+      releaseEarlier?.();
+      for (let tick = 0; tick < 10; tick += 1) {
+        await flushMicrotasks();
+      }
+    });
+    expect({
+      commitCalls: commit.mock.calls.length,
+      queued: result.current.consoleQueuedSubmits.length,
+      failed: result.current.consoleFailedSubmits.length,
+    }).toEqual({ commitCalls: 1, queued: 0, failed: 0 });
+  });
+
   it('holds an action behind earlier pending persisted submits and sends it after them in order', async () => {
     const earlierPayload = {
       ...offlinePayload,
