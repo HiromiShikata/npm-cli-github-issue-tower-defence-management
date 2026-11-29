@@ -1,3 +1,11 @@
+## [2.221.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.1...v2.221.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console-ui:** render PWA icons with pixel-exact edges ([#3817](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3817)) ([b8aceac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b8aceac169705b67ded14cbe744b728018e77f94))
+* **console:** make story optional when creating a task ([#3811](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3811)) ([3a85866](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3a85866e24349a32058513d9d0440bf23baba0ba))
+
 ## [2.221.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.0...v2.221.1) (2026-11-29)
 
 
