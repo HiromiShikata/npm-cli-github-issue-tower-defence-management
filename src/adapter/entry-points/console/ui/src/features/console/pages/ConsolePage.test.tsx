@@ -7285,8 +7285,7 @@ describe('ConsolePage auto-advance tab', () => {
           status: 200,
           json: async () => ({
             pjcodes: ['acme', 'beta'],
-            fleetTaskCreateUrl:
-              'https://github.com/HiromiShikata/secretary/issues/new',
+            fleetTaskCreateUrl: 'https://github.com/example/repo/issues/new',
             actionableCounts: actionableCountsWithBetaTodoByHumanItem,
           }),
         };
