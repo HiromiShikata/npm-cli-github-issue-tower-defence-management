@@ -4,6 +4,7 @@ import {
   ConsoleNetworkError,
   fetchResponseOrNetworkError,
 } from '../lib/consoleApi';
+import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import type {
   ConsoleFieldOption,
   ConsoleListItem,
@@ -241,6 +242,7 @@ const fetchSingleSnapshot = async (
     }
     const payload: unknown = await response.json();
     persistListSnapshot(url, payload);
+    enqueueConsoleItemDetailPrefetch(payload);
     return {
       snapshot: { ...parseSnapshotData(payload), fromCache: false },
       error: null,
@@ -273,6 +275,7 @@ export const refreshProjectTabsToCache = async (
         }
         const payload: unknown = await response.json();
         persistListSnapshot(url, payload);
+        enqueueConsoleItemDetailPrefetch(payload);
       } catch {}
     }),
   );

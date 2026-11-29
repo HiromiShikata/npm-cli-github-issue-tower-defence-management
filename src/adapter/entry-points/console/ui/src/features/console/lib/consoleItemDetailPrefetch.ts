@@ -1,0 +1,203 @@
+import {
+  type ConsoleApiClient,
+  ConsoleNetworkError,
+  ConsoleUpstreamUnavailableError,
+  createConsoleApiClient,
+} from './consoleApi';
+
+export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
+const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const hashListItemSignature = (
+  item: Record<string, unknown>,
+): string => {
+  const text = JSON.stringify([
+    item.number,
+    item.title,
+    item.status,
+    item.story,
+    item.agent,
+    item.nextActionDate,
+    item.nextActionHour,
+    item.labels,
+    item.isClosed,
+    item.relatedOpenPullRequestUrls,
+    item.dependedIssueUrls,
+    item.isPr,
+  ]);
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
+  }
+  return `${hash.toString(36)}:${text.length}`;
+};
+
+export type ItemDetailPrefetchTarget = {
+  url: string;
+  isPr: boolean;
+  signature: string;
+};
+
+export const itemDetailTargetsFromListPayload = (
+  payload: unknown,
+): ItemDetailPrefetchTarget[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    return [];
+  }
+  return payload.items
+    .filter(isRecord)
+    .filter((item) => typeof item.url === 'string')
+    .map((item) => ({
+      url: item.url as string,
+      isPr: item.isPr === true,
+      signature: hashListItemSignature(item),
+    }));
+};
+
+export type ItemDetailSignatureStore = {
+  load: () => Record<string, string>;
+  save: (signatures: Record<string, string>) => void;
+};
+
+export type ItemDetailPrefetcher = {
+  enqueue: (targets: ItemDetailPrefetchTarget[]) => void;
+  pause: () => void;
+  resume: () => void;
+  pendingCount: () => number;
+};
+
+const isUnreachable = (cause: unknown): boolean =>
+  cause instanceof ConsoleNetworkError ||
+  cause instanceof ConsoleUpstreamUnavailableError;
+
+const fetchItemDetail = async (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+): Promise<void> => {
+  await client.fetchItemBody(target.url);
+  await client.fetchComments(target.url);
+  await client.fetchIssueState(target.url);
+  if (!target.isPr) {
+    return;
+  }
+  await client.fetchPrFiles(target.url);
+  await client.fetchPrCommits(target.url);
+  await client.fetchPullRequestStatus(target.url);
+  await client.fetchRelatedPrs(target.url);
+};
+
+export const createItemDetailPrefetcher = (options: {
+  client: ConsoleApiClient;
+  signatureStore: ItemDetailSignatureStore;
+  concurrency: number;
+  onNetworkFailure: () => void;
+}): ItemDetailPrefetcher => {
+  const { client, signatureStore, concurrency, onNetworkFailure } = options;
+  const queue: ItemDetailPrefetchTarget[] = [];
+  const queuedUrls = new Set<string>();
+  let inFlight = 0;
+  let paused = false;
+
+  const runTarget = async (target: ItemDetailPrefetchTarget): Promise<void> => {
+    try {
+      await fetchItemDetail(client, target);
+      const signatures = signatureStore.load();
+      signatures[target.url] = target.signature;
+      signatureStore.save(signatures);
+      queuedUrls.delete(target.url);
+    } catch (cause: unknown) {
+      if (isUnreachable(cause)) {
+        queue.unshift(target);
+        if (!paused) {
+          paused = true;
+          onNetworkFailure();
+        }
+        return;
+      }
+      queuedUrls.delete(target.url);
+      console.warn(
+        `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
+        cause,
+      );
+    }
+  };
+
+  const pump = (): void => {
+    while (!paused && inFlight < concurrency && queue.length > 0) {
+      const target = queue.shift();
+      if (target === undefined) return;
+      inFlight += 1;
+      void runTarget(target).finally(() => {
+        inFlight -= 1;
+        pump();
+      });
+    }
+  };
+
+  return {
+    enqueue: (targets: ItemDetailPrefetchTarget[]): void => {
+      const signatures = signatureStore.load();
+      for (const target of targets) {
+        if (signatures[target.url] === target.signature) continue;
+        if (queuedUrls.has(target.url)) continue;
+        queuedUrls.add(target.url);
+        queue.push(target);
+      }
+      pump();
+    },
+    pause: (): void => {
+      paused = true;
+    },
+    resume: (): void => {
+      paused = false;
+      pump();
+    },
+    pendingCount: (): number => queue.length + inFlight,
+  };
+};
+
+const localStorageSignatureStore: ItemDetailSignatureStore = {
+  load: () => {
+    try {
+      const raw = localStorage.getItem(SIGNATURE_STORAGE_KEY);
+      const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+      return isRecord(parsed) ? (parsed as Record<string, string>) : {};
+    } catch (cause: unknown) {
+      console.warn('Failed to read the item detail signatures:', cause);
+      return {};
+    }
+  },
+  save: (signatures) => {
+    localStorage.setItem(SIGNATURE_STORAGE_KEY, JSON.stringify(signatures));
+  },
+};
+
+let networkFailureHandler: (() => void) | null = null;
+
+export const setItemDetailPrefetchNetworkFailureHandler = (
+  handler: (() => void) | null,
+): void => {
+  networkFailureHandler = handler;
+};
+
+const sharedPrefetcher = createItemDetailPrefetcher({
+  client: createConsoleApiClient(),
+  signatureStore: localStorageSignatureStore,
+  concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
+  onNetworkFailure: () => {
+    networkFailureHandler?.();
+  },
+});
+
+export const enqueueConsoleItemDetailPrefetch = (
+  listPayload: unknown,
+): void => {
+  sharedPrefetcher.enqueue(itemDetailTargetsFromListPayload(listPayload));
+};
+
+export const resumeConsoleItemDetailPrefetch = (): void => {
+  sharedPrefetcher.resume();
+};

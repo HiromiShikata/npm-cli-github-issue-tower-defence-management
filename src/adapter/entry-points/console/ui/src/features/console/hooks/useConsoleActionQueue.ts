@@ -12,6 +12,10 @@ import {
   postConsoleComment,
   postConsoleOperation,
 } from '../lib/consoleApi';
+import {
+  resumeConsoleItemDetailPrefetch,
+  setItemDetailPrefetchNetworkFailureHandler,
+} from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   ACTION_TOAST_DELAY_MS,
@@ -315,8 +319,19 @@ export const useConsoleActionQueue = (
   isAirplaneModeOnRef.current = options.isAirplaneModeOn;
   const replayRef = useRef<() => void>(() => undefined);
   const connectivity = useConsoleConnectivity({
-    onOnline: () => replayRef.current(),
+    onOnline: () => {
+      resumeConsoleItemDetailPrefetch();
+      replayRef.current();
+    },
   });
+  useEffect(() => {
+    setItemDetailPrefetchNetworkFailureHandler(() => {
+      connectivity.reportOffline();
+    });
+    return () => {
+      setItemDetailPrefetchNetworkFailureHandler(null);
+    };
+  }, [connectivity.reportOffline]);
   const projectCodeRef = useRef(options.projectCode);
   const deliveredActionIdsRef = useRef<Set<string>>(new Set());
   const legacyPersistedAtMountRef = useRef(
