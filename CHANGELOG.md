@@ -1,3 +1,10 @@
+## [2.221.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.10...v2.221.11) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ci:** keep write token out of format and initialize dependency steps ([#3828](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3828)) ([12226bb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/12226bbb5fa2b92fad4c40e4e5b7af4ba961d070))
+
 ## [2.221.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.9...v2.221.10) (2026-11-29)
 
 
