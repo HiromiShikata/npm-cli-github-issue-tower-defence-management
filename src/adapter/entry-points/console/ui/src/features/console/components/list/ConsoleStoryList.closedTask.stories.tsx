@@ -52,6 +52,7 @@ const meta: Meta<typeof ConsoleStoryList> = {
     onToggleHideTriggered: () => undefined,
     onToggleHideEmptyStories: () => undefined,
     onReorderStory: () => Promise.resolve(),
+    onSortStoriesByColor: () => Promise.resolve(),
     onDeleteStory: () => Promise.resolve(),
     onRenameStory: () => Promise.resolve(),
     onUpdateDescription: () => Promise.resolve(),

@@ -60,6 +60,7 @@ import {
   postConsoleCreateIssue,
   postConsoleDeleteStory,
   postConsoleReorderStory,
+  postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
@@ -1779,6 +1780,14 @@ export const ConsolePage = () => {
     [pjcode, storyEntries, storiesSnapshot?.generatedAt],
   );
 
+  const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
+    if (pjcode === null) {
+      throw new Error('No project specified in the URL path.');
+    }
+    await postConsoleSortStoriesByColor({ pjcode });
+    await refreshSingleTab('stories');
+  }, [pjcode, refreshSingleTab]);
+
   const handleStoryAdd = useCallback(
     async (storyName: string): Promise<void> => {
       if (pjcode === null) {
@@ -2397,6 +2406,7 @@ export const ConsolePage = () => {
             onToggleStatus={handleToggleStoryStatus}
             onClearStatuses={handleClearStoryStatuses}
             onReorderStory={handleReorderStory}
+            onSortStoriesByColor={handleSortStoriesByColor}
             onDeleteStory={handleStoryDelete}
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}
