@@ -22,7 +22,10 @@ import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarItem,
 } from '../components/operations/ConsoleOfflineSubmitBar';
-import { useConsoleActionQueue } from '../hooks/useConsoleActionQueue';
+import {
+  type ConsoleOfflinePayload,
+  useConsoleActionQueue,
+} from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
@@ -51,6 +54,7 @@ import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstI
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
 import {
   attachmentMarkdownFromResult,
+  CREATE_ISSUE_OPERATION_PATH,
   encodeAttachmentContent,
   postConsoleAddStory,
   postConsoleAttachment,
@@ -188,6 +192,35 @@ const isSameNavigationPosition = (
 
 const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
+
+export const createTaskOfflinePayloads = (
+  pjcode: string,
+  nameWithOwner: string,
+  params: IssueCreateParams,
+  actionId: string,
+): ConsoleOfflinePayload[] | undefined =>
+  params.files.length === 0
+    ? [
+        {
+          itemUrl: `https://github.com/${nameWithOwner}`,
+          projectItemId: '',
+          itemNumber: 0,
+          repo: nameWithOwner,
+          nameWithOwner,
+          isPr: false,
+          apiPath: CREATE_ISSUE_OPERATION_PATH,
+          requestBody: {
+            pjcode,
+            title: params.title,
+            storyName: params.storyName ?? '',
+            nameWithOwner,
+            agentOptionId: params.agentOptionId ?? null,
+            body: params.body ?? null,
+            actionId,
+          },
+        },
+      ]
+    : undefined;
 
 export type AttachmentSubmissionProgress = {
   actionId?: string;
@@ -1518,10 +1551,17 @@ export const ConsolePage = () => {
         )
           ? dialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      progress.actionId = progress.actionId ?? generateActionId();
       setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
+        offline: createTaskOfflinePayloads(
+          capturedPjcode,
+          capturedNameWithOwner,
+          capturedParams,
+          progress.actionId,
+        ),
         commit: () =>
           createIssueWithAttachments(
             capturedPjcode,
@@ -1594,10 +1634,17 @@ export const ConsolePage = () => {
         )
           ? fleetDialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
+      progress.actionId = progress.actionId ?? generateActionId();
       setCreateIssueNotice(null);
       actionQueue.enqueue({
         message: `Creating task — "${title}"`,
         color: 'blue',
+        offline: createTaskOfflinePayloads(
+          capturedPjcode,
+          nameWithOwner,
+          capturedParams,
+          progress.actionId,
+        ),
         commit: () =>
           createIssueWithAttachments(
             capturedPjcode,
