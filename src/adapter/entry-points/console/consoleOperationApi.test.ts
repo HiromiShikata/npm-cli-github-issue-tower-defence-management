@@ -7530,7 +7530,7 @@ describe('consoleOperationApi', () => {
         expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(2);
       });
 
-      it('creates the issue once more under the same action when three listing attempts find nothing', async () => {
+      it('creates the issue once more under the same action when the whole listing window finds nothing', async () => {
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7544,7 +7544,9 @@ describe('consoleOperationApi', () => {
           body: { ok: true, issueUrl: recoveredUrl },
         });
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
-        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(
+          12,
+        );
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.every(
             ([query]) => query.title === 'Unlisted task',
@@ -7555,6 +7557,150 @@ describe('consoleOperationApi', () => {
             ([query]) => !('since' in query),
           ),
         ).toBe(true);
+      });
+
+      const originalIssueUrl = 'https://github.com/acme-labs/portal/issues/70';
+      const createdIssueUrl = 'https://github.com/acme-labs/portal/issues/77';
+      const listedIssueAt = (
+        issueUrl: string,
+        title: string,
+        actionId: string,
+      ) => ({
+        url: issueUrl,
+        title,
+        number: issueUrl.slice(issueUrl.lastIndexOf('/') + 1),
+        body: `Task body\n\n${markerLine(actionId)}`,
+      });
+      const emptyListingAttempts = (count: number): void => {
+        for (let attempt = 0; attempt < count; attempt += 1) {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
+        }
+      };
+
+      it('waits about 30 seconds of listing attempts before it recreates the issue', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        const pending = handleCreateIssue(
+          listingContext(),
+          createBody('Slow listing task', 'listing-window-timing'),
+        );
+
+        await jest.advanceTimersByTimeAsync(29_000);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+
+        await jest.advanceTimersByTimeAsync(1_000);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+
+        await jest.runAllTimersAsync();
+        await pending;
+      });
+
+      it('closes the newer duplicate after a recreate, keeps the oldest issue and returns it', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(
+            originalIssueUrl,
+            'Duplicate task',
+            'close-newer-duplicate',
+          ),
+          listedIssueAt(
+            createdIssueUrl,
+            'Duplicate task',
+            'close-newer-duplicate',
+          ),
+        ]);
+
+        const response = await runCreate(
+          createBody('Duplicate task', 'close-newer-duplicate'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          expect.stringContaining(originalIssueUrl),
+        );
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledWith(
+          expect.anything(),
+          originalIssueUrl,
+        );
+      });
+
+      it('keeps the original issue when it becomes visible only during the duplicate check', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6 + 5);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(originalIssueUrl, 'Lagged task', 'lagged-original'),
+          listedIssueAt(createdIssueUrl, 'Lagged task', 'lagged-original'),
+        ]);
+
+        const response = await runCreate(
+          createBody('Lagged task', 'lagged-original'),
+        );
+
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+          createdIssueUrl,
+          'not_planned',
+        );
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+          originalIssueUrl,
+          expect.anything(),
+        );
+      });
+
+      it('reports a failed duplicate close as a failed step on the kept issue, then closes it on retry', async () => {
+        issueRepository.createNewIssue
+          .mockRejectedValueOnce(ambiguousFailure())
+          .mockResolvedValueOnce(77);
+        emptyListingAttempts(6);
+        issueRepository.listIssuesCreatedSince.mockResolvedValue([
+          listedIssueAt(
+            originalIssueUrl,
+            'Refused close task',
+            'refused-close',
+          ),
+          listedIssueAt(createdIssueUrl, 'Refused close task', 'refused-close'),
+        ]);
+        issueRepository.closeIssueByUrl.mockRejectedValueOnce(
+          new Error('close refused'),
+        );
+        const body = createBody('Refused close task', 'refused-close');
+
+        const first = await runCreate(body);
+
+        expect(first.statusCode).toBe(500);
+        expect(first.body).toMatchObject({
+          ok: false,
+          issueCreated: true,
+          issueUrl: originalIssueUrl,
+          failedStep: 'closeDuplicateIssues',
+        });
+
+        const second = await runCreate(body);
+
+        expect(second).toEqual({
+          statusCode: 200,
+          body: { ok: true, issueUrl: originalIssueUrl },
+        });
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(2);
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
       });
 
       it('creates the issue once under the same action when a same-key retry with a pending intent finds nothing', async () => {
@@ -7604,7 +7750,7 @@ describe('consoleOperationApi', () => {
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
-        ).toBe(3);
+        ).toBe(12);
         expect(second).toEqual({
           statusCode: 200,
           body: { ok: true, issueUrl: recreatedUrl },
@@ -7637,7 +7783,7 @@ describe('consoleOperationApi', () => {
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.length -
             listingCallsAfterFirst,
-        ).toBe(3);
+        ).toBe(6);
       });
 
       it('does not create again when the recreated flag cannot be recorded after an ambiguous recreate', async () => {
@@ -13706,7 +13852,7 @@ describe('consoleOperationApi', () => {
 
       expect(response.statusCode).toBe(200);
       expect(issueRepository.searchIssue).not.toHaveBeenCalled();
-      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(12);
       expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
         expect.objectContaining({
           creator: 'authenticated-user',

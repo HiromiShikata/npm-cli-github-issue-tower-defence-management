@@ -84,6 +84,7 @@ export type ConsoleOperationContext = {
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
+  createdIssueListingDelaysMs?: readonly number[];
   issueAttachmentRepository: IssueAttachmentRepository | null;
   resolveProjectRepository: ConsoleProjectRepositoryResolver | null;
   invalidateProject: ((pjcode: string) => void) | null;
@@ -2025,8 +2026,26 @@ export const handleAttachmentUpload = async (
   };
 };
 
-const CREATED_ISSUE_LISTING_ATTEMPTS = 3;
-const CREATED_ISSUE_LISTING_DELAY_MS = 2000;
+// GitHub's issue listing can lag behind a successful create. Each entry is the
+// wait before one more listing attempt; the sum is the window, about 30 seconds,
+// after which a missing issue is treated as absent.
+const CREATED_ISSUE_LISTING_DELAYS_MS: readonly number[] = [
+  1000, 2000, 4000, 8000, 15000,
+];
+
+const issueNumberOf = (issueUrl: string): number =>
+  Number(issueUrl.slice(issueUrl.lastIndexOf('/') + 1));
+
+const oldestIssueOf = <T extends { url: string }>(
+  issues: readonly T[],
+): T | null =>
+  issues.reduce<T | null>(
+    (oldest, issue) =>
+      oldest === null || issueNumberOf(issue.url) < issueNumberOf(oldest.url)
+        ? issue
+        : oldest,
+    null,
+  );
 
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
@@ -2177,48 +2196,110 @@ const handleCreateIssueImpl = async (
     'GitHub could not be reached to confirm the task creation.';
   const unconfirmedCreationMessage =
     'The task creation could not be confirmed; it may already exist on the board.';
-  const listCreatedIssue = async (
+  const sleepBeforeListing = (delayMs: number): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+  const listingWaitsMs: readonly number[] = [
+    0,
+    ...(context.createdIssueListingDelaysMs ?? CREATED_ISSUE_LISTING_DELAYS_MS),
+  ];
+  const listMarkedIssuesOnce = async (
+    assignee: string,
+  ): Promise<
+    { kind: 'listed'; issues: { url: string }[] } | { kind: 'unavailable' }
+  > => {
+    if (actionId === null) return { kind: 'unavailable' };
+    try {
+      const matches = await issueRepository.listIssuesCreatedSince({
+        owner: org,
+        repositoryName: repo,
+        creator: assignee,
+        title: effectiveTitle,
+        actionId,
+      });
+      const marker = createActionMarkerLine(actionId);
+      return {
+        kind: 'listed',
+        issues: (matches ?? [])
+          .filter((match) => match.body.includes(marker))
+          .map((match) => ({ url: match.url })),
+      };
+    } catch (listingError) {
+      console.error(
+        '[handleCreateIssue] issue creation listing failed:',
+        listingError,
+      );
+      return { kind: 'unavailable' };
+    }
+  };
+  const findCreatedIssueWithinWindow = async (
     assignee: string,
   ): Promise<
     | { kind: 'found'; url: string }
     | { kind: 'absent' }
     | { kind: 'unavailable' }
   > => {
-    if (actionId === null) return { kind: 'unavailable' };
-    for (
-      let attempt = 0;
-      attempt < CREATED_ISSUE_LISTING_ATTEMPTS;
-      attempt += 1
-    ) {
-      if (attempt > 0) {
-        await new Promise<void>((resolve) =>
-          setTimeout(resolve, CREATED_ISSUE_LISTING_DELAY_MS),
+    for (const waitMs of listingWaitsMs) {
+      if (waitMs > 0) await sleepBeforeListing(waitMs);
+      const listing = await listMarkedIssuesOnce(assignee);
+      if (listing.kind === 'unavailable') return listing;
+      const oldest = oldestIssueOf(listing.issues);
+      if (oldest !== null) return { kind: 'found', url: oldest.url };
+    }
+    return { kind: 'absent' };
+  };
+  const settleDuplicateCreatedIssues = async (
+    assignee: string,
+    currentUrl: string,
+  ): Promise<{ keptUrl: string; failures: string[] }> => {
+    const createdUrlByNumber = new Map<number, string>();
+    createdUrlByNumber.set(issueNumberOf(currentUrl), currentUrl);
+    for (const waitMs of listingWaitsMs) {
+      if (waitMs > 0) await sleepBeforeListing(waitMs);
+      const listing = await listMarkedIssuesOnce(assignee);
+      if (listing.kind === 'unavailable') {
+        throw new Error(
+          'GitHub could not be reached to check for duplicate created issues.',
+        );
+      }
+      for (const issue of listing.issues) {
+        createdUrlByNumber.set(issueNumberOf(issue.url), issue.url);
+      }
+    }
+    const candidates = [...createdUrlByNumber.values()].map((url) => ({
+      url,
+    }));
+    const kept = oldestIssueOf(candidates);
+    if (kept === null) {
+      throw new Error('no created issue found for the duplicate check');
+    }
+    const failures: string[] = [];
+    for (const duplicate of candidates) {
+      if (duplicate.url === kept.url) continue;
+      const closeComment = `Closed as not planned: duplicate of ${kept.url}. GitHub created this issue for the same task submission as ${kept.url}; the oldest one is kept.`;
+      try {
+        await issueRepository.createCommentByUrl(duplicate.url, closeComment);
+      } catch (commentError) {
+        console.error(
+          '[handleCreateIssue] duplicate issue comment failed:',
+          commentError,
+        );
+        failures.push(
+          `${duplicate.url} comment: ${commentError instanceof Error ? commentError.message : String(commentError)}`,
         );
       }
       try {
-        const matches = await issueRepository.listIssuesCreatedSince({
-          owner: org,
-          repositoryName: repo,
-          creator: assignee,
-          title: effectiveTitle,
-          actionId,
-        });
-        const marker = createActionMarkerLine(actionId);
-        const recovered = (matches ?? []).find((match) =>
-          match.body.includes(marker),
-        );
-        if (recovered !== undefined) {
-          return { kind: 'found', url: recovered.url };
-        }
-      } catch (listingError) {
+        await issueRepository.closeIssueByUrl(duplicate.url, 'not_planned');
+      } catch (closeError) {
         console.error(
-          '[handleCreateIssue] issue creation listing failed:',
-          listingError,
+          '[handleCreateIssue] duplicate issue close failed:',
+          closeError,
         );
-        return { kind: 'unavailable' };
+        failures.push(
+          `${duplicate.url} close: ${closeError instanceof Error ? closeError.message : String(closeError)}`,
+        );
       }
     }
-    return { kind: 'absent' };
+    return { keptUrl: kept.url, failures };
   };
   const persistCreationIntent = (
     createdFrom: string,
@@ -2308,7 +2389,7 @@ const handleCreateIssueImpl = async (
     | string
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
-    const listing = await listCreatedIssue(assignee);
+    const listing = await findCreatedIssueWithinWindow(assignee);
     if (listing.kind === 'found') return listing.url;
     if (listing.kind === 'unavailable') {
       return { error: listingUnavailableMessage, listingUnavailable: true };
@@ -2321,6 +2402,7 @@ const handleCreateIssueImpl = async (
       true,
     );
     if (recreateIntentError !== null) return { error: recreateIntentError };
+    recreatedThisRun = true;
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
     if (retried.kind === 'rejected') {
@@ -2329,6 +2411,7 @@ const handleCreateIssueImpl = async (
     }
     return { error: retried.error };
   };
+  let recreatedThisRun = false;
   const issueUrlResult =
     priorIssueUrl ??
     (await (async () => {
@@ -2392,6 +2475,12 @@ const handleCreateIssueImpl = async (
         )
       : [],
   );
+  // A recreate may have left a second issue beside the first; the duplicate
+  // check then runs as a recorded step so that a retry resumes it.
+  const duplicateCheckPending =
+    recreatedThisRun ||
+    pendingIntent?.recreated === true ||
+    priorBody?.duplicateCheckPending === true;
   const persistProgress = (): void => {
     if (actionId === null) return;
     const record: ConsoleActionRecord = {
@@ -2402,6 +2491,7 @@ const handleCreateIssueImpl = async (
         issueCreated: true,
         issueUrl,
         completedSteps: [...completedSteps],
+        duplicateCheckPending,
       },
     };
     if (actionStoreDir === null) {
@@ -2444,6 +2534,25 @@ const handleCreateIssueImpl = async (
       };
     }
   };
+
+  if (duplicateCheckPending && !completedSteps.has('closeDuplicateIssues')) {
+    const duplicateCheckFailure = await runStep(
+      'closeDuplicateIssues',
+      async () => {
+        const creator =
+          pendingIntent?.assignee ??
+          (await issueRepository.getAuthenticatedUserLogin());
+        const settled = await settleDuplicateCreatedIssues(creator, issueUrl);
+        issueUrl = settled.keptUrl;
+        if (settled.failures.length > 0) {
+          throw new Error(
+            `could not close duplicate issue(s): ${settled.failures.join('; ')}`,
+          );
+        }
+      },
+    );
+    if (duplicateCheckFailure !== null) return duplicateCheckFailure;
+  }
 
   let addedIssue: Issue | null = null;
   let effectiveProject = project;

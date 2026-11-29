@@ -325,6 +325,7 @@ export type WebServerOptions = {
   uiDistDir: string;
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
+  createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
   dashboardDataDir: string | null;
@@ -977,6 +978,7 @@ const handleOperationApi = async (
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
+    createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
     resolveProjectRepository: options.resolveProjectRepository ?? null,
     invalidateProject: options.invalidateProject ?? null,

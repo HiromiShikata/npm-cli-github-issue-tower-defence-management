@@ -1130,6 +1130,8 @@ export const startConsoleE2eHarness = async (options?: {
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
     isRepositoryConfigured: () => true,
+    // The fake GitHub lists its issues synchronously, so no listing lag needs waiting out.
+    createdIssueListingDelaysMs: [],
     uiDistDir,
     consoleDataOutputDir,
     issueAttachmentRepository: {
