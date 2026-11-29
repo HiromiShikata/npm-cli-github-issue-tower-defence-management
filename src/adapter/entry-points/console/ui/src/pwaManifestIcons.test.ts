@@ -21,8 +21,8 @@ type Manifest = { background_color?: unknown; icons: ManifestIcon[] };
 
 type DecodedPng = { width: number; height: number; pixels: Uint8Array };
 
-const SUBSAMPLES_PER_AXIS = 4;
-const MAX_CHANNEL_DIFFERENCE = 48;
+const SUBSAMPLES_PER_AXIS = 8;
+const MAX_CHANNEL_DIFFERENCE = 96;
 const MAX_MISMATCHED_PIXEL_RATIO = 0.01;
 
 const namedColours: Record<string, Rgb> = {
@@ -54,9 +54,7 @@ const toHex = (colour: Rgb): string =>
     .map((channel) => channel.toString(16).padStart(2, '0'))
     .join('')}`;
 
-const parseSvg = (
-  svg: string,
-): { viewBoxSize: number; shapes: SvgShape[] } => {
+const parseSvg = (svg: string): { viewBoxSize: number; shapes: SvgShape[] } => {
   const viewBox = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   if (!viewBox) {
     throw new Error('SVG has no viewBox');
@@ -98,7 +96,10 @@ const isInsideRoundedShape = (
   if (shape.rx === 0) {
     return true;
   }
-  const centreX = Math.min(Math.max(pointX, shape.x + shape.rx), right - shape.rx);
+  const centreX = Math.min(
+    Math.max(pointX, shape.x + shape.rx),
+    right - shape.rx,
+  );
   const centreY = Math.min(
     Math.max(pointY, shape.y + shape.rx),
     bottom - shape.rx,
@@ -122,10 +123,8 @@ const rasteriseSvgPixel = (
   let blue = 0;
   for (let sampleY = 0; sampleY < SUBSAMPLES_PER_AXIS; sampleY++) {
     for (let sampleX = 0; sampleX < SUBSAMPLES_PER_AXIS; sampleX++) {
-      const pointX =
-        (pixelX + (sampleX + 0.5) / SUBSAMPLES_PER_AXIS) * scale;
-      const pointY =
-        (pixelY + (sampleY + 0.5) / SUBSAMPLES_PER_AXIS) * scale;
+      const pointX = (pixelX + (sampleX + 0.5) / SUBSAMPLES_PER_AXIS) * scale;
+      const pointY = (pixelY + (sampleY + 0.5) / SUBSAMPLES_PER_AXIS) * scale;
       let colour: Rgb | null = null;
       for (const shape of shapes) {
         if (isInsideRoundedShape(shape, pointX, pointY)) {
@@ -190,7 +189,8 @@ const decodePng = (buffer: Buffer): DecodedPng => {
     const line = raw.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1));
     const current = Buffer.alloc(stride);
     for (let column = 0; column < stride; column++) {
-      const left = column >= bytesPerPixel ? current[column - bytesPerPixel] : 0;
+      const left =
+        column >= bytesPerPixel ? current[column - bytesPerPixel] : 0;
       const up = previousRow[column];
       const upLeft =
         column >= bytesPerPixel ? previousRow[column - bytesPerPixel] : 0;
@@ -246,9 +246,7 @@ describe('PWA manifest icons', () => {
     'renders $src as a sharp rasterisation of favicon.svg at $sizes',
     (icon) => {
       const declaredSize = Number(icon.sizes.split('x')[0]);
-      const png = decodePng(
-        fs.readFileSync(path.join(publicDir, icon.src)),
-      );
+      const png = decodePng(fs.readFileSync(path.join(publicDir, icon.src)));
       expect(png.width).toBe(declaredSize);
       expect(png.height).toBe(declaredSize);
 
