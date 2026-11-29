@@ -389,6 +389,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
@@ -2064,10 +2065,15 @@ export const startWebServer = async (
   const server = createWebServer(options);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(options.port, () => {
+    const onListening = (): void => {
       server.removeListener('error', reject);
       resolve();
-    });
+    };
+    if (options.listenHost === undefined) {
+      server.listen(options.port, onListening);
+    } else {
+      server.listen(options.port, options.listenHost, onListening);
+    }
   });
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {

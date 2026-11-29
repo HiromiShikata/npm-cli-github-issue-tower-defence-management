@@ -50,6 +50,7 @@ export const startConsoleDevEnvironment = async (input: {
   writeConsoleDevBoardLists(board);
   const server = await startWebServer({
     port: input.port,
+    listenHost: '127.0.0.1',
     accessToken: input.accessToken,
     uiDistDir: input.uiDistDir,
     consoleDataOutputDir: input.dataDir,
