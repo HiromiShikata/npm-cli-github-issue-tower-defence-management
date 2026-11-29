@@ -1,3 +1,10 @@
+## [2.221.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.5...v2.221.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** retry adopted creation resume and sweep duplicates at expiry ([97ee19d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97ee19db0708bcb5c18494f50a101bccb4f7901d))
+
 ## [2.221.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.4...v2.221.5) (2026-11-29)
 
 
