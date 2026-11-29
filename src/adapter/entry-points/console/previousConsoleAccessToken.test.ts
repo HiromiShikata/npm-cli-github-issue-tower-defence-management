@@ -8,9 +8,7 @@ describe('resolvePreviousConsoleAccessToken', () => {
   const now = new Date('2026-11-29T00:00:00.000Z');
   const currentToken = 'current-token';
   const previousToken = 'previous-token';
-  const expiresAt = new Date(
-    now.getTime() + 24 * 60 * 60 * 1000,
-  ).toISOString();
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
 
   it.each([
     {
@@ -24,7 +22,10 @@ describe('resolvePreviousConsoleAccessToken', () => {
       name: 'valid previous settings',
       previousToken,
       previousExpiresAt: expiresAt,
-      expectedPrevious: { token: previousToken, expiresAt: new Date(expiresAt) },
+      expectedPrevious: {
+        token: previousToken,
+        expiresAt: new Date(expiresAt),
+      },
       warningExpected: false,
     },
     {
@@ -41,22 +42,25 @@ describe('resolvePreviousConsoleAccessToken', () => {
       },
       warningExpected: false,
     },
-  ])('$name resolves the configured token', ({
-    previousToken: configuredPreviousToken,
-    previousExpiresAt: configuredPreviousExpiresAt,
-    expectedPrevious,
-    warningExpected,
-  }) => {
-    const result = resolvePreviousConsoleAccessToken({
-      currentToken,
+  ])(
+    '$name resolves the configured token',
+    ({
       previousToken: configuredPreviousToken,
       previousExpiresAt: configuredPreviousExpiresAt,
-      now,
-    });
+      expectedPrevious,
+      warningExpected,
+    }) => {
+      const result = resolvePreviousConsoleAccessToken({
+        currentToken,
+        previousToken: configuredPreviousToken,
+        previousExpiresAt: configuredPreviousExpiresAt,
+        now,
+      });
 
-    expect(result.previous).toEqual(expectedPrevious);
-    expect(result.warning !== null).toBe(warningExpected);
-  });
+      expect(result.previous).toEqual(expectedPrevious);
+      expect(result.warning !== null).toBe(warningExpected);
+    },
+  );
 
   it('rejects an expiry more than seven days after now without exposing either token', () => {
     const result = resolvePreviousConsoleAccessToken({
@@ -95,22 +99,25 @@ describe('resolvePreviousConsoleAccessToken', () => {
       previousToken,
       previousExpiresAt: 'not-a-date',
     },
-  ])('$name returns a warning without token text', ({
-    previousToken: configuredPreviousToken,
-    previousExpiresAt: configuredPreviousExpiresAt,
-  }) => {
-    const result = resolvePreviousConsoleAccessToken({
-      currentToken,
+  ])(
+    '$name returns a warning without token text',
+    ({
       previousToken: configuredPreviousToken,
       previousExpiresAt: configuredPreviousExpiresAt,
-      now,
-    });
+    }) => {
+      const result = resolvePreviousConsoleAccessToken({
+        currentToken,
+        previousToken: configuredPreviousToken,
+        previousExpiresAt: configuredPreviousExpiresAt,
+        now,
+      });
 
-    expect(result.previous).toBeNull();
-    expect(result.warning).toEqual(expect.any(String));
-    expect(result.warning).not.toContain(previousToken);
-    expect(result.warning).not.toContain(currentToken);
-  });
+      expect(result.previous).toBeNull();
+      expect(result.warning).toEqual(expect.any(String));
+      expect(result.warning).not.toContain(previousToken);
+      expect(result.warning).not.toContain(currentToken);
+    },
+  );
 });
 
 describe('authorizeConsoleRequest', () => {
@@ -139,14 +146,14 @@ describe('authorizeConsoleRequest', () => {
     { source: 'header' as const, secure: false },
     { source: 'cookie' as const, secure: true },
     { source: 'cookie' as const, secure: false },
-  ])('accepts the current token from $source over secure=$secure', ({
-    source,
-    secure,
-  }) => {
-    expect(
-      authorizeConsoleRequest({ ...inputFor(source, currentToken), secure }),
-    ).toEqual({ outcome: 'current' });
-  });
+  ])(
+    'accepts the current token from $source over secure=$secure',
+    ({ source, secure }) => {
+      expect(
+        authorizeConsoleRequest({ ...inputFor(source, currentToken), secure }),
+      ).toEqual({ outcome: 'current' });
+    },
+  );
 
   it('accepts the current token when no previous token is configured', () => {
     expect(
@@ -161,14 +168,15 @@ describe('authorizeConsoleRequest', () => {
     { source: 'query' as const },
     { source: 'header' as const },
     { source: 'cookie' as const },
-  ])('accepts the previous token from $source before expiry over HTTPS', ({
-    source,
-  }) => {
-    expect(authorizeConsoleRequest(inputFor(source, previousToken))).toEqual({
-      outcome: 'previous',
-      via: source,
-    });
-  });
+  ])(
+    'accepts the previous token from $source before expiry over HTTPS',
+    ({ source }) => {
+      expect(authorizeConsoleRequest(inputFor(source, previousToken))).toEqual({
+        outcome: 'previous',
+        via: source,
+      });
+    },
+  );
 
   it('rejects the previous token over plain HTTP', () => {
     expect(

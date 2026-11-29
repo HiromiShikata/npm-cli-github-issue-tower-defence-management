@@ -198,7 +198,10 @@ describe('loadConfigFile consoleAccessToken', () => {
 
   it('parses consoleAccessToken from the config file', () => {
     const filePath = path.join(dir, 'config.yml');
-    fs.writeFileSync(filePath, "projectName: 'demo'\nconsoleAccessToken: 'token-abc'\n");
+    fs.writeFileSync(
+      filePath,
+      "projectName: 'demo'\nconsoleAccessToken: 'token-abc'\n",
+    );
 
     expect(loadConfigFile(filePath).consoleAccessToken).toBe('token-abc');
   });
