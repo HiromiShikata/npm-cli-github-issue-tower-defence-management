@@ -50,7 +50,9 @@ export const createAttachmentBlobStore = (
     const factory = getFactory();
     if (factory === null) {
       return Promise.reject(
-        new Error('This browser does not provide IndexedDB, so attachments cannot be saved.'),
+        new Error(
+          'This browser does not provide IndexedDB, so attachments cannot be saved.',
+        ),
       );
     }
     if (databasePromise === null) {
@@ -88,7 +90,9 @@ export const createAttachmentBlobStore = (
             'The attachment files for this task are no longer stored in this browser.',
           );
         }
-        loaded.push(new File([stored.blob], stored.name, { type: stored.type }));
+        loaded.push(
+          new File([stored.blob], stored.name, { type: stored.type }),
+        );
       }
       return loaded;
     },
@@ -96,7 +100,10 @@ export const createAttachmentBlobStore = (
       const db = await database();
       const transaction = db.transaction(STORE_NAME, 'readwrite');
       const store = transaction.objectStore(STORE_NAME);
-      const range = IDBKeyRange.bound(prefixOf(actionId), `${prefixOf(actionId)}￿`);
+      const range = IDBKeyRange.bound(
+        prefixOf(actionId),
+        `${prefixOf(actionId)}￿`,
+      );
       store.delete(range);
       await transactionDone(transaction);
     },
