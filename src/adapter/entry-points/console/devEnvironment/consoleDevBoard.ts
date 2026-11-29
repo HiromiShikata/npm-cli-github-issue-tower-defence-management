@@ -189,6 +189,39 @@ export const createConsoleDevIssueRepository = (
       writeConsoleDevBoardLists(board);
       return issue.itemId;
     },
+    updateStory: async (_project, issue, storyOptionId) => {
+      const boardIssue = board.issues.find(
+        (candidate) =>
+          (issue.itemId !== '' && candidate.itemId === issue.itemId) ||
+          candidate.url === issue.url,
+      );
+      if (boardIssue === undefined)
+        throw new Error(`issue ${issue.url} was not found`);
+      const storyOption = board.project.story?.stories.find(
+        (option) => option.id === storyOptionId,
+      );
+      if (storyOption === undefined)
+        throw new Error(`story option ${storyOptionId} was not found`);
+      boardIssue.story = storyOption.name;
+      boardIssue.storyOptionId = storyOption.id;
+      writeConsoleDevBoardLists(board);
+    },
+    setIssueAgentField: async (issueUrl, _project, agentOptionId) => {
+      const boardIssue = board.issues.find(
+        (candidate) => candidate.url === issueUrl,
+      );
+      if (boardIssue === undefined)
+        throw new Error(`issue ${issueUrl} was not found`);
+      const agentOption = board.project.agent?.options.find(
+        (option) => option.id === agentOptionId,
+      );
+      if (agentOption === undefined)
+        throw new Error(`agent option ${agentOptionId} was not found`);
+      boardIssue.agent = agentOption.name;
+      boardIssue.agentOptionId = agentOption.id;
+      writeConsoleDevBoardLists(board);
+      return 'applied';
+    },
     get: async (issueUrl) =>
       board.issues.find((issue) => issue.url === issueUrl) ?? null,
     getIssueByUrl: async (issueUrl) =>
