@@ -1,3 +1,10 @@
+## [2.224.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.224.0...v2.224.1) (2026-11-29)
+
+
+### Performance Improvements
+
+* **console:** render the tab list before project metadata and compress JSON APIs ([#3843](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3843)) ([ef18d2c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ef18d2ce8fa1dd7276adcea1bc6bf682e1893cfa))
+
 # [2.224.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.2...v2.224.0) (2026-11-29)
 
 
