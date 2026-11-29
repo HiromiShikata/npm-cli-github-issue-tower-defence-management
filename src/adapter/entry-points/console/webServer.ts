@@ -81,6 +81,7 @@ import {
 import { ImageFetcher, fetchProxiedImage } from './consoleImageProxy';
 import {
   createDuplicateSweeper,
+  type DuplicateSweepRecord,
   type DuplicateSweeper,
 } from './consoleDuplicateSweep';
 import {
@@ -930,10 +931,100 @@ const resolveDuplicateSweeper = (
     resolveIssueRepository:
       options.resolveIssueRepository ??
       ((): IssueRepository => issueRepository),
+    resumeAdoptedCreationFor: (record) =>
+      adoptedCreationContinuationOf(options, record),
   });
   sweeper.resume();
   duplicateSweepersByStoreDir.set(storeDir, sweeper);
   return sweeper;
+};
+
+const creationBodyOf = (
+  record: DuplicateSweepRecord,
+): Record<string, unknown> | null => {
+  const request = record.creationRequest;
+  if (request === undefined) return null;
+  return {
+    pjcode: request.pjcode,
+    actionId: record.actionId,
+    nameWithOwner: record.nameWithOwner,
+    title: record.title,
+    storyName: record.requestedSettings.storyName,
+    agentOptionId: record.requestedSettings.agentOptionId,
+    body: request.body,
+    referenceUrl: request.referenceUrl,
+  };
+};
+
+const operationContextOf = (
+  options: WebServerOptions,
+): ConsoleOperationContext | null => {
+  const issueRepository = options.issueRepository ?? null;
+  const resolveProject = options.resolveProject ?? null;
+  const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
+  if (
+    issueRepository === null ||
+    resolveProject === null ||
+    isPjcodeConfigured === null
+  ) {
+    return null;
+  }
+  const resolveIssueRepository =
+    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
+  const workflowOwningPjcode = resolveWorkflowOwningPjcode(
+    options,
+    nameWithOwnerByPjcode,
+  );
+  return {
+    resolveIssueRepository,
+    resolveProject,
+    isPjcodeConfigured,
+    isRepositoryConfigured: options.isRepositoryConfigured ?? null,
+    consoleDataOutputDir,
+    consoleActionStoreDir: options.consoleActionStoreDir ?? null,
+    createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
+    duplicateSweeper: resolveDuplicateSweeper(options),
+    issueAttachmentRepository: options.issueAttachmentRepository ?? null,
+    resolveProjectRepository: options.resolveProjectRepository ?? null,
+    invalidateProject: options.invalidateProject ?? null,
+    updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
+    patchItemIntoQueuedTab:
+      consoleDataOutputDir !== null
+        ? (pjcode, projectItemId, canonicalStatusName) => {
+            new FileSystemConsoleTabsRepository(
+              consoleDataOutputDir,
+              pjcode,
+            ).moveItemToQueuedTab(projectItemId, canonicalStatusName);
+          }
+        : null,
+    workflowRepositoryNameWithOwner:
+      workflowOwningPjcode !== null
+        ? nameWithOwnerByPjcode[workflowOwningPjcode]
+        : null,
+    resolveWorkflowProjectBinding:
+      workflowOwningPjcode !== null
+        ? () => resolveProject(workflowOwningPjcode)
+        : null,
+    priorAttempt: null,
+  };
+};
+
+const adoptedCreationContinuationOf = (
+  options: WebServerOptions,
+  record: DuplicateSweepRecord,
+): (() => Promise<unknown>) | undefined => {
+  const body = creationBodyOf(record);
+  const context = body === null ? null : operationContextOf(options);
+  if (body === null || context === null) {
+    console.error(
+      '[duplicateSweep] adopted creation cannot be resumed; the stored creation request or the operation context is missing:',
+      { actionId: record.actionId },
+    );
+    return undefined;
+  }
+  return () => handleCreateIssue(context, body);
 };
 
 const handleOperationApi = async (
@@ -980,55 +1071,10 @@ const handleOperationApi = async (
       };
     }
   }
-  const resolveProject = options.resolveProject ?? null;
-  const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
-  if (
-    issueRepository === null ||
-    resolveProject === null ||
-    isPjcodeConfigured === null
-  ) {
+  const context = operationContextOf(options);
+  if (context === null) {
     return null;
   }
-  const resolveIssueRepository =
-    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
-  const consoleDataOutputDir = options.consoleDataOutputDir;
-  const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
-  const workflowOwningPjcode = resolveWorkflowOwningPjcode(
-    options,
-    nameWithOwnerByPjcode,
-  );
-  const context: ConsoleOperationContext = {
-    resolveIssueRepository,
-    resolveProject,
-    isPjcodeConfigured,
-    isRepositoryConfigured: options.isRepositoryConfigured ?? null,
-    consoleDataOutputDir,
-    consoleActionStoreDir: options.consoleActionStoreDir ?? null,
-    createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
-    duplicateSweeper: resolveDuplicateSweeper(options),
-    issueAttachmentRepository: options.issueAttachmentRepository ?? null,
-    resolveProjectRepository: options.resolveProjectRepository ?? null,
-    invalidateProject: options.invalidateProject ?? null,
-    updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
-    patchItemIntoQueuedTab:
-      consoleDataOutputDir !== null
-        ? (pjcode, projectItemId, canonicalStatusName) => {
-            new FileSystemConsoleTabsRepository(
-              consoleDataOutputDir,
-              pjcode,
-            ).moveItemToQueuedTab(projectItemId, canonicalStatusName);
-          }
-        : null,
-    workflowRepositoryNameWithOwner:
-      workflowOwningPjcode !== null
-        ? nameWithOwnerByPjcode[workflowOwningPjcode]
-        : null,
-    resolveWorkflowProjectBinding:
-      workflowOwningPjcode !== null
-        ? () => resolveProject(workflowOwningPjcode)
-        : null,
-    priorAttempt: null,
-  };
   try {
     const dispatched = await runConsoleOperationOnce(
       context,

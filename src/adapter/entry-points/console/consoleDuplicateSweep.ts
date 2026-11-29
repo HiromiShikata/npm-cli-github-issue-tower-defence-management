@@ -19,6 +19,12 @@ export const DUPLICATE_SWEEP_DELAYS_MS: readonly number[] = [
 export const DUPLICATE_SWEEP_EXPIRY_MS = 24 * HOUR_MS;
 export const DUPLICATE_SWEEP_KEY_PREFIX = 'duplicate-sweep:';
 
+export type DuplicateSweepCreationRequest = {
+  pjcode: string;
+  body: string | null;
+  referenceUrl: string | null;
+};
+
 export type DuplicateSweepRecord = {
   actionId: string;
   nameWithOwner: string;
@@ -32,6 +38,7 @@ export type DuplicateSweepRecord = {
     storyName: string;
     agentOptionId: string | null;
   };
+  creationRequest?: DuplicateSweepCreationRequest;
 };
 
 export type DuplicateSweepRegistration = Omit<
@@ -57,6 +64,9 @@ export type DuplicateSweeperOptions = {
   now?: () => number;
   setTimer?: (run: () => void, delayMs: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  resumeAdoptedCreationFor?: (
+    record: DuplicateSweepRecord,
+  ) => (() => Promise<unknown>) | undefined;
 };
 
 export type DuplicateSweeper = {
@@ -70,6 +80,14 @@ export type DuplicateSweeper = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const isDuplicateSweepCreationRequest = (
+  value: unknown,
+): value is DuplicateSweepCreationRequest =>
+  isRecord(value) &&
+  typeof value.pjcode === 'string' &&
+  (value.body === null || typeof value.body === 'string') &&
+  (value.referenceUrl === null || typeof value.referenceUrl === 'string');
 
 const isDuplicateSweepRecord = (
   value: unknown,
@@ -88,7 +106,9 @@ const isDuplicateSweepRecord = (
     typeof settings.projectUrl === 'string' &&
     typeof settings.storyName === 'string' &&
     (settings.agentOptionId === null ||
-      typeof settings.agentOptionId === 'string')
+      typeof settings.agentOptionId === 'string') &&
+    (value.creationRequest === undefined ||
+      isDuplicateSweepCreationRequest(value.creationRequest))
   );
 };
 
@@ -154,9 +174,15 @@ export const createDuplicateSweeper = (
   const isExpired = (record: DuplicateSweepRecord, nowMs: number): boolean =>
     nowMs - record.createdAtMs >= expiryMs;
   const isExhausted = (record: DuplicateSweepRecord): boolean =>
-    record.nextDelayIndex >= delaysMs.length;
+    record.nextDelayIndex >= delaysMs.length && record.creator !== null;
   const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
     Math.max(0, record.createdAtMs + delaysMs[record.nextDelayIndex] - nowMs);
+  const retryDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
+    record.nextDelayIndex < delaysMs.length
+      ? dueDelayMs(record, nowMs)
+      : delaysMs[delaysMs.length - 1];
+  const advancedDelayIndex = (index: number): number =>
+    Math.min(index + 1, delaysMs.length);
 
   const readRecord = (actionId: string): DuplicateSweepRecord | null => {
     const entry = readRawConsoleActionRecords(storeDir)[keyOf(actionId)];
@@ -225,9 +251,25 @@ export const createDuplicateSweeper = (
     }
   };
 
+  const lookupCreator = async (
+    issueRepository: DuplicateSweepIssueRepository,
+    actionId: string,
+  ): Promise<string | null> => {
+    try {
+      return await issueRepository.getAuthenticatedUserLogin();
+    } catch (lookupError) {
+      console.error(
+        '[duplicateSweep] duplicate listing failed:',
+        { actionId },
+        lookupError,
+      );
+      return null;
+    }
+  };
+
   const sweepDuplicates = async (
     record: DuplicateSweepRecord,
-  ): Promise<DuplicateSweepRecord> => {
+  ): Promise<DuplicateSweepRecord | null> => {
     const slashIndex = record.nameWithOwner.indexOf('/');
     const owner = record.nameWithOwner.slice(0, slashIndex);
     const repositoryName = record.nameWithOwner.slice(slashIndex + 1);
@@ -237,7 +279,9 @@ export const createDuplicateSweeper = (
         `https://github.com/${record.nameWithOwner}/issues/0`,
       );
       const creator =
-        record.creator ?? (await issueRepository.getAuthenticatedUserLogin());
+        record.creator ??
+        (await lookupCreator(issueRepository, record.actionId));
+      if (creator === null) return null;
       const listed = await issueRepository.listIssuesCreatedSince({
         owner,
         repositoryName,
@@ -272,7 +316,9 @@ export const createDuplicateSweeper = (
           now(),
         );
         if (!adopted) return record;
-        const resumeAdoptedCreation = adoptionResumes.get(record.actionId);
+        const resumeAdoptedCreation =
+          adoptionResumes.get(record.actionId) ??
+          options.resumeAdoptedCreationFor?.(record);
         if (resumeAdoptedCreation !== undefined) {
           try {
             const resumeResult: unknown = await resumeAdoptedCreation();
@@ -287,6 +333,22 @@ export const createDuplicateSweeper = (
               ) {
                 console.error(
                   `[duplicateSweep] adopted creation resume returned a non-success result: actionId=${record.actionId} statusCode=${String(statusCode)} body.ok=${String(ok)}`,
+                );
+              } else if (
+                !writeConsoleActionRecord(
+                  storeDir,
+                  record.actionId,
+                  {
+                    recordedAtMs: now(),
+                    statusCode,
+                    body: resumeResult.body,
+                  },
+                  now(),
+                )
+              ) {
+                console.error(
+                  '[duplicateSweep] adopted creation success could not be recorded:',
+                  { actionId: record.actionId },
                 );
               }
             }
@@ -326,16 +388,25 @@ export const createDuplicateSweeper = (
       return;
     }
     const swept = await sweepDuplicates(record);
+    if (swept === null) {
+      const retried: DuplicateSweepRecord = {
+        ...record,
+        nextDelayIndex: advancedDelayIndex(record.nextDelayIndex),
+      };
+      writeRecord(retried);
+      arm(actionId, retryDelayMs(retried, now()));
+      return;
+    }
     const next: DuplicateSweepRecord = {
       ...swept,
-      nextDelayIndex: record.nextDelayIndex + 1,
+      nextDelayIndex: advancedDelayIndex(record.nextDelayIndex),
     };
     if (isExhausted(next)) {
       removeRecord(actionId);
       return;
     }
     writeRecord(next);
-    arm(actionId, dueDelayMs(next, now()));
+    arm(actionId, retryDelayMs(next, now()));
   };
 
   const schedule = (
@@ -359,7 +430,7 @@ export const createDuplicateSweeper = (
       nextDelayIndex: continuing?.nextDelayIndex ?? 0,
     };
     writeRecord(record);
-    arm(registration.actionId, dueDelayMs(record, nowAtSchedule));
+    arm(registration.actionId, retryDelayMs(record, nowAtSchedule));
   };
 
   const resume = (): void => {
@@ -378,7 +449,7 @@ export const createDuplicateSweeper = (
         removeRecord(actionId);
         continue;
       }
-      arm(actionId, dueDelayMs(sweep, nowAtResume));
+      arm(actionId, retryDelayMs(sweep, nowAtResume));
     }
   };
 

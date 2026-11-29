@@ -21,6 +21,7 @@ import {
 import { appendCloseEvent } from './consoleCloseEventStore';
 import {
   createActionMarkerLine,
+  type DuplicateSweepCreationRequest,
   type DuplicateSweeper,
 } from './consoleDuplicateSweep';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
@@ -2068,6 +2069,18 @@ export const handleCreateIssue = async (
     ),
   );
 
+const creationRequestOf = (
+  body: Record<string, unknown>,
+): DuplicateSweepCreationRequest | undefined =>
+  isNonEmptyString(body.pjcode)
+    ? {
+        pjcode: body.pjcode,
+        body: typeof body.body === 'string' ? body.body : null,
+        referenceUrl:
+          typeof body.referenceUrl === 'string' ? body.referenceUrl : null,
+      }
+    : undefined;
+
 const handleCreateIssueImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -2480,6 +2493,7 @@ const handleCreateIssueImpl = async (
               storyName,
               agentOptionId,
             },
+            creationRequest: creationRequestOf(body),
           },
           resumeAdoptedCreation,
         );
@@ -2596,6 +2610,7 @@ const handleCreateIssueImpl = async (
             storyName,
             agentOptionId,
           },
+          creationRequest: creationRequestOf(body),
         });
       } catch (scheduleError) {
         console.error(
@@ -2634,6 +2649,7 @@ const handleCreateIssueImpl = async (
           storyName,
           agentOptionId,
         },
+        creationRequest: creationRequestOf(body),
       });
     } catch (error) {
       console.error(
