@@ -38,6 +38,7 @@ fi
 
 NUMSTAT=$(git apply --numstat "$PATCH") || refuse "the patch cannot be parsed"
 printf '%s\n' "$NUMSTAT" | cut -f3- | check_paths
+{ grep -E '^(rename|copy) (from|to) ' "$PATCH" || true; } | sed -E 's/^(rename|copy) (from|to) //' | check_paths
 
 BASE=$(git -C "$WORK" rev-parse HEAD)
 if ! git -C "$WORK" -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' am -q "$PATCH"; then

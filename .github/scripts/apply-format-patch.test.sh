@@ -22,6 +22,7 @@ new_seed() {
 
 mutate_none() { :; }
 mutate_new_src() { printf 'export const b = 2\n' > "$1/src/b.ts"; }
+mutate_rename_out_of_github() { git -C "$1" mv .github/workflows/test.yml src/moved.yml; }
 mutate_rename_src() { git -C "$1" mv src/a.ts src/renamed.ts; }
 mutate_src() { printf 'const a = 1;\n' > "$1/src/a.ts"; }
 mutate_github() { printf 'name: changed\n' > "$1/.github/workflows/test.yml"; }
@@ -85,6 +86,9 @@ expect "refuse new file under .github" 1 false
 
 prepare github-rename mutate_rename_into_github
 expect "refuse rename into .github" 1 false
+
+prepare github-rename-out mutate_rename_out_of_github
+expect "refuse rename out of .github" 1 false
 
 prepare github-mixed mutate_mixed
 expect "refuse mixed source and .github" 1 false
