@@ -226,7 +226,7 @@ describe('webServer live sessions route', () => {
       const features = await requestServer(
         server,
         'GET',
-        '/api/connectivity',
+        '/api/features',
         undefined,
         undefined,
       );

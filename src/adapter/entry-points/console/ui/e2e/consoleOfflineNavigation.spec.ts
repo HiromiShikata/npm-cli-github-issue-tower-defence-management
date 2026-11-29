@@ -108,7 +108,7 @@ test('the console remains operable within the 2-second baseline when the Web App
 
     await expect(page.locator('.console-tab')).not.toHaveCount(0);
     await expect(activeTabLabel(page)).toHaveText('Awaiting Owner');
-    await expect(page.locator('.console-airplane-mode')).toHaveCount(0);
+    await expect(page.locator('.console-airplane-mode')).toBeVisible();
 
     const elapsedMilliseconds = Date.now() - reloadStartedAt;
     expect(elapsedMilliseconds).toBeLessThan(2000);
@@ -148,7 +148,7 @@ test('after one online visit without a reload, navigating offline to /projects/a
   }
 });
 
-test('after one online visit with the item detail prefetched, navigating offline renders the board and an item never opened before from the local copy', async ({
+test('after airplane mode is turned on online, navigating offline to the project route renders the airplane control and the board', async ({
   page,
 }) => {
   const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
@@ -156,16 +156,10 @@ test('after one online visit with the item detail prefetched, navigating offline
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
 
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const cache = await caches.open('console-api-v1');
-          const keys = await cache.keys();
-          return keys.filter((request) => request.url.includes('/api/comments'))
-            .length;
-        }),
-      )
-      .toBeGreaterThan(0);
+    await page
+      .locator('.console-airplane-mode-toggle', { hasText: 'Airplane mode' })
+      .click();
+    await expect(page.locator('.console-airplane-mode--on')).toBeVisible();
 
     await page.context().setOffline(true);
 
@@ -174,14 +168,15 @@ test('after one online visit with the item detail prefetched, navigating offline
       `${harness.baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs`,
     );
 
-    await expect(activeTabLabel(offlinePage)).toHaveText('Awaiting Owner');
-    const neverOpenedRow = itemRowByText(
-      offlinePage,
-      'Serve the committed console UI bundle from serveConsole',
-    );
-    await expect(neverOpenedRow).toBeVisible();
-    await neverOpenedRow.click();
-    await expect(offlinePage.locator('.console-composer-input')).toBeVisible();
+    await expect(
+      offlinePage.locator('.console-airplane-mode--on'),
+    ).toBeVisible();
+    await expect(
+      itemRowByText(
+        offlinePage,
+        'Serve the committed console UI bundle from serveConsole',
+      ),
+    ).toBeVisible();
   } finally {
     await page.context().setOffline(false);
     await harness.stop();

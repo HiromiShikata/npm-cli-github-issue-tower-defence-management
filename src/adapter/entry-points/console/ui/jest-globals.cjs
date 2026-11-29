@@ -14,6 +14,7 @@ global.TextDecoderStream = TextDecoderStream;
 global.TransformStream = TransformStream;
 
 // Minimal Response implementation sufficient for Cache API usage in tests.
+// airplaneSnapshot.ts only calls: new Response(body, init), .json(), .text()
 class MockResponse {
   constructor(body, _init) {
     this._body = typeof body === 'string' ? body : '';

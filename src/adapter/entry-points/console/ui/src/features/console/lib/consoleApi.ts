@@ -96,45 +96,6 @@ const getBoolean = (value: unknown): boolean => value === true;
 
 const CONSOLE_API_CACHE_NAME = 'console-api-v1';
 
-const consoleItemDetailCacheKey = (
-  apiPath: string,
-  resourceUrl: string,
-): string => `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
-
-export const consoleItemDetailCacheKeys = (
-  resourceUrl: string,
-  isPr: boolean,
-): string[] => {
-  const apiPaths = [
-    '/api/itembody',
-    '/api/comments',
-    '/api/issuetitle',
-    ...(isPr
-      ? [
-          '/api/prfiles',
-          '/api/prcommits',
-          '/api/pullrequeststatus',
-          '/api/relatedprs',
-        ]
-      : []),
-  ];
-  return apiPaths.map((apiPath) =>
-    consoleItemDetailCacheKey(apiPath, resourceUrl),
-  );
-};
-
-export const hasLocalCopyForKeys = async (keys: string[]): Promise<boolean> => {
-  if (!('caches' in globalThis)) return false;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const matches = await Promise.all(keys.map((key) => cache.match(key)));
-    return matches.every((match) => match !== undefined);
-  } catch (e: unknown) {
-    console.warn('Failed to check the local copy of a console item:', e);
-    return false;
-  }
-};
-
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -154,113 +115,62 @@ export const fetchResponseOrNetworkError = async (
   }
 };
 
-const UPSTREAM_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
-
-export class ConsoleUpstreamUnavailableError extends Error {
-  readonly status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = 'ConsoleUpstreamUnavailableError';
-    this.status = status;
-  }
-}
-
-const matchLocalCopyJson = async (url: string): Promise<unknown> => {
-  if (!('caches' in globalThis)) return undefined;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const cached = await cache.match(url);
-    return cached === undefined ? undefined : await cached.json();
-  } catch (e: unknown) {
-    console.warn('Failed to read the local copy of a console response:', e);
-    return undefined;
-  }
-};
-
-const storeLocalCopyJson = async (
-  url: string,
-  payload: unknown,
-): Promise<void> => {
-  if (!('caches' in globalThis)) return;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    await cache.put(
-      url,
-      new Response(JSON.stringify(payload), {
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-  } catch (e: unknown) {
-    console.warn('Failed to store the local copy of a console response:', e);
-  }
-};
-
-export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
-
-const announceServerReachable = (): void => {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
-  }
-};
-
-export const readJsonWithLocalCopy = async (
-  url: string,
-  readFromNetwork: () => Promise<unknown>,
-  serveOnNetworkFailure = true,
-): Promise<unknown> => {
-  let payload: unknown;
-  try {
-    payload = await readFromNetwork();
-  } catch (cause: unknown) {
-    const isUnreachable =
-      cause instanceof ConsoleNetworkError ||
-      cause instanceof ConsoleUpstreamUnavailableError;
-    if (!isUnreachable || !serveOnNetworkFailure) throw cause;
-    const localCopy = await matchLocalCopyJson(url);
-    if (localCopy === undefined) throw cause;
-    return localCopy;
-  }
-  void storeLocalCopyJson(url, payload);
-  announceServerReachable();
-  return payload;
-};
-
 const requestJson = async (
   apiPath: string,
   resourceUrl: string,
-  serveOnNetworkFailure = true,
 ): Promise<unknown> => {
-  const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
-  return readJsonWithLocalCopy(
-    url,
-    async () => {
-      const response = await fetchResponseOrNetworkError(url);
-      if (!response.ok) {
-        let errorMessage = `HTTP ${response.status}`;
-        try {
-          const payload: unknown = await response.json();
-          if (
-            isRecord(payload) &&
-            typeof payload.error === 'string' &&
-            payload.error.length > 0
-          ) {
-            errorMessage = payload.error;
-          }
-        } catch (e: unknown) {
-          console.warn('Failed to parse error body from non-ok response:', e);
+  const url = `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
+  try {
+    const response = await fetchResponseOrNetworkError(url);
+    if (!response.ok) {
+      let errorMessage = `HTTP ${response.status}`;
+      try {
+        const payload: unknown = await response.json();
+        if (
+          isRecord(payload) &&
+          typeof payload.error === 'string' &&
+          payload.error.length > 0
+        ) {
+          errorMessage = payload.error;
         }
-        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
-          throw new ConsoleUpstreamUnavailableError(
-            errorMessage,
-            response.status,
-          );
-        }
-        throw new Error(errorMessage);
+      } catch (e: unknown) {
+        console.warn('Failed to parse error body from non-ok response:', e);
       }
-      return response.json();
-    },
-    serveOnNetworkFailure,
-  );
+      throw new Error(errorMessage);
+    }
+    const payload: unknown = await response.json();
+    try {
+      if ('caches' in globalThis) {
+        globalThis.caches
+          .open(CONSOLE_API_CACHE_NAME)
+          .then((cache) =>
+            cache.put(
+              url,
+              new Response(JSON.stringify(payload), {
+                headers: { 'Content-Type': 'application/json' },
+              }),
+            ),
+          )
+          .catch((e: unknown) => {
+            console.warn('Failed to persist API response to cache:', e);
+          });
+      }
+    } catch (e: unknown) {
+      console.warn('Failed to access cache storage:', e);
+    }
+    return payload;
+  } catch (e: unknown) {
+    try {
+      if ('caches' in globalThis) {
+        const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+        const cached = await cache.match(url);
+        if (cached !== undefined) {
+          return cached.json();
+        }
+      }
+    } catch {}
+    throw e;
+  }
 };
 
 const parseComments = (payload: unknown): ConsoleComment[] => {
@@ -406,31 +316,24 @@ const parseState = (payload: unknown): ConsoleIssueState => {
   };
 };
 
-export const createConsoleApiClient = (
-  options: { localCopyFallback?: boolean } = {},
-): ConsoleApiClient => {
-  const serveOnNetworkFailure = options.localCopyFallback ?? true;
-  const readDetail = (apiPath: string, url: string): Promise<unknown> =>
-    requestJson(apiPath, url, serveOnNetworkFailure);
-  return {
-    fetchItemBody: async (url) => {
-      const payload = await readDetail('/api/itembody', url);
-      return isRecord(payload) ? getString(payload.body) : '';
-    },
-    fetchComments: async (url) =>
-      parseComments(await readDetail('/api/comments', url)),
-    fetchPrFiles: async (url) =>
-      parseFiles(await readDetail('/api/prfiles', url)),
-    fetchPrCommits: async (url) =>
-      parseCommits(await readDetail('/api/prcommits', url)),
-    fetchRelatedPrs: async (url) =>
-      parseRelatedPrs(await readDetail('/api/relatedprs', url)),
-    fetchIssueState: async (url) =>
-      parseState(await readDetail('/api/issuetitle', url)),
-    fetchPullRequestStatus: async (url) =>
-      parsePullRequestStatus(await readDetail('/api/pullrequeststatus', url)),
-  };
-};
+export const createConsoleApiClient = (): ConsoleApiClient => ({
+  fetchItemBody: async (url) => {
+    const payload = await requestJson('/api/itembody', url);
+    return isRecord(payload) ? getString(payload.body) : '';
+  },
+  fetchComments: async (url) =>
+    parseComments(await requestJson('/api/comments', url)),
+  fetchPrFiles: async (url) =>
+    parseFiles(await requestJson('/api/prfiles', url)),
+  fetchPrCommits: async (url) =>
+    parseCommits(await requestJson('/api/prcommits', url)),
+  fetchRelatedPrs: async (url) =>
+    parseRelatedPrs(await requestJson('/api/relatedprs', url)),
+  fetchIssueState: async (url) =>
+    parseState(await requestJson('/api/issuetitle', url)),
+  fetchPullRequestStatus: async (url) =>
+    parsePullRequestStatus(await requestJson('/api/pullrequeststatus', url)),
+});
 
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
@@ -979,22 +882,11 @@ const parseWorkflowAgentOptions = (
     : null;
 
 export const fetchProjectList = async (): Promise<ProjectListResponse> => {
-  const payload: unknown = await readJsonWithLocalCopy(
-    '/api/projects',
-    async () => {
-      const response = await fetchResponseOrNetworkError('/api/projects');
-      if (!response.ok) {
-        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
-          throw new ConsoleUpstreamUnavailableError(
-            `HTTP ${response.status}`,
-            response.status,
-          );
-        }
-        throw new Error(`HTTP ${response.status}`);
-      }
-      return response.json();
-    },
-  );
+  const response = await fetch('/api/projects');
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const payload: unknown = await response.json();
   if (
     payload === null ||
     typeof payload !== 'object' ||

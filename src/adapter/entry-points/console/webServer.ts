@@ -54,6 +54,7 @@ import {
   handleProjectReadmeConfig,
   handleRelatedPrs,
 } from './consoleReadApi';
+import { handleAirplaneSync } from './consoleAirplaneSnapshotApi';
 import {
   ConsoleIssueRepositoryResolver,
   ConsoleOperationContext,
@@ -1279,8 +1280,47 @@ const removeOwnerCallFile = (
   response.end();
 };
 
+type AirplaneSyncDeps = {
+  consoleDataOutputDir: string;
+  resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  issueTitleStateCache: IssueTitleStateCache;
+  pullRequestStatusCache: PullRequestStatusCache;
+  ghToken: string | null;
+};
+
+const resolveAirplaneSyncDeps = (
+  options: WebServerOptions,
+): AirplaneSyncDeps | null => {
+  const defaultIssueRepository = options.issueRepository ?? null;
+  const consoleDataOutputDir = options.consoleDataOutputDir ?? null;
+  const issueTitleStateCache = options.issueTitleStateCache ?? null;
+  const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
+  const resolveIssueRepository =
+    options.resolveIssueRepository ??
+    (defaultIssueRepository !== null
+      ? (): IssueRepository => defaultIssueRepository
+      : null);
+  if (
+    resolveIssueRepository === null ||
+    consoleDataOutputDir === null ||
+    issueTitleStateCache === null ||
+    pullRequestStatusCache === null
+  ) {
+    return null;
+  }
+  return {
+    consoleDataOutputDir,
+    resolveIssueRepository,
+    issueTitleStateCache,
+    pullRequestStatusCache,
+    ghToken:
+      options.resolveGithubToken != null
+        ? options.resolveGithubToken('')
+        : null,
+  };
+};
+
 const LIVE_SESSIONS_REQUEST_PATH = '/api/live/sessions';
-export const CONNECTIVITY_PROBE_REQUEST_PATH = '/api/connectivity';
 
 const voiceConsoleLogError = (message: string): void => {
   console.error(message);
@@ -1426,8 +1466,26 @@ const handleTokenedRequest = async (
         await handleImageProxy(options, response, searchParams);
         return;
       }
-      if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
-        sendJson(response, 200, { ok: true });
+      if (requestPath === '/api/features') {
+        await sendReadApiJsonResponse(request, response, 200, {
+          airplaneMode: true,
+        });
+        return;
+      }
+      if (requestPath === '/api/airplanesync') {
+        const deps = resolveAirplaneSyncDeps(options);
+        if (deps === null) {
+          sendNotFound(response);
+          return;
+        }
+        await handleAirplaneSync(
+          response,
+          deps.consoleDataOutputDir,
+          deps.resolveIssueRepository,
+          deps.issueTitleStateCache,
+          deps.pullRequestStatusCache,
+          deps.ghToken,
+        );
         return;
       }
       if (requestPath === '/api/projectreadmeconfig') {
@@ -1466,6 +1524,47 @@ const handleTokenedRequest = async (
       const parsedBody = parseRequestBody(raw);
       if (parsedBody === null) {
         sendJson(response, 400, { error: 'invalid JSON body' });
+        return;
+      }
+      if (requestPath === '/api/airplanesync') {
+        const targetUrlsRaw = parsedBody.targetUrls;
+        if (
+          !Array.isArray(targetUrlsRaw) ||
+          !targetUrlsRaw.every((u): u is string => typeof u === 'string')
+        ) {
+          sendJson(response, 400, {
+            error: 'targetUrls must be an array of strings',
+          });
+          return;
+        }
+        const isGitHubUrl = (u: string): boolean => {
+          try {
+            const parsed = new URL(u);
+            return parsed.hostname === 'github.com';
+          } catch {
+            return false;
+          }
+        };
+        if (targetUrlsRaw.some((u) => !isGitHubUrl(u))) {
+          sendJson(response, 400, {
+            error: 'each targetUrl must have hostname github.com',
+          });
+          return;
+        }
+        const deps = resolveAirplaneSyncDeps(options);
+        if (deps === null) {
+          sendNotFound(response);
+          return;
+        }
+        await handleAirplaneSync(
+          response,
+          deps.consoleDataOutputDir,
+          deps.resolveIssueRepository,
+          deps.issueTitleStateCache,
+          deps.pullRequestStatusCache,
+          deps.ghToken,
+          targetUrlsRaw,
+        );
         return;
       }
       const operationResult = await handleOperationApi(

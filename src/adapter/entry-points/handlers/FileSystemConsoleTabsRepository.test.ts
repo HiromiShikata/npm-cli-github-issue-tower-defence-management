@@ -1,12 +1,12 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { ConsoleListItem } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
-import { readDoneProjectItemIds } from '../console/consoleDoneStore';
 import {
   FileSystemConsoleTabsRepository,
   removeItemFromConsoleLists,
 } from './FileSystemConsoleTabsRepository';
+import { readDoneProjectItemIds } from '../console/consoleDoneStore';
+import type { ConsoleListItem } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 
 const makeItem = (
   overrides: Partial<ConsoleListItem> = {},
@@ -27,7 +27,6 @@ const makeItem = (
   dependedIssueUrls: [],
   labels: [],
   createdAt: new Date('2024-01-01T00:00:00Z').toISOString(),
-  updatedAt: null,
   relatedOpenPullRequestUrls: [],
   ...overrides,
 });

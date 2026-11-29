@@ -133,6 +133,34 @@ describe('webServer JSON read API compression', () => {
     },
   );
 
+  it.each([
+    { acceptEncoding: 'br, gzip', encoding: 'br' as const },
+    { acceptEncoding: 'gzip', encoding: 'gzip' as const },
+  ])(
+    'compresses /api/features with $encoding when it is accepted',
+    async ({ acceptEncoding, encoding }) => {
+      const { server, temporaryDirectory } = await createServer();
+      try {
+        const response = await requestServer(
+          server,
+          `/api/features?k=${testToken}`,
+          { 'Accept-Encoding': acceptEncoding },
+        );
+        const decompressedBody = await decompress(response.body, encoding);
+        expect(response.statusCode).toBe(200);
+        expect(response.contentEncoding).toBe(encoding);
+        expect(response.vary).toContain('Accept-Encoding');
+        expect(response.contentLength).toBe(String(response.body.length));
+        expect(decompressedBody.toString('utf-8')).toBe(
+          JSON.stringify({ airplaneMode: true }),
+        );
+      } finally {
+        await stopWebServer(server);
+        fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('sends an error response of a read API uncompressed even when brotli is accepted', async () => {
     const { server, temporaryDirectory } = await createServer();
     try {

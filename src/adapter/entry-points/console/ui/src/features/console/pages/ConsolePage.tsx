@@ -20,25 +20,18 @@ import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
 import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
 import {
-  ConsoleOfflineSubmitBar,
-  type ConsoleOfflineSubmitBarItem,
-} from '../components/operations/ConsoleOfflineSubmitBar';
-import {
-  CREATE_TASK_WITH_ATTACHMENTS_PATH,
-  setAttachmentTaskDeliverer,
-  updatePersistedRequestBody,
-} from '../hooks/consoleActionDelivery';
-import {
-  type ConsoleOfflinePayload,
-  type ConsoleOfflineQueuedAction,
-  useConsoleActionQueue,
-} from '../hooks/useConsoleActionQueue';
+  type ConsoleOfflinePendingActionItem,
+  ConsoleOfflinePendingActionsPanel,
+} from '../components/operations/ConsoleOfflinePendingActionsPanel';
+import { useAirplaneMode } from '../hooks/useAirplaneMode';
+import { useConsoleActionQueue } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
+import { useConsoleFeaturesConfig } from '../hooks/useConsoleFeaturesConfig';
 import {
   parseTabFromPath,
   useConsoleNavigation,
@@ -62,11 +55,8 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
-import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
-  ConsoleNetworkError,
-  CREATE_ISSUE_OPERATION_PATH,
   encodeAttachmentContent,
   postConsoleAddStory,
   postConsoleAttachment,
@@ -161,8 +151,10 @@ import { findNextPjcodeWithMinutes } from '../logic/timerSettings';
 import type {
   ConsoleColor,
   ConsoleFieldOption,
+  ConsoleIssueState,
   ConsoleListItem,
   ConsoleOverlayStatus,
+  ConsolePullRequestStatus,
   ConsoleStoryEntry,
   ConsoleTabName,
 } from '../logic/types';
@@ -206,149 +198,12 @@ const isSameNavigationPosition = (
 const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
-type AttachmentProgressSnapshot = {
-  issueUrl: string | null;
-  uploaded: Record<string, string>;
-  commented: string[];
-  postCreationStepsIncomplete?: boolean;
-};
-
-const progressSnapshotOf = (
-  progress: AttachmentSubmissionProgress,
-): AttachmentProgressSnapshot => ({
-  issueUrl: progress.issueUrl,
-  uploaded: Object.fromEntries(progress.uploadedMarkdownByFileName),
-  commented: Array.from(progress.commentedFileNames),
-  postCreationStepsIncomplete: progress.postCreationStepsIncomplete === true,
-});
-
-export const persistAttachmentProgress = (
-  actionId: string,
-  progress: AttachmentSubmissionProgress,
-): void => {
-  progress.onProgress = (current) => {
-    updatePersistedRequestBody(actionId, {
-      progress: progressSnapshotOf(current),
-    });
-  };
-};
-
-const progressFromSnapshot = (
-  actionId: string,
-  value: unknown,
-): AttachmentSubmissionProgress => {
-  const snapshot = (value ?? {}) as Partial<AttachmentProgressSnapshot>;
-  return {
-    actionId,
-    issueUrl: typeof snapshot.issueUrl === 'string' ? snapshot.issueUrl : null,
-    uploadedMarkdownByFileName: new Map(
-      Object.entries(snapshot.uploaded ?? {}).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
-    ),
-    ...(snapshot.postCreationStepsIncomplete === true
-      ? { postCreationStepsIncomplete: true }
-      : {}),
-    commentedFileNames: new Set(
-      Array.isArray(snapshot.commented)
-        ? snapshot.commented.filter((name) => typeof name === 'string')
-        : [],
-    ),
-  };
-};
-
-export const replayCreateTaskWithAttachments = async (
-  action: ConsoleOfflineQueuedAction,
-): Promise<void> => {
-  const body = action.requestBody;
-  const count =
-    typeof body.attachmentCount === 'number' ? body.attachmentCount : 0;
-  const files = await attachmentBlobStore.loadAttachments(action.id, count);
-  const progress = progressFromSnapshot(action.id, body.progress);
-  persistAttachmentProgress(action.id, progress);
-  const notices: string[] = [];
-  await createIssueWithAttachments(
-    String(body.pjcode),
-    String(body.nameWithOwner),
-    {
-      title: String(body.title),
-      storyName: typeof body.storyName === 'string' ? body.storyName : null,
-      agentOptionId:
-        typeof body.agentOptionId === 'string' ? body.agentOptionId : null,
-      body: typeof body.body === 'string' ? body.body : null,
-      files,
-    },
-    progress,
-    (message) => {
-      notices.push(message);
-    },
-  );
-  if (notices.length > 0) {
-    throw attachmentSubmissionError(notices, progress);
-  }
-};
-
-setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
-
-const hasPendingAttachmentWork = (
-  notices: string[],
-  progress: AttachmentSubmissionProgress,
-): boolean =>
-  notices.length > 0 || progress.postCreationStepsIncomplete === true;
-
-const attachmentSubmissionError = (
-  notices: string[],
-  progress: AttachmentSubmissionProgress,
-): Error => {
-  const message =
-    notices.length > 0
-      ? notices.join(' ')
-      : 'The task was created, but some attachments were not added. Retry to add them.';
-  return progress.networkFailed === true
-    ? new ConsoleNetworkError(message)
-    : new Error(message);
-};
-
-export const createTaskOfflinePayloads = (
-  pjcode: string,
-  nameWithOwner: string,
-  params: IssueCreateParams,
-  actionId: string,
-): ConsoleOfflinePayload[] => [
-  {
-    itemUrl: `https://github.com/${nameWithOwner}`,
-    projectItemId: '',
-    itemNumber: 0,
-    repo: nameWithOwner,
-    nameWithOwner,
-    isPr: false,
-    apiPath:
-      params.files.length === 0
-        ? CREATE_ISSUE_OPERATION_PATH
-        : CREATE_TASK_WITH_ATTACHMENTS_PATH,
-    requestBody: {
-      pjcode,
-      title: params.title,
-      storyName: params.storyName ?? '',
-      nameWithOwner,
-      agentOptionId: params.agentOptionId ?? null,
-      body: params.body ?? null,
-      actionId,
-      ...(params.files.length === 0
-        ? {}
-        : { attachmentCount: params.files.length }),
-    },
-  },
-];
-
 export type AttachmentSubmissionProgress = {
   actionId?: string;
   issueUrl: string | null;
   postCreationStepsIncomplete?: boolean;
   uploadedMarkdownByFileName: Map<string, string>;
   commentedFileNames: Set<string>;
-  networkFailed?: boolean;
-  onProgress?: (progress: AttachmentSubmissionProgress) => void;
 };
 
 const resumedProgress = (
@@ -401,9 +256,6 @@ export const attachmentSubmissionParamsChanged = (
   previous.body !== current.body ||
   previous.storyName !== current.storyName ||
   previous.agentOptionId !== current.agentOptionId;
-
-const isTransportFailure = (cause: unknown): boolean =>
-  cause instanceof TypeError || cause instanceof ConsoleNetworkError;
 
 export const createIssueWithAttachments = async (
   pjcode: string,
@@ -508,9 +360,6 @@ export const createIssueWithAttachments = async (
           'createIssueWithAttachments: creation state was unconfirmed',
           outcome.reason,
         );
-        if (outcome.transport === true) {
-          throw new ConsoleNetworkError(outcome.reason);
-        }
         if (outcome.listingUnavailable === true) {
           throw new TaskCreationUnconfirmedError(
             'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
@@ -536,7 +385,6 @@ export const createIssueWithAttachments = async (
         progress.postCreationStepsIncomplete = false;
       }
       progress.issueUrl = issueUrl;
-      progress.onProgress?.(progress);
     }
 
     const filesStillPending = files.filter(
@@ -566,12 +414,8 @@ export const createIssueWithAttachments = async (
         );
       } else {
         failedFileNames.push(filesStillPending[index].name);
-        if (isTransportFailure(result.reason)) {
-          progress.networkFailed = true;
-        }
       }
     });
-    progress.onProgress?.(progress);
 
     const notYetCommentedFileNames = Array.from(
       progress.uploadedMarkdownByFileName.keys(),
@@ -593,15 +437,11 @@ export const createIssueWithAttachments = async (
           for (const fileName of notYetCommentedFileNames) {
             progress.commentedFileNames.add(fileName);
           }
-          progress.onProgress?.(progress);
         } else {
           commentPostError = commentResult.error;
         }
       } catch (cause: unknown) {
         console.error('createIssueWithAttachments: comment post threw', cause);
-        if (isTransportFailure(cause)) {
-          progress.networkFailed = true;
-        }
         commentPostError = 'posting the summary comment failed unexpectedly';
       }
     }
@@ -645,8 +485,12 @@ export const ConsolePage = () => {
   useEffect(() => {
     pjcodeRef.current = pjcode;
   }, [pjcode]);
+  const featuresConfig = useConsoleFeaturesConfig();
+  const airplaneMode = useAirplaneMode();
+  const airplaneSnapshot =
+    airplaneMode.status === 'on' ? airplaneMode.snapshot : null;
   const { snapshots, settledTabs, isAllTabsSettled, error, refreshSingleTab } =
-    useConsoleTabData(pjcode);
+    useConsoleTabData(pjcode, airplaneSnapshot);
   const {
     timerMode,
     projectMinutes,
@@ -671,7 +515,10 @@ export const ConsolePage = () => {
     isLoading: isLoadingPjcodes,
     error: projectListError,
     refetch: refetchProjectList,
-  } = useConsoleProjectList(timerMode, !isAllTabsSettled);
+  } = useConsoleProjectList(
+    timerMode && airplaneSnapshot === null,
+    !isAllTabsSettled,
+  );
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -779,10 +626,10 @@ export const ConsolePage = () => {
     activeTab,
     pjcodes,
     !isAllTabsSettled,
-    timerMode,
+    timerMode && airplaneSnapshot === null,
   );
 
-  const caches = useConsoleCaches();
+  const caches = useConsoleCaches(airplaneSnapshot);
   const refreshQueuedTab = useCallback(
     () => refreshSingleTab('queued'),
     [refreshSingleTab],
@@ -843,6 +690,7 @@ export const ConsolePage = () => {
   );
 
   const actionQueue = useConsoleActionQueue({
+    isAirplaneModeOn: airplaneMode.status === 'on',
     projectCode: pjcode,
     restoreCommentDraft,
   });
@@ -1014,23 +862,118 @@ export const ConsolePage = () => {
     progress: AttachmentSubmissionProgress;
   } | null>(null);
 
-  const offlineBarQueued = useMemo(
-    (): ConsoleOfflineSubmitBarItem[] =>
-      actionQueue.consoleQueuedSubmits.map((submit) => ({
-        id: submit.id,
-        label: `#${submit.itemNumber} ${submit.message}`,
-        reason: null,
-      })),
-    [actionQueue.consoleQueuedSubmits],
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const handleOnline = (): void => setIsOnline(true);
+    const handleOffline = (): void => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const [offlineItemStates, setOfflineItemStates] = useState<
+    Map<string, ConsoleIssueState | null>
+  >(new Map());
+
+  const [offlinePrStatuses, setOfflinePrStatuses] = useState<
+    Map<string, ConsolePullRequestStatus | null>
+  >(new Map());
+
+  const [offlineFetchErrors, setOfflineFetchErrors] = useState<Set<string>>(
+    new Set(),
   );
-  const offlineBarFailed = useMemo(
-    (): ConsoleOfflineSubmitBarItem[] =>
-      actionQueue.consoleFailedSubmits.map((submit) => ({
-        id: submit.id,
-        label: `#${submit.itemNumber} ${submit.message}`,
-        reason: submit.failedReason ?? null,
-      })),
-    [actionQueue.consoleFailedSubmits],
+
+  useEffect(() => {
+    if (!isOnline || actionQueue.offlineActions.length === 0) return;
+    for (const action of actionQueue.offlineActions) {
+      if (offlineItemStates.has(action.id) || offlineFetchErrors.has(action.id))
+        continue;
+      setOfflineItemStates((prev) => new Map(prev).set(action.id, null));
+      caches.client
+        .fetchIssueState(action.itemUrl)
+        .then((state) => {
+          setOfflineItemStates((prev) => new Map(prev).set(action.id, state));
+          if (action.isPr) {
+            setOfflinePrStatuses((prev) => new Map(prev).set(action.id, null));
+            caches.client
+              .fetchPullRequestStatus(action.itemUrl)
+              .then((prStatus) => {
+                setOfflinePrStatuses((prev) =>
+                  new Map(prev).set(action.id, prStatus),
+                );
+              })
+              .catch((fetchError: unknown) => {
+                console.warn(
+                  'Failed to fetch PR status for offline action:',
+                  fetchError,
+                );
+              });
+          }
+        })
+        .catch((fetchError: unknown) => {
+          console.warn(
+            'Failed to fetch current state for offline action:',
+            fetchError,
+          );
+          setOfflineFetchErrors((prev) => new Set(prev).add(action.id));
+        });
+    }
+  }, [
+    isOnline,
+    actionQueue.offlineActions,
+    caches.client,
+    offlineItemStates,
+    offlineFetchErrors,
+  ]);
+
+  const [isConfirmingOffline, setIsConfirmingOffline] = useState(false);
+
+  const handleConfirmOffline = useCallback(
+    async (id: string): Promise<void> => {
+      setIsConfirmingOffline(true);
+      try {
+        await actionQueue.confirmOfflineAction(id);
+      } finally {
+        setIsConfirmingOffline(false);
+      }
+    },
+    [actionQueue],
+  );
+
+  const offlinePanelActions = useMemo(
+    (): ConsoleOfflinePendingActionItem[] =>
+      actionQueue.offlineActions.map((a) => {
+        const state = offlineItemStates.get(a.id) ?? null;
+        const prStatus = offlinePrStatuses.get(a.id) ?? null;
+        const fetchError = offlineFetchErrors.has(a.id);
+        return {
+          id: a.id,
+          message: a.message,
+          color: a.color,
+          itemNumber: a.itemNumber,
+          nameWithOwner: a.nameWithOwner,
+          isPr: a.isPr,
+          currentTitle: fetchError ? null : (state?.title ?? null),
+          currentState: fetchError
+            ? null
+            : state === null
+              ? null
+              : state.merged
+                ? 'closed'
+                : (state.state as 'open' | 'closed'),
+          currentPrStatus: prStatus,
+          fetchError,
+        };
+      }),
+    [
+      actionQueue.offlineActions,
+      offlineItemStates,
+      offlinePrStatuses,
+      offlineFetchErrors,
+    ],
   );
 
   const activeSnapshot = snapshots[activeTab];
@@ -1672,44 +1615,6 @@ export const ConsolePage = () => {
     [pjcode, defaultNameWithOwner, storyListSubmitFailure],
   );
 
-  const enqueueDurableCreateTask = useCallback(
-    (
-      pjcodeForTask: string,
-      nameWithOwnerForTask: string,
-      params: IssueCreateParams,
-      actionId: string,
-      message: string,
-      enqueue: (offline: ConsoleOfflinePayload[]) => void,
-    ): void => {
-      const offline = createTaskOfflinePayloads(
-        pjcodeForTask,
-        nameWithOwnerForTask,
-        params,
-        actionId,
-      );
-      if (params.files.length === 0) {
-        enqueue(offline);
-        return;
-      }
-      attachmentBlobStore.putAttachments(actionId, params.files).then(
-        () => enqueue(offline),
-        (cause: unknown) => {
-          const [request] = offline;
-          actionQueue.persistFailedSubmit({
-            ...request,
-            id: actionId,
-            actionId,
-            message,
-            color: 'blue',
-            enqueuedAt: Date.now(),
-            failedReason: `The attachments could not be saved in this browser: ${cause instanceof Error ? cause.message : String(cause)}`,
-          });
-        },
-      );
-    },
-    [actionQueue],
-  );
-
   const handleCreateIssueFromDialog = useCallback(
     (
       { storyName, agentOptionId, title, body, files }: IssueCreateParams,
@@ -1729,70 +1634,49 @@ export const ConsolePage = () => {
         )
           ? dialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
-      const actionId = progress.actionId ?? generateActionId();
-      progress.actionId = actionId;
       setCreateIssueNotice(null);
-      enqueueDurableCreateTask(
-        capturedPjcode,
-        capturedNameWithOwner,
-        capturedParams,
-        actionId,
-        `Creating task — "${title}"`,
-        (offline) =>
-          actionQueue.enqueue({
-            message: `Creating task — "${title}"`,
-            color: 'blue',
-            staysOnCurrentProject: true,
-            offline,
-            commit: () => {
-              persistAttachmentProgress(actionId, progress);
-              const notices: string[] = [];
-              return createIssueWithAttachments(
-                capturedPjcode,
-                capturedNameWithOwner,
-                capturedParams,
-                progress,
-                (message) => {
-                  notices.push(message);
-                  setCreateIssueNotice(message);
-                },
-              )
-                .then(() => {
-                  if (hasPendingAttachmentWork(notices, progress)) {
-                    throw attachmentSubmissionError(notices, progress);
-                  }
-                  if (pjcodeRef.current !== capturedPjcode) return;
-                  if (progress.postCreationStepsIncomplete === true) {
-                    setDialogSubmitFailure({
-                      params: capturedParams,
-                      reason: null,
-                      unresolved: false,
-                      progress,
-                    });
-                    return;
-                  }
-                  setDialogSubmitFailure((current) =>
-                    current?.progress === progress ? null : current,
-                  );
-                })
-                .catch((cause: unknown) => {
-                  progress.onProgress?.(progress);
-                  if (pjcodeRef.current === capturedPjcode) {
-                    setDialogSubmitFailure({
-                      params: capturedParams,
-                      reason:
-                        cause instanceof Error ? cause.message : String(cause),
-                      unresolved: cause instanceof TaskCreationUnconfirmedError,
-                      progress,
-                    });
-                    setIsDialogOpen(true);
-                  }
-                  throw cause;
+      actionQueue.enqueue({
+        message: `Creating task — "${title}"`,
+        color: 'blue',
+        staysOnCurrentProject: true,
+        commit: () =>
+          createIssueWithAttachments(
+            capturedPjcode,
+            capturedNameWithOwner,
+            capturedParams,
+            progress,
+            setCreateIssueNotice,
+          )
+            .then(() => {
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
                 });
-            },
-            advance: () => {},
-          }),
-      );
+                return;
+              }
+              setDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsDialogOpen(true);
+              }
+              throw cause;
+            }),
+        advance: () => {},
+      });
       if (sourceDialog === 'header') {
         setDialogDraft(undefined);
       }
@@ -1801,13 +1685,7 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [
-      pjcode,
-      defaultNameWithOwner,
-      actionQueue,
-      dialogSubmitFailure,
-      enqueueDurableCreateTask,
-    ],
+    [pjcode, defaultNameWithOwner, actionQueue, dialogSubmitFailure],
   );
 
   const handleCreateFleetTaskFromDialog = useCallback(
@@ -1833,70 +1711,49 @@ export const ConsolePage = () => {
         )
           ? fleetDialogSubmitFailure.progress
           : createEmptyAttachmentSubmissionProgress();
-      const actionId = progress.actionId ?? generateActionId();
-      progress.actionId = actionId;
       setCreateIssueNotice(null);
-      enqueueDurableCreateTask(
-        capturedPjcode,
-        nameWithOwner,
-        capturedParams,
-        actionId,
-        `Creating task — "${title}"`,
-        (offline) =>
-          actionQueue.enqueue({
-            message: `Creating task — "${title}"`,
-            color: 'blue',
-            staysOnCurrentProject: true,
-            offline,
-            commit: () => {
-              persistAttachmentProgress(actionId, progress);
-              const notices: string[] = [];
-              return createIssueWithAttachments(
-                capturedPjcode,
-                nameWithOwner,
-                capturedParams,
-                progress,
-                (message) => {
-                  notices.push(message);
-                  setCreateIssueNotice(message);
-                },
-              )
-                .then(() => {
-                  if (hasPendingAttachmentWork(notices, progress)) {
-                    throw attachmentSubmissionError(notices, progress);
-                  }
-                  if (pjcodeRef.current !== capturedPjcode) return;
-                  if (progress.postCreationStepsIncomplete === true) {
-                    setFleetDialogSubmitFailure({
-                      params: capturedParams,
-                      reason: null,
-                      unresolved: false,
-                      progress,
-                    });
-                    return;
-                  }
-                  setFleetDialogSubmitFailure((current) =>
-                    current?.progress === progress ? null : current,
-                  );
-                })
-                .catch((cause: unknown) => {
-                  progress.onProgress?.(progress);
-                  if (pjcodeRef.current === capturedPjcode) {
-                    setFleetDialogSubmitFailure({
-                      params: capturedParams,
-                      reason:
-                        cause instanceof Error ? cause.message : String(cause),
-                      unresolved: cause instanceof TaskCreationUnconfirmedError,
-                      progress,
-                    });
-                    setIsFleetTaskCreateDialogOpen(true);
-                  }
-                  throw cause;
+      actionQueue.enqueue({
+        message: `Creating task — "${title}"`,
+        color: 'blue',
+        staysOnCurrentProject: true,
+        commit: () =>
+          createIssueWithAttachments(
+            capturedPjcode,
+            nameWithOwner,
+            capturedParams,
+            progress,
+            setCreateIssueNotice,
+          )
+            .then(() => {
+              if (pjcodeRef.current !== capturedPjcode) return;
+              if (progress.postCreationStepsIncomplete === true) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason: null,
+                  unresolved: false,
+                  progress,
                 });
-            },
-            advance: () => {},
-          }),
-      );
+                return;
+              }
+              setFleetDialogSubmitFailure((current) =>
+                current?.progress === progress ? null : current,
+              );
+            })
+            .catch((cause: unknown) => {
+              if (pjcodeRef.current === capturedPjcode) {
+                setFleetDialogSubmitFailure({
+                  params: capturedParams,
+                  reason:
+                    cause instanceof Error ? cause.message : String(cause),
+                  unresolved: cause instanceof TaskCreationUnconfirmedError,
+                  progress,
+                });
+                setIsFleetTaskCreateDialogOpen(true);
+              }
+              throw cause;
+            }),
+        advance: () => {},
+      });
       if (sourceDialog === 'header') {
         setDialogDraft(undefined);
       }
@@ -1905,13 +1762,7 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [
-      fleetTaskCreateUrl,
-      pjcode,
-      actionQueue,
-      fleetDialogSubmitFailure,
-      enqueueDurableCreateTask,
-    ],
+    [fleetTaskCreateUrl, pjcode, actionQueue, fleetDialogSubmitFailure],
   );
 
   const handleReorderStory = useCallback(
@@ -2346,6 +2197,13 @@ export const ConsolePage = () => {
           </button>
         </div>
       )}
+      <ConsoleOfflinePendingActionsPanel
+        actions={offlinePanelActions}
+        isOnline={isOnline}
+        isConfirming={isConfirmingOffline}
+        onConfirm={handleConfirmOffline}
+        onDiscard={actionQueue.discardOfflineAction}
+      />
       {projectSettings.isOpen && (
         <ConsoleProjectSettingsModalScreen
           pjcodes={pjcodes}
@@ -2479,6 +2337,17 @@ export const ConsolePage = () => {
             )}
           </>
         }
+        airplaneModeEnabled={
+          featuresConfig.airplaneMode || airplaneMode.status !== 'off'
+        }
+        airplaneModeStatus={airplaneMode.status}
+        airplaneModeProgress={airplaneMode.progress}
+        airplaneModeCapturedAt={airplaneSnapshot?.capturedAt ?? null}
+        airplaneModeFailures={airplaneMode.failures}
+        airplaneModeRetryTargetUrls={airplaneMode.retryTargetUrls}
+        onAirplaneModeStartSync={airplaneMode.startSync}
+        onAirplaneModeTurnOff={airplaneMode.turnOff}
+        onAirplaneModeRetryFailed={airplaneMode.retryFailed}
         projectUrl={pjcode !== null ? (projectUrls?.[pjcode] ?? null) : null}
         onFleetTaskCreate={
           fleetTaskCreateUrl !== null
@@ -2486,16 +2355,6 @@ export const ConsolePage = () => {
             : null
         }
         now={now}
-      />
-      <ConsoleOfflineSubmitBar
-        isOnline={actionQueue.consoleOnline}
-        lastOnlineAt={actionQueue.consoleLastOnlineAt}
-        nextCheckAt={actionQueue.consoleNextCheckAt}
-        queued={offlineBarQueued}
-        failed={offlineBarFailed}
-        flush={actionQueue.consoleFlushProgress}
-        onRetry={actionQueue.retryFailedSubmit}
-        onDiscard={actionQueue.discardSubmit}
       />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
@@ -2585,7 +2444,7 @@ export const ConsolePage = () => {
             }}
           />
         </div>
-      ) : selectedItem === null || pjcode === null ? (
+      ) : selectedItem === null ? (
         activeTab === 'queued' ? (
           <div className="console-list-screen">
             <ConsoleQueuedList
@@ -2646,12 +2505,13 @@ export const ConsolePage = () => {
         <div className="console-detail-screen" ref={detailScreenRef}>
           <ConsoleItemDetailContainer
             key={selectedItem.projectItemId}
-            onSubmitNetworkFailure={actionQueue.reportNetworkUnavailable}
             tab={activeTab}
             item={selectedItem}
             caches={caches}
             operations={operations}
             pjcode={pjcode}
+            isAirplaneModeOn={airplaneMode.status === 'on'}
+            onOfflineActionsCreate={actionQueue.offlineActionsCreate}
             statusOptions={statusOptions}
             storyOptions={storyOptions}
             agentOptions={agentOptions}

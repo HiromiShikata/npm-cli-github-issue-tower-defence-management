@@ -73,7 +73,6 @@ describe('ConsoleItemDetailContainer related pull request CI status availability
       );
       const { getByText, findAllByText } = render(
         <ConsoleItemDetailContainer
-          pjcode="acme"
           tab="todo-by-human"
           item={{
             ...issueItem,
@@ -89,6 +88,8 @@ describe('ConsoleItemDetailContainer related pull request CI status availability
           overlayStatus={null}
           now={Date.parse('2026-06-19T12:00:00.000Z')}
           onQueueAction={jest.fn()}
+          isAirplaneModeOn={false}
+          onOfflineActionsCreate={jest.fn()}
         />,
       );
 
