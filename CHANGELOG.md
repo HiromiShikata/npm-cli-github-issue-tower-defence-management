@@ -1,3 +1,10 @@
+## [2.226.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.0...v2.226.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** keep a network-failed queued submit out of the failure toast ([#3851](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3851)) ([2d938b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2d938b8ac80f5492dc46f853d86b195f14d43853))
+
 # [2.226.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.225.2...v2.226.0) (2026-11-29)
 
 
