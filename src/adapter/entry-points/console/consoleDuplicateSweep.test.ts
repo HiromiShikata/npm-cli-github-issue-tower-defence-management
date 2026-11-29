@@ -404,7 +404,7 @@ describe('consoleDuplicateSweep', () => {
       );
       expect(storedSweep(ACTION_ID)).toMatchObject({ nextDelayIndex: 3 });
       expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
-        25 * MINUTE_MS,
+        20 * MINUTE_MS,
       ]);
     });
 
