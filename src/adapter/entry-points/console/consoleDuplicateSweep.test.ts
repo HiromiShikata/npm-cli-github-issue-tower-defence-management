@@ -738,8 +738,11 @@ describe('consoleDuplicateSweep', () => {
       ['an Error instance', new Error('Bad credentials')],
       ['a non-Error string', 'token revoked'],
     ])(
-      'closes the duplicates and leaves the kept issue open once the retries are exhausted when the creator lookup keeps rejecting with %s',
+      'keeps the record and retries at the last delay without closing anything while the creator lookup rejects with %s, then closes only the duplicates once it succeeds',
       async (_name, lookupError) => {
+        const lastDelayMs =
+          DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+        const extraAttempts = 3;
         issueRepository.getAuthenticatedUserLogin.mockRejectedValue(
           lookupError,
         );
@@ -753,13 +756,34 @@ describe('consoleDuplicateSweep', () => {
           nowMs = T0 + delayMs;
           await expect(fireArmedTimer()).resolves.toBeUndefined();
         }
+        for (let extra = 0; extra < extraAttempts; extra += 1) {
+          nowMs += lastDelayMs;
+          await expect(fireArmedTimer()).resolves.toBeUndefined();
+          expect(activeTimers.map((timer) => timer.delayMs)).toEqual([
+            lastDelayMs,
+          ]);
+        }
 
+        const attempts = DUPLICATE_SWEEP_DELAYS_MS.length + extraAttempts;
+        expect(issueRepository.getAuthenticatedUserLogin).toHaveBeenCalledTimes(
+          attempts,
+        );
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
         const lookupFailureLogs = consoleErrorSpy.mock.calls.filter(
-          (args: unknown[]) => args[2] === lookupError,
+          (args: unknown[]) =>
+            String(args[0]).includes('[duplicateSweep]') &&
+            args[2] === lookupError,
         );
-        expect(lookupFailureLogs).toHaveLength(
-          DUPLICATE_SWEEP_DELAYS_MS.length,
-        );
+        expect(lookupFailureLogs).toHaveLength(attempts);
+        expect(storedSweep(ACTION_ID)).toMatchObject({
+          actionId: ACTION_ID,
+          creator: null,
+        });
+
+        issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
+        nowMs += lastDelayMs;
+        await expect(fireArmedTimer()).resolves.toBeUndefined();
+
         expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
           ORIGINAL_URL,
           'not_planned',
@@ -767,10 +791,6 @@ describe('consoleDuplicateSweep', () => {
         expect(
           issueRepository.closeIssueByUrl.mock.calls.map(([url]) => url),
         ).not.toContain(KEPT_URL);
-        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalledWith(
-          KEPT_URL,
-          expect.anything(),
-        );
       },
     );
   });
