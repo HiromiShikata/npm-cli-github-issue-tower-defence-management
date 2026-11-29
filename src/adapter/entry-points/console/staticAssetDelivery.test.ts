@@ -3,6 +3,7 @@ import * as zlib from 'node:zlib';
 import {
   buildStaticAssetResponseBody,
   isContentHashedAssetPath,
+  selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
 jest.mock('node:zlib', () => ({
@@ -35,6 +36,20 @@ describe('isContentHashedAssetPath', () => {
       );
     }
   });
+});
+
+it('selects the supported encoding from Accept-Encoding values', () => {
+  const cases = [
+    { header: 'br;q=0, gzip', expected: 'gzip' },
+    { header: 'br;q=0.5', expected: 'br' },
+    { header: 'gzip;q=0', expected: 'identity' },
+    { header: 'br;q=abc', expected: 'identity' },
+    { header: 'identity', expected: 'identity' },
+  ] as const;
+
+  for (const { header, expected } of cases) {
+    expect(selectStaticAssetEncoding(header)).toBe(expected);
+  }
 });
 
 it.each([

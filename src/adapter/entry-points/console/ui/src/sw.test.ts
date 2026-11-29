@@ -567,6 +567,61 @@ it('prunes stale bundles after the navigation response body is read', async () =
   expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
 });
 
+it('does not prune hashed bundles for the mermaid frame navigation', async () => {
+  const harness = createSwHarness();
+  const mermaidFrameDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/mermaid-frame.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.mockFetch.mockResolvedValue(
+    new UndiciResponse(mermaidFrameDocument, { status: 200 }),
+  );
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/mermaid-frame.html`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(true);
+  expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+});
+
+it('returns a navigation response and logs when caching it fails', async () => {
+  const harness = createSwHarness();
+  const navigationResponse = new UndiciResponse('navigation');
+  const failure = new Error('cache unavailable');
+  harness.mockFetch.mockResolvedValue(navigationResponse);
+  harness.getCacheEntry(SHELL_CACHE_NAME).put.mockRejectedValue(failure);
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/mermaid-frame.html`,
+    mode: 'navigate',
+  });
+
+  await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+    navigationResponse,
+  );
+  await flushMicrotasks();
+  expect(warnSpy).toHaveBeenCalledWith('Shell cache put failed:', failure);
+  warnSpy.mockRestore();
+});
+
 it('uses the server source of truth when classifying service-worker assets', async () => {
   const cases = [
     '/assets/index-DMpT3DM0.js',

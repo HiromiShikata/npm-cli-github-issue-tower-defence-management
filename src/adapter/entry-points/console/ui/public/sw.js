@@ -123,7 +123,13 @@ self.addEventListener('fetch', (event) => {
                     (match) => match[1],
                   ),
                 );
-                await pruneStaleHashedBundles(cache, bundleUrls);
+                if (
+                  Array.from(bundleUrls).some((pathname) =>
+                    isContentHashedAssetPathname(pathname),
+                  )
+                ) {
+                  await pruneStaleHashedBundles(cache, bundleUrls);
+                }
               }
             })
             .catch((e) => console.warn('Shell cache put failed:', e));
