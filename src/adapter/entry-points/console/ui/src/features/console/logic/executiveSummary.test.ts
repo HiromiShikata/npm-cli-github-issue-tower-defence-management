@@ -195,7 +195,8 @@ describe('extractExecutiveSummary for headingless comments and summary list bloc
     {
       name: 'English Kind list ends before a fenced JSON block',
       body: `From: :robot: agent (model)\n\nKind: Completion report\n- Goal: sample goal\n- Remaining work: none\n\`\`\`json\n{}\n\`\`\``,
-      expected: 'Kind: Completion report\n- Goal: sample goal\n- Remaining work: none',
+      expected:
+        'Kind: Completion report\n- Goal: sample goal\n- Remaining work: none',
     },
     {
       name: 'list block ends at an unindented paragraph line',
