@@ -87,9 +87,6 @@ export const takePendingCreateTask = (
   return parsePendingCreateTask(value);
 };
 
-// The stored entry is removed only after the submit settles, so a reload
-// during the submit leaves it for the next page load to resume. An entry the
-// attempt saved again for another reload is kept.
 export const resumePendingCreateTask = async (
   storage: Storage,
   submit: (input: PendingCreateTaskInput) => Promise<void>,

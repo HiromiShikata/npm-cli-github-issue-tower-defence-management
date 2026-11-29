@@ -70,9 +70,6 @@ export type ConsoleQueuedAction = {
   composerDraft?: { projectItemId: string; body: string };
 };
 
-// A queued or in-flight action holds one reload gate hold from enqueue until
-// it settles, is undone, or is held offline / failed in airplane mode.
-// Without the hold, a skewed-version reload can drop the action silently.
 const reloadHoldByAction = new WeakMap<ConsoleQueuedAction, () => void>();
 
 const holdReloadFor = (action: ConsoleQueuedAction): void => {
