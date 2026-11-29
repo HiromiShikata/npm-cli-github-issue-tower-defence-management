@@ -917,7 +917,7 @@ const dispatchOperation = (
 
 const duplicateSweepersByStoreDir = new Map<string, DuplicateSweeper>();
 
-const resolveDuplicateSweeper = (
+export const resolveDuplicateSweeper = (
   options: WebServerOptions,
 ): DuplicateSweeper | null => {
   const storeDir =
@@ -1017,13 +1017,7 @@ const adoptedCreationContinuationOf = (
 ): (() => Promise<unknown>) | undefined => {
   const body = creationBodyOf(record);
   const context = body === null ? null : operationContextOf(options);
-  if (body === null || context === null) {
-    console.error(
-      '[duplicateSweep] adopted creation cannot be resumed; the stored creation request or the operation context is missing:',
-      { actionId: record.actionId },
-    );
-    return undefined;
-  }
+  if (body === null || context === null) return undefined;
   return () => handleCreateIssue(context, body);
 };
 

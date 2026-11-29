@@ -172,7 +172,7 @@ export const createDuplicateSweeper = (
   const keyOf = (actionId: string): string =>
     `${DUPLICATE_SWEEP_KEY_PREFIX}${actionId}`;
   const isExpired = (record: DuplicateSweepRecord, nowMs: number): boolean =>
-    nowMs - record.createdAtMs >= expiryMs;
+    record.creator !== null && nowMs - record.createdAtMs >= expiryMs;
   const isExhausted = (record: DuplicateSweepRecord): boolean =>
     record.nextDelayIndex >= delaysMs.length && record.creator !== null;
   const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
@@ -195,7 +195,7 @@ export const createDuplicateSweeper = (
       storeDir,
       keyOf(record.actionId),
       {
-        recordedAtMs: record.createdAtMs,
+        recordedAtMs: now(),
         statusCode: 200,
         body: { duplicateSweep: record },
       },
@@ -319,7 +319,12 @@ export const createDuplicateSweeper = (
         const resumeAdoptedCreation =
           adoptionResumes.get(record.actionId) ??
           options.resumeAdoptedCreationFor?.(record);
-        if (resumeAdoptedCreation !== undefined) {
+        if (resumeAdoptedCreation === undefined) {
+          console.error(
+            `[duplicateSweep] adopted creation cannot be resumed; no continuation could be rebuilt: actionId=${record.actionId}`,
+            { actionId: record.actionId },
+          );
+        } else {
           try {
             const resumeResult: unknown = await resumeAdoptedCreation();
             if (isRecord(resumeResult) && isRecord(resumeResult.body)) {
