@@ -60,7 +60,7 @@ const timedOfflinePayload = {
   requestBody: {
     ...offlinePayload.requestBody,
     openedToActionMs: 4_321,
-    actionDescription: '「Approve & Merge」を押しました',
+    elapsedAction: 'approve_and_merge',
   },
 };
 
@@ -541,7 +541,7 @@ describe('useConsoleActionQueue', () => {
     ).not.toHaveProperty('openedToActionMs');
     expect(
       JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string),
-    ).not.toHaveProperty('actionDescription');
+    ).not.toHaveProperty('elapsedAction');
   });
 
   it('keeps a legacy offline comment entry pending instead of replaying it on mount', async () => {

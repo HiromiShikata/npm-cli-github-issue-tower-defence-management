@@ -8,27 +8,67 @@ import {
 } from './consoleElapsedTimeComment';
 
 describe('console elapsed time comment helpers', () => {
-  test.each([
-    [0, '0分0秒'],
-    [59_999, '0分59秒'],
-    [60_000, '1分0秒'],
-    [3_599_999, '59分59秒'],
-  ])('formats boundary elapsed time %i as %s', (elapsedMs, duration) => {
+  test('formats the elapsed line as one compact JSON object followed by the marker', () => {
     expect(
-      formatConsoleElapsedTimeLine(elapsedMs, '「操作」を押しました'),
+      formatConsoleElapsedTimeLine({
+        openedToActionMs: 79_123,
+        action: 'set_status',
+        value: 'In Tmux by human',
+      }),
     ).toBe(
-      `コンソールで開いてから ${duration} で「操作」を押しました${CONSOLE_ELAPSED_TIME_MARKER}`,
+      `{"openedToActionMs":79123,"action":"set_status","value":"In Tmux by human"}${CONSOLE_ELAPSED_TIME_MARKER}`,
     );
   });
 
-  test('appends a formatted line after the original comment body', () => {
-    const line = formatConsoleElapsedTimeLine(
-      192_000,
-      '「+1日」を押しました（Next Action Date を 2026-11-29 に設定）',
+  test('omits the value key when the action sets no value', () => {
+    expect(
+      formatConsoleElapsedTimeLine({ openedToActionMs: 0, action: 'comment' }),
+    ).toBe(
+      `{"openedToActionMs":0,"action":"comment"}${CONSOLE_ELAPSED_TIME_MARKER}`,
     );
+  });
+
+  test('keeps an empty value when the depended issue URL is cleared', () => {
+    expect(
+      formatConsoleElapsedTimeLine({
+        openedToActionMs: 5,
+        action: 'set_depended_issue_url',
+        value: '',
+      }),
+    ).toBe(
+      `{"openedToActionMs":5,"action":"set_depended_issue_url","value":""}${CONSOLE_ELAPSED_TIME_MARKER}`,
+    );
+  });
+
+  test('keeps the exact millisecond value without rounding', () => {
+    const line = formatConsoleElapsedTimeLine({
+      openedToActionMs: 3_599_999,
+      action: 'snooze_1hour',
+      value: '17',
+    });
+    expect(JSON.parse(line.replace(CONSOLE_ELAPSED_TIME_MARKER, ''))).toEqual({
+      openedToActionMs: 3_599_999,
+      action: 'snooze_1hour',
+      value: '17',
+    });
+  });
+
+  test('appends a formatted line after the original comment body', () => {
+    const line = formatConsoleElapsedTimeLine({
+      openedToActionMs: 192_000,
+      action: 'snooze_1day',
+      value: '2026-11-29',
+    });
     expect(appendConsoleElapsedTimeLine('既存のコメント', line)).toBe(
       `既存のコメント\n\n${line}`,
     );
+  });
+
+  test('recognizes and strips a legacy Japanese elapsed line already on GitHub', () => {
+    const legacy = `コンソールで開いてから 1分19秒 で「操作」を押しました${CONSOLE_ELAPSED_TIME_MARKER}`;
+    const body = `本文\n\n${legacy}`;
+    expect(isConsoleElapsedTimeCommentBody(legacy)).toBe(true);
+    expect(stripConsoleElapsedTimeLine(body)).toBe('本文');
   });
 
   test.each([

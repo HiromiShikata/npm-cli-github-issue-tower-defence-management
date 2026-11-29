@@ -18,21 +18,21 @@ describe('withConsoleActionTiming', () => {
   > = [
     [
       'includes elapsed timing',
-      { openedToActionMs: 1250, actionDescription: 'pressed approve' },
+      { openedToActionMs: 1250, actionRecord: { action: 'approve_and_merge' } },
       { requestBody: { action: 'approve', keep: true }, extra: 'value' },
       {
         requestBody: {
           action: 'approve',
           keep: true,
           openedToActionMs: 1250,
-          actionDescription: 'pressed approve',
+          elapsedAction: 'approve_and_merge',
         },
         extra: 'value',
       },
     ],
     [
       'does not add undefined elapsed timing',
-      { actionDescription: 'pressed approve' },
+      { actionRecord: { action: 'approve_and_merge' } },
       { requestBody: { action: 'approve' }, extra: 'value' },
       { requestBody: { action: 'approve' }, extra: 'value' },
     ],

@@ -54,6 +54,7 @@ import {
   appendConsoleElapsedTimeLine,
   formatConsoleElapsedTimeLine,
   shouldRecordConsoleElapsedTime,
+  type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
@@ -163,10 +164,7 @@ const rejectWhenRepositoryIsNotConfigured = (
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0;
 
-type ConsoleElapsedTimeAction = {
-  openedToActionMs: number;
-  actionDescription: string;
-};
+type ConsoleElapsedTimeAction = ConsoleElapsedTimeRecord;
 
 const readConsoleElapsedTimeAction = (
   body: Record<string, unknown>,
@@ -181,12 +179,15 @@ const readConsoleElapsedTimeAction = (
   ) {
     return badRequest('openedToActionMs must be a finite non-negative integer');
   }
-  if (!isNonEmptyString(body.actionDescription)) {
-    return badRequest('actionDescription must be a non-empty string');
-  }
+  if (!isNonEmptyString(body.elapsedAction)) return null;
+  if (body.elapsedValue !== undefined && typeof body.elapsedValue !== 'string')
+    return null;
   return {
     openedToActionMs: body.openedToActionMs,
-    actionDescription: body.actionDescription,
+    action: body.elapsedAction,
+    ...(typeof body.elapsedValue === 'string'
+      ? { value: body.elapsedValue }
+      : {}),
   };
 };
 
@@ -198,10 +199,7 @@ const appendElapsedTimeIfRecordable = (
   elapsedAction !== null && shouldRecordConsoleElapsedTime(itemUrl)
     ? appendConsoleElapsedTimeLine(
         commentBody,
-        formatConsoleElapsedTimeLine(
-          elapsedAction.openedToActionMs,
-          elapsedAction.actionDescription,
-        ),
+        formatConsoleElapsedTimeLine(elapsedAction),
       )
     : commentBody;
 
@@ -213,10 +211,7 @@ const postElapsedTimeCommentAfterAction = async (
   if (elapsedAction === null || !shouldRecordConsoleElapsedTime(itemUrl)) {
     return false;
   }
-  const body = formatConsoleElapsedTimeLine(
-    elapsedAction.openedToActionMs,
-    elapsedAction.actionDescription,
-  );
+  const body = formatConsoleElapsedTimeLine(elapsedAction);
   try {
     await issueRepository.createCommentByUrl(itemUrl, body);
     return true;

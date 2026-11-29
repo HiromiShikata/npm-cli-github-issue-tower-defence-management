@@ -88,15 +88,15 @@ describe('useConsoleOperations', () => {
         'snooze_1day',
         'action-opened',
         192_000,
-        '「+1日」を押しました（Next Action Date を 2026-11-29 に設定）',
+        { action: 'snooze_1day', value: '2026-11-29' },
       );
     });
 
     expect(lastBody(fetchMock)).toEqual(
       expect.objectContaining({
         openedToActionMs: 192_000,
-        actionDescription:
-          '「+1日」を押しました（Next Action Date を 2026-11-29 に設定）',
+        elapsedAction: 'snooze_1day',
+        elapsedValue: '2026-11-29',
       }),
     );
   });
@@ -116,7 +116,7 @@ describe('useConsoleOperations', () => {
     expect(lastBody(fetchMock)).not.toEqual(
       expect.objectContaining({
         openedToActionMs: expect.anything(),
-        actionDescription: expect.anything(),
+        elapsedAction: expect.anything(),
       }),
     );
   });
@@ -132,7 +132,7 @@ describe('useConsoleOperations', () => {
         0,
         'action-ok',
         192_000,
-        '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        { action: 'ok_and_awaiting_workspace', value: 'Awaiting Workspace' },
       );
     });
 
@@ -140,8 +140,8 @@ describe('useConsoleOperations', () => {
       expect.objectContaining({
         commentBody: 'ok',
         openedToActionMs: 192_000,
-        actionDescription:
-          '「OK & Awaiting Workspace」を押しました（Status を Awaiting Workspace に変更）',
+        elapsedAction: 'ok_and_awaiting_workspace',
+        elapsedValue: 'Awaiting Workspace',
       }),
     );
   });
@@ -152,8 +152,8 @@ describe('useConsoleOperations', () => {
     ['totally_wrong', 'Totally Wrong', 'totally wrong'],
     ['unnecessary', 'Unnecessary', 'This pull request is unnecessary.'],
   ] as const)(
-    'forwards Japanese button text without the raw identifier for %s',
-    (...[action, label]) => {
+    'forwards the button action id as elapsedAction for %s',
+    (...[action]) => {
       expect(
         reviewRequest(
           'acme',
@@ -163,15 +163,14 @@ describe('useConsoleOperations', () => {
           [],
           undefined,
           192_000,
-          `「${label}」を押しました`,
+          { action },
         ),
       ).toEqual(
         expect.objectContaining({
           openedToActionMs: 192_000,
-          actionDescription: `「${label}」を押しました`,
+          elapsedAction: action,
         }),
       );
-      expect(`「${label}」を押しました`).not.toMatch(/[a-z]+_[a-z]+/);
     },
   );
 
@@ -567,7 +566,7 @@ describe('useConsoleOperations', () => {
         9,
         'action-opened',
         192_000,
-        '「Next Action Hour を 9時 に設定」',
+        { action: 'set_next_action_hour', value: '9' },
       );
     });
     expect(lastBody(fetchMock)).toEqual(
@@ -575,7 +574,8 @@ describe('useConsoleOperations', () => {
         action: 'set_next_action_hour',
         nextActionHour: 9,
         openedToActionMs: 192_000,
-        actionDescription: expect.stringContaining('Next Action Hour'),
+        elapsedAction: 'set_next_action_hour',
+        elapsedValue: '9',
       }),
     );
   });
