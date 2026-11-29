@@ -45,7 +45,13 @@ import {
   createWebServer,
   startWebServer,
   stopWebServer,
+  authorizeConsoleRequest,
+  formatPreviousConsoleAccessTokenLog,
+  handleWebRequest,
 } from './webServer';
+import {
+  type PreviousConsoleAccessToken,
+} from './previousConsoleAccessToken';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -312,6 +318,180 @@ describe('webServer pure helpers', () => {
     ])('$label', ({ header, secure, expected }) => {
       expect(extractCookieToken(header, secure)).toBe(expected);
     });
+  });
+});
+
+describe('previous console access token web server behavior', () => {
+  const currentToken = 'current-console-token';
+  const previousToken = 'previous-console-token';
+  const now = new Date('2026-11-29T00:00:00.000Z');
+  const previousAccessToken: PreviousConsoleAccessToken = {
+    token: previousToken,
+    expiresAt: new Date('2026-12-01T00:00:00.000Z'),
+  };
+
+  const requestFor = (url: string, headers: Record<string, string> = {}) => {
+    const request = mock<http.IncomingMessage>();
+    request.method = 'GET';
+    request.url = url;
+    request.headers = headers;
+    return request;
+  };
+
+  const responseFor = (): http.ServerResponse => {
+    const response = mock<http.ServerResponse>();
+    return response;
+  };
+
+  const optionsFor = (
+    overrides: Partial<{
+      previousAccessToken: PreviousConsoleAccessToken | null;
+      dashboardDir: string | null;
+    }> = {},
+  ) => ({
+    accessToken: currentToken,
+    uiDistDir: os.tmpdir(),
+    consoleDataOutputDir: null,
+    inTmuxDataDir: null,
+    dashboardDir: overrides.dashboardDir ?? null,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+    previousAccessToken:
+      overrides.previousAccessToken === undefined
+        ? previousAccessToken
+        : overrides.previousAccessToken,
+  });
+
+  it.each([
+    {
+      name: 'truncates a long user agent',
+      pathname: '/api/review',
+      via: 'header' as const,
+      userAgent: 'u'.repeat(121),
+      expectedUserAgent: 'u'.repeat(120),
+    },
+    {
+      name: 'uses an empty value for an absent user agent',
+      pathname: '/tdpm.txt',
+      via: 'cookie' as const,
+      userAgent: undefined,
+      expectedUserAgent: '',
+    },
+  ])('$name in the previous-token log', ({
+    pathname,
+    via,
+    userAgent,
+    expectedUserAgent,
+  }) => {
+    expect(
+      formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
+    ).toBe(
+      `consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
+    );
+  });
+
+  it('authorizes a previous token on HTTPS and refreshes the cookie to the current token', async () => {
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-static-'));
+    fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+    const request = requestFor('/tdpm.txt?k=' + previousToken, {
+      'user-agent': 'test-agent',
+    });
+    const response = responseFor();
+    try {
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        request,
+        response,
+        true,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(
+        200,
+        expect.objectContaining({
+          'Set-Cookie': buildTokenCookie(currentToken, true),
+        }),
+      );
+    } finally {
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a previous token on plain HTTP at handler level', async () => {
+    const request = requestFor('/tdpm.txt?k=' + previousToken);
+    const response = responseFor();
+
+    await handleWebRequest(optionsFor(), request, response, false);
+
+    expect(response.writeHead).toHaveBeenCalledWith(
+      401,
+      expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
+  });
+
+  it.each([
+    { name: 'previous token', token: previousToken, expectedCookie: currentToken },
+    { name: 'current token', token: currentToken, expectedCookie: currentToken },
+    { name: 'unrecognized token', token: 'other-token', expectedCookie: 'other-token' },
+  ])('redirects / with the $name and stores the expected cookie', async ({
+    token,
+    expectedCookie,
+  }) => {
+    const request = requestFor(`/?k=${token}`);
+    const response = responseFor();
+
+    await handleWebRequest(optionsFor(), request, response, true);
+
+    expect(response.writeHead).toHaveBeenCalledWith(
+      302,
+      expect.objectContaining({
+        Location: '/',
+        'Set-Cookie': buildTokenCookie(expectedCookie, true),
+      }),
+    );
+  });
+
+  it('logs exactly one token-free line for a previous-token request and none for a current-token request', async () => {
+    const consoleInfoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-static-'));
+    fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+    try {
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        requestFor('/tdpm.txt?k=' + previousToken, {
+          'user-agent': 'test-agent',
+        }),
+        responseFor(),
+        true,
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+      const previousLog = consoleInfoSpy.mock.calls[0]?.[0];
+      expect(previousLog).toBe(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: '/tdpm.txt',
+          via: 'query',
+          userAgent: 'test-agent',
+        }),
+      );
+      expect(previousLog).not.toContain(previousToken);
+      expect(previousLog).not.toContain(currentToken);
+      expect(previousLog).not.toContain('?');
+
+      const currentResponse = responseFor();
+      await handleWebRequest(
+        optionsFor({ dashboardDir: staticDir }),
+        requestFor('/tdpm.txt?k=' + currentToken),
+        currentResponse,
+        true,
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+      expect(currentResponse.writeHead).toHaveBeenCalledWith(
+        200,
+        expect.not.objectContaining({ 'Set-Cookie': expect.anything() }),
+      );
+    } finally {
+      consoleInfoSpy.mockRestore();
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
   });
 });
 

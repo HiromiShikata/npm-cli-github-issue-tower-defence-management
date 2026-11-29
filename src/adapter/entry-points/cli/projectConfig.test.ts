@@ -202,6 +202,25 @@ describe('loadConfigFile consoleAccessToken', () => {
 
     expect(loadConfigFile(filePath).consoleAccessToken).toBe('token-abc');
   });
+
+  it('parses previous console access token settings from the config file', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      [
+        "projectName: 'demo'",
+        "previousConsoleAccessToken: 'previous-token'",
+        "previousConsoleAccessTokenExpiresAt: '2026-12-01T00:00:00.000Z'",
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath)).toEqual(
+      expect.objectContaining({
+        previousConsoleAccessToken: 'previous-token',
+        previousConsoleAccessTokenExpiresAt: '2026-12-01T00:00:00.000Z',
+      }),
+    );
+  });
 });
 
 describe('parseProjectReadmeConfig consoleDataOutputDir', () => {
