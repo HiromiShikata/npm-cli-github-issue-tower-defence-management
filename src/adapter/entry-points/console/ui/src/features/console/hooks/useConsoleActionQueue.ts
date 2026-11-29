@@ -405,8 +405,8 @@ export const useConsoleActionQueue = (
       cause: unknown,
       kind: PersistentSubmitFailureKind,
     ): void => {
-      void kind;
       syncPersistedSubmits();
+      if (kind === 'network') return;
       appendError({
         message: action.message,
         reason: errorReason(cause),
