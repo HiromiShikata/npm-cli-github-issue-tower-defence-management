@@ -1,3 +1,10 @@
+## [2.221.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.6...v2.221.7) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** clear the create-dialog draft of the submitting instance ([#3822](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3822)) ([5f87234](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5f87234d0149818977b1120dcc914f34d525e06e))
+
 ## [2.221.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.5...v2.221.6) (2026-11-29)
 
 
