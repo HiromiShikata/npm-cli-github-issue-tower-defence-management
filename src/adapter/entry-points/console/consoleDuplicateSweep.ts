@@ -100,6 +100,21 @@ const closeCommentFor = (keptIssueUrl: string): string =>
 const issueNumberOfUrl = (url: string): number =>
   Number(url.slice(url.lastIndexOf('/') + 1));
 
+const completedIssueUrlOf = (
+  storeDir: string,
+  actionId: string,
+): string | null => {
+  const entry = readRawConsoleActionRecords(storeDir)[actionId];
+  if (entry === undefined) return null;
+  const issueUrl = entry.body.issueUrl;
+  return entry.statusCode >= 200 &&
+    entry.statusCode < 300 &&
+    entry.body.ok !== false &&
+    typeof issueUrl === 'string'
+    ? issueUrl
+    : null;
+};
+
 const oldestUrlOf = (urls: readonly string[]): string | null =>
   urls.reduce<string | null>(
     (oldest, url) =>
@@ -227,6 +242,9 @@ export const createDuplicateSweeper = (
         .filter((item) => item.body.includes(marker) && item.state === 'open')
         .map((item) => item.url);
       let keptIssueUrl = record.keptIssueUrl;
+      if (keptIssueUrl === null) {
+        keptIssueUrl = completedIssueUrlOf(storeDir, record.actionId);
+      }
       if (keptIssueUrl === null) {
         keptIssueUrl = oldestUrlOf(openUrls);
         if (keptIssueUrl === null) return record;
