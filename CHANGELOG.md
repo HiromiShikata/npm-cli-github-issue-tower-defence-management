@@ -1,3 +1,10 @@
+## [2.221.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.11...v2.221.12) (2026-11-29)
+
+
+### Bug Fixes
+
+* **console:** recover create-task after a server upgrade ([#3823](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3823)) ([a280281](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a2802814c8f85f9e674599ec14b46cd4c1b0fb18))
+
 ## [2.221.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.10...v2.221.11) (2026-11-29)
 
 
