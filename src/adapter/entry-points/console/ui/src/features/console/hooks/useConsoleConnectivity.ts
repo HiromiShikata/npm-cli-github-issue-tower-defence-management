@@ -3,12 +3,23 @@ import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/features';
 
+export const CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS = 10_000;
+
 export const probeConsoleOnline = async (): Promise<void> => {
-  const response = await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
-    cache: 'no-store',
-  });
-  if (!response.ok) {
-    throw new Error(`Console server responded HTTP ${response.status}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Console server responded HTTP ${response.status}`);
+    }
+  } finally {
+    clearTimeout(timer);
   }
 };
 

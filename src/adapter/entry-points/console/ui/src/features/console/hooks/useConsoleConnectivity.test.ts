@@ -1,5 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
-import { useConsoleConnectivity } from './useConsoleConnectivity';
+import {
+  CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS,
+  probeConsoleOnline,
+  useConsoleConnectivity,
+} from './useConsoleConnectivity';
 
 const MINUTE_MS = 60 * 1000;
 const START_TIME = new Date('2026-11-29T00:00:00.000Z');
@@ -184,5 +188,23 @@ describe('useConsoleConnectivity', () => {
       probeCalls: 0,
       onOnlineCalls: 0,
     });
+  });
+
+  it('fails a probe that gets no response within the timeout, so recovery keeps its schedule', async () => {
+    jest.useRealTimers();
+    jest.useFakeTimers();
+    global.fetch = jest.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    ) as unknown as typeof fetch;
+
+    const probe = probeConsoleOnline();
+    jest.advanceTimersByTime(CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
+
+    await expect(probe).rejects.toThrow();
   });
 });

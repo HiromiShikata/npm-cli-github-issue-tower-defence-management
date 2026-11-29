@@ -1,4 +1,8 @@
-import { ConsoleNetworkError, readJsonWithLocalCopy } from './consoleApi';
+import {
+  ConsoleNetworkError,
+  createConsoleApiClient,
+  readJsonWithLocalCopy,
+} from './consoleApi';
 
 class FakeResponse {
   readonly body: string;
@@ -120,5 +124,39 @@ describe('readJsonWithLocalCopy', () => {
       'Failed to store the local copy of a console response:',
       expect.any(Error),
     );
+  });
+
+  it('serves the stored copy for an item-detail read when the console server reports the upstream unavailable with HTTP 502', async () => {
+    const { entries } = installFakeCaches();
+    const url = 'https://github.com/o/r/issues/1';
+    entries.set(
+      '/api/comments?url=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fissues%2F1',
+      JSON.stringify({
+        comments: [
+          {
+            id: 7,
+            author: 'octocat',
+            body: 'kept',
+            createdAt: '2026-11-28T00:00:00Z',
+          },
+        ],
+      }),
+    );
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 502,
+      json: async () => ({ error: 'GitHub unreachable' }),
+    })) as unknown as typeof fetch;
+
+    const comments = await createConsoleApiClient().fetchComments(url);
+
+    expect(comments).toEqual([
+      {
+        id: 7,
+        author: 'octocat',
+        body: 'kept',
+        createdAt: '2026-11-28T00:00:00Z',
+      },
+    ]);
   });
 });

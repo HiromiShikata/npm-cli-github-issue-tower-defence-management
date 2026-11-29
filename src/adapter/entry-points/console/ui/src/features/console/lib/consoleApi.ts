@@ -112,6 +112,17 @@ export const fetchResponseOrNetworkError = async (
   }
 };
 
+const UPSTREAM_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
+
+export class ConsoleUpstreamUnavailableError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ConsoleUpstreamUnavailableError';
+    this.status = status;
+  }
+}
+
 const matchLocalCopyJson = async (url: string): Promise<unknown> => {
   if (!('caches' in globalThis)) return undefined;
   try {
@@ -150,7 +161,10 @@ export const readJsonWithLocalCopy = async (
   try {
     payload = await readFromNetwork();
   } catch (cause: unknown) {
-    if (!(cause instanceof ConsoleNetworkError)) throw cause;
+    const isUnreachable =
+      cause instanceof ConsoleNetworkError ||
+      cause instanceof ConsoleUpstreamUnavailableError;
+    if (!isUnreachable) throw cause;
     const localCopy = await matchLocalCopyJson(url);
     if (localCopy === undefined) throw cause;
     return localCopy;
@@ -179,6 +193,12 @@ const requestJson = async (
         }
       } catch (e: unknown) {
         console.warn('Failed to parse error body from non-ok response:', e);
+      }
+      if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
+        throw new ConsoleUpstreamUnavailableError(
+          errorMessage,
+          response.status,
+        );
       }
       throw new Error(errorMessage);
     }
