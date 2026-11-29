@@ -824,82 +824,59 @@ describe('consoleDuplicateSweep', () => {
 
   describe('expiry of a record whose creator is not known', () => {
     const lookupError = new Error('user lookup unavailable');
-    const lastDelayMs =
-      DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
 
     it.each([
-      [
-        'creator null is kept past expiry, lookup retried, duplicates closed once the lookup succeeds',
-        null,
-        true,
-      ],
-      [
-        'known creator is dropped at expiry with no GitHub call',
-        'alice',
-        false,
-      ],
-    ])('%s', async (_name, creator, keptPastExpiry) => {
-      issueRepository.getAuthenticatedUserLogin.mockRejectedValue(lookupError);
-      createSweeper().schedule({ ...registration, creator });
+      ['creator null', null],
+      ['creator known', 'alice'],
+    ])(
+      'removes a record whose creator is %s at expiry, closes nothing, and logs an error naming the action id and the kept issue',
+      async (_name, creator) => {
+        issueRepository.getAuthenticatedUserLogin.mockRejectedValue(
+          lookupError,
+        );
+        createSweeper().schedule({ ...registration, creator });
+
+        nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
+        await fireArmedTimer();
+
+        expect(storedSweep(ACTION_ID)).toBeUndefined();
+        expect(activeTimers).toEqual([]);
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
+          String(args[0]),
+        );
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatch(/^\[duplicateSweep\]/);
+        expect(messages[0]).toContain(ACTION_ID);
+        expect(messages[0]).toContain(KEPT_URL);
+      },
+    );
+
+    it('names the open duplicate URLs and the kept URL in the expiry log, and closes none of them', async () => {
+      const SECOND_DUPLICATE_URL =
+        'https://github.com/acme-labs/portal/issues/78';
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+        listedItem(SECOND_DUPLICATE_URL, ACTION_ID),
+      ]);
+      createSweeper().schedule({ ...registration, creator: 'alice' });
 
       nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
       await fireArmedTimer();
 
-      if (!keptPastExpiry) {
-        expect(storedSweep(ACTION_ID)).toBeUndefined();
-        expect(activeTimers).toEqual([]);
-        expect(
-          issueRepository.getAuthenticatedUserLogin,
-        ).not.toHaveBeenCalled();
-        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
-        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-        return;
-      }
-
-      expect(storedSweep(ACTION_ID)).toMatchObject({
-        creator: null,
-        nextDelayIndex: 1,
-      });
-      expect(issueRepository.getAuthenticatedUserLogin).toHaveBeenCalledTimes(
-        1,
-      );
-      expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(storedSweep(ACTION_ID)).toBeUndefined();
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-
-      for (let run = 1; run < DUPLICATE_SWEEP_DELAYS_MS.length; run += 1) {
-        await fireArmedTimer();
-      }
-
-      expect(storedSweep(ACTION_ID)).toMatchObject({
-        creator: null,
-        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length,
-      });
-      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([lastDelayMs]);
-      expect(issueRepository.getAuthenticatedUserLogin).toHaveBeenCalledTimes(
-        DUPLICATE_SWEEP_DELAYS_MS.length,
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
+        String(args[0]),
       );
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-
-      issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
-      issueRepository.listIssuesCreatedSince.mockResolvedValue([
-        listedItem(ORIGINAL_URL, ACTION_ID),
-        listedItem(KEPT_URL, ACTION_ID),
-      ]);
-      await fireArmedTimer();
-
-      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
-        ORIGINAL_URL,
-        closeComment(KEPT_URL),
-      );
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
-        ORIGINAL_URL,
-        'not_planned',
-      );
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
-        KEPT_URL,
-        expect.anything(),
-      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(ACTION_ID);
+      expect(messages[0]).toContain(KEPT_URL);
+      expect(messages[0]).toContain(ORIGINAL_URL);
+      expect(messages[0]).toContain(SECOND_DUPLICATE_URL);
     });
   });
 
