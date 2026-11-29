@@ -12,7 +12,7 @@ export type ConsoleDevBoard = {
   issues: Issue[];
 };
 
-export const CONSOLE_DEV_REPOSITORY_OWNER = 'local';
+export const CONSOLE_DEV_REPOSITORY_OWNER = 'acme';
 export const CONSOLE_DEV_REPOSITORY_NAME = 'tasks';
 
 const statusOptions: FieldOption[] = [
@@ -85,11 +85,16 @@ const notImplemented = async (): Promise<never> => {
 };
 
 function createRepositoryProxy<T extends object>(implemented: Partial<T>): T {
-  return new Proxy(Object.create(null), {
-    get(_target, property) {
-      return Object.prototype.hasOwnProperty.call(implemented, property)
-        ? Reflect.get(implemented, property)
-        : notImplemented;
+  const target: unknown = Object.create(null);
+  if (!((value: unknown): value is T =>
+    typeof value === 'object' && value !== null)(target))
+    throw new Error('failed to create repository proxy target');
+  return new Proxy<T>(target, {
+    get(_target, property): unknown {
+      if (!Object.prototype.hasOwnProperty.call(implemented, property))
+        return notImplemented;
+      const value: unknown = Reflect.get(implemented, property);
+      return value;
     },
   });
 }
