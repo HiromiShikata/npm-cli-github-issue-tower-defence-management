@@ -158,6 +158,7 @@ describe('replayCreateTaskWithAttachments', () => {
 
     expect(fetchMock).toHaveBeenCalled();
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes('/api/createissue'))).toBe(true);
     expect(urls.some((url) => url.includes('upload'))).toBe(false);
     expect(urls.some((url) => url.includes('comment'))).toBe(false);
   });

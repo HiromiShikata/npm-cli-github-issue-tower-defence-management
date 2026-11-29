@@ -290,6 +290,12 @@ export const replayCreateTaskWithAttachments = async (
 
 setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
 
+const hasPendingAttachmentWork = (
+  notices: string[],
+  progress: AttachmentSubmissionProgress,
+): boolean =>
+  notices.length > 0 || progress.postCreationStepsIncomplete === true;
+
 const attachmentSubmissionError = (
   notices: string[],
   progress: AttachmentSubmissionProgress,
@@ -1752,11 +1758,7 @@ export const ConsolePage = () => {
                 },
               )
                 .then(() => {
-                  if (
-                    capturedParams.files.length > 0 &&
-                    (notices.length > 0 ||
-                      progress.postCreationStepsIncomplete === true)
-                  ) {
+                  if (hasPendingAttachmentWork(notices, progress)) {
                     throw attachmentSubmissionError(notices, progress);
                   }
                   if (pjcodeRef.current !== capturedPjcode) return;
@@ -1860,11 +1862,7 @@ export const ConsolePage = () => {
                 },
               )
                 .then(() => {
-                  if (
-                    capturedParams.files.length > 0 &&
-                    (notices.length > 0 ||
-                      progress.postCreationStepsIncomplete === true)
-                  ) {
+                  if (hasPendingAttachmentWork(notices, progress)) {
                     throw attachmentSubmissionError(notices, progress);
                   }
                   if (pjcodeRef.current !== capturedPjcode) return;
