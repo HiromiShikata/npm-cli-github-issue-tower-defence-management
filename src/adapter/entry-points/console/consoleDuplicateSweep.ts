@@ -318,11 +318,15 @@ export const createDuplicateSweeper = (
         for (const url of openUrls) {
           if (!openIssueUrls.includes(url)) openIssueUrls.push(url);
         }
-        if (record.keptIssueUrl !== null) {
+        const keptIssueUrl =
+          record.keptIssueUrl ??
+          completedIssueUrlOf(storeDir, record.actionId) ??
+          oldestUrlOf(openUrls);
+        if (keptIssueUrl !== null) {
           await closeDuplicates(
             issueRepository,
-            { ...record, keptIssueUrl: record.keptIssueUrl },
-            openUrls.filter((url) => url !== record.keptIssueUrl),
+            { ...record, keptIssueUrl },
+            openUrls.filter((url) => url !== keptIssueUrl),
           );
         }
       }
@@ -554,7 +558,10 @@ export const createDuplicateSweeper = (
         removeRecord(actionId);
         continue;
       }
-      arm(actionId, retryDelayMs(sweep, nowAtResume));
+      arm(
+        actionId,
+        sweep.resumePending === true ? 0 : retryDelayMs(sweep, nowAtResume),
+      );
     }
   };
 

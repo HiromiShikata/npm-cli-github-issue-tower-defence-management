@@ -404,7 +404,7 @@ describe('consoleDuplicateSweep', () => {
       expect(messages[0]).toContain(ORIGINAL_URL);
     });
 
-    it('at expiry with no kept issue closes nothing and logs every open issue URL found for the action', async () => {
+    it('at expiry with no kept issue keeps the oldest open issue, closes the newer duplicates, and logs every open issue URL found for the action', async () => {
       createSweeper().schedule({ ...registration, keptIssueUrl: null });
       issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
         listedItem(ORIGINAL_URL, ACTION_ID),
@@ -414,7 +414,11 @@ describe('consoleDuplicateSweep', () => {
       nowMs = T0 + DUPLICATE_SWEEP_EXPIRY_MS + MINUTE_MS;
       await fireArmedTimer();
 
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        KEPT_URL,
+        'not_planned',
+      );
       const messages = consoleErrorSpy.mock.calls.map((args: unknown[]) =>
         String(args[0]),
       );
@@ -741,6 +745,45 @@ describe('consoleDuplicateSweep', () => {
 
       expect(resume).toHaveBeenCalledTimes(1);
       expect(storedSweep(ACTION_ID)).toMatchObject({ resumePending: false });
+    });
+
+    it('retries a pending resume right at server start even when every scheduled delay has passed', async () => {
+      const record: DuplicateSweepRecord = {
+        ...registration,
+        createdAtMs: T0 - 2 * 60 * MINUTE_MS,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length,
+        resumePending: true,
+      };
+      writeConsoleActionRecord(
+        storeDir,
+        `${DUPLICATE_SWEEP_KEY_PREFIX}${ACTION_ID}`,
+        {
+          recordedAtMs: T0,
+          statusCode: 200,
+          body: { duplicateSweep: record },
+        },
+        T0,
+      );
+      const rebuilt = jest.fn(success);
+      createDuplicateSweeper({
+        storeDir,
+        resolveIssueRepository: () => issueRepository,
+        now: () => nowMs,
+        setTimer,
+        clearTimer,
+        resumeAdoptedCreationFor: () => rebuilt,
+      }).resume();
+
+      expect(activeTimers.map((timer) => timer.delayMs)).toEqual([0]);
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+      ]);
+      await fireArmedTimer();
+
+      expect(rebuilt).toHaveBeenCalledTimes(1);
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID],
+      ).toMatchObject({ statusCode: 200, body: adoptedSuccessBody });
     });
 
     it('retries after a process restart through the continuation rebuilt from the persisted pending flag', async () => {
