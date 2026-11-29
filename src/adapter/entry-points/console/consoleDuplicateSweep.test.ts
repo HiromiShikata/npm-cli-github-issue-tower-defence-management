@@ -474,6 +474,39 @@ describe('consoleDuplicateSweep', () => {
       });
     });
 
+    it('keeps the issue a completed resubmission already recorded, and does not overwrite that success with a failure record', async () => {
+      writeConsoleActionRecord(
+        storeDir,
+        ACTION_ID,
+        {
+          recordedAtMs: T0,
+          statusCode: 200,
+          body: { ok: true, issueUrl: KEPT_URL },
+        },
+        T0,
+      );
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+      nowMs = T0 + MINUTE_MS;
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+
+      await fireArmedTimer();
+
+      expect(
+        readConsoleActionRecords(storeDir, nowMs)[ACTION_ID]?.body,
+      ).toEqual({ ok: true, issueUrl: KEPT_URL });
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        ORIGINAL_URL,
+        'not_planned',
+      );
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: KEPT_URL,
+      });
+    });
+
     it('records nothing and closes nothing while no open issue exists for the action', async () => {
       createSweeper().schedule({ ...registration, keptIssueUrl: null });
       nowMs = T0 + MINUTE_MS;
