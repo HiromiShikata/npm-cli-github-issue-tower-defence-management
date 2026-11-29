@@ -108,7 +108,57 @@ describe('replayCreateTaskWithAttachments', () => {
       issueUrl: 'https://github.com/acme/repo/issues/9',
       uploaded: { 'a.txt': '![a.txt](https://x/a)' },
       commented: ['a.txt'],
+      postCreationStepsIncomplete: false,
     });
     localStorage.clear();
+  });
+
+  it('sends no request when a seeded replay already has every upload, comment and the issue', async () => {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () => '{}',
+    }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await replayCreateTaskWithAttachments(
+      makeAction({
+        progress: {
+          issueUrl: 'https://github.com/acme/repo/issues/9',
+          uploaded: { 'a.txt': '![a.txt](https://x/a)' },
+          commented: ['a.txt'],
+        },
+      }),
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('runs only the incomplete post-creation step of a seeded replay', async () => {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () => '{}',
+    }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await replayCreateTaskWithAttachments(
+      makeAction({
+        storyName: 'Story A',
+        progress: {
+          issueUrl: 'https://github.com/acme/repo/issues/9',
+          uploaded: { 'a.txt': '![a.txt](https://x/a)' },
+          commented: ['a.txt'],
+          postCreationStepsIncomplete: true,
+        },
+      }),
+    ).catch(() => undefined);
+
+    expect(fetchMock).toHaveBeenCalled();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes('upload'))).toBe(false);
+    expect(urls.some((url) => url.includes('comment'))).toBe(false);
   });
 });

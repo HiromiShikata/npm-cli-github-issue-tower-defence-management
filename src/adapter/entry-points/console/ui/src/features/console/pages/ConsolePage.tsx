@@ -210,6 +210,7 @@ type AttachmentProgressSnapshot = {
   issueUrl: string | null;
   uploaded: Record<string, string>;
   commented: string[];
+  postCreationStepsIncomplete?: boolean;
 };
 
 const progressSnapshotOf = (
@@ -218,6 +219,7 @@ const progressSnapshotOf = (
   issueUrl: progress.issueUrl,
   uploaded: Object.fromEntries(progress.uploadedMarkdownByFileName),
   commented: Array.from(progress.commentedFileNames),
+  postCreationStepsIncomplete: progress.postCreationStepsIncomplete === true,
 });
 
 export const persistAttachmentProgress = (
@@ -244,6 +246,9 @@ const progressFromSnapshot = (
         (entry): entry is [string, string] => typeof entry[1] === 'string',
       ),
     ),
+    ...(snapshot.postCreationStepsIncomplete === true
+      ? { postCreationStepsIncomplete: true }
+      : {}),
     commentedFileNames: new Set(
       Array.isArray(snapshot.commented)
         ? snapshot.commented.filter((name) => typeof name === 'string')
@@ -1769,6 +1774,7 @@ export const ConsolePage = () => {
                   );
                 })
                 .catch((cause: unknown) => {
+                  progress.onProgress?.(progress);
                   if (pjcodeRef.current === capturedPjcode) {
                     setDialogSubmitFailure({
                       params: capturedParams,
@@ -1876,6 +1882,7 @@ export const ConsolePage = () => {
                   );
                 })
                 .catch((cause: unknown) => {
+                  progress.onProgress?.(progress);
                   if (pjcodeRef.current === capturedPjcode) {
                     setFleetDialogSubmitFailure({
                       params: capturedParams,
