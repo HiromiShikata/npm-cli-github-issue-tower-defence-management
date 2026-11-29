@@ -1,3 +1,10 @@
+# [2.222.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.12...v2.222.0) (2026-11-29)
+
+
+### Features
+
+* **dashboard:** put composed-at day and UTC time in the machine status header ([#3833](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3833)) ([2fceee3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2fceee3af279d357a2c26799f14f697bd7a2338a))
+
 ## [2.221.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.221.11...v2.221.12) (2026-11-29)
 
 
