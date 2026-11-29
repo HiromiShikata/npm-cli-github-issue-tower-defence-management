@@ -17,7 +17,7 @@ const createDeferredProbe = (): Deferred => {
         rejectProbe = reject;
       }),
   );
-  return { probe, rejectProbe };
+  return { probe, rejectProbe: (cause: Error) => rejectProbe(cause) };
 };
 
 const settle = async (): Promise<void> => {
