@@ -191,3 +191,8 @@ types/
 src/adapter/entry-points/console/ui-dist/
 mutation-patches/pr-*.patch
 mutation-patches/pr-*-result.txt
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
