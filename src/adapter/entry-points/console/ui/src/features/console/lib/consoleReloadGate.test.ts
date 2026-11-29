@@ -4,6 +4,14 @@ import { VERSION_RELOAD_ATTEMPT_STORAGE_KEY } from './consoleVersionSkew';
 describe('consoleReloadGate', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
   });
 
   it('defers the version reload until the last busy hold is released', () => {

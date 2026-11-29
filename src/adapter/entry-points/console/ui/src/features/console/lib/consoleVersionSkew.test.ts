@@ -195,7 +195,23 @@ describe('console version skew helpers', () => {
   });
 });
 
+const setPageVisibility = (state: 'visible' | 'hidden'): void => {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => state,
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
 describe('console reload gate', () => {
+  beforeEach(() => {
+    setPageVisibility('hidden');
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
   it('reloads an idle requested gate once', () => {
     const reload = jest.fn();
     const gate = createConsoleReloadGate(reload);
@@ -228,9 +244,54 @@ describe('console reload gate', () => {
     gate.setUnsentInput(false);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('never reloads while the page is visible, even with no busy hold or unsent input', () => {
+    const reload = jest.fn();
+    const gate = createConsoleReloadGate(reload);
+
+    setPageVisibility('visible');
+    gate.requestReload('2.0.0');
+    gate.setUnsentInput(false);
+
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('reloads a version requested while visible once the page becomes hidden', () => {
+    const reload = jest.fn();
+    const gate = createConsoleReloadGate(reload);
+
+    setPageVisibility('visible');
+    gate.requestReload('2.0.0');
+    expect(reload).not.toHaveBeenCalled();
+    setPageVisibility('hidden');
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the next hidden when the page is visible again before the held reload runs', () => {
+    const reload = jest.fn();
+    const gate = createConsoleReloadGate(reload);
+    const release = gate.beginBusy();
+
+    gate.requestReload('2.0.0');
+    setPageVisibility('visible');
+    release();
+    expect(reload).not.toHaveBeenCalled();
+
+    setPageVisibility('hidden');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('wrapFetchWithVersionObserver', () => {
+  beforeEach(() => {
+    setPageVisibility('hidden');
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
   const responseWithVersion = (version: string | null): Response =>
     ({
       headers: new Headers(
@@ -297,6 +358,7 @@ describe('wrapFetchWithVersionObserver', () => {
   });
 
   it('holds the busy gate until an api response settles', async () => {
+    setPageVisibility('hidden');
     let resolveResponse: (response: Response) => void = () => {};
     const responsePromise = new Promise<Response>((resolve) => {
       resolveResponse = resolve;
