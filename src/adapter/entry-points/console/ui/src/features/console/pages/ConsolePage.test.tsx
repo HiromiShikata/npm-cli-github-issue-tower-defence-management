@@ -7184,46 +7184,44 @@ describe('ConsolePage auto-advance tab', () => {
       'tdpm-timer-settings',
       JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
     );
-    const fetchMock = jest.fn(
-      async (url: string) => {
-        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
-        if (listMatch !== null) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              ...listPayload(listMatch[1]),
-              defaultNameWithOwner: 'o/r',
-            }),
-          };
-        }
-        if (url === '/api/projects') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              pjcodes: ['acme', 'beta'],
-              actionableCounts: actionableCountsWithBetaTodoByHumanItem,
-            }),
-          };
-        }
-        if (url === '/api/createissue') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              ok: true,
-              issueUrl: 'https://github.com/example/repo/issues/99',
-            }),
-          };
-        }
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ body: '# body' }),
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            defaultNameWithOwner: 'o/r',
+          }),
         };
-      },
-    );
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme', 'beta'],
+            actionableCounts: actionableCountsWithBetaTodoByHumanItem,
+          }),
+        };
+      }
+      if (url === '/api/createissue') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            issueUrl: 'https://github.com/example/repo/issues/99',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
     jest.useFakeTimers({ now: 0 });
     try {
