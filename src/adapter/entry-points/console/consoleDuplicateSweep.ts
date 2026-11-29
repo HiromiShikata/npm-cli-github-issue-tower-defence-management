@@ -24,7 +24,10 @@ export type DuplicateSweepRecord = {
   nameWithOwner: string;
   creator: string;
   title: string;
-  keptIssueUrl: string;
+  // null while the create attempt was unconfirmed and no issue is known yet;
+  // the first sweep that finds an open issue for the action adopts the oldest
+  // one and records it as the action's result.
+  keptIssueUrl: string | null;
   createdAtMs: number;
   nextDelayIndex: number;
   requestedSettings: {
@@ -78,7 +81,7 @@ const isDuplicateSweepRecord = (
     typeof value.nameWithOwner === 'string' &&
     typeof value.creator === 'string' &&
     typeof value.title === 'string' &&
-    typeof value.keptIssueUrl === 'string' &&
+    (value.keptIssueUrl === null || typeof value.keptIssueUrl === 'string') &&
     typeof value.createdAtMs === 'number' &&
     typeof value.nextDelayIndex === 'number' &&
     isRecord(settings) &&
@@ -96,6 +99,18 @@ const isNodeTimer = (
 
 const closeCommentFor = (keptIssueUrl: string): string =>
   `Closed as not planned: duplicate of ${keptIssueUrl}. GitHub created this issue for the same task submission as ${keptIssueUrl}; the issue reported to the user is kept.`;
+
+const issueNumberOfUrl = (url: string): number =>
+  Number(url.slice(url.lastIndexOf('/') + 1));
+
+const oldestUrlOf = (urls: readonly string[]): string | null =>
+  urls.reduce<string | null>(
+    (oldest, url) =>
+      oldest === null || issueNumberOfUrl(url) < issueNumberOfUrl(oldest)
+        ? url
+        : oldest,
+    null,
+  );
 
 export const createDuplicateSweeper = (
   options: DuplicateSweeperOptions,
@@ -165,7 +180,7 @@ export const createDuplicateSweeper = (
 
   const closeDuplicates = async (
     issueRepository: DuplicateSweepIssueRepository,
-    record: DuplicateSweepRecord,
+    record: DuplicateSweepRecord & { keptIssueUrl: string },
     duplicateUrls: string[],
   ): Promise<void> => {
     for (const duplicateUrl of duplicateUrls) {
@@ -195,7 +210,7 @@ export const createDuplicateSweeper = (
 
   const sweepDuplicates = async (
     record: DuplicateSweepRecord,
-  ): Promise<void> => {
+  ): Promise<DuplicateSweepRecord> => {
     const slashIndex = record.nameWithOwner.indexOf('/');
     const owner = record.nameWithOwner.slice(0, slashIndex);
     const repositoryName = record.nameWithOwner.slice(slashIndex + 1);
@@ -211,21 +226,38 @@ export const createDuplicateSweeper = (
         title: record.title,
         actionId: record.actionId,
       });
-      const duplicateUrls = listed
-        .filter(
-          (item) =>
-            item.body.includes(marker) &&
-            item.state === 'open' &&
-            item.url !== record.keptIssueUrl,
-        )
+      const openUrls = listed
+        .filter((item) => item.body.includes(marker) && item.state === 'open')
         .map((item) => item.url);
-      await closeDuplicates(issueRepository, record, duplicateUrls);
+      let keptIssueUrl = record.keptIssueUrl;
+      if (keptIssueUrl === null) {
+        keptIssueUrl = oldestUrlOf(openUrls);
+        if (keptIssueUrl === null) return record;
+        writeConsoleActionRecord(
+          storeDir,
+          record.actionId,
+          {
+            recordedAtMs: now(),
+            statusCode: 200,
+            body: { ok: true, issueUrl: keptIssueUrl },
+          },
+          now(),
+        );
+      }
+      const swept: DuplicateSweepRecord & { keptIssueUrl: string } = {
+        ...record,
+        keptIssueUrl,
+      };
+      const duplicateUrls = openUrls.filter((url) => url !== keptIssueUrl);
+      await closeDuplicates(issueRepository, swept, duplicateUrls);
+      return swept;
     } catch (listingError) {
       console.error(
         '[duplicateSweep] duplicate listing failed:',
         { actionId: record.actionId },
         listingError,
       );
+      return record;
     }
   };
 
@@ -237,9 +269,9 @@ export const createDuplicateSweeper = (
       removeRecord(actionId);
       return;
     }
-    await sweepDuplicates(record);
+    const swept = await sweepDuplicates(record);
     const next: DuplicateSweepRecord = {
-      ...record,
+      ...swept,
       nextDelayIndex: record.nextDelayIndex + 1,
     };
     if (isExhausted(next)) {

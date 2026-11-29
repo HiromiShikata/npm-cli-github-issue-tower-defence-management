@@ -7963,15 +7963,11 @@ describe('consoleOperationApi', () => {
 
         expect(first.statusCode).toBe(500);
         expect(createCallsAfterFirst).toBe(2);
-        expect(second).toEqual(
-          expect.objectContaining({
-            statusCode: 200,
-            body: expect.objectContaining({
-              ok: true,
-              issueUrl: originalIssueUrl,
-            }),
-          }),
-        );
+        expect(second.statusCode).toBe(200);
+        expect(second.body).toMatchObject({
+          ok: true,
+          issueUrl: originalIssueUrl,
+        });
         expect(issueRepository.createNewIssue.mock.calls.length).toBe(
           createCallsAfterFirst,
         );
