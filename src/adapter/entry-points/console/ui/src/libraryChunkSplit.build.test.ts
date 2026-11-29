@@ -35,7 +35,7 @@ await build({
     name: 'test-change-console-entry',
     transform(code, id) {
       if (id.split('?')[0] !== ${JSON.stringify(mainModule)}) return;
-      return code + '\\nvoid ' + ${JSON.stringify(JSON.stringify(options.changeMainModule))} + ';';
+      return code + '\\nglobalThis.__consoleLibraryChunkProbe = ' + ${JSON.stringify(JSON.stringify(options.changeMainModule))} + ';';
     },
   }]`
   },
