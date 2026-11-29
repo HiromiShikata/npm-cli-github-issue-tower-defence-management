@@ -1,3 +1,10 @@
+# [2.224.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.2...v2.224.0) (2026-11-29)
+
+
+### Features
+
+* **console:** add local development environment for the console ([#3839](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3839)) ([accc866](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/accc866d44009762e36071a0cdcec98711040930))
+
 ## [2.223.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.223.1...v2.223.2) (2026-11-29)
 
 
