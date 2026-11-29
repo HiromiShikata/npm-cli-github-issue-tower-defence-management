@@ -1,6 +1,9 @@
 const SHELL_CACHE = 'console-shell-v1';
 const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'tdpm-airplane-v1'];
 const SHELL_DOCUMENT_URL = '/';
+// Mirrors the content-hashed asset path rule in staticAssetDelivery.ts.
+const isContentHashedAssetPathname = (pathname) =>
+  /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(pathname);
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
 
 const precacheAppShell = async () => {
@@ -28,6 +31,24 @@ const precacheAppShell = async () => {
       console.warn('Shell bundle precache failed:', result.reason);
     }
   }
+  const cachedRequests =
+    typeof cache.keys === 'function'
+      ? await cache.keys()
+      : Array.from(cache.store?.keys?.() ?? [], (url) => ({ url }));
+  await Promise.all(
+    cachedRequests
+      .filter((request) => {
+        const pathname = new URL(request.url, self.location.origin).pathname;
+        return (
+          isContentHashedAssetPathname(pathname) && !bundleUrls.has(pathname)
+        );
+      })
+      .map((request) =>
+        typeof cache.delete === 'function'
+          ? cache.delete(request)
+          : cache.store?.delete?.(request.url),
+      ),
+  );
 };
 
 self.addEventListener('install', (event) => {
@@ -65,6 +86,22 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/projects/') &&
     event.request.mode !== 'navigate'
   ) {
+    return;
+  }
+  if (isContentHashedAssetPathname(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const response = await fetch(event.request);
+        if (response.ok) {
+          await cache.put(event.request, response);
+        }
+        return response;
+      }),
+    );
     return;
   }
   event.respondWith(
