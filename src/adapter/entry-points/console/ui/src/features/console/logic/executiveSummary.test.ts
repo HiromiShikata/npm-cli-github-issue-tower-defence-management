@@ -151,6 +151,13 @@ describe('extractLastCommentDisplayText', () => {
     );
   });
 
+  it('keeps showing the whole trimmed body when a headingless comment has no 種別 line', () => {
+    const body = `From: :robot: agent (model)\n\nSome plain paragraph.\n- item one\n- item two\n`;
+    expect(extractLastCommentDisplayText([makeComment(body)])).toBe(
+      body.trim(),
+    );
+  });
+
   it('returns null when the last comment body is empty', () => {
     const comments: ConsoleComment[] = [
       makeComment(AGENT_COMMENT),
