@@ -1,3 +1,10 @@
+# [2.221.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.5...v2.221.0) (2026-11-29)
+
+
+### Features
+
+* **console:** accept previous console access token during rotation grace period ([#3813](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3813)) ([43134cb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/43134cbdec08de336e59a186c57b8484c9c29ab6))
+
 ## [2.220.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.220.4...v2.220.5) (2026-11-29)
 
 
