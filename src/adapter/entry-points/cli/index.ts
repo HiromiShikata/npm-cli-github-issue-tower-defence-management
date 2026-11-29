@@ -105,6 +105,7 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
@@ -1676,6 +1677,11 @@ addServeWebOptions(program.command('serveConsole'))
   .action(async (options: ServeWebOptions) => {
     await runServeWeb(options);
   });
+
+program
+  .command('serveConsoleDev')
+  .option('--port <number>', 'Port for the console development server', '9981')
+  .action((options: { port: string }) => runServeConsoleDevCommand(options));
 
 program
   .command('selectOauthToken')
