@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Issue } from '../../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../../domain/entities/Project';
 import type { IssueRepository } from '../../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -13,6 +11,9 @@ export type ConsoleDevBoard = {
   project: Project;
   issues: Issue[];
 };
+
+export const CONSOLE_DEV_REPOSITORY_OWNER = 'local';
+export const CONSOLE_DEV_REPOSITORY_NAME = 'tasks';
 
 const statusOptions: FieldOption[] = [
   {
@@ -83,32 +84,25 @@ const notImplemented = async (): Promise<never> => {
   throw new Error('not implemented in the console development environment');
 };
 
-function createRepositoryProxy<T extends object>(implemented: Partial<T>): T;
-function createRepositoryProxy(implemented: object): object {
-  const targetRecord: Record<string, unknown> = Object.fromEntries(
-    Object.entries(implemented),
-  );
-  return new Proxy(implemented, {
+function createRepositoryProxy<T extends object>(implemented: Partial<T>): T {
+  return new Proxy(Object.create(null), {
     get(_target, property) {
-      return typeof property === 'string' && property in targetRecord
-        ? targetRecord[property]
+      return Object.prototype.hasOwnProperty.call(implemented, property)
+        ? Reflect.get(implemented, property)
         : notImplemented;
     },
   });
 }
 
 const issueFromUrl = (
-  url: string,
+  org: string,
+  repo: string,
   number: number,
   title: string,
   body: string,
   devLogin: string,
 ): Issue => {
-  const match = url.match(
-    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/(\d+)$/,
-  );
-  const org = match?.[1] ?? 'local';
-  const repo = match?.[2] ?? 'tasks';
+  const url = `https://github.com/${org}/${repo}/issues/${number}`;
   return {
     nameWithOwner: `${org}/${repo}`,
     number,
@@ -158,10 +152,6 @@ export const writeConsoleDevBoardLists = (board: ConsoleDevBoard): void => {
     project: board.project,
     issues: board.issues,
   });
-  fs.rmSync(
-    path.join(board.consoleDataOutputDir, board.pjcode, 'in-tmux-by-human'),
-    { recursive: true, force: true },
-  );
 };
 
 export const createConsoleDevIssueRepository = (
@@ -177,7 +167,8 @@ export const createConsoleDevIssueRepository = (
       const number = board.issues.length + 1;
       board.issues.push(
         issueFromUrl(
-          `https://github.com/${org}/${repo}/issues/${number}`,
+          org,
+          repo,
           number,
           title,
           body,
@@ -206,7 +197,10 @@ export const createConsoleDevIssueRepository = (
       board.issues
         .filter(
           (issue) =>
-            issue.org === query.owner && issue.repo === query.repositoryName,
+            issue.org === query.owner &&
+            issue.repo === query.repositoryName &&
+            issue.title === query.title &&
+            issue.author === query.creator,
         )
         .map((issue) => ({
           url: issue.url,

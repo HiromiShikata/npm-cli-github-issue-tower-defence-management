@@ -3,6 +3,8 @@ import {
   createConsoleDevBoard,
   createConsoleDevIssueRepository,
   createConsoleDevProjectRepository,
+  CONSOLE_DEV_REPOSITORY_NAME,
+  CONSOLE_DEV_REPOSITORY_OWNER,
   writeConsoleDevBoardLists,
   type ConsoleDevBoard,
 } from './consoleDevBoard';
@@ -42,7 +44,8 @@ export const startConsoleDevEnvironment = async (input: {
       pjcode === board.pjcode ? { pjcode, project: board.project } : null,
     isPjcodeConfigured: (pjcode) => pjcode === board.pjcode,
     isRepositoryConfigured: (owner, repository) =>
-      owner === 'acme' && repository === 'tasks',
+      owner === CONSOLE_DEV_REPOSITORY_OWNER &&
+      repository === CONSOLE_DEV_REPOSITORY_NAME,
     resolveProjectRepository: () => projectRepository,
   });
   const address = server.address();
