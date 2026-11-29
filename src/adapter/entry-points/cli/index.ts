@@ -105,6 +105,7 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
@@ -1286,6 +1287,16 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     process.exit(1);
   }
 
+  const previousResolution = resolvePreviousConsoleAccessToken({
+    currentToken: accessToken,
+    previousToken: config.previousConsoleAccessToken,
+    previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
+    now: new Date(),
+  });
+  if (previousResolution.warning !== null) {
+    console.warn(previousResolution.warning);
+  }
+
   let port = DEFAULT_WEB_PORT;
   if (options.port !== undefined) {
     const parsedPort = Number(options.port);
@@ -1561,6 +1572,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
 
   await startWebServer({
     accessToken,
+    previousAccessToken: previousResolution.previous,
     uiDistDir,
     consoleDataOutputDir,
     consoleActionStoreDir,

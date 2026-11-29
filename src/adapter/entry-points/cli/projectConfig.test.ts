@@ -183,6 +183,49 @@ describe('loadConfigFile consoleDataOutputDir', () => {
   });
 });
 
+describe('loadConfigFile consoleAccessToken', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-config-console-access-token-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('parses consoleAccessToken from the config file', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      "projectName: 'demo'\nconsoleAccessToken: 'token-abc'\n",
+    );
+
+    expect(loadConfigFile(filePath).consoleAccessToken).toBe('token-abc');
+  });
+
+  it('parses previous console access token settings from the config file', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      [
+        "projectName: 'demo'",
+        "previousConsoleAccessToken: 'previous-token'",
+        "previousConsoleAccessTokenExpiresAt: '2026-12-01T00:00:00.000Z'",
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath)).toEqual(
+      expect.objectContaining({
+        previousConsoleAccessToken: 'previous-token',
+        previousConsoleAccessTokenExpiresAt: '2026-12-01T00:00:00.000Z',
+      }),
+    );
+  });
+});
+
 describe('parseProjectReadmeConfig consoleDataOutputDir', () => {
   const makeReadme = (yaml: string) =>
     `<details>\n<summary>config</summary>\n${yaml}\n</details>`;

@@ -114,6 +114,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -261,6 +262,57 @@ export const extractProvidedToken = (
   return null;
 };
 
+export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
+
+export type ConsoleRequestAuthorization =
+  | { outcome: 'rejected' }
+  | { outcome: 'current' }
+  | { outcome: 'previous'; via: ConsoleTokenSource };
+
+export const authorizeConsoleRequest = (input: {
+  accessToken: string;
+  previousAccessToken: PreviousConsoleAccessToken | null;
+  secure: boolean;
+  now: Date;
+  queryToken: string | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
+}): ConsoleRequestAuthorization => {
+  const providedToken = extractProvidedToken(
+    input.queryToken,
+    input.headerToken,
+    input.cookieToken,
+  );
+  if (providedToken === null) {
+    return { outcome: 'rejected' };
+  }
+  const via: ConsoleTokenSource =
+    input.queryToken !== null && input.queryToken.length > 0
+      ? 'query'
+      : typeof input.headerToken === 'string' && input.headerToken.length > 0
+        ? 'header'
+        : 'cookie';
+  if (isTokenValid(input.accessToken, providedToken)) {
+    return { outcome: 'current' };
+  }
+  if (
+    input.previousAccessToken !== null &&
+    input.secure &&
+    input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
+    isTokenValid(input.previousAccessToken.token, providedToken)
+  ) {
+    return { outcome: 'previous', via };
+  }
+  return { outcome: 'rejected' };
+};
+
+export const formatPreviousConsoleAccessTokenLog = (input: {
+  pathname: string;
+  via: ConsoleTokenSource;
+  userAgent: string | undefined;
+}): string =>
+  `consoleAuth: accepted previous access token path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)}`;
+
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
@@ -326,6 +378,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
@@ -488,12 +541,12 @@ const serveIndexHtml = (
 const redirectStrippingToken = (
   response: http.ServerResponse,
   requestUrl: URL,
-  token: string,
+  cookieToken: string,
   secure = false,
 ): void => {
   response.writeHead(302, {
     Location: buildKeylessLocation(requestUrl),
-    'Set-Cookie': buildTokenCookie(token, secure),
+    'Set-Cookie': buildTokenCookie(cookieToken, secure),
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
   });
@@ -1523,14 +1576,31 @@ export const handleWebRequest = async (
       sendNotFound(response);
       return;
     }
-    const providedToken = extractProvidedToken(
-      requestUrl.searchParams.get('k'),
-      request.headers[CONSOLE_TOKEN_HEADER],
-      extractCookieToken(request.headers.cookie, secure),
-    );
-    if (!isTokenValid(options.accessToken, providedToken)) {
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
       sendUnauthorized(response);
       return;
+    }
+    if (authorization.outcome === 'previous') {
+      response.setHeader(
+        'Set-Cookie',
+        buildTokenCookie(options.accessToken, true),
+      );
+      console.info(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: requestUrl.pathname,
+          via: authorization.via,
+          userAgent: request.headers['user-agent'],
+        }),
+      );
     }
     const dashboardContent = resolveDashboardContent(options, requestPath);
     if (dashboardContent === null) {
@@ -1541,20 +1611,40 @@ export const handleWebRequest = async (
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
+      ...(authorization.outcome === 'previous'
+        ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
+        : {}),
     });
     response.end(dashboardContent);
     return;
   }
 
   if (requiresToken(requestPath)) {
-    const providedToken = extractProvidedToken(
-      requestUrl.searchParams.get('k'),
-      request.headers[CONSOLE_TOKEN_HEADER],
-      extractCookieToken(request.headers.cookie, secure),
-    );
-    if (!isTokenValid(options.accessToken, providedToken)) {
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
       sendUnauthorized(response);
       return;
+    }
+    if (authorization.outcome === 'previous') {
+      response.setHeader(
+        'Set-Cookie',
+        buildTokenCookie(options.accessToken, true),
+      );
+      console.info(
+        formatPreviousConsoleAccessTokenLog({
+          pathname: requestUrl.pathname,
+          via: authorization.via,
+          userAgent: request.headers['user-agent'],
+        }),
+      );
     }
     await handleTokenedRequest(
       options,
@@ -1573,7 +1663,30 @@ export const handleWebRequest = async (
   ) {
     const queryToken = requestUrl.searchParams.get('k');
     if (redirectQueryToken && queryToken !== null && queryToken.length > 0) {
-      redirectStrippingToken(response, requestUrl, queryToken, secure);
+      const authorization = authorizeConsoleRequest({
+        accessToken: options.accessToken,
+        previousAccessToken: options.previousAccessToken ?? null,
+        secure,
+        now: new Date(),
+        queryToken,
+        headerToken: undefined,
+        cookieToken: null,
+      });
+      const cookieToken =
+        authorization.outcome === 'current' ||
+        authorization.outcome === 'previous'
+          ? options.accessToken
+          : queryToken;
+      redirectStrippingToken(response, requestUrl, cookieToken, secure);
+      if (authorization.outcome === 'previous') {
+        console.info(
+          formatPreviousConsoleAccessTokenLog({
+            pathname: requestUrl.pathname,
+            via: 'query',
+            userAgent: request.headers['user-agent'],
+          }),
+        );
+      }
       return;
     }
     serveIndexHtml(options, response);
