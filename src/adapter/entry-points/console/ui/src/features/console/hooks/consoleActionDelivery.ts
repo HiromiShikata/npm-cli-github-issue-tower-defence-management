@@ -93,6 +93,11 @@ export const whenPersistedWritesSettled = async (): Promise<void> => {
 export const awaitPersistedConsoleAction = (id: string): Promise<void> =>
   committedWriteByActionId.get(id) ?? Promise.resolve();
 
+const refreshPersistedConsoleActions = async (): Promise<void> => {
+  await whenPersistedWritesSettled();
+  persistedActions = await durableSubmitQueueStore.listActions();
+};
+
 export const hydrateConsoleActionQueue = (): Promise<void> => {
   hydration ??= (async () => {
     await migrateLegacySubmitStorage(
@@ -129,6 +134,13 @@ export const persistConsoleAction = (
     return;
   }
   savePersistedConsoleActions([...existing, action]);
+};
+
+export const persistConsoleActionAndWait = (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
+  persistConsoleAction(action);
+  return awaitPersistedConsoleAction(action.id);
 };
 
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
@@ -335,9 +347,10 @@ const persistedSubmitQueue =
       cause instanceof Error ? cause.message : String(cause),
   });
 
-export const flushPersistedConsoleActions = (
+export const flushPersistedConsoleActions = async (
   options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
+  await refreshPersistedConsoleActions();
   submitKeepalive = options.keepalive ?? false;
   return persistedSubmitQueue.flush({
     onDelivered: options.onDelivered,

@@ -22,13 +22,13 @@ import {
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
-  awaitPersistedConsoleAction,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   persistConsoleAction,
+  persistConsoleActionAndWait,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   setPersistedSubmitFailureHandler,
@@ -591,17 +591,19 @@ export const useConsoleActionQueue = (
           enqueuedAt: createdAt,
           ...payload,
         };
-        persistConsoleAction(descriptor);
         return descriptor;
       });
       const entryAction =
         persisted.length > 0 ? { ...action, offline: persisted } : action;
+      const persistence = Promise.all(
+        persisted.map((submit) => persistConsoleActionAndWait(submit)),
+      );
+      let persistenceSettled = persisted.length === 0;
+      let persistenceFailed = false;
       if (persisted.length === 0) {
         syncPersistedSubmits();
       } else {
-        void Promise.all(
-          persisted.map((submit) => awaitPersistedConsoleAction(submit.id)),
-        ).then(syncPersistedSubmits, syncPersistedSubmits);
+        void persistence.then(syncPersistedSubmits, syncPersistedSubmits);
       }
       holdReloadFor(entryAction);
       const entryWithAction = { ...entry, action: entryAction };
@@ -615,11 +617,30 @@ export const useConsoleActionQueue = (
           color: action.color,
         },
       ]);
-      action.advance();
-      action.optimistic?.();
+      if (persisted.length === 0) {
+        action.advance();
+        action.optimistic?.();
+      } else {
+        void persistence.then(
+          () => {
+            persistenceSettled = true;
+            action.advance();
+            action.optimistic?.();
+          },
+          () => {
+            persistenceSettled = true;
+            persistenceFailed = true;
+            setWriteState({ status: 'failed', attempt: attemptRef.current });
+          },
+        );
+      }
       entry.timer = setInterval(() => {
         const elapsed = Date.now() - entry.startedAt;
-        if (elapsed >= ACTION_TOAST_DELAY_MS) {
+        if (
+          elapsed >= ACTION_TOAST_DELAY_MS &&
+          persistenceSettled &&
+          !persistenceFailed
+        ) {
           commitEntry(id);
         }
       }, COUNTDOWN_TICK_MS);
