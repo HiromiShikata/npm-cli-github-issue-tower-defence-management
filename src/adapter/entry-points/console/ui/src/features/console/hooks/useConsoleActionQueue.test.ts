@@ -2511,6 +2511,80 @@ describe('useConsoleActionQueue waiting submits', () => {
     });
   });
 
+  it('does not label a replay as back-online progress when the reconnect drain went offline before the console is reachable again', async () => {
+    let probeReachable = false;
+    let firstDeliveryFails = true;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/connectivity') {
+        if (!probeReachable) throw new TypeError('Failed to fetch');
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (url === '/api/first' && firstDeliveryFails) {
+        throw new TypeError('Failed to fetch');
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'first',
+          commit: directCommit('/api/first'),
+          offline: [pressedPayload('first', '/api/first')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'second',
+          commit: directCommit('/api/second'),
+          offline: [pressedPayload('second', '/api/second')],
+        }),
+      );
+    });
+    await passUndoWindow();
+
+    probeReachable = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settleAfterRelease();
+    expect(result.current.consoleOnline).toBe(false);
+
+    probeReachable = false;
+    let releaseStoreRead: (() => void) | undefined;
+    const realListActions = durableSubmitQueueStore.listActions.bind(
+      durableSubmitQueueStore,
+    );
+    const listActionsSpy = jest
+      .spyOn(durableSubmitQueueStore, 'listActions')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            releaseStoreRead = () => {
+              listActionsSpy.mockRestore();
+              resolve(realListActions());
+            };
+          }),
+      );
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settleAfterRelease();
+    const progressWhileStillUnreachable = result.current.consoleFlushProgress;
+
+    firstDeliveryFails = false;
+    await act(async () => {
+      releaseStoreRead?.();
+    });
+    await settleAfterRelease();
+
+    expect(progressWhileStillUnreachable).toBeNull();
+  });
+
   it('shows a neutral progress for actions left from a previous page load that are sent at mount without an observed offline period', async () => {
     setPersistedConsoleActionsForStory([
       {
