@@ -1,0 +1,60 @@
+export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
+  'submit_persisted',
+  'persist_threw',
+  'submit_held_offline',
+  'submit_removed',
+  'submit_marked_failed',
+  'mount_snapshot',
+  'queue_load_failed',
+] as const;
+export type ClientDiagnosticType =
+  (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
+
+export const CLIENT_DIAGNOSTIC_SOURCES = [
+  'direct_comment',
+  'queued_action',
+  'failed_submit',
+  'legacy_migration',
+  'unspecified',
+] as const;
+export type ClientDiagnosticSource = (typeof CLIENT_DIAGNOSTIC_SOURCES)[number];
+
+export const CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH = {
+  actionId: 120,
+  apiPath: 200,
+  projectItemId: 120,
+  reason: 200,
+  errorName: 100,
+  errorMessage: 300,
+} as const;
+export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
+
+export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
+export const CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST = 50;
+export const CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET = 48 * 1024;
+export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 64 * 1024;
+export const CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH = {
+  at: 40,
+  pageLoadId: 64,
+  bundleVersion: 64,
+} as const;
+export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
+  'at',
+  'pageLoadId',
+  'bundleVersion',
+  'actionId',
+  'apiPath',
+  'projectItemId',
+  'issueNumber',
+  'pendingCount',
+  'failedCount',
+  'legacyCount',
+  'presentInQueue',
+  'source',
+  'reason',
+  'errorName',
+  'errorMessage',
+  'actionIds',
+] as const;
+export type ClientDiagnosticFieldName =
+  (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

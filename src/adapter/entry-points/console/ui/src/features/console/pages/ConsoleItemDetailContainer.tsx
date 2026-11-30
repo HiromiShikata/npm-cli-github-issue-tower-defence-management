@@ -8,6 +8,8 @@ import { ConsoleItemDetail } from '../components/detail/ConsoleItemDetail';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import { ConsoleOperationMenu } from '../components/operations/ConsoleOperationMenu';
 import {
+  actionDiagnosticFields,
+  diagnoseSubmitHeldOffline,
   hasPendingPersistedConsoleActionsAhead,
   markPersistedSubmitFailed,
   persistConsoleActionAndWait,
@@ -464,7 +466,10 @@ export const ConsoleItemDetailContainer = ({
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
-      const commentHoldOffline = (): ConsoleCommentSubmitResult => {
+      const commentHoldOffline = (
+        held: ConsoleOfflineQueuedAction,
+      ): ConsoleCommentSubmitResult => {
+        diagnoseSubmitHeldOffline(actionDiagnosticFields(held));
         onSubmitNetworkFailure?.();
         return 'held_offline';
       };
@@ -481,9 +486,9 @@ export const ConsoleItemDetailContainer = ({
         ),
         composerDraftBody: body,
       };
-      await persistConsoleActionAndWait(descriptor);
+      await persistConsoleActionAndWait(descriptor, 'direct_comment');
       if (hasPendingPersistedConsoleActionsAhead([actionId])) {
-        return commentHoldOffline();
+        return commentHoldOffline(descriptor);
       }
       try {
         const comment = await operations.addComment(
@@ -493,12 +498,12 @@ export const ConsoleItemDetailContainer = ({
           timing.openedToActionMs,
           timing.actionRecord,
         );
-        removePersistedConsoleAction(actionId);
+        removePersistedConsoleAction(actionId, 'delivered');
         setPostedComments((previous) => [...previous, comment]);
         return comment;
       } catch (cause) {
         if (isNetworkError(cause)) {
-          return commentHoldOffline();
+          return commentHoldOffline(descriptor);
         }
         markPersistedSubmitFailed(
           actionId,

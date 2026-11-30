@@ -21,6 +21,10 @@ import {
   type VoiceConsoleBackendEnvironment,
 } from '../../voice-console/voiceConsoleBackendWiring';
 import { ensureProxyRunning } from '../../proxy/ensureProxyRunning';
+import {
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
+  handleClientDiagnosticsPost,
+} from './clientDiagnostics';
 import { PROXY_PORT } from '../../proxy/RateLimitCache';
 import {
   resolveCacheDirectory,
@@ -1408,6 +1412,10 @@ const handleTokenedRequest = async (
   const method = (request.method ?? 'GET').toUpperCase();
 
   if (requestPath.startsWith('/api/')) {
+    if (requestPath === CLIENT_DIAGNOSTICS_REQUEST_PATH && method === 'POST') {
+      await handleClientDiagnosticsPost(request, response);
+      return;
+    }
     if (requestPath === LIVE_SESSIONS_REQUEST_PATH && method === 'POST') {
       if (options.liveSessionRepository == null) {
         sendNotFound(response);

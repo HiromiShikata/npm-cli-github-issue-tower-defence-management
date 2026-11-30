@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushClientDiagnostics } from '../lib/clientDiagnostics';
 import {
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
@@ -22,6 +23,7 @@ import {
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
+  diagnoseOfflinePayloadsHeld,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
@@ -259,6 +261,7 @@ export const useConsoleActionQueue = (
       }
       resumeConsoleItemDetailPrefetch();
       replayRef.current();
+      void flushClientDiagnostics();
     },
   });
   const connectivityRef = useRef(connectivity);
@@ -393,6 +396,7 @@ export const useConsoleActionQueue = (
       };
       const offlinePayloads = action.offline ?? [];
       const actionHoldOffline = (): void => {
+        diagnoseOfflinePayloadsHeld(offlinePayloads);
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
@@ -412,6 +416,7 @@ export const useConsoleActionQueue = (
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
+        diagnoseOfflinePayloadsHeld(offlinePayloads);
         action.onUncommitted?.({ status: 'held_offline' });
         setWriteState({ status: 'offline', attempt });
         replayRef.current();
@@ -449,7 +454,7 @@ export const useConsoleActionQueue = (
           releaseReloadHoldFor(action);
           for (const payload of offlinePayloads) {
             const id = payload.id ?? '';
-            removePersistedConsoleAction(id);
+            removePersistedConsoleAction(id, 'delivered');
           }
           setWriteState({ status: 'succeeded', attempt });
           if (offlinePayloads.length > 0) {
@@ -571,7 +576,7 @@ export const useConsoleActionQueue = (
     setPending((prev) => prev.filter((p) => p.id !== id));
     for (const payload of entry.action.offline ?? []) {
       const payloadId = payload.id ?? '';
-      removePersistedConsoleAction(payloadId);
+      removePersistedConsoleAction(payloadId, 'undone');
     }
     releasePersistedConsoleActions(
       (entry.action.offline ?? []).map((payload) => String(payload.id)),
@@ -637,7 +642,9 @@ export const useConsoleActionQueue = (
         persisted.length > 0 ? { ...action, offline: persisted } : action;
       holdPersistedConsoleActions(persisted.map((submit) => submit.id));
       const persistence = Promise.all(
-        persisted.map((submit) => persistConsoleActionAndWait(submit)),
+        persisted.map((submit) =>
+          persistConsoleActionAndWait(submit, 'queued_action'),
+        ),
       );
       let persistenceSettled = persisted.length === 0;
       let persistenceFailed = false;
@@ -746,6 +753,7 @@ export const useConsoleActionQueue = (
     };
     replayRef.current = replay;
     replay();
+    void flushClientDiagnostics();
     const deliverPending = (): void => {
       const entries = Array.from(pendingEntriesRef.current.values());
       for (const entry of entries) {
@@ -802,6 +810,7 @@ export const useConsoleActionQueue = (
         connectivityRef.current.checkNow();
       }
       replayRef.current();
+      void flushClientDiagnostics();
     };
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);
@@ -835,14 +844,14 @@ export const useConsoleActionQueue = (
   }, [connectivity.reportOffline, syncPersistedSubmits]);
   const persistFailedSubmit = useCallback(
     (submit: ConsoleOfflineQueuedAction): void => {
-      persistConsoleAction(submit);
+      persistConsoleAction(submit, 'failed_submit');
       syncPersistedSubmits();
     },
     [syncPersistedSubmits],
   );
   const discardSubmit = useCallback(
     (id: string): void => {
-      removePersistedConsoleAction(id);
+      removePersistedConsoleAction(id, 'discarded');
       syncPersistedSubmits();
       replayRef.current();
     },
