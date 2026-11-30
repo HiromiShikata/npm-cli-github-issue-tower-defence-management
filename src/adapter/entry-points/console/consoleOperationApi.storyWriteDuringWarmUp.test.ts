@@ -47,6 +47,29 @@ type StoriesListFile = {
   stories: { storyName: string; color: string; storyOptionId: string }[];
 };
 
+const isStoriesListFile = (value: unknown): value is StoriesListFile => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('stories' in value) ||
+    !Array.isArray(value.stories)
+  ) {
+    return false;
+  }
+
+  return value.stories.every(
+    (story: unknown) =>
+      typeof story === 'object' &&
+      story !== null &&
+      'storyName' in story &&
+      typeof story.storyName === 'string' &&
+      'color' in story &&
+      typeof story.color === 'string' &&
+      'storyOptionId' in story &&
+      typeof story.storyOptionId === 'string',
+  );
+};
+
 describe('story writes during issue cache warm-up', () => {
   let dataDir: string;
   let configDir: string;
@@ -166,12 +189,16 @@ describe('story writes during issue cache warm-up', () => {
       await responsePromise;
     }
 
-    const written = JSON.parse(
+    const parsed: unknown = JSON.parse(
       fs.readFileSync(
         path.join(dataDir, 'acme', 'stories', 'list.json'),
         'utf8',
       ),
-    ) as StoriesListFile;
+    );
+    if (!isStoriesListFile(parsed)) {
+      throw new Error('unexpected stories list file shape');
+    }
+    const written = parsed;
     expect(written.stories.map(({ storyName, color }) => ({ storyName, color }))).toEqual(
       expectedStories.map(({ name, color }) => ({ storyName: name, color })),
     );
