@@ -111,16 +111,24 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
 
 export const hydrateConsoleActionQueue = (): Promise<void> => {
   hydration ??= (async () => {
-    await migrateLegacySubmitStorage(
-      durableSubmitQueueStore,
-      window.localStorage,
-    );
+    let migrationFailure: { cause: unknown } | null = null;
+    try {
+      await migrateLegacySubmitStorage(
+        durableSubmitQueueStore,
+        window.localStorage,
+      );
+    } catch (cause: unknown) {
+      migrationFailure = { cause };
+    }
     const stored = await durableSubmitQueueStore.listActions();
     const storedIds = new Set(stored.map((action) => action.id));
     persistedActions = [
       ...stored,
       ...persistedActions.filter((action) => !storedIds.has(action.id)),
     ];
+    if (migrationFailure !== null) {
+      throw migrationFailure.cause;
+    }
   })();
   return hydration;
 };

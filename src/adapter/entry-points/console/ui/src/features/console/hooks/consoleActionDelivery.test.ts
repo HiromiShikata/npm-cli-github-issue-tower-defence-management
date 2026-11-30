@@ -9,12 +9,16 @@ if (typeof globalThis.structuredClone === 'undefined') {
 }
 
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
-import { createDurableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import {
+  createDurableSubmitQueueStore,
+  durableSubmitQueueStore,
+} from '../lib/durableSubmitQueueStore';
 import {
   awaitPersistedConsoleAction,
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
+  hydrateConsoleActionQueue,
   loadPersistedConsoleActions,
   persistConsoleAction,
   removePersistedConsoleAction,
@@ -368,5 +372,19 @@ describe('consoleActionDelivery persisted flush', () => {
         attachmentBlobStore.loadAttachments('att-4', 1),
       ).rejects.toThrow('no longer stored');
     });
+  });
+
+  it('still loads the stored submits when a legacy key is malformed, rejects with the failure, and keeps the legacy key', async () => {
+    const legacyKey = 'console-action-delivery-queue';
+    const legacyValue = '{"not":"a list"}';
+    await durableSubmitQueueStore.putAction(makeAction('stored'));
+    localStorage.setItem(legacyKey, legacyValue);
+
+    await expect(hydrateConsoleActionQueue()).rejects.toThrow(
+      'does not hold a list of submits',
+    );
+    expect(storedIds()).toEqual(['stored']);
+    expect(localStorage.getItem(legacyKey)).toBe(legacyValue);
+    localStorage.removeItem(legacyKey);
   });
 });

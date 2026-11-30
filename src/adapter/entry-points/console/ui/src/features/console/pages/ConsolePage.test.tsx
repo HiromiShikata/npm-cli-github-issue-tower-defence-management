@@ -17,6 +17,7 @@ import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
@@ -4784,7 +4785,7 @@ describe('ConsolePage comment draft reload persistence', () => {
     fireEvent.click(getByText('Comment'));
 
     await waitFor(() => {
-      expect(getByText('about to be submitted')).toBeInTheDocument();
+      expect(getByPlaceholderText('Leave a comment…')).toHaveValue('');
     });
 
     unmount();
@@ -11088,10 +11089,14 @@ describe('ConsolePage offline action queue', () => {
 
   type PostResponder = (url: string, init: RequestInit) => Promise<unknown>;
 
-  const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-    loadPersistedConsoleActions().filter(
+  const readStoredOfflineQueue = async (): Promise<
+    Record<string, unknown>[]
+  > => {
+    await whenPersistedWritesSettled();
+    return (await durableSubmitQueueStore.listActions()).filter(
       (action) => action.failedReason === undefined,
     );
+  };
 
   const readStoredDeliveryQueue = (): Record<string, unknown>[] =>
     loadPersistedConsoleActions();
@@ -11217,6 +11222,9 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment'));
 
     await waitFor(() => {
+      expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
+    });
+    await waitFor(() => {
       expect(view.getByText('Looks good from here.')).toBeInTheDocument();
     });
     expect(postedRequestBodies(fetchMock, '/api/comment')).toEqual([
@@ -11229,7 +11237,7 @@ describe('ConsolePage offline action queue', () => {
         elapsedAction: 'comment',
       },
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
   });
 
   it('shows the host rejection and holds nothing when /api/comment answers HTTP 500 online', async () => {
@@ -11248,7 +11256,7 @@ describe('ConsolePage offline action queue', () => {
 
     expect(await view.findByText('Failed: HTTP 500.')).toBeInTheDocument();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
   });
 
@@ -11260,10 +11268,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(1);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(1);
     });
-    expect(readStoredOfflineQueue()[0]).toMatchObject({
+    expect((await readStoredOfflineQueue())[0]).toMatchObject({
       itemUrl: pullRequestUrl,
       apiPath: '/api/triage',
       requestBody: {
@@ -11334,10 +11342,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('OK & Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(2);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(2);
     });
-    expect(readStoredOfflineQueue()).toEqual([
+    expect(await readStoredOfflineQueue()).toEqual([
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/comment',
@@ -11440,7 +11448,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
       closeRequestBodyForPullRequest,
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
   });
 
@@ -11459,7 +11467,7 @@ describe('ConsolePage offline action queue', () => {
         view.container.querySelector('.console-error-toast'),
       ).not.toBeNull();
     });
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toEqual([
       {
@@ -11488,10 +11496,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment & Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(2);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(2);
     });
-    expect(readStoredOfflineQueue()).toEqual([
+    expect(await readStoredOfflineQueue()).toEqual([
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/comment',
@@ -11718,7 +11726,7 @@ describe('ConsolePage offline action queue', () => {
         expectedSecondRequestBody,
       ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(readStoredOfflineQueue()).toEqual([]);
+      expect(await readStoredOfflineQueue()).toEqual([]);
       expect(view.container.querySelector('.console-error-toast')).toBeNull();
     },
   );
@@ -11779,7 +11787,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
       closeRequestBodyForPullRequest,
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
   });
 });

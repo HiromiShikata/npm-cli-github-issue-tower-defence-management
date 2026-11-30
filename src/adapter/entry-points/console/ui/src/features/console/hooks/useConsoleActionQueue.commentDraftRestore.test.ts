@@ -1,14 +1,15 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   awaitPersistedConsoleAction,
-  loadPersistedConsoleActions,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import {
   ConsoleActionPartiallySentError,
+  type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from './useConsoleActionQueue';
 
@@ -56,6 +57,11 @@ const makeMoveAction = (
   composerDraft: { projectItemId: ITEM_KEY, body: COMMENT_BODY },
   ...overrides,
 });
+
+const readDurableSubmits = async (): Promise<ConsoleOfflineQueuedAction[]> => {
+  await whenPersistedWritesSettled();
+  return durableSubmitQueueStore.listActions();
+};
 
 const settlePersistence = async (): Promise<void> => {
   for (let round = 0; round < 10; round += 1) {
@@ -108,11 +114,11 @@ describe('useConsoleActionQueue comment draft restore', () => {
       'Status changed since this action was queued',
     );
     expect(
-      loadPersistedConsoleActions().filter(
+      (await readDurableSubmits()).filter(
         (action) => action.failedReason === undefined,
       ),
     ).toHaveLength(0);
-    const kept = loadPersistedConsoleActions() as Array<{
+    const kept = (await readDurableSubmits()) as Array<{
       failedReason?: string;
       composerDraftBody?: string;
     }>;
@@ -306,7 +312,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(loadPersistedConsoleActions()).toEqual([
+    expect(await readDurableSubmits()).toEqual([
       expect.objectContaining({ failedReason: expect.any(String) }),
     ]);
   });
@@ -336,7 +342,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await readDurableSubmits()).toHaveLength(1);
   });
 
   it('hands a persisted plain comment back when the server definitively rejects it on replay', async () => {
@@ -399,7 +405,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error).toHaveLength(1);
     expect(result.current.error[0]?.retry).toBeUndefined();
-    const kept = loadPersistedConsoleActions() as Array<{
+    const kept = (await readDurableSubmits()) as Array<{
       failedReason?: string;
     }>;
     expect(kept).toHaveLength(1);
@@ -443,7 +449,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
       await flush();
 
       expect(restoreCommentDraft).not.toHaveBeenCalled();
-      expect(loadPersistedConsoleActions()).toEqual([
+      expect(await readDurableSubmits()).toEqual([
         expect.objectContaining({ failedReason: expect.any(String) }),
       ]);
       expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
@@ -477,7 +483,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     });
     await flush();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await readDurableSubmits()).toHaveLength(1);
 
     await act(async () => {
       result.current.error[0]?.retry?.();
@@ -485,9 +491,9 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(commitWithActionId).toHaveBeenCalledTimes(2);
-    expect(loadPersistedConsoleActions()).toHaveLength(0);
+    expect(await readDurableSubmits()).toHaveLength(0);
     expect(
-      loadPersistedConsoleActions().filter(
+      (await readDurableSubmits()).filter(
         (action) => action.failedReason === undefined,
       ),
     ).toHaveLength(0);
@@ -542,7 +548,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(loadPersistedConsoleActions()).toHaveLength(0);
+    expect(await readDurableSubmits()).toHaveLength(0);
   });
 
   it('keeps the persisted action with its Retry when a network error follows a partially sent comment', async () => {
@@ -574,7 +580,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await readDurableSubmits()).toHaveLength(1);
   });
 
   it('hands back a composer comment refused before any request when the page is hidden during the countdown', async () => {
@@ -637,7 +643,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await readDurableSubmits()).toHaveLength(1);
   });
 
   it('hands a persisted comment back on replay when the server answers HTTP 200 with commentPosted false', async () => {
@@ -707,7 +713,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(loadPersistedConsoleActions()).toHaveLength(1);
+    expect(await readDurableSubmits()).toHaveLength(1);
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
   });
 });

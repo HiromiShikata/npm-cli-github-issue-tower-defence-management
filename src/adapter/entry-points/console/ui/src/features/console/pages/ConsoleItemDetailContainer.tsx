@@ -8,7 +8,8 @@ import { ConsoleItemDetail } from '../components/detail/ConsoleItemDetail';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import { ConsoleOperationMenu } from '../components/operations/ConsoleOperationMenu';
 import {
-  persistConsoleAction,
+  markPersistedSubmitFailed,
+  persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
 import {
@@ -478,7 +479,7 @@ export const ConsoleItemDetailContainer = ({
         ),
         composerDraftBody: body,
       };
-      persistConsoleAction(descriptor);
+      await persistConsoleActionAndWait(descriptor);
       try {
         const comment = await operations.addComment(
           item,
@@ -494,6 +495,10 @@ export const ConsoleItemDetailContainer = ({
         if (isNetworkError(cause)) {
           return commentHoldOffline();
         }
+        markPersistedSubmitFailed(
+          actionId,
+          cause instanceof Error ? cause.message : String(cause),
+        );
         throw cause;
       }
     },
