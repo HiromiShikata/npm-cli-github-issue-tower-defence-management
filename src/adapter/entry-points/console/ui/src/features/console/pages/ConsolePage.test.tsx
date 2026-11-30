@@ -1,3 +1,4 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import {
   act,
   fireEvent,
@@ -6,12 +7,16 @@ import {
   within,
 } from '@testing-library/react';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
-import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
+import {
+  deliverPersistedConsoleAction,
+  whenPersistedWritesSettled,
+} from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
@@ -22,6 +27,20 @@ import {
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
 } from './ConsolePage';
+
+const readDurableSubmits = async (): Promise<Record<string, unknown>[]> => {
+  await whenPersistedWritesSettled();
+  return durableSubmitQueueStore.listActions();
+};
+
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
 
 const createUploadTestFile = (name: string): File => {
   const file = new File(['content'], name, { type: 'image/png' });
@@ -1532,9 +1551,9 @@ describe('ConsolePage', () => {
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
-      await waitFor(() => {
-        const queued = JSON.parse(
-          localStorage.getItem('console-offline-action-queue') ?? '[]',
+      await waitFor(async () => {
+        const queued = (await readDurableSubmits()).filter(
+          (action) => action.failedReason === undefined,
         ) as unknown[];
         expect(queued).toHaveLength(1);
       });
@@ -1559,7 +1578,9 @@ describe('ConsolePage', () => {
     });
     fireEvent.click(getByText('Stories detail task'));
     fireEvent.click(await waitFor(() => getByText('Close')));
-    expect(document.body.textContent).not.toContain('Stories detail task');
+    await waitFor(() => {
+      expect(document.body.textContent).not.toContain('Stories detail task');
+    });
     fireEvent.click(getByRole('button', { name: 'Undo' }));
     fireEvent.click(
       await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -1584,7 +1605,9 @@ describe('ConsolePage', () => {
       });
       fireEvent.click(getByText('Stories detail task'));
       fireEvent.click(await waitFor(() => getByText('Close')));
-      expect(document.body.textContent).not.toContain('Stories detail task');
+      await waitFor(() => {
+        expect(document.body.textContent).not.toContain('Stories detail task');
+      });
       await act(async () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS);
       });
@@ -1662,6 +1685,9 @@ describe('ConsolePage', () => {
       });
       fireEvent.click(getByText('Stories detail task'));
       fireEvent.click(await waitFor(() => getByText('Close')));
+      await act(async () => {
+        await settlePersistence();
+      });
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS);
       });
@@ -2516,12 +2542,15 @@ describe('ConsolePage', () => {
       fireEvent.click(getByText('Notify finished issue preparation'));
       expect(await findByText('Close')).toBeInTheDocument();
       fireEvent.click(getByText('Close'));
+      await act(async () => {
+        await settlePersistence();
+      });
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
-      await waitFor(() => {
-        const queued = JSON.parse(
-          localStorage.getItem('console-offline-action-queue') ?? '[]',
+      await waitFor(async () => {
+        const queued = (await readDurableSubmits()).filter(
+          (action) => action.failedReason === undefined,
         ) as unknown[];
         expect(queued).toHaveLength(1);
       });
@@ -2864,6 +2893,9 @@ describe('ConsolePage', () => {
       fireEvent.click(await findByText('Approve & Merge'));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -2922,6 +2954,9 @@ describe('ConsolePage', () => {
       fireEvent.click(getByText('Add serveConsole subcommand'));
       fireEvent.click(await findByText('Approve & Merge'));
 
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -4489,12 +4524,8 @@ describe('ConsolePage comment draft reload persistence', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          JSON.parse(
-            localStorage.getItem('console-action-delivery-queue') ?? '[]',
-          ),
-        ).toContainEqual(
+      await waitFor(async () => {
+        expect(await readDurableSubmits()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'survives the project switch',
@@ -4594,12 +4625,8 @@ describe('ConsolePage comment draft reload persistence', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(
-          JSON.parse(
-            localStorage.getItem('console-action-delivery-queue') ?? '[]',
-          ),
-        ).toContainEqual(
+      await waitFor(async () => {
+        expect(await readDurableSubmits()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'shown after the rejection',
@@ -4763,6 +4790,7 @@ describe('ConsolePage comment draft reload persistence', () => {
 
     await waitFor(() => {
       expect(getByText('about to be submitted')).toBeInTheDocument();
+      expect(getByPlaceholderText('Leave a comment…')).toHaveValue('');
     });
 
     unmount();
@@ -7404,6 +7432,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(navigatePush).toHaveBeenCalledTimes(1);
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -7472,6 +7503,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
       expect(navigatePush).toHaveBeenCalledTimes(1);
 
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -7620,6 +7654,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(await findByText('Approve & Merge')).toBeInTheDocument();
       fireEvent.click(getByText('Approve & Merge'));
 
+      await act(async () => {
+        await settlePersistence();
+      });
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
 
       fireEvent.click(getByText('Undo'));
@@ -8143,6 +8180,9 @@ describe('ConsolePage task creation action queue', () => {
 
       fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       act(() => {
         jest.advanceTimersByTime(4900);
@@ -8235,6 +8275,9 @@ describe('ConsolePage task creation action queue', () => {
 
       fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       await act(async () => {
         jest.advanceTimersByTime(5100);
@@ -9181,6 +9224,9 @@ describe('ConsolePage story selection auto-reset', () => {
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9210,6 +9256,9 @@ describe('ConsolePage story selection auto-reset', () => {
         target: { value: 'Second task' },
       });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       await act(async () => {
         jest.advanceTimersByTime(5100);
@@ -9480,6 +9529,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: 'Create' }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9592,6 +9644,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: 'Create' }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9660,6 +9715,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9700,6 +9758,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Failing fleet task' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -9935,6 +9996,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -10058,6 +10122,9 @@ describe('ConsolePage workflow issue creation', () => {
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
         await act(async () => {
+          await settlePersistence();
+        });
+        await act(async () => {
           for (let i = 0; i < 20; i++) {
             await Promise.resolve();
           }
@@ -10163,6 +10230,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -10203,6 +10273,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Switched to project task' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -10299,6 +10372,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Task sourced from workflow lists' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -11014,17 +11090,21 @@ describe('ConsolePage selected item story color threading', () => {
 });
 
 describe('ConsolePage offline action queue', () => {
-  const OFFLINE_QUEUE_STORAGE_KEY = 'console-offline-action-queue';
-  const DELIVERY_QUEUE_STORAGE_KEY = 'console-action-delivery-queue';
   const pullRequestUrl = 'https://github.com/o/r/pull/851';
 
   type PostResponder = (url: string, init: RequestInit) => Promise<unknown>;
 
-  const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-    JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]');
+  const readStoredOfflineQueue = async (): Promise<
+    Record<string, unknown>[]
+  > => {
+    await whenPersistedWritesSettled();
+    return (await durableSubmitQueueStore.listActions()).filter(
+      (action) => action.failedReason === undefined,
+    );
+  };
 
-  const readStoredDeliveryQueue = (): Record<string, unknown>[] =>
-    JSON.parse(localStorage.getItem(DELIVERY_QUEUE_STORAGE_KEY) ?? '[]');
+  const readStoredDeliveryQueue = (): Promise<Record<string, unknown>[]> =>
+    readDurableSubmits();
 
   const respondWithPostedComment: PostResponder = async (_url, init) => ({
     ok: true,
@@ -11147,6 +11227,9 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment'));
 
     await waitFor(() => {
+      expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
+    });
+    await waitFor(() => {
       expect(view.getByText('Looks good from here.')).toBeInTheDocument();
     });
     expect(postedRequestBodies(fetchMock, '/api/comment')).toEqual([
@@ -11159,7 +11242,7 @@ describe('ConsolePage offline action queue', () => {
         elapsedAction: 'comment',
       },
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
   });
 
   it('shows the host rejection and holds nothing when /api/comment answers HTTP 500 online', async () => {
@@ -11178,7 +11261,10 @@ describe('ConsolePage offline action queue', () => {
 
     expect(await view.findByText('Failed: HTTP 500.')).toBeInTheDocument();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
+    expect(await readDurableSubmits()).toEqual([
+      expect.objectContaining({ failedReason: expect.any(String) }),
+    ]);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
   });
 
@@ -11190,10 +11276,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(1);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(1);
     });
-    expect(readStoredOfflineQueue()[0]).toMatchObject({
+    expect((await readStoredOfflineQueue())[0]).toMatchObject({
       itemUrl: pullRequestUrl,
       apiPath: '/api/triage',
       requestBody: {
@@ -11218,8 +11304,8 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment'));
 
     let persistedActions: Record<string, unknown>[] = [];
-    await waitFor(() => {
-      persistedActions = readStoredDeliveryQueue().filter(
+    await waitFor(async () => {
+      persistedActions = (await readStoredDeliveryQueue()).filter(
         (entry) => entry.apiPath === '/api/comment',
       );
       expect(persistedActions.length).toBeGreaterThan(0);
@@ -11264,10 +11350,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('OK & Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(2);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(2);
     });
-    expect(readStoredOfflineQueue()).toEqual([
+    expect(await readStoredOfflineQueue()).toEqual([
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/comment',
@@ -11370,7 +11456,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
       closeRequestBodyForPullRequest,
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
   });
 
@@ -11389,7 +11475,13 @@ describe('ConsolePage offline action queue', () => {
         view.container.querySelector('.console-error-toast'),
       ).not.toBeNull();
     });
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
+    expect(await readDurableSubmits()).toContainEqual(
+      expect.objectContaining({
+        apiPath: '/api/triage',
+        failedReason: 'HTTP 500',
+      }),
+    );
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toEqual([
       {
@@ -11418,10 +11510,10 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment & Close'));
     await dismissUndoToast(view.container);
 
-    await waitFor(() => {
-      expect(readStoredOfflineQueue()).toHaveLength(2);
+    await waitFor(async () => {
+      expect(await readStoredOfflineQueue()).toHaveLength(2);
     });
-    expect(readStoredOfflineQueue()).toEqual([
+    expect(await readStoredOfflineQueue()).toEqual([
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/comment',
@@ -11648,7 +11740,7 @@ describe('ConsolePage offline action queue', () => {
         expectedSecondRequestBody,
       ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(readStoredOfflineQueue()).toEqual([]);
+      expect(await readStoredOfflineQueue()).toEqual([]);
       expect(view.container.querySelector('.console-error-toast')).toBeNull();
     },
   );
@@ -11709,7 +11801,7 @@ describe('ConsolePage offline action queue', () => {
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
       closeRequestBodyForPullRequest,
     ]);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
   });
 });
@@ -13204,7 +13296,11 @@ describe('ConsolePage Set Depended Issue submission and Undo return to the submi
       await waitFor(() => {
         expect(activeTabLabel()).toBe(tabLabelAfterSubmission);
       });
-      expect(view.container.querySelector('.console-detail-screen')).toBeNull();
+      await waitFor(() => {
+        expect(
+          view.container.querySelector('.console-detail-screen'),
+        ).toBeNull();
+      });
 
       pressUndo(view);
 
@@ -13263,6 +13359,9 @@ describe('ConsolePage Set Depended Issue submission and Undo return to the submi
         if (pressesUndo) {
           pressUndo(view);
         }
+        await act(async () => {
+          await settlePersistence();
+        });
 
         scenario.generatedAt = refreshedSnapshotGeneratedAt;
         scenario.tabTasks = {
@@ -15728,9 +15827,15 @@ describe('ConsolePage create-task idempotent retry', () => {
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       await act(async () => {
         jest.advanceTimersByTime(500);

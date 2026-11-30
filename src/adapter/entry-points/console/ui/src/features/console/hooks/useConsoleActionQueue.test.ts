@@ -1,7 +1,16 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
+import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
+  persistConsoleActionAndWait,
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} from './consoleActionDelivery';
+import {
   ConsoleActionPartiallySentError,
+  type ConsoleOfflineQueuedAction,
   consoleActionStepsRun,
   useConsoleActionQueue,
 } from './useConsoleActionQueue';
@@ -14,9 +23,6 @@ const seedCommentExpandedState = (): void => {
     JSON.stringify(['key-a']),
   );
 };
-
-const OFFLINE_QUEUE_STORAGE_KEY = 'console-offline-action-queue';
-const DELIVERY_QUEUE_STORAGE_KEY = 'console-action-delivery-queue';
 
 const offlinePayload = {
   itemUrl: 'https://github.com/o/r/pull/851',
@@ -64,8 +70,12 @@ const closeOfflinePayload = {
   },
 };
 
-const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-  JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]');
+const readStoredOfflineQueue = async (): Promise<Record<string, unknown>[]> => {
+  await whenPersistedWritesSettled();
+  return (await durableSubmitQueueStore.listActions()).filter(
+    (action) => action.failedReason === undefined,
+  );
+};
 
 const installOperationFetch = (): jest.Mock => {
   const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({
@@ -109,8 +119,17 @@ const makeAction = (
   ...overrides,
 });
 
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
+
 const flushMicrotasks = (): Promise<void> =>
-  Promise.resolve().then(() => undefined);
+  Promise.resolve().then(settlePersistence);
 
 jest.mock('../lib/consoleReloadGate', () => {
   let busyCount = 0;
@@ -287,18 +306,77 @@ describe('useConsoleActionQueue', () => {
     expect(result.current.pending).toHaveLength(0);
   });
 
+  it('does not advance the composer until the offline submit is durably committed', async () => {
+    let releasePut!: () => void;
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releasePut = resolve;
+          }),
+      );
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({ offline: [offlinePayload] });
+
+      act(() => {
+        result.current.enqueue(action);
+      });
+      expect(action.advance).not.toHaveBeenCalled();
+
+      releasePut();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+      expect(action.advance).toHaveBeenCalledTimes(1);
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
+  it('surfaces a durable write failure without advancing or clearing the composer', async () => {
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValue(new Error('IndexedDB is unavailable'));
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({ offline: [offlinePayload] });
+
+      act(() => {
+        result.current.enqueue(action);
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(action.advance).not.toHaveBeenCalled();
+      expect(result.current.pending).toHaveLength(1);
+      expect(result.current.error).toEqual([
+        expect.objectContaining({
+          message: action.message,
+          reason: 'Could not save to this browser: IndexedDB is unavailable',
+        }),
+      ]);
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
   it.each([
     ['set status', closeOfflinePayload],
     ['add comment', commentOfflinePayload],
   ])(
     'persists the %s descriptor at press time, before the five second grace expires',
-    (_name, payload) => {
+    async (_name, payload) => {
       const { result } = renderHook(() => useConsoleActionQueue());
       act(() => {
         result.current.enqueue(makeAction({ offline: [payload] }));
       });
 
-      expect(readStoredOfflineQueue()).toEqual([
+      expect(await readStoredOfflineQueue()).toEqual([
         expect.objectContaining({
           ...payload,
           id: expect.any(String),
@@ -373,7 +451,7 @@ describe('useConsoleActionQueue', () => {
       act(() => {
         result.current.enqueue(makeAction({ offline: [offlinePayload] }));
       });
-      const [descriptor] = readStoredOfflineQueue();
+      const [descriptor] = await readStoredOfflineQueue();
       const id = String(descriptor.id);
 
       act(() => {
@@ -383,14 +461,14 @@ describe('useConsoleActionQueue', () => {
         await flushMicrotasks();
       });
 
-      expect(readStoredOfflineQueue().some((entry) => entry.id === id)).toBe(
+      await whenPersistedWritesSettled();
+      const persisted = await durableSubmitQueueStore.listActions();
+      expect(persisted.some((entry) => entry.id === id)).toBe(
         offlineEntryRemains,
       );
-      expect(
-        JSON.parse(
-          localStorage.getItem(DELIVERY_QUEUE_STORAGE_KEY) ?? '[]',
-        ).some((entry: { id?: unknown }) => entry.id === id),
-      ).toBe(deliveryEntryRemains);
+      expect(persisted.some((entry: { id?: unknown }) => entry.id === id)).toBe(
+        deliveryEntryRemains,
+      );
       expect(result.current.error.length > 0).toBe(errorVisible);
     },
   );
@@ -426,17 +504,14 @@ describe('useConsoleActionQueue', () => {
   });
 
   it('resends an unconfirmed descriptor on the next load and removes it only after a confirming response', async () => {
-    const descriptor = {
+    const descriptor: ConsoleOfflineQueuedAction = {
       ...closeOfflinePayload,
       id: 'action-reload-1',
       message: 'Move to Awaiting Workspace',
       color: 'green',
       enqueuedAt: Date.now(),
     };
-    localStorage.setItem(
-      OFFLINE_QUEUE_STORAGE_KEY,
-      JSON.stringify([descriptor]),
-    );
+    setPersistedConsoleActionsForStory([descriptor]);
     const fetchMock = installOperationFetch();
     renderHook(() => useConsoleActionQueue());
 
@@ -447,7 +522,7 @@ describe('useConsoleActionQueue', () => {
       '/api/triage',
       expect.objectContaining({ method: 'POST' }),
     );
-    expect(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).toBe('[]');
+    expect(await readStoredOfflineQueue()).toEqual([]);
   });
 
   it('pauses the item detail prefetch on an offline submit and resumes it only after the connectivity probe succeeds', async () => {
@@ -457,19 +532,16 @@ describe('useConsoleActionQueue', () => {
     };
     prefetch.pauseConsoleItemDetailPrefetch.mockClear();
     prefetch.resumeConsoleItemDetailPrefetch.mockClear();
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'queued',
-          actionId: 'queued',
-          message: 'queued',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'queued',
+        actionId: 'queued',
+        message: 'queued',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+      },
+    ]);
     let consoleReachable = false;
     global.fetch = jest.fn(async (url: string) => {
       if (url === '/api/connectivity' && consoleReachable) {
@@ -518,19 +590,16 @@ describe('useConsoleActionQueue', () => {
     };
     prefetch.pauseConsoleItemDetailPrefetch.mockClear();
     prefetch.resumeConsoleItemDetailPrefetch.mockClear();
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'queued',
-          actionId: 'queued',
-          message: 'queued',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'queued',
+        actionId: 'queued',
+        message: 'queued',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+      },
+    ]);
     let consoleReachable = false;
     const probes: string[] = [];
     const delivered: string[] = [];
@@ -578,20 +647,17 @@ describe('useConsoleActionQueue', () => {
   });
 
   it('shows the server reason for a rejected comment submit as a failed submit that can be retried', async () => {
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'rejected-comment',
-          actionId: 'rejected-comment',
-          message: 'Commented',
-          color: 'green',
-          enqueuedAt: 1,
-          ...commentOfflinePayload,
-          composerDraftBody: 'Checked during the flight.',
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'rejected-comment',
+        actionId: 'rejected-comment',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 422,
@@ -614,20 +680,17 @@ describe('useConsoleActionQueue', () => {
   });
 
   it('keeps a queued submit that fails on the network on load without a failure toast, and leaves it pending in the queue', async () => {
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'offline-network',
-          actionId: 'offline-network',
-          message: 'Commented',
-          color: 'green',
-          enqueuedAt: 1,
-          ...commentOfflinePayload,
-          composerDraftBody: 'Checked during the flight.',
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'offline-network',
+        actionId: 'offline-network',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
@@ -705,20 +768,17 @@ describe('useConsoleActionQueue', () => {
   });
 
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'earlier',
-          actionId: 'earlier',
-          message: 'earlier',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-          apiPath: '/api/earlier',
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'earlier',
+        actionId: 'earlier',
+        message: 'earlier',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+        apiPath: '/api/earlier',
+      },
+    ]);
     const attempted: string[] = [];
     let releaseEarlier: (() => void) | undefined;
     global.fetch = jest.fn(async (url: string) => {
@@ -766,19 +826,16 @@ describe('useConsoleActionQueue', () => {
       apiPath: '/api/earlier',
       requestBody: { ...offlinePayload.requestBody, action: 'earlier' },
     };
-    localStorage.setItem(
-      DELIVERY_QUEUE_STORAGE_KEY,
-      JSON.stringify([
-        {
-          id: 'earlier',
-          actionId: 'earlier',
-          message: 'earlier',
-          color: 'green',
-          enqueuedAt: 1,
-          ...earlierPayload,
-        },
-      ]),
-    );
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'earlier',
+        actionId: 'earlier',
+        message: 'earlier',
+        color: 'green',
+        enqueuedAt: 1,
+        ...earlierPayload,
+      },
+    ]);
     const attempted: string[] = [];
     let releaseEarlier: (() => void) | undefined;
     global.fetch = jest.fn(async (url: string) => {
@@ -1411,7 +1468,10 @@ describe('useConsoleActionQueue', () => {
     expect(result.current.pending).toHaveLength(0);
   });
 
-  it('stores a held action in localStorage with its payload, message and color', async () => {
+  it('stores a held action in IndexedDB with its payload, message and color', async () => {
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
     const { result } = renderHook(() => useConsoleActionQueue());
     const action = makeAction({
       commit: jest
@@ -1426,7 +1486,7 @@ describe('useConsoleActionQueue', () => {
       jest.advanceTimersByTime(5000);
       await flushMicrotasks();
     });
-    const stored = readStoredOfflineQueue();
+    const stored = await readStoredOfflineQueue();
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({
       ...offlinePayload,
@@ -1995,5 +2055,158 @@ describe('consoleActionStepsRun', () => {
 
     expect(rejection).toBe(stepFailure);
     expect(steps.map((step) => step.mock.calls.length)).toEqual([1, 0]);
+  });
+});
+
+describe('useConsoleActionQueue waiting submits', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('sends a submit that waited behind an in-flight submit once that submit has committed', async () => {
+    const fetchMock = installOperationFetch();
+    const { result } = renderHook(() => useConsoleActionQueue());
+    let finishAhead: () => void = () => undefined;
+    const ahead = makeAction({
+      commit: jest.fn<Promise<void>, []>(
+        () =>
+          new Promise<void>((resolve) => {
+            finishAhead = resolve;
+          }),
+      ),
+      offline: [offlinePayload],
+    });
+    const waiting = makeAction({
+      commit: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
+      offline: [
+        {
+          ...offlinePayload,
+          apiPath: '/api/waiting',
+          requestBody: { ...offlinePayload.requestBody, action: 'waiting' },
+        },
+      ],
+    });
+
+    act(() => {
+      result.current.enqueue(ahead);
+      result.current.enqueue(waiting);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      finishAhead();
+      await flushMicrotasks();
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
+  });
+
+  const waitingDescriptor = (): ConsoleOfflineQueuedAction => ({
+    id: 'waiting-comment',
+    actionId: 'waiting-comment',
+    message: 'Commented — o/r#866',
+    color: 'blue',
+    enqueuedAt: 1,
+    itemUrl: 'https://github.com/o/r/issues/866',
+    projectItemId: 'PVTI_2',
+    itemNumber: 866,
+    repo: 'o/r',
+    nameWithOwner: 'o/r',
+    isPr: false,
+    apiPath: '/api/waiting',
+    requestBody: { pjcode: 'acme', action: 'waiting' },
+  });
+
+  it('sends a submit that waited behind a held submit once that submit is undone', async () => {
+    const fetchMock = installOperationFetch();
+    const { result } = renderHook(() => useConsoleActionQueue());
+    act(() => {
+      result.current.enqueue(makeAction({ offline: [offlinePayload] }));
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      await persistConsoleActionAndWait(waitingDescriptor());
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    act(() => {
+      result.current.undo(result.current.pending[0].id);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
+  });
+
+  it('sends a submit that waited behind a rejected submit once that submit is marked failed', async () => {
+    const fetchMock = jest.fn(async (url: string) => {
+      if (url === '/api/blocker') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ error: 'Rejected by the server' }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const blocker = makeAction({
+      commit: jest
+        .fn<Promise<void>, []>()
+        .mockRejectedValue(
+          new ConsoleOperationRejectedError('Rejected by the server', false),
+        ),
+      offline: [
+        {
+          ...offlinePayload,
+          apiPath: '/api/blocker',
+          requestBody: { ...offlinePayload.requestBody, action: 'blocker' },
+        },
+      ],
+    });
+    act(() => {
+      result.current.enqueue(blocker);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      await persistConsoleActionAndWait(waitingDescriptor());
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
   });
 });

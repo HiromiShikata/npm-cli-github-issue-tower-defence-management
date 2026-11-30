@@ -8,7 +8,9 @@ import { ConsoleItemDetail } from '../components/detail/ConsoleItemDetail';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import { ConsoleOperationMenu } from '../components/operations/ConsoleOperationMenu';
 import {
-  persistConsoleAction,
+  hasPendingPersistedConsoleActionsAhead,
+  markPersistedSubmitFailed,
+  persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
 import {
@@ -470,6 +472,7 @@ export const ConsoleItemDetailContainer = ({
         id: actionId,
         actionId,
         message: commentHeldOfflineToastMessage(item),
+        saveFailedMessage: `Comment not saved — ${itemToastLabel(item)}`,
         color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
         enqueuedAt: Date.now(),
         ...withConsoleActionTiming(
@@ -478,7 +481,10 @@ export const ConsoleItemDetailContainer = ({
         ),
         composerDraftBody: body,
       };
-      persistConsoleAction(descriptor);
+      await persistConsoleActionAndWait(descriptor);
+      if (hasPendingPersistedConsoleActionsAhead([actionId])) {
+        return commentHoldOffline();
+      }
       try {
         const comment = await operations.addComment(
           item,
@@ -494,6 +500,10 @@ export const ConsoleItemDetailContainer = ({
         if (isNetworkError(cause)) {
           return commentHoldOffline();
         }
+        markPersistedSubmitFailed(
+          actionId,
+          cause instanceof Error ? cause.message : String(cause),
+        );
         throw cause;
       }
     },

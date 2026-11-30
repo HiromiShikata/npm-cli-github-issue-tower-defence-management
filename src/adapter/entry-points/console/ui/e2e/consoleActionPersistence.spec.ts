@@ -6,7 +6,27 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
-const QUEUE_KEY = 'console-action-delivery-queue';
+
+const readPersistedSubmits = (page: Page): Promise<unknown[]> =>
+  page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const open = indexedDB.open('console-submit-queue', 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db
+            .transaction('submits', 'readonly')
+            .objectStore('submits')
+            .getAll();
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result);
+          };
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
 
 const tabByLabel = (page: Page, label: string) =>
   page.locator('.console-tab', { hasText: label });
@@ -61,12 +81,10 @@ test.describe('console action persistence acceptance scenarios', () => {
     await openFixtureItem(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
 
-    const persisted = await page.evaluate(
-      (key) => localStorage.getItem(key),
-      QUEUE_KEY,
-    );
+    await expect.poll(() => readPersistedSubmits(page)).toHaveLength(1);
+    const persisted = await readPersistedSubmits(page);
     expect(persisted).not.toBeNull();
-    expect(JSON.parse(persisted ?? '[]')).toEqual([
+    expect(persisted).toEqual([
       expect.objectContaining({ id: expect.any(String) }),
     ]);
 
@@ -139,16 +157,7 @@ test.describe('console action persistence acceptance scenarios', () => {
           ).length,
       )
       .toBe(0);
-    await expect
-      .poll(async () =>
-        JSON.parse(
-          (await page.evaluate(
-            (key) => localStorage.getItem(key),
-            QUEUE_KEY,
-          )) ?? '[]',
-        ),
-      )
-      .toEqual([]);
+    await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
   });
   test('two actions pressed offline are kept in the bar across a reload and sent once each in press order when back online', async ({
     page,

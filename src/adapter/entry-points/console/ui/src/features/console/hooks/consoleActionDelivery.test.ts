@@ -1,3 +1,4 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import 'fake-indexeddb/auto';
 
 if (typeof globalThis.structuredClone === 'undefined') {
@@ -9,16 +10,27 @@ if (typeof globalThis.structuredClone === 'undefined') {
 
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
-  CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
+  createDurableSubmitQueueStore,
+  durableSubmitQueueStore,
+} from '../lib/durableSubmitQueueStore';
+import {
+  awaitPersistedConsoleAction,
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
+  hasPendingPersistedConsoleActionsAhead,
+  holdPersistedConsoleActions,
+  hydrateConsoleActionQueue,
   loadPersistedConsoleActions,
   persistConsoleAction,
+  releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   SUBMIT_REQUEST_TIMEOUT_MS,
   setAttachmentTaskDeliverer,
+  setPersistedConsoleActionsForStory,
+  setPersistedSubmitFailureHandler,
+  whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -46,15 +58,19 @@ const okResponse = {
 
 const storedIds = (): string[] =>
   (
-    JSON.parse(
-      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-    ) as {
+    loadPersistedConsoleActions() as {
       id: string;
     }[]
   ).map((action) => action.id);
 
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
+
+const waitUntilCalled = async (mock: jest.Mock): Promise<void> => {
+  while (mock.mock.calls.length === 0) {
+    await new Promise<void>((resolve) => realSetImmediate(resolve));
+  }
+};
 
 describe('consoleActionDelivery persisted flush', () => {
   let originalFetch: typeof fetch;
@@ -226,19 +242,22 @@ describe('consoleActionDelivery persisted flush', () => {
   });
 
   it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
-    jest.useFakeTimers();
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     try {
       persistConsoleAction(makeAction('a'));
-      global.fetch = jest.fn(
+      const fetchMock = jest.fn(
         (_url: RequestInfo | URL, init?: RequestInit) =>
           new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () => {
               reject(new DOMException('aborted', 'AbortError'));
             });
           }),
-      ) as unknown as typeof fetch;
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
 
+      await awaitPersistedConsoleAction('a');
       const outcome = flushPersistedConsoleActions();
+      await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
 
       expect(await outcome).toBe('offline');
@@ -253,6 +272,26 @@ describe('consoleActionDelivery persisted flush', () => {
     persistConsoleAction(makeAction('b'));
     persistConsoleAction(makeAction('a'));
     expect(storedIds()).toEqual(['a', 'b']);
+  });
+
+  it('refreshes the durable store before a second tab flushes submits and after another tab removes one', async () => {
+    const action = makeAction('cross-tab');
+    setPersistedConsoleActionsForStory([]);
+    persistConsoleAction(action);
+    await awaitPersistedConsoleAction(action.id);
+
+    const secondTabStore = createDurableSubmitQueueStore(() => indexedDB);
+    expect((await secondTabStore.listActions()).map(({ id }) => id)).toEqual([
+      action.id,
+    ]);
+    expect(loadPersistedConsoleActions()).toEqual([action]);
+
+    await secondTabStore.removeAction(action.id);
+    expect(await secondTabStore.listActions()).toEqual([]);
+    const fetchMock = jest.fn(async (_url: string) => okResponse);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   describe('attachment task entries', () => {
@@ -338,5 +377,70 @@ describe('consoleActionDelivery persisted flush', () => {
         attachmentBlobStore.loadAttachments('att-4', 1),
       ).rejects.toThrow('no longer stored');
     });
+  });
+
+  it('still loads the stored submits when a legacy key is malformed, rejects with the failure, and keeps the legacy key', async () => {
+    const legacyKey = 'console-action-delivery-queue';
+    const legacyValue = '{"not":"a list"}';
+    await durableSubmitQueueStore.putAction(makeAction('stored'));
+    localStorage.setItem(legacyKey, legacyValue);
+
+    await expect(hydrateConsoleActionQueue()).rejects.toThrow(
+      'does not hold a list of submits',
+    );
+    expect(storedIds()).toEqual(['stored']);
+    expect(localStorage.getItem(legacyKey)).toBe(legacyValue);
+    localStorage.removeItem(legacyKey);
+  });
+
+  it('reports a failed save to the failure handler and rejects the awaited save', async () => {
+    const failures: string[] = [];
+    setPersistedSubmitFailureHandler((_action, cause) => {
+      failures.push(cause instanceof Error ? cause.message : String(cause));
+    });
+    const putSpy = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(new Error('IndexedDB is full'));
+    try {
+      persistConsoleAction(makeAction('unsaved'));
+      await expect(awaitPersistedConsoleAction('unsaved')).rejects.toThrow(
+        'IndexedDB is full',
+      );
+      await whenPersistedWritesSettled();
+      expect(failures).toEqual(['IndexedDB is full']);
+    } finally {
+      putSpy.mockRestore();
+      setPersistedSubmitFailureHandler(null);
+    }
+  });
+
+  it('counts a held submit as ahead of a later submit', async () => {
+    persistConsoleAction(makeAction('held-ahead'));
+    await whenPersistedWritesSettled();
+    holdPersistedConsoleActions(['held-ahead']);
+    persistConsoleAction(makeAction('later'));
+    await whenPersistedWritesSettled();
+
+    expect(hasPendingPersistedConsoleActionsAhead(['later'])).toBe(true);
+    releasePersistedConsoleActions(['held-ahead']);
+  });
+
+  it('sends nothing behind a held submit, then sends in press order once it is released', async () => {
+    persistConsoleAction(makeAction('first'));
+    persistConsoleAction(makeAction('second'));
+    await whenPersistedWritesSettled();
+    holdPersistedConsoleActions(['first']);
+    const fetchMock = jest.fn(async (_url: string) => okResponse);
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    expect(await flushPersistedConsoleActions()).toBe('drained');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    releasePersistedConsoleActions(['first']);
+    expect(await flushPersistedConsoleActions()).toBe('drained');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/first',
+      '/api/second',
+    ]);
   });
 });

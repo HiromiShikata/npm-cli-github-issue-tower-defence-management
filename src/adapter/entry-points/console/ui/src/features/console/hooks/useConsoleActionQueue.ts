@@ -6,7 +6,6 @@ import {
   useState,
 } from 'react';
 import {
-  COMMENT_OPERATION_PATH,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
 } from '../lib/consoleApi';
@@ -23,15 +22,19 @@ import {
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
-  deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   persistConsoleAction,
+  persistConsoleActionAndWait,
+  releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
+  setPersistedSubmitFailureHandler,
+  whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
 
@@ -55,6 +58,7 @@ export type ConsoleOfflineQueuedAction = {
   color: ConsoleToastColor;
   enqueuedAt: number;
   failedReason?: string;
+  saveFailedMessage?: string;
 } & ConsoleOfflinePayload;
 
 export type ConsoleUncommittedOutcome =
@@ -121,71 +125,6 @@ export type ConsoleActionWriteStatus =
 export type ConsoleActionWriteState = {
   status: ConsoleActionWriteStatus;
   attempt: number;
-};
-
-const OFFLINE_QUEUE_STORAGE_KEY = 'console-offline-action-queue';
-
-const isConsoleOfflineQueuedAction = (
-  item: unknown,
-): item is ConsoleOfflineQueuedAction => {
-  if (typeof item !== 'object' || item === null) return false;
-  const a = item as Record<string, unknown>;
-  return (
-    typeof a.id === 'string' &&
-    typeof a.message === 'string' &&
-    typeof a.color === 'string' &&
-    typeof a.enqueuedAt === 'number' &&
-    typeof a.itemUrl === 'string' &&
-    typeof a.projectItemId === 'string' &&
-    typeof a.itemNumber === 'number' &&
-    typeof a.repo === 'string' &&
-    typeof a.nameWithOwner === 'string' &&
-    typeof a.isPr === 'boolean' &&
-    typeof a.apiPath === 'string' &&
-    typeof a.requestBody === 'object' &&
-    a.requestBody !== null
-  );
-};
-
-const loadOfflineQueue = (): ConsoleOfflineQueuedAction[] => {
-  try {
-    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
-    if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const deliveryIds = new Set(
-      loadPersistedConsoleActions().map((action) => action.id),
-    );
-    return parsed.filter(
-      (item) =>
-        isConsoleOfflineQueuedAction(item) &&
-        !deliveryIds.has((item as ConsoleOfflineQueuedAction).id),
-    );
-  } catch {
-    return [];
-  }
-};
-
-const saveOfflineQueue = (actions: ConsoleOfflineQueuedAction[]): void => {
-  localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(actions));
-};
-
-const removeOfflineQueueAction = (id: string): void => {
-  try {
-    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
-    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-    const actions = Array.isArray(parsed) ? parsed : [];
-    saveOfflineQueue(
-      actions.filter(
-        (action) =>
-          typeof action !== 'object' ||
-          action === null ||
-          (action as { id?: unknown }).id !== id,
-      ) as ConsoleOfflineQueuedAction[],
-    );
-  } catch {
-    saveOfflineQueue([]);
-  }
 };
 
 const generateId = (): string => {
@@ -321,19 +260,6 @@ export const useConsoleActionQueue = (
     };
   }, [connectivity.reportOffline]);
   const projectCodeRef = useRef(options.projectCode);
-  const deliveredActionIdsRef = useRef<Set<string>>(new Set());
-  const legacyPersistedAtMountRef = useRef(
-    (() => {
-      const actions = loadOfflineQueue();
-      return actions.length === 1
-        ? actions.filter(
-            (action) =>
-              action.actionId === undefined &&
-              action.apiPath !== COMMENT_OPERATION_PATH,
-          )
-        : [];
-    })(),
-  );
   const [pending, setPending] = useState<ConsolePendingActionView[]>([]);
   const [error, setError] = useState<ConsoleActionError[]>([]);
 
@@ -342,28 +268,6 @@ export const useConsoleActionQueue = (
   );
   const restoreCommentDraftRef = useRef(options.restoreCommentDraft);
   restoreCommentDraftRef.current = options.restoreCommentDraft;
-  const handBackComments = useCallback(
-    (payloads: ConsoleOfflinePayload[]): void => {
-      for (const payload of payloads) {
-        const body = payload.composerDraftBody;
-        if (body === undefined || body.trim().length === 0) continue;
-        restoreCommentDraftRef.current?.(payload.projectItemId, body);
-      }
-    },
-    [],
-  );
-  const handBackDefinitiveRejection = useCallback(
-    (action: ConsoleOfflineQueuedAction, cause: unknown): boolean => {
-      if (action.composerDraftBody === undefined || !notPostedByServer(cause)) {
-        return false;
-      }
-      removePersistedConsoleAction(action.id);
-      removeOfflineQueueAction(action.id);
-      handBackComments([action]);
-      return true;
-    },
-    [handBackComments],
-  );
   const runCommitRef = useRef<
     (
       action: ConsoleQueuedAction,
@@ -420,6 +324,29 @@ export const useConsoleActionQueue = (
     [appendError, syncPersistedSubmits],
   );
 
+  useEffect(() => {
+    setPersistedSubmitFailureHandler((action, cause) => {
+      appendError({
+        message: action.saveFailedMessage ?? action.message,
+        reason: `Could not save to this browser: ${errorReason(cause)}`,
+      });
+    });
+    return () => {
+      setPersistedSubmitFailureHandler(null);
+    };
+  }, [appendError]);
+  useEffect(() => {
+    whenConsoleActionQueueHydrated().then(
+      syncPersistedSubmits,
+      (cause: unknown) => {
+        appendError({
+          message: 'Saved submits could not be loaded',
+          reason: errorReason(cause),
+        });
+      },
+    );
+  }, [appendError, syncPersistedSubmits]);
+
   const runCommit = useCallback(
     (
       action: ConsoleQueuedAction,
@@ -451,6 +378,9 @@ export const useConsoleActionQueue = (
       };
       const offlinePayloads = action.offline ?? [];
       const actionHoldOffline = (): void => {
+        releasePersistedConsoleActions(
+          offlinePayloads.map((payload) => String(payload.id)),
+        );
         syncPersistedSubmits();
         pauseConsoleItemDetailPrefetch();
         connectivity.reportOffline();
@@ -464,6 +394,9 @@ export const useConsoleActionQueue = (
         )
       ) {
         releaseReloadHoldFor(action);
+        releasePersistedConsoleActions(
+          offlinePayloads.map((payload) => String(payload.id)),
+        );
         action.onUncommitted?.({ status: 'held_offline' });
         setWriteState({ status: 'offline', attempt });
         replayRef.current();
@@ -475,7 +408,6 @@ export const useConsoleActionQueue = (
         hasPendingPersistedConsoleActions()
       ) {
         void flushPersistedConsoleActions({
-          onDelivered: (delivered) => removeOfflineQueueAction(delivered.id),
           onFailed: reportSubmitFailure,
         }).then((outcome) => {
           syncPersistedSubmits();
@@ -503,12 +435,17 @@ export const useConsoleActionQueue = (
           for (const payload of offlinePayloads) {
             const id = payload.id ?? '';
             removePersistedConsoleAction(id);
-            removeOfflineQueueAction(id);
           }
           setWriteState({ status: 'succeeded', attempt });
+          if (offlinePayloads.length > 0) {
+            replayRef.current();
+          }
         })
         .catch((cause: unknown) => {
           releaseReloadHoldFor(action);
+          releasePersistedConsoleActions(
+            offlinePayloads.map((payload) => String(payload.id)),
+          );
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -535,14 +472,14 @@ export const useConsoleActionQueue = (
             const keepsPersistedEntry =
               !ambiguousForRetry &&
               offlinePayloads.some((payload) => payload.id !== undefined);
-            if (!ambiguousForRetry) {
-              for (const payload of offlinePayloads) {
-                if (payload.id !== undefined) {
-                  markPersistedSubmitFailed(payload.id, reason);
-                  removeOfflineQueueAction(payload.id);
-                }
+            for (const payload of offlinePayloads) {
+              if (payload.id !== undefined) {
+                markPersistedSubmitFailed(payload.id, reason);
               }
-              syncPersistedSubmits();
+            }
+            syncPersistedSubmits();
+            if (offlinePayloads.length > 0 && !ambiguousForRetry) {
+              replayRef.current();
             }
             if (
               refusedToComposer &&
@@ -620,7 +557,12 @@ export const useConsoleActionQueue = (
     for (const payload of entry.action.offline ?? []) {
       const payloadId = payload.id ?? '';
       removePersistedConsoleAction(payloadId);
-      removeOfflineQueueAction(payloadId);
+    }
+    releasePersistedConsoleActions(
+      (entry.action.offline ?? []).map((payload) => String(payload.id)),
+    );
+    if ((entry.action.offline ?? []).length > 0) {
+      replayRef.current();
     }
     releaseReloadHoldFor(entry.action);
     entry.action.revertAdvance?.();
@@ -674,15 +616,21 @@ export const useConsoleActionQueue = (
           enqueuedAt: createdAt,
           ...payload,
         };
-        persistConsoleAction(descriptor);
         return descriptor;
       });
       const entryAction =
         persisted.length > 0 ? { ...action, offline: persisted } : action;
-      if (persisted.length > 0) {
-        saveOfflineQueue([...loadOfflineQueue(), ...persisted]);
+      holdPersistedConsoleActions(persisted.map((submit) => submit.id));
+      const persistence = Promise.all(
+        persisted.map((submit) => persistConsoleActionAndWait(submit)),
+      );
+      let persistenceSettled = persisted.length === 0;
+      let persistenceFailed = false;
+      if (persisted.length === 0) {
+        syncPersistedSubmits();
+      } else {
+        void persistence.then(syncPersistedSubmits, syncPersistedSubmits);
       }
-      syncPersistedSubmits();
       holdReloadFor(entryAction);
       const entryWithAction = { ...entry, action: entryAction };
       pendingEntriesRef.current.set(id, entryWithAction);
@@ -695,11 +643,33 @@ export const useConsoleActionQueue = (
           color: action.color,
         },
       ]);
-      action.advance();
-      action.optimistic?.();
+      if (persisted.length === 0) {
+        action.advance();
+        action.optimistic?.();
+      } else {
+        void persistence.then(
+          () => {
+            persistenceSettled = true;
+            action.advance();
+            action.optimistic?.();
+            if (Date.now() - entry.startedAt >= ACTION_TOAST_DELAY_MS) {
+              commitEntry(id);
+            }
+          },
+          () => {
+            persistenceSettled = true;
+            persistenceFailed = true;
+            setWriteState({ status: 'failed', attempt: attemptRef.current });
+          },
+        );
+      }
       entry.timer = setInterval(() => {
         const elapsed = Date.now() - entry.startedAt;
-        if (elapsed >= ACTION_TOAST_DELAY_MS) {
+        if (
+          elapsed >= ACTION_TOAST_DELAY_MS &&
+          persistenceSettled &&
+          !persistenceFailed
+        ) {
           commitEntry(id);
         }
       }, COUNTDOWN_TICK_MS);
@@ -709,37 +679,6 @@ export const useConsoleActionQueue = (
 
   useLayoutEffect(() => {
     const replay = (): void => {
-      const legacyHeld = loadOfflineQueue();
-      if (legacyHeld.length > 0) {
-        for (const held of legacyHeld) persistConsoleAction(held);
-        saveOfflineQueue([]);
-      }
-      const persistedActions = loadPersistedConsoleActions();
-      if (
-        persistedActions.length === 0 &&
-        legacyPersistedAtMountRef.current.length === 1
-      ) {
-        for (const action of legacyPersistedAtMountRef.current) {
-          if (deliveredActionIdsRef.current.has(action.id)) continue;
-          deliveredActionIdsRef.current.add(action.id);
-          void deliverPersistedConsoleAction(action)
-            .then(() => removeOfflineQueueAction(action.id))
-            .catch((cause: unknown) => {
-              const handedBack = handBackDefinitiveRejection(action, cause);
-              appendError({
-                message: action.message,
-                reason: errorReason(cause),
-                retry: handedBack
-                  ? undefined
-                  : () => {
-                      deliveredActionIdsRef.current.delete(action.id);
-                      replayRef.current();
-                    },
-              });
-            });
-        }
-        return;
-      }
       const hadPendingSubmits = hasPendingPersistedConsoleActions();
       const pendingAtStart = loadPersistedConsoleActions().filter(
         (submit) => submit.failedReason === undefined,
@@ -748,8 +687,7 @@ export const useConsoleActionQueue = (
         setFlushProgress({ sent: 0, total: pendingAtStart });
       }
       void flushPersistedConsoleActions({
-        onDelivered: (action) => {
-          removeOfflineQueueAction(action.id);
+        onDelivered: () => {
           setFlushProgress((prev) =>
             prev === null ? null : { sent: prev.sent + 1, total: prev.total },
           );
@@ -789,6 +727,9 @@ export const useConsoleActionQueue = (
         setPending((prev) => prev.filter((pending) => pending.id !== entry.id));
         const offlinePayloads = entry.action.offline ?? [];
         if (offlinePayloads.length > 0) {
+          releasePersistedConsoleActions(
+            offlinePayloads.map((payload) => String(payload.id)),
+          );
           entry.action.onUncommitted?.({ status: 'held_offline' });
           releaseReloadHoldFor(entry.action);
         } else {
@@ -815,7 +756,6 @@ export const useConsoleActionQueue = (
       if (hasPendingPersistedConsoleActions()) {
         void flushPersistedConsoleActions({
           keepalive: true,
-          onDelivered: (action) => removeOfflineQueueAction(action.id),
           onFailed: reportSubmitFailure,
         }).then((outcome) => {
           if (outcome === 'offline') {
@@ -845,7 +785,6 @@ export const useConsoleActionQueue = (
     };
   }, [
     appendError,
-    handBackDefinitiveRejection,
     reportSubmitFailure,
     syncPersistedSubmits,
     connectivity.reportOffline,
@@ -874,8 +813,8 @@ export const useConsoleActionQueue = (
   const discardSubmit = useCallback(
     (id: string): void => {
       removePersistedConsoleAction(id);
-      removeOfflineQueueAction(id);
       syncPersistedSubmits();
+      replayRef.current();
     },
     [syncPersistedSubmits],
   );

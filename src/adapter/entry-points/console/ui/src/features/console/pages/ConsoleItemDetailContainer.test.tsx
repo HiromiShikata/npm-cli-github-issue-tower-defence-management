@@ -1,8 +1,20 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { CONSOLE_ACTION_DELIVERY_STORAGE_KEY } from '../hooks/consoleActionDelivery';
+import {
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} from '../hooks/consoleActionDelivery';
+
+const readDurableSubmits = async (): Promise<
+  Array<Record<string, unknown>>
+> => {
+  await whenPersistedWritesSettled();
+  return durableSubmitQueueStore.listActions();
+};
+
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
+  type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
@@ -17,6 +29,7 @@ import {
   COMMENT_OPERATION_PATH,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
 import {
@@ -3722,6 +3735,54 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     ).toBe('Rejected by the host.');
   });
 
+  it('holds a plain comment behind an earlier pending submit instead of sending it first', async () => {
+    const earlier: ConsoleOfflineQueuedAction = {
+      id: 'earlier-submit',
+      actionId: 'earlier-submit',
+      message: 'Earlier submit',
+      color: 'green' as const,
+      enqueuedAt: 1,
+      itemUrl: 'https://github.com/owner/repo/issues/1',
+      projectItemId: 'item-1',
+      itemNumber: 1,
+      repo: 'repo',
+      nameWithOwner: 'owner/repo',
+      isPr: false,
+      apiPath: '/api/earlier',
+      requestBody: { pjcode: 'acme' },
+    };
+    setPersistedConsoleActionsForStory([earlier]);
+    const fetchMock = jest.fn(
+      (url: string) =>
+        new Promise<never>(() => {
+          void url;
+        }),
+    );
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { getByPlaceholderText, getByText } =
+        renderIssueDetailWithNetworkOperations();
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'After the earlier submit.' },
+      });
+      fireEvent.click(getByText('Comment'));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      expect(
+        fetchMock.mock.calls.filter(([url]) => url === '/api/comment'),
+      ).toHaveLength(0);
+      expect(await readDurableSubmits()).toContainEqual(
+        expect.objectContaining({ id: 'earlier-submit' }),
+      );
+    } finally {
+      global.fetch = originalFetch;
+      setPersistedConsoleActionsForStory([]);
+    }
+  });
+
   it.each([
     {
       result: 'success',
@@ -3757,9 +3818,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       });
       let storageAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        storageAtFetch = localStorage.getItem(
-          CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        );
+        storageAtFetch = JSON.stringify(await readDurableSubmits());
         await requestReleased;
         return response;
       });
@@ -3784,20 +3843,10 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         if (result === 'failure') {
           const alert = await findByRole('alert');
           expect(alert.textContent).toContain('Failed: HTTP 400.');
-          expect(
-            JSON.parse(
-              localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                'null',
-            ),
-          ).toHaveLength(1);
+          expect(await readDurableSubmits()).toHaveLength(1);
         } else {
-          await waitFor(() => {
-            expect(
-              JSON.parse(
-                localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                  'null',
-              ),
-            ).toHaveLength(0);
+          await waitFor(async () => {
+            expect(await readDurableSubmits()).toHaveLength(0);
           });
         }
       } finally {
@@ -4410,9 +4459,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       const originalFetch = global.fetch;
       let descriptorAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        descriptorAtFetch = localStorage.getItem(
-          CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        );
+        descriptorAtFetch = JSON.stringify(await readDurableSubmits());
         return {
           ok: true,
           status: 200,
@@ -4465,19 +4512,15 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       try {
         const view = render(<QueueHarness />);
         await perform(view);
-        await waitFor(() => {
-          expect(
-            JSON.parse(
-              localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                'null',
-            ),
-          ).not.toHaveLength(0);
+        await waitFor(async () => {
+          expect(await readDurableSubmits()).not.toHaveLength(0);
         });
         await act(async () => {
           jest.advanceTimersByTime(5000);
           await Promise.resolve();
         });
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await waitFor(() => expect(descriptorAtFetch).not.toBeNull());
         const descriptor = JSON.parse(descriptorAtFetch ?? 'null')[0] as {
           requestBody: { actionId?: unknown };
         };
@@ -4574,11 +4617,8 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
   });
 
   it('bundles the same Awaiting Workspace transition again on a second submission after the panel reopens with an empty field', async () => {
-    const now = jest
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(1000)
-      .mockReturnValueOnce(3500)
-      .mockReturnValueOnce(5000);
+    let clockMs = 1000;
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clockMs);
     const operations = buildOperations();
     const onQueueAction = jest.fn();
     const {
@@ -4588,6 +4628,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       queryByPlaceholderText,
     } = renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
 
+    clockMs = 3500;
     submitDependedIssueUrl(
       getByTitle,
       getByPlaceholderText,
@@ -4604,6 +4645,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       expect(queryByPlaceholderText('Depended issue URL')).toBeNull();
     });
 
+    clockMs = 5000;
     submitDependedIssueUrl(
       getByTitle,
       getByPlaceholderText,
@@ -5063,7 +5105,6 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
 });
 
 describe('ConsoleItemDetailContainer depended issue save outcomes and reopened prefill', () => {
-  const OFFLINE_QUEUE_KEY = 'console-offline-action-queue';
   const urlA = 'https://github.com/owner/repo/issues/1';
   const urlB = 'https://github.com/owner/repo/issues/2';
   const itemWithDependedIssues = {
@@ -5075,8 +5116,10 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       (o) => o.name !== AWAITING_WORKSPACE_NAME,
     );
 
-  const readStoredOfflineQueue = (): unknown[] =>
-    JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) ?? '[]');
+  const readStoredOfflineQueue = async (): Promise<unknown[]> =>
+    (await readDurableSubmits()).filter(
+      (action) => action.failedReason === undefined,
+    );
 
   const openRareActionsAndSubmit = (
     view: ReturnType<typeof render>,
@@ -5180,8 +5223,8 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       openRareActionsAndSubmit(view, urlB);
       await runFakeWindow();
 
-      await waitFor(() => {
-        expect(readStoredOfflineQueue()).toHaveLength(2);
+      await waitFor(async () => {
+        expect(await readStoredOfflineQueue()).toHaveLength(2);
       });
       await waitFor(() => {
         expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
