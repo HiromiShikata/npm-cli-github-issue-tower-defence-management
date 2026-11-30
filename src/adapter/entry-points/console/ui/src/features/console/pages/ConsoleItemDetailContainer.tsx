@@ -472,6 +472,7 @@ export const ConsoleItemDetailContainer = ({
         id: actionId,
         actionId,
         message: commentHeldOfflineToastMessage(item),
+        saveFailedMessage: `Comment not saved — ${itemToastLabel(item)}`,
         color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
         enqueuedAt: Date.now(),
         ...withConsoleActionTiming(

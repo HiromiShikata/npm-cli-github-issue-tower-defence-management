@@ -4785,6 +4785,7 @@ describe('ConsolePage comment draft reload persistence', () => {
     fireEvent.click(getByText('Comment'));
 
     await waitFor(() => {
+      expect(getByText('about to be submitted')).toBeInTheDocument();
       expect(getByPlaceholderText('Leave a comment…')).toHaveValue('');
     });
 

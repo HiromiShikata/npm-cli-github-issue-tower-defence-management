@@ -54,6 +54,9 @@ const trackPersistedWrite = (
   write.catch((cause: unknown) => {
     console.error('Failed to save a submit in IndexedDB:', cause);
     persistedSubmitFailureHandler?.(action, cause);
+    refreshPersistedConsoleActions().catch((refreshCause: unknown) => {
+      console.error('Failed to re-read the saved submits:', refreshCause);
+    });
   });
 };
 
@@ -427,7 +430,7 @@ export const hasPendingPersistedConsoleActions = (): boolean =>
 export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
 ): boolean => {
-  const persisted = releasedPersistedConsoleActions();
+  const persisted = loadPersistedConsoleActions();
   const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
   const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
   return ahead.some((action) => action.failedReason === undefined);

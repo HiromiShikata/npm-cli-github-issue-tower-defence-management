@@ -18,9 +18,12 @@ import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
+  hasPendingPersistedConsoleActionsAhead,
+  holdPersistedConsoleActions,
   hydrateConsoleActionQueue,
   loadPersistedConsoleActions,
   persistConsoleAction,
+  releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   SUBMIT_REQUEST_TIMEOUT_MS,
@@ -409,5 +412,16 @@ describe('consoleActionDelivery persisted flush', () => {
       putSpy.mockRestore();
       setPersistedSubmitFailureHandler(null);
     }
+  });
+
+  it('counts a held submit as ahead of a later submit', async () => {
+    persistConsoleAction(makeAction('held-ahead'));
+    await whenPersistedWritesSettled();
+    holdPersistedConsoleActions(['held-ahead']);
+    persistConsoleAction(makeAction('later'));
+    await whenPersistedWritesSettled();
+
+    expect(hasPendingPersistedConsoleActionsAhead(['later'])).toBe(true);
+    releasePersistedConsoleActions(['held-ahead']);
   });
 });

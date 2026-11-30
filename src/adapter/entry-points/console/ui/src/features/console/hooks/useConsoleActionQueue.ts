@@ -58,6 +58,7 @@ export type ConsoleOfflineQueuedAction = {
   color: ConsoleToastColor;
   enqueuedAt: number;
   failedReason?: string;
+  saveFailedMessage?: string;
 } & ConsoleOfflinePayload;
 
 export type ConsoleUncommittedOutcome =
@@ -326,7 +327,7 @@ export const useConsoleActionQueue = (
   useEffect(() => {
     setPersistedSubmitFailureHandler((action, cause) => {
       appendError({
-        message: action.message,
+        message: action.saveFailedMessage ?? action.message,
         reason: `Could not save to this browser: ${errorReason(cause)}`,
       });
     });
@@ -436,6 +437,9 @@ export const useConsoleActionQueue = (
             removePersistedConsoleAction(id);
           }
           setWriteState({ status: 'succeeded', attempt });
+          if (offlinePayloads.length > 0) {
+            replayRef.current();
+          }
         })
         .catch((cause: unknown) => {
           releaseReloadHoldFor(action);
@@ -553,6 +557,9 @@ export const useConsoleActionQueue = (
     releasePersistedConsoleActions(
       (entry.action.offline ?? []).map((payload) => String(payload.id)),
     );
+    if ((entry.action.offline ?? []).length > 0) {
+      replayRef.current();
+    }
     releaseReloadHoldFor(entry.action);
     entry.action.revertAdvance?.();
     entry.action.revertOptimistic?.();
