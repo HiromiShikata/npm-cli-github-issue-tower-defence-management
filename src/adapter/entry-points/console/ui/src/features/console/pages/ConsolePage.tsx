@@ -1987,12 +1987,15 @@ export const ConsolePage = () => {
 
   const runStoryWrite = useCallback(
     async (write: () => Promise<unknown>): Promise<void> => {
-      setLocalStoryEntriesOverride(
-        (previous) =>
-          previous ?? {
-            generatedAt: storiesSnapshot?.generatedAt,
-            stories: storyEntries,
-          },
+      setLocalStoryEntriesOverride((previous) =>
+        previous !== null &&
+        (storyWriteCount > 0 ||
+          previous.generatedAt === storiesSnapshot?.generatedAt)
+          ? previous
+          : {
+              generatedAt: storiesSnapshot?.generatedAt,
+              stories: storyEntries,
+            },
       );
       setStoryWriteCount((count) => count + 1);
       try {
@@ -2023,6 +2026,7 @@ export const ConsolePage = () => {
       showStoryEntriesAtOnce,
       storyEntries,
       storyEntriesFromWriteResult,
+      storyWriteCount,
       storiesSnapshot?.generatedAt,
     ],
   );
@@ -2122,8 +2126,13 @@ export const ConsolePage = () => {
         newColor,
         nameWithOwner: defaultNameWithOwner,
       })
-        .then(async () => {
-          await applyStoryListFromServer();
+        .then(async (returnedStories) => {
+          const entries = storyEntriesFromWriteResult(returnedStories);
+          if (entries === null) {
+            await applyStoryListFromServer();
+          } else {
+            showStoryEntriesAtOnce(entries);
+          }
           setStoryOptimisticColors((prev) =>
             Object.fromEntries(
               Object.entries(prev).filter(([id]) => id !== storyOptionId),
@@ -2147,7 +2156,14 @@ export const ConsolePage = () => {
           );
         });
     },
-    [pjcode, defaultNameWithOwner, storyEntries, applyStoryListFromServer],
+    [
+      pjcode,
+      defaultNameWithOwner,
+      storyEntries,
+      applyStoryListFromServer,
+      showStoryEntriesAtOnce,
+      storyEntriesFromWriteResult,
+    ],
   );
 
   const handleStoryDelete = useCallback(
