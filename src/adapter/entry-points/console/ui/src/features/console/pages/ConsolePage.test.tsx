@@ -3605,6 +3605,7 @@ describe('ConsolePage', () => {
             status: 200,
             json: async () => ({
               ...payload,
+              defaultNameWithOwner: 'o/r',
               storyOptions: [
                 { id: 'st-gray', name: 'Gray story', color: 'GRAY' },
                 { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
