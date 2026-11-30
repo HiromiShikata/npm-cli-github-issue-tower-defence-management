@@ -1113,6 +1113,9 @@ export const ConsolePage = () => {
     generatedAt: string | undefined;
     stories: ConsoleStoryEntry[];
   } | null>(null);
+  // Counts the story writes still waiting for their answer. While one is in
+  // flight, a list refresh must not drop the order that write is showing.
+  const [storyWriteCount, setStoryWriteCount] = useState(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
   >([]);
@@ -1583,7 +1586,8 @@ export const ConsolePage = () => {
   );
   const storyEntries =
     localStoryEntriesOverride !== null &&
-    localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt
+    (storyWriteCount > 0 ||
+      localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt)
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
   const storyEntriesWithClosedOverlay = useMemo(
@@ -1983,12 +1987,8 @@ export const ConsolePage = () => {
     [storyEntries],
   );
 
-  const [storyWriteCount, setStoryWriteCount] = useState(0);
   const runStoryWrite = useCallback(
-    async (
-      write: () => Promise<unknown>,
-      options: { preserveListWhenWriteReturnsEmpty?: boolean } = {},
-    ): Promise<void> => {
+    async (write: () => Promise<unknown>): Promise<void> => {
       setLocalStoryEntriesOverride(
         (previous) =>
           previous ?? {
@@ -2002,11 +2002,6 @@ export const ConsolePage = () => {
         const returnedStories = storyEntriesFromWriteResult(result);
         if (returnedStories === null) {
           await applyStoryListFromServer();
-        } else if (
-          returnedStories.length === 0 &&
-          options.preserveListWhenWriteReturnsEmpty === true
-        ) {
-          return;
         } else {
           showStoryEntriesAtOnce(returnedStories);
         }
@@ -2014,6 +2009,9 @@ export const ConsolePage = () => {
         try {
           await applyStoryListFromServer();
         } catch (refreshError) {
+          // The failed write is not on the screen any more: the optimistic
+          // order is dropped even though the stories tab could not be re-read.
+          setLocalStoryEntriesOverride(null);
           console.error(
             'Failed to refresh console stories after a write:',
             refreshError,
@@ -2068,9 +2066,7 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }), {
-        preserveListWhenWriteReturnsEmpty: true,
-      });
+      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }));
     },
     [pjcode, runStoryWrite],
   );

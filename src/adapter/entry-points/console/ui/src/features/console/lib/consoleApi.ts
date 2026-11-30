@@ -744,9 +744,27 @@ export type ConsoleStoryColorRequest = {
   nameWithOwner: string;
 };
 
+export type WrittenStory = { id: string; name: string; color: string };
+
+// The story write endpoints answer with the story list they wrote. null means
+// the response carried no list, and the caller must re-read the stories tab.
+const readStoriesFromWriteResponse = async (
+  response: Response,
+): Promise<WrittenStory[] | null> => {
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.stories)) {
+    return null;
+  }
+  return payload.stories.filter(isRecord).map((s) => ({
+    id: getString(s.id),
+    name: getString(s.name),
+    color: getString(s.color),
+  }));
+};
+
 export const postConsoleStoryColor = async (
   request: ConsoleStoryColorRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(STORY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -755,6 +773,7 @@ export const postConsoleStoryColor = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export const postConsoleCreateIssue = async (
@@ -799,7 +818,7 @@ export type ConsoleReorderStoryRequest = {
 
 export const postConsoleReorderStory = async (
   request: ConsoleReorderStoryRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(REORDER_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -808,6 +827,7 @@ export const postConsoleReorderStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export const SORT_STORIES_BY_COLOR_OPERATION_PATH = '/api/sortstoriesbycolor';
@@ -818,7 +838,7 @@ export type ConsoleSortStoriesByColorRequest = {
 
 export const postConsoleSortStoriesByColor = async (
   request: ConsoleSortStoriesByColorRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(SORT_STORIES_BY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -827,6 +847,7 @@ export const postConsoleSortStoriesByColor = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export const DELETE_ALL_COMMENTS_OPERATION_PATH = '/api/deleteallcomments';
@@ -859,7 +880,7 @@ export type ConsoleDeleteStoryRequest = {
 
 export const postConsoleDeleteStory = async (
   request: ConsoleDeleteStoryRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(DELETE_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -868,6 +889,7 @@ export const postConsoleDeleteStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export const STORY_RENAME_OPERATION_PATH = '/api/renamestory';
@@ -880,7 +902,7 @@ export type ConsoleRenameStoryRequest = {
 
 export const postConsoleStoryRename = async (
   request: ConsoleRenameStoryRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(STORY_RENAME_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -889,6 +911,7 @@ export const postConsoleStoryRename = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export const UPDATE_STORY_DESCRIPTION_PATH = '/api/storydescription';
@@ -901,7 +924,7 @@ export type ConsoleUpdateStoryDescriptionRequest = {
 
 export const postConsoleUpdateStoryDescription = async (
   request: ConsoleUpdateStoryDescriptionRequest,
-): Promise<void> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(UPDATE_STORY_DESCRIPTION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -910,6 +933,7 @@ export const postConsoleUpdateStoryDescription = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  return readStoriesFromWriteResponse(response);
 };
 
 export type ProjectActionableCounts = {
