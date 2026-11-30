@@ -1918,8 +1918,6 @@ export const ConsolePage = () => {
   // server, which holds the lists the write rebuilt. The screen never keeps a
   // copy computed from the list it held before the write: the next write would
   // reuse that stale copy.
-  // The screen's copy stays on screen until the server's list has arrived, so
-  // the result does not flicker back to the old order in between.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     try {
       await refreshSingleTab('stories');
@@ -1928,8 +1926,6 @@ export const ConsolePage = () => {
     }
   }, [refreshSingleTab]);
 
-  // Shows the result of a story write at once. The copy is replaced by the
-  // server's list when the write ends.
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
       setLocalStoryEntriesOverride({
