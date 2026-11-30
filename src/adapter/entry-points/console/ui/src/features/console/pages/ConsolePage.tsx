@@ -2029,6 +2029,7 @@ export const ConsolePage = () => {
       showStoryEntriesAtOnce,
       storyEntries,
       storyEntriesFromWriteResult,
+      storiesSnapshot?.generatedAt,
     ],
   );
 
