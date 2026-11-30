@@ -149,6 +149,18 @@ describe('ConsoleOfflineSubmitBar', () => {
     expect(container.textContent).toBe('↻ Back online · sending 2 / 3');
   });
 
+  it('shows a neutral sending line, not the back-online line, for held actions sent from a previous page load', () => {
+    const { container } = render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({
+          queued: queuedItems,
+          flush: { sent: 0, total: 2, kind: 'previousLoad' },
+        })}
+      />,
+    );
+    expect(container.textContent).toBe('Sending held actions · 1 / 2');
+  });
+
   it('shows the failed count, and when expanded each failed item with its reason, retry, and discard', () => {
     const onRetry = jest.fn();
     const onDiscard = jest.fn();

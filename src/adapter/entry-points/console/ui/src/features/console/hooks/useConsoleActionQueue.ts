@@ -33,6 +33,7 @@ import {
   releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
+  sendableSubmitsInPressOrder,
   setPersistedSubmitFailureHandler,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
@@ -217,11 +218,17 @@ export type ConsoleActionQueue = {
   consoleLastOnlineAt: string | null;
   consoleNextCheckAt: string | null;
   consoleProbeError: string | null;
-  consoleFlushProgress: { sent: number; total: number } | null;
+  consoleFlushProgress: ConsoleFlushProgress | null;
   retryFailedSubmit: (id: string) => void;
   reportNetworkUnavailable: () => void;
   persistFailedSubmit: (submit: ConsoleOfflineQueuedAction) => void;
   discardSubmit: (id: string) => void;
+};
+
+export type ConsoleFlushProgress = {
+  sent: number;
+  total: number;
+  kind: 'reconnected' | 'previousLoad';
 };
 
 type ConsolePendingEntryState = {
@@ -238,19 +245,27 @@ export const useConsoleActionQueue = (
   const waitingForDrainRef = useRef<
     { action: ConsoleQueuedAction; sentStepCount: number; errorId: string }[]
   >([]);
-  const [flushProgress, setFlushProgress] = useState<{
-    sent: number;
-    total: number;
-  } | null>(null);
+  const [flushProgress, setFlushProgress] =
+    useState<ConsoleFlushProgress | null>(null);
+  const [pageLoadedAt] = useState(() => Date.now());
+  const offlineJudgedRef = useRef(false);
+  const reconnectedAtRef = useRef<number | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
   const connectivity = useConsoleConnectivity({
     onOnline: () => {
+      if (offlineJudgedRef.current) {
+        offlineJudgedRef.current = false;
+        reconnectedAtRef.current = Date.now();
+      }
       resumeConsoleItemDetailPrefetch();
       replayRef.current();
     },
   });
   const connectivityRef = useRef(connectivity);
   connectivityRef.current = connectivity;
+  useEffect(() => {
+    if (!connectivity.isOnline) offlineJudgedRef.current = true;
+  }, [connectivity.isOnline]);
   useEffect(() => {
     setItemDetailPrefetchNetworkFailureHandler(() => {
       connectivity.reportOffline();
@@ -680,16 +695,28 @@ export const useConsoleActionQueue = (
   useLayoutEffect(() => {
     const replay = (): void => {
       const hadPendingSubmits = hasPendingPersistedConsoleActions();
-      const pendingAtStart = loadPersistedConsoleActions().filter(
+      const sendableAtStart = sendableSubmitsInPressOrder().filter(
         (submit) => submit.failedReason === undefined,
-      ).length;
-      if (pendingAtStart > 0) {
-        setFlushProgress({ sent: 0, total: pendingAtStart });
+      );
+      const reconnectedAt = reconnectedAtRef.current;
+      const progressKind: ConsoleFlushProgress['kind'] | null =
+        reconnectedAt !== null &&
+        sendableAtStart.every((submit) => submit.enqueuedAt < reconnectedAt)
+          ? 'reconnected'
+          : sendableAtStart.some((submit) => submit.enqueuedAt < pageLoadedAt)
+            ? 'previousLoad'
+            : null;
+      if (progressKind !== null && sendableAtStart.length > 0) {
+        setFlushProgress({
+          sent: 0,
+          total: sendableAtStart.length,
+          kind: progressKind,
+        });
       }
       void flushPersistedConsoleActions({
         onDelivered: () => {
           setFlushProgress((prev) =>
-            prev === null ? null : { sent: prev.sent + 1, total: prev.total },
+            prev === null ? null : { ...prev, sent: prev.sent + 1 },
           );
         },
         onFailed: reportSubmitFailure,
@@ -697,10 +724,12 @@ export const useConsoleActionQueue = (
         syncPersistedSubmits();
         setFlushProgress(null);
         if (outcome === 'offline') {
+          reconnectedAtRef.current = null;
           pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
           return;
         }
+        reconnectedAtRef.current = null;
         const waiting = waitingForDrainRef.current.splice(0);
         for (const entry of waiting) {
           runCommitRef.current(
@@ -785,6 +814,7 @@ export const useConsoleActionQueue = (
     };
   }, [
     appendError,
+    pageLoadedAt,
     reportSubmitFailure,
     syncPersistedSubmits,
     connectivity.reportOffline,

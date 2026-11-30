@@ -9,6 +9,7 @@ export type ConsoleOfflineSubmitBarItem = {
 export type ConsoleOfflineSubmitBarFlush = {
   sent: number;
   total: number;
+  kind?: 'reconnected' | 'previousLoad';
 };
 
 export type ConsoleOfflineSubmitBarProps = {
@@ -61,11 +62,13 @@ export const ConsoleOfflineSubmitBar = (
 
   if (state === 'flushing' && props.flush !== null) {
     const current = Math.min(props.flush.sent + 1, props.flush.total);
+    const summary =
+      props.flush.kind === 'previousLoad'
+        ? `Sending held actions · ${current} / ${props.flush.total}`
+        : `↻ Back online · sending ${current} / ${props.flush.total}`;
     return (
       <div className="console-offline-bar" data-state="flushing">
-        <div className="console-offline-bar-summary">
-          ↻ Back online · sending {current} / {props.flush.total}
-        </div>
+        <div className="console-offline-bar-summary">{summary}</div>
       </div>
     );
   }
