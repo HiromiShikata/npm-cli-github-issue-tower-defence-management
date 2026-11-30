@@ -441,10 +441,6 @@ describe('story writes during issue cache warm-up', () => {
       );
 
       expect(response.statusCode).toBe(200);
-      expect(issueRepository.getAllIssues).not.toHaveBeenCalledWith(
-        'project-id',
-        { refresh: true },
-      );
       expect(response.body).toEqual(
         expect.objectContaining({
           ok: true,

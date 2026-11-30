@@ -121,8 +121,13 @@ describe('handleSortStoriesByColor', () => {
       ...contextFor(projectWithStory(staleStories), repository),
       invalidateProject,
     };
-    expect(await handleSortStoriesByColor(context, { pjcode: 'acme' })).toEqual(
-      { statusCode: 200, body: { ok: true } },
+    expect(
+      await handleSortStoriesByColor(context, { pjcode: 'acme' }),
+    ).toEqual(
+      expect.objectContaining({
+        statusCode: 200,
+        body: expect.objectContaining({ ok: true }),
+      }),
     );
     expect(repository.updateStoryList).toHaveBeenCalledWith(freshProject, [
       freshStories[1],

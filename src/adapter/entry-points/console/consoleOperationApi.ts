@@ -3076,7 +3076,7 @@ const finishStoryWrite = async (
       `The story change was written to GitHub, but rebuilding the console lists failed, so the screen may show the previous state. ${message}`,
     );
   }
-  return response;
+  return { statusCode: response.statusCode, body: { ok: true, stories } };
 };
 
 const handleStoryColorUnlocked = async (
@@ -3605,7 +3605,27 @@ const handleDeletedStoryItemsInBackground = async (
 
 // Background story cleanup changes issues after the response has been sent, so
 // the lists the first rebuild read may still show the state before that
-// cleanup. The lists are rebuilt once more when the cleanup has settled.
+// cleanup. The issues are fetched again once the cleanup has settled. That
+// fetch runs outside the story write queue, so later story writes do not wait
+// for it. Only the short rebuild that follows is queued, and it reads the
+// story options at the moment it runs.
+const refetchIssuesAfterBackgroundCleanup = async (
+  context: ConsoleOperationContext,
+  project: Project,
+): Promise<void> => {
+  const projectOwner = extractProjectOwner(project.url);
+  if (projectOwner === null) {
+    throw new Error(
+      `cannot determine project owner from project URL ${project.url}`,
+    );
+  }
+  await context
+    .resolveIssueRepository(
+      `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+    )
+    .getAllIssues(project.id, { refresh: true });
+};
+
 const rebuildConsoleListsAfterBackgroundCleanup = (
   context: ConsoleOperationContext,
   pjcode: string,
@@ -3613,10 +3633,11 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
   backgroundTask: Promise<void>,
 ): void => {
   backgroundTask
+    .then(() => refetchIssuesAfterBackgroundCleanup(context, project))
     .then(() =>
       runStoryWriteExclusively(async () => {
         await context.rebuildConsoleLists?.(pjcode, project, {
-          refreshIssues: true,
+          refreshIssues: false,
         });
       }),
     )
@@ -3697,11 +3718,16 @@ const handleDeleteStoryUnlocked = async (
     project,
     backgroundTask,
   );
-  const finished = await finishStoryWrite(context, pjcode, project);
+  const finished = await finishStoryWrite(
+    context,
+    pjcode,
+    project,
+    filteredStories,
+  );
   if (finished.statusCode !== 200) {
     return finished;
   }
-  return { statusCode: 200, body: { ok: true }, backgroundTask };
+  return { statusCode: 200, body: finished.body, backgroundTask };
 };
 
 export const handleDeleteStory = (
@@ -3894,11 +3920,16 @@ const handleStoryRenameUnlocked = async (
     project,
     backgroundTask,
   );
-  const finished = await finishStoryWrite(context, pjcode, project);
+  const finished = await finishStoryWrite(
+    context,
+    pjcode,
+    project,
+    renamedStories,
+  );
   if (finished.statusCode !== 200) {
     return finished;
   }
-  return { statusCode: 200, body: { ok: true }, backgroundTask };
+  return { statusCode: 200, body: finished.body, backgroundTask };
 };
 
 export const handleStoryRename = (
