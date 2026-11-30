@@ -12,8 +12,11 @@ import {
   ISSUE_RENAME_OPERATION_PATH,
   postConsoleAddStory,
   postConsoleComment,
-  postConsoleCreateIssue,
   postConsoleDeleteStory,
+  postConsoleReorderStory,
+  postConsoleStoryColor,
+  postConsoleUpdateStoryDescription,
+  postConsoleCreateIssue,
   postConsoleIssueBodyUpdate,
   postConsoleIssueCommentBodyUpdate,
   postConsoleIssueRename,
@@ -577,6 +580,78 @@ describe('postConsoleReviewComment', () => {
       }),
     ).rejects.toThrow('line must be part of the diff');
   });
+});
+
+describe('story write helpers return the story list the server answered with', () => {
+  const answeredStories = [
+    { id: 'opt_a', name: 'Alpha', color: 'RED', description: 'first' },
+  ];
+  const expectedStories = [{ id: 'opt_a', name: 'Alpha', color: 'RED' }];
+  const writes: [string, () => Promise<unknown>][] = [
+    [
+      'color',
+      () =>
+        postConsoleStoryColor({
+          pjcode: 'acme',
+          storyOptionId: 'opt_a',
+          newColor: 'RED',
+          nameWithOwner: 'acme/portal',
+        }),
+    ],
+    [
+      'reorder',
+      () =>
+        postConsoleReorderStory({
+          pjcode: 'acme',
+          storyOptionId: 'opt_a',
+          direction: 'up',
+        }),
+    ],
+    ['sort by color', () => postConsoleSortStoriesByColor({ pjcode: 'acme' })],
+    [
+      'delete',
+      () =>
+        postConsoleDeleteStory({
+          pjcode: 'acme',
+          storyOptionId: 'opt_a',
+          deleteChildTasks: false,
+        }),
+    ],
+    [
+      'rename',
+      () =>
+        postConsoleStoryRename({
+          pjcode: 'acme',
+          storyOptionId: 'opt_a',
+          newName: 'Alpha',
+        }),
+    ],
+    [
+      'description',
+      () =>
+        postConsoleUpdateStoryDescription({
+          pjcode: 'acme',
+          storyOptionId: 'opt_a',
+          description: 'first',
+        }),
+    ],
+  ];
+
+  it.each(writes)(
+    'returns the stories from the %s response body',
+    async (_name, write) => {
+      mockFetchOnce({ ok: true, stories: answeredStories });
+      expect(await write()).toEqual(expectedStories);
+    },
+  );
+
+  it.each(writes)(
+    'returns null when the %s response carries no story list',
+    async (_name, write) => {
+      mockFetchOnce({ ok: true });
+      expect(await write()).toBeNull();
+    },
+  );
 });
 
 describe('postConsoleAddStory', () => {
