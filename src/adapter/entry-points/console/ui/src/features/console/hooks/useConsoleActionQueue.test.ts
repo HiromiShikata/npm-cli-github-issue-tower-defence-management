@@ -1,8 +1,10 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
+import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
+  persistConsoleActionAndWait,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
@@ -2107,6 +2109,102 @@ describe('useConsoleActionQueue waiting submits', () => {
       finishAhead();
       await flushMicrotasks();
     });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
+  });
+
+  const waitingDescriptor = (): ConsoleOfflineQueuedAction => ({
+    id: 'waiting-comment',
+    actionId: 'waiting-comment',
+    message: 'Commented — o/r#866',
+    color: 'blue',
+    enqueuedAt: 1,
+    itemUrl: 'https://github.com/o/r/issues/866',
+    projectItemId: 'PVTI_2',
+    itemNumber: 866,
+    repo: 'o/r',
+    nameWithOwner: 'o/r',
+    isPr: false,
+    apiPath: '/api/waiting',
+    requestBody: { pjcode: 'acme', action: 'waiting' },
+  });
+
+  it('sends a submit that waited behind a held submit once that submit is undone', async () => {
+    const fetchMock = installOperationFetch();
+    const { result } = renderHook(() => useConsoleActionQueue());
+    act(() => {
+      result.current.enqueue(makeAction({ offline: [offlinePayload] }));
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      await persistConsoleActionAndWait(waitingDescriptor());
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    act(() => {
+      result.current.undo(result.current.pending[0].id);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
+  });
+
+  it('sends a submit that waited behind a rejected submit once that submit is marked failed', async () => {
+    const fetchMock = jest.fn(async (url: string) => {
+      if (url === '/api/blocker') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ error: 'Rejected by the server' }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const blocker = makeAction({
+      commit: jest
+        .fn<Promise<void>, []>()
+        .mockRejectedValue(
+          new ConsoleOperationRejectedError('Rejected by the server', false),
+        ),
+      offline: [
+        {
+          ...offlinePayload,
+          apiPath: '/api/blocker',
+          requestBody: { ...offlinePayload.requestBody, action: 'blocker' },
+        },
+      ],
+    });
+    act(() => {
+      result.current.enqueue(blocker);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      await persistConsoleActionAndWait(waitingDescriptor());
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+
     expect(
       fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
     ).toHaveLength(1);
