@@ -2941,9 +2941,6 @@ export type ConsoleIssueCacheWarmDeps = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
 };
 
-// Reads the issues of each configured project once when the console starts,
-// so the issue cache is warm before the first story write arrives. Every
-// project is attempted; the failures are then thrown together.
 export const warmConsoleIssueCaches = async (
   pjcodes: readonly string[],
   deps: ConsoleIssueCacheWarmDeps,

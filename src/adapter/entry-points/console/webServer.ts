@@ -1891,9 +1891,6 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
 
 export type StartWebServerOptions = WebServerOptions & {
   port: number;
-  // When true, the issues of every configured project are read in the
-  // background after the server starts listening, so the first story write
-  // does not wait for the whole project to be read.
   warmIssueCachesAtStart?: boolean;
 };
 
