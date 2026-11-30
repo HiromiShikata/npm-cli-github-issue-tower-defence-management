@@ -1925,14 +1925,19 @@ export const ConsolePage = () => {
     setLocalStoryEntriesOverride(null);
   }, [refreshSingleTab]);
 
+  const latestStoriesGeneratedAtRef = useRef<string | undefined>(
+    storiesSnapshot?.generatedAt,
+  );
+  latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
+
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
       setLocalStoryEntriesOverride({
-        generatedAt: storiesSnapshot?.generatedAt,
+        generatedAt: latestStoriesGeneratedAtRef.current,
         stories,
       });
     },
-    [storiesSnapshot?.generatedAt],
+    [],
   );
 
   const storyEntriesFromWriteResult = useCallback(
@@ -1990,10 +1995,10 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) =>
         previous !== null &&
         (storyWriteCount > 0 ||
-          previous.generatedAt === storiesSnapshot?.generatedAt)
+          previous.generatedAt === latestStoriesGeneratedAtRef.current)
           ? previous
           : {
-              generatedAt: storiesSnapshot?.generatedAt,
+              generatedAt: latestStoriesGeneratedAtRef.current,
               stories: storyEntries,
             },
       );
@@ -2027,7 +2032,6 @@ export const ConsolePage = () => {
       storyEntries,
       storyEntriesFromWriteResult,
       storyWriteCount,
-      storiesSnapshot?.generatedAt,
     ],
   );
 

@@ -683,13 +683,13 @@ describe('postConsoleAddStory', () => {
     ]);
   });
 
-  it('returns an empty array when the response body has no stories field', async () => {
+  it('returns null when the response body has no stories field, so the caller re-reads the stories tab', async () => {
     mockFetchOnce({ ok: true });
     const result = await postConsoleAddStory({
       pjcode: 'acme',
       storyName: 'My new story',
     });
-    expect(result).toEqual([]);
+    expect(result).toBeNull();
   });
 
   it('throws the error reason surfaced by the server', async () => {
