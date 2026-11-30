@@ -1,3 +1,10 @@
+# [2.227.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.3...v2.227.0) (2026-11-30)
+
+
+### Features
+
+* **console:** log client-side submit queue diagnostics on the server ([#3853](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3853)) ([319b035](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/319b0356e593825dc07184055cb6eb2c99e3a4cc))
+
 ## [2.226.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.2...v2.226.3) (2026-11-30)
 
 
