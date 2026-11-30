@@ -387,6 +387,7 @@ export type ConsoleStoryListProps = {
   hiddenRowFields: ConsoleStoryRowField[];
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
+  storyWriteInFlight?: boolean;
 };
 
 type StoryDeleteState = {
@@ -428,6 +429,7 @@ export const ConsoleStoryList = ({
   hiddenRowFields,
   onToggleRowField,
   taskActions,
+  storyWriteInFlight = false,
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
     null,
@@ -656,8 +658,13 @@ export const ConsoleStoryList = ({
           checked={hideEmptyStories}
           onChange={onToggleHideEmptyStories}
         />
+        {storyWriteInFlight && (
+          <span role="status" className="console-story-reorder-progress">
+            Saving story change...
+          </span>
+        )}
         <ConsoleStorySortByColorButton
-          inProgress={sortByColorState.inProgress}
+          inProgress={sortByColorState.inProgress || storyWriteInFlight}
           error={sortByColorState.error}
           onSortByColor={() => void handleSortStoriesByColor()}
         />
@@ -735,7 +742,10 @@ export const ConsoleStoryList = ({
                     className="console-op-button"
                     aria-label="Move up"
                     disabled={
-                      isFirst || reorderInProgress || hasStatusSelection
+                      isFirst ||
+                      reorderInProgress ||
+                      hasStatusSelection ||
+                      storyWriteInFlight
                     }
                     title={reorderLockTitle}
                     onClick={() =>
@@ -748,7 +758,12 @@ export const ConsoleStoryList = ({
                     type="button"
                     className="console-op-button"
                     aria-label="Move down"
-                    disabled={isLast || reorderInProgress || hasStatusSelection}
+                    disabled={
+                      isLast ||
+                      reorderInProgress ||
+                      hasStatusSelection ||
+                      storyWriteInFlight
+                    }
                     title={reorderLockTitle}
                     onClick={() =>
                       void handleReorder(entry.storyOptionId, 'down')
@@ -789,6 +804,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setRenameOptionId(entry.storyOptionId);
@@ -800,6 +816,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setDescriptionEditOptionId(entry.storyOptionId);
@@ -812,6 +829,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option console-story-overflow-option--danger"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setDeleteConfirmOptionId(entry.storyOptionId);
@@ -857,6 +875,7 @@ export const ConsoleStoryList = ({
         <button
           type="button"
           className="console-op-button"
+          disabled={storyWriteInFlight}
           onClick={() => setStoryCreateDialogOpen(!storyCreateDialogOpen)}
         >
           Add story

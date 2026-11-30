@@ -1,109 +1,18 @@
+import { randomUUID, timingSafeEqual } from 'crypto';
+import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
-import * as fs from 'fs';
 import * as path from 'path';
-import * as zlib from 'zlib';
-import { randomUUID, timingSafeEqual } from 'crypto';
 import YAML from 'yaml';
-import { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
-import { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { LiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
-import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
-import {
-  loadLiveSessionOauthTokenSelectionSettings,
-  resolveFleetConfigFilePath,
-} from '../cli/fleetConfig';
-import {
-  attachVoiceConsoleBackendWithEnvironment,
-  createClaudeChildSpawn,
-  createClaudeEffortFlagSupportCheck,
-  runClaudeHelp,
-  type VoiceConsoleBackendEnvironment,
-} from '../../voice-console/voiceConsoleBackendWiring';
-import { ensureProxyRunning } from '../../proxy/ensureProxyRunning';
-import {
-  CLIENT_DIAGNOSTICS_REQUEST_PATH,
-  handleClientDiagnosticsPost,
-} from './clientDiagnostics';
-import { PROXY_PORT } from '../../proxy/RateLimitCache';
-import {
-  resolveCacheDirectory,
-  resolveTokenListJsonPath,
-} from '../handlers/OauthTokenSelectHandler';
-import { Project } from '../../../domain/entities/Project';
+import * as zlib from 'zlib';
+import type { Project } from '../../../domain/entities/Project';
+import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { LiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
 import type {
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
-import {
-  CONSOLE_LIST_TAB_NAMES,
-  buildConsoleDataResponse,
-  parseConsoleDataRoute,
-} from './consoleDataDelivery';
-import {
-  buildStaticAssetResponseBody,
-  isCompressibleStaticAssetPath,
-  isContentHashedAssetPath,
-  selectStaticAssetEncoding,
-} from './staticAssetDelivery';
-import {
-  IssueTitleStateCache,
-  PullRequestStatusCache,
-  handleComments,
-  handleIssueTitle,
-  handleItemBody,
-  handlePrCommits,
-  handlePrFiles,
-  handlePullRequestStatus,
-  handleProjectReadmeConfig,
-  handleRelatedPrs,
-} from './consoleReadApi';
-import {
-  ConsoleIssueRepositoryResolver,
-  ConsoleOperationContext,
-  ConsolePjcodeValidator,
-  ConsoleProjectRepositoryResolver,
-  ConsoleProjectResolver,
-  handleStoryAdd,
-  handleAttachmentUpload,
-  handleComment,
-  handleCreateIssue,
-  handleCreateWorkflowIssue,
-  handleDeleteAllComments,
-  handleDeleteStory,
-  handleIntmux,
-  handleProjectMaxPreparingUpdate,
-  handleIssueBodyUpdate,
-  handleIssueCommentBodyUpdate,
-  handleIssueRename,
-  handleReorderStory,
-  createConsoleListsRebuilder,
-  handleSortStoriesByColor,
-  handleReview,
-  handleReviewComment,
-  handleSetDependedIssueUrl,
-  handleStoryColor,
-  handleStoryRename,
-  handleStoryUpdateDescription,
-  handleTimer,
-  handleTriage,
-  runConsoleOperationOnce,
-} from './consoleOperationApi';
-import { ImageFetcher, fetchProxiedImage } from './consoleImageProxy';
-import {
-  createDuplicateSweeper,
-  type DuplicateSweepRecord,
-  type DuplicateSweeper,
-} from './consoleDuplicateSweep';
-import {
-  ConsoleGithubTokenResolver,
-  ConsoleGithubTokenByRepositoryResolver,
-  extractRepositoryReference,
-} from './consoleGithubTokenResolver';
-import {
-  buildComposeDashboardInput,
-  readProjectRowWithFreshness,
-} from './dashboardComposeService';
 import {
   ComposeDashboardUseCase,
   dashboardComposeInputHasProjectData,
@@ -112,25 +21,117 @@ import {
   OWNER_CALL_FILE_DIRECTORY_NAME,
   OWNER_CALL_FILE_EXTENSION,
 } from '../../../domain/usecases/intmux/OwnerCallFile';
-import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
-import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { ensureProxyRunning } from '../../proxy/ensureProxyRunning';
+import { PROXY_PORT } from '../../proxy/RateLimitCache';
 import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
 import {
-  CERTIFICATE_RENEWAL_INTERVAL_MS,
+  attachVoiceConsoleBackendWithEnvironment,
+  createClaudeChildSpawn,
+  createClaudeEffortFlagSupportCheck,
+  runClaudeHelp,
+  type VoiceConsoleBackendEnvironment,
+} from '../../voice-console/voiceConsoleBackendWiring';
+import {
+  loadLiveSessionOauthTokenSelectionSettings,
+  resolveFleetConfigFilePath,
+} from '../cli/fleetConfig';
+import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import {
+  resolveCacheDirectory,
+  resolveTokenListJsonPath,
+} from '../handlers/OauthTokenSelectHandler';
+import {
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
+  handleClientDiagnosticsPost,
+} from './clientDiagnostics';
+import {
+  CONSOLE_VERSION_HEADER,
+  resolveConsoleBundleVersion,
+} from './consoleBundleVersion';
+import {
+  buildConsoleDataResponse,
+  CONSOLE_LIST_TAB_NAMES,
+  parseConsoleDataRoute,
+} from './consoleDataDelivery';
+import {
+  createDuplicateSweeper,
+  type DuplicateSweeper,
+  type DuplicateSweepRecord,
+} from './consoleDuplicateSweep';
+import {
+  type ConsoleGithubTokenByRepositoryResolver,
+  type ConsoleGithubTokenResolver,
+  extractRepositoryReference,
+} from './consoleGithubTokenResolver';
+import { fetchProxiedImage, type ImageFetcher } from './consoleImageProxy';
+import {
+  type ConsoleIssueRepositoryResolver,
+  type ConsoleOperationContext,
+  type ConsolePjcodeValidator,
+  type ConsoleProjectRepositoryResolver,
+  type ConsoleProjectResolver,
+  createConsoleListsRebuilder,
+  handleAttachmentUpload,
+  handleComment,
+  handleCreateIssue,
+  handleCreateWorkflowIssue,
+  handleDeleteAllComments,
+  handleDeleteStory,
+  handleIntmux,
+  handleIssueBodyUpdate,
+  handleIssueCommentBodyUpdate,
+  handleIssueRename,
+  handleProjectMaxPreparingUpdate,
+  handleReorderStory,
+  handleReview,
+  handleReviewComment,
+  handleSetDependedIssueUrl,
+  handleSortStoriesByColor,
+  handleStoryAdd,
+  handleStoryColor,
+  handleStoryRename,
+  handleStoryUpdateDescription,
+  handleTimer,
+  handleTriage,
+  runConsoleOperationOnce,
+  warmConsoleIssueCaches,
+} from './consoleOperationApi';
+import {
+  handleComments,
+  handleIssueTitle,
+  handleItemBody,
+  handlePrCommits,
+  handlePrFiles,
+  handleProjectReadmeConfig,
+  handlePullRequestStatus,
+  handleRelatedPrs,
+  type IssueTitleStateCache,
+  type PullRequestStatusCache,
+} from './consoleReadApi';
+import {
+  buildComposeDashboardInput,
+  readProjectRowWithFreshness,
+} from './dashboardComposeService';
+import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
+  CERTIFICATE_RENEWAL_INTERVAL_MS,
   certificateFilePaths,
-  LegoCommandResult,
   LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+  type LegoCommandResult,
   runDockerLegoCommand,
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
-  CONSOLE_VERSION_HEADER,
-  resolveConsoleBundleVersion,
-} from './consoleBundleVersion';
+  buildStaticAssetResponseBody,
+  isCompressibleStaticAssetPath,
+  isContentHashedAssetPath,
+  selectStaticAssetEncoding,
+} from './staticAssetDelivery';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -1890,6 +1891,7 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
 
 export type StartWebServerOptions = WebServerOptions & {
   port: number;
+  warmIssueCachesAtStart?: boolean;
 };
 
 type WebServerResources = {
@@ -2010,6 +2012,11 @@ const certificateAcquisition = async (
   }
 };
 
+export const logConsoleWarmUpFailure = (error: unknown): void => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('Console issue cache warm-up failed:', message);
+};
+
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
@@ -2026,6 +2033,15 @@ export const startWebServer = async (
       server.listen(options.port, options.listenHost, onListening);
     }
   });
+  if (options.warmIssueCachesAtStart === true) {
+    const warmContext = operationContextOf(options);
+    if (warmContext !== null) {
+      warmConsoleIssueCaches(options.dashboardProjectNames, {
+        resolveProject: warmContext.resolveProject,
+        resolveIssueRepository: warmContext.resolveIssueRepository,
+      }).catch(logConsoleWarmUpFailure);
+    }
+  }
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(options, httpsServer);

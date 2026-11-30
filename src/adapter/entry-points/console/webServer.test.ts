@@ -72,6 +72,7 @@ import {
   isConsoleAppRoute,
   isOwnerCallFileRequestPath,
   isTokenValid,
+  logConsoleWarmUpFailure,
   requiresToken,
   resolveDashboardFilePath,
   resolveFlatInTmuxFilePath,
@@ -92,6 +93,26 @@ const reserveHttpsPort = (): Promise<number> =>
     });
     probe.on('error', reject);
   });
+
+describe('console issue cache warm-up failure log', () => {
+  it.each([
+    ['an Error', new Error('GitHub unreachable'), 'GitHub unreachable'],
+    ['a non-Error value', 'rate limited', 'rate limited'],
+  ])('logs the message of %s', (_name, error, expectedMessage) => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      logConsoleWarmUpFailure(error);
+      expect(consoleError).toHaveBeenCalledWith(
+        'Console issue cache warm-up failed:',
+        expectedMessage,
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
 
 describe('webServer pure helpers', () => {
   describe('DEFAULT_WEB_PORT', () => {
@@ -2485,7 +2506,23 @@ describe('webServer new routes integration', () => {
         { pjcode: 'acme', storyOptionId: 'opt_first', direction: 'down' },
       );
       expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body)).toEqual({ ok: true });
+      expect(JSON.parse(response.body)).toEqual({
+        ok: true,
+        stories: [
+          {
+            id: 'opt_second',
+            name: 'Second story',
+            color: 'GREEN',
+            description: '',
+          },
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+      });
       expect(updateStoryList).toHaveBeenCalledWith(projectWithTwoStories, [
         {
           id: 'opt_second',

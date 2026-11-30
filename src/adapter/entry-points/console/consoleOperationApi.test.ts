@@ -8679,7 +8679,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(resolveProjectRepository).toHaveBeenCalledWith(
         projectWithOrderedStories().url,
       );
@@ -8760,7 +8760,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(invalidateProject).toHaveBeenCalledWith('acme');
     });
 
@@ -8830,7 +8830,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(updateStoryList).toHaveBeenCalledWith(
         expect.objectContaining({ id: projectWithGray.id }),
         [
@@ -9147,7 +9147,7 @@ describe('consoleOperationApi', () => {
           ),
           { pjcode: 'acme', storyOptionId: 'opt_c', direction: 'down' },
         );
-        expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+        expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
         expect(localUpdateStoryList).toHaveBeenCalledWith(expect.anything(), [
           expect.objectContaining({ id: 'opt_a' }),
           expect.objectContaining({ id: 'opt_b' }),
@@ -9189,7 +9189,7 @@ describe('consoleOperationApi', () => {
           ),
           { pjcode: 'acme', storyOptionId: 'opt_a', direction: 'up' },
         );
-        expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+        expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
         expect(localUpdateStoryList).toHaveBeenCalledWith(expect.anything(), [
           expect.objectContaining({ id: 'opt_a' }),
           expect.objectContaining({ id: 'opt_z' }),
@@ -10918,7 +10918,7 @@ describe('consoleOperationApi', () => {
         storyOptionId: 'opt_remove',
       });
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({ ok: true });
+      expect(response.body).toEqual(expect.objectContaining({ ok: true }));
       expect(updateStoryList).toHaveBeenCalledWith(p, [
         {
           id: 'opt_keep',
@@ -12069,7 +12069,7 @@ describe('consoleOperationApi', () => {
         newName: 'Alpha renamed',
       });
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({ ok: true });
+      expect(response.body).toEqual(expect.objectContaining({ ok: true }));
       expect(updateStoryList).toHaveBeenCalledWith(p, [
         {
           id: 'opt_alpha',
@@ -12388,7 +12388,7 @@ describe('consoleOperationApi', () => {
       }
       const { response } = racedOutcome;
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({ ok: true });
+      expect(response.body).toEqual(expect.objectContaining({ ok: true }));
       expect(issueRepository.updateIssue).not.toHaveBeenCalled();
 
       resolveGetStoryObjectMap();
@@ -12513,7 +12513,7 @@ describe('consoleOperationApi', () => {
         },
       );
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({ ok: true });
+      expect(response.body).toEqual(expect.objectContaining({ ok: true }));
       expect(updateDescriptionStoryList).toHaveBeenCalledWith(p, [
         {
           id: 'opt_alpha',

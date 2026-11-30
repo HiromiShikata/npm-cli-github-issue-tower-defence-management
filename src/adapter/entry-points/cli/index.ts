@@ -1581,6 +1581,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     dashboardDir,
     dashboardDataDir,
     dashboardProjectNames,
+    warmIssueCachesAtStart: true,
     dashboardProjectConfigDirectory:
       config.consoleProjectConfigDirectory ?? null,
     dashboardProjectUrls: pjcodeToProjectUrl,

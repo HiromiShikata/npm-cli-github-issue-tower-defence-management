@@ -2855,9 +2855,12 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
+export type ConsoleListsRebuildOptions = { refreshIssues: boolean };
+
 export type ConsoleListsRebuilder = (
   pjcode: string,
   project: Project,
+  options: ConsoleListsRebuildOptions,
 ) => Promise<void>;
 
 export type ConsoleListsRebuilderDeps = {
@@ -2869,6 +2872,12 @@ export type ConsoleListsRebuilderDeps = {
     ((pjcode: string, updatedProject: Project) => void) | null;
 };
 
+class ConsoleProjectRebuildError extends Error {
+  constructor(readonly cause: unknown) {
+    super(String(cause));
+  }
+}
+
 // Rebuilds the console lists for a project from a read made after the story
 // write: the project and its issues are fetched from GitHub again, the server
 // cache is refreshed, and the list files the console serves are rewritten.
@@ -2876,7 +2885,7 @@ export type ConsoleListsRebuilderDeps = {
 // derivation the scheduled handler uses.
 export const createConsoleListsRebuilder =
   (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
-  async (pjcode, project) => {
+  async (pjcode, project, options) => {
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -2891,15 +2900,20 @@ export const createConsoleListsRebuilder =
     const issueRepository = deps.resolveIssueRepository(
       `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
     );
-    const freshProject = await deps
-      .resolveProjectRepository(project.url)
-      .getProject(project.id);
+    let freshProject: Project | null;
+    try {
+      freshProject = await deps
+        .resolveProjectRepository(project.url)
+        .getProject(project.id);
+    } catch (error) {
+      throw new ConsoleProjectRebuildError(error);
+    }
     if (freshProject === null) {
       throw new Error(`GitHub returned no project for ${project.url}`);
     }
-    const { issues } = await issueRepository.getAllIssues(project.id, {
-      refresh: true,
-    });
+    const { issues } = options.refreshIssues
+      ? await issueRepository.getAllIssues(project.id, { refresh: true })
+      : await issueRepository.getAllIssues(project.id);
     const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(project.id);
     if (issuesFetchedAt === null) {
       throw new Error(
@@ -2933,18 +2947,127 @@ export const createConsoleListsRebuilder =
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
+export type ConsoleIssueCacheWarmDeps = {
+  resolveProject: ConsoleProjectResolver;
+  resolveIssueRepository: ConsoleIssueRepositoryResolver;
+};
+
+const issueCacheWarmUpsInFlight = new Map<string, Promise<void>>();
+
+export const warmConsoleIssueCaches = async (
+  pjcodes: readonly string[],
+  deps: ConsoleIssueCacheWarmDeps,
+): Promise<void> => {
+  const failures: string[] = [];
+  for (const pjcode of pjcodes) {
+    try {
+      const binding = await deps.resolveProject(pjcode);
+      if (binding === null) {
+        continue;
+      }
+      const projectOwner = extractProjectOwner(binding.project.url);
+      if (projectOwner === null) {
+        throw new Error(
+          `cannot determine project owner from project URL ${binding.project.url}`,
+        );
+      }
+      const issueRepository = deps.resolveIssueRepository(
+        `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+      );
+      const warmUpPromise = issueRepository
+        .getAllIssues(binding.project.id)
+        .then(() => undefined);
+      issueCacheWarmUpsInFlight.set(binding.project.id, warmUpPromise);
+      try {
+        await warmUpPromise;
+      } finally {
+        if (
+          issueCacheWarmUpsInFlight.get(binding.project.id) === warmUpPromise
+        ) {
+          issueCacheWarmUpsInFlight.delete(binding.project.id);
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${pjcode}: ${message}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `Failed to warm the issue cache for ${failures.join('; ')}`,
+    );
+  }
+};
+
+let storyWriteQueue: Promise<unknown> = Promise.resolve();
+
+const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = storyWriteQueue.then(task, task);
+  storyWriteQueue = run.catch(() => undefined);
+  return run;
+};
+
+const isIssueCacheReadyForStoryWrite = (
+  issueRepository: IssueRepository,
+  project: Project,
+): boolean =>
+  !issueCacheWarmUpsInFlight.has(project.id) &&
+  issueRepository.getLastIssuesFetchedAt(project.id) !== null;
+
 // Called after a story write has reached GitHub. The GitHub write cannot be
 // undone here, so a failed rebuild is returned as an error that says so.
 const finishStoryWrite = async (
   context: ConsoleOperationContext,
   pjcode: string,
   project: Project,
+  stories: FieldOption[] = project.story?.stories ?? [],
   response: ConsoleOperationResponse = ok(),
+  options: ConsoleListsRebuildOptions = { refreshIssues: false },
 ): Promise<ConsoleOperationResponse> => {
   context.invalidateProject?.(pjcode);
+  const projectOwner =
+    typeof project.url === 'string' ? extractProjectOwner(project.url) : null;
+  const issueRepository =
+    projectOwner === null
+      ? null
+      : context.resolveIssueRepository(
+          `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+        );
+  const ready =
+    issueRepository === null ||
+    isIssueCacheReadyForStoryWrite(issueRepository, project);
+  if (!ready) {
+    const warmUpPromise = issueCacheWarmUpsInFlight.get(project.id);
+    const backgroundTask = (warmUpPromise ?? Promise.resolve())
+      .then(() =>
+        runStoryWriteExclusively(
+          () =>
+            context.rebuildConsoleLists?.(pjcode, project, options) ??
+            Promise.resolve(),
+        ),
+      )
+      .catch((error: unknown) => {
+        console.error(
+          'Failed to rebuild the console lists after a story write for pjcode:',
+          pjcode,
+          error,
+        );
+      });
+    return { statusCode: 200, body: { ok: true, stories }, backgroundTask };
+  }
   try {
-    await context.rebuildConsoleLists?.(pjcode, project);
+    await context.rebuildConsoleLists?.(pjcode, project, options);
   } catch (error) {
+    if (error instanceof ConsoleProjectRebuildError) {
+      const backgroundTask = Promise.resolve().then(() => {
+        console.error(
+          'Failed to rebuild the console lists after a story write for pjcode:',
+          pjcode,
+          error.cause,
+        );
+      });
+      return { statusCode: 200, body: { ok: true, stories }, backgroundTask };
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.error(
       `Failed to rebuild the console lists after a story write for ${pjcode}: ${message}`,
@@ -2953,10 +3076,10 @@ const finishStoryWrite = async (
       `The story change was written to GitHub, but rebuilding the console lists failed, so the screen may show the previous state. ${message}`,
     );
   }
-  return response;
+  return { statusCode: response.statusCode, body: { ok: true, stories } };
 };
 
-export const handleStoryColor = async (
+const handleStoryColorUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3017,18 +3140,24 @@ export const handleStoryColor = async (
       newColor,
     );
 
+  const updatedStories = freshStories.map((s) =>
+    s.id === storyOptionId ? { ...s, color: newColor } : s,
+  );
   if (context.updateProjectCacheEntry !== null) {
-    const updatedStories = freshStories.map((s) =>
-      s.id === storyOptionId ? { ...s, color: newColor } : s,
-    );
     context.updateProjectCacheEntry(pjcode, {
       ...projectWithFreshStoryFieldId,
       story: { ...projectWithFreshStoryFieldId.story, stories: updatedStories },
     });
   }
 
-  return finishStoryWrite(context, pjcode, project);
+  return finishStoryWrite(context, pjcode, project, updatedStories);
 };
+
+export const handleStoryColor = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body));
 
 export const handleIntmux = async (
   context: ConsoleOperationContext,
@@ -3089,7 +3218,7 @@ export const handleIntmux = async (
   );
 };
 
-export const handleReorderStory = async (
+const handleReorderStoryUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3140,10 +3269,16 @@ export const handleReorderStory = async (
     projectWithFreshStoryFieldId,
     reordered,
   );
-  return finishStoryWrite(context, pjcode, project);
+  return finishStoryWrite(context, pjcode, project, reordered);
 };
 
-export const handleSortStoriesByColor = async (
+export const handleReorderStory = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleReorderStoryUnlocked(context, body));
+
+const handleSortStoriesByColorUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3175,10 +3310,18 @@ export const handleSortStoriesByColor = async (
     return ok();
   }
   await projectRepository.updateStoryList(freshProject, sortedStories);
-  return finishStoryWrite(context, pjcode, project);
+  return finishStoryWrite(context, pjcode, project, sortedStories);
 };
 
-export const handleStoryAdd = async (
+export const handleSortStoriesByColor = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() =>
+    handleSortStoriesByColorUnlocked(context, body),
+  );
+
+const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3212,11 +3355,17 @@ export const handleStoryAdd = async (
     freshProject,
     newStoryList,
   );
-  return finishStoryWrite(context, pjcode, project, {
+  return finishStoryWrite(context, pjcode, project, savedStories, {
     statusCode: 200,
     body: { ok: true, stories: savedStories },
   });
 };
+
+export const handleStoryAdd = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryAddUnlocked(context, body));
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
   /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+$/;
@@ -3456,7 +3605,23 @@ const handleDeletedStoryItemsInBackground = async (
 
 // Background story cleanup changes issues after the response has been sent, so
 // the lists the first rebuild read may still show the state before that
-// cleanup. The lists are rebuilt once more when the cleanup has settled.
+const refetchIssuesAfterBackgroundCleanup = async (
+  context: ConsoleOperationContext,
+  project: Project,
+): Promise<void> => {
+  const projectOwner = extractProjectOwner(project.url);
+  if (projectOwner === null) {
+    throw new Error(
+      `cannot determine project owner from project URL ${project.url}`,
+    );
+  }
+  await context
+    .resolveIssueRepository(
+      `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+    )
+    .getAllIssues(project.id, { refresh: true });
+};
+
 const rebuildConsoleListsAfterBackgroundCleanup = (
   context: ConsoleOperationContext,
   pjcode: string,
@@ -3464,7 +3629,14 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
   backgroundTask: Promise<void>,
 ): void => {
   backgroundTask
-    .then(() => context.rebuildConsoleLists?.(pjcode, project))
+    .then(() => refetchIssuesAfterBackgroundCleanup(context, project))
+    .then(() =>
+      runStoryWriteExclusively(async () => {
+        await context.rebuildConsoleLists?.(pjcode, project, {
+          refreshIssues: false,
+        });
+      }),
+    )
     .catch((error: unknown) => {
       console.error(
         `Failed to rebuild the console lists after the background story cleanup for ${pjcode}:`,
@@ -3473,7 +3645,7 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
     });
 };
 
-export const handleDeleteStory = async (
+const handleDeleteStoryUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3542,12 +3714,23 @@ export const handleDeleteStory = async (
     project,
     backgroundTask,
   );
-  const finished = await finishStoryWrite(context, pjcode, project);
+  const finished = await finishStoryWrite(
+    context,
+    pjcode,
+    project,
+    filteredStories,
+  );
   if (finished.statusCode !== 200) {
     return finished;
   }
-  return { statusCode: 200, body: { ok: true }, backgroundTask };
+  return { statusCode: 200, body: finished.body, backgroundTask };
 };
+
+export const handleDeleteStory = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleDeleteStoryUnlocked(context, body));
 
 export const handleIssueRename = async (
   context: ConsoleOperationContext,
@@ -3673,7 +3856,7 @@ const handleRenamedStoryIssueInBackground = async (
   }
 };
 
-export const handleStoryRename = async (
+const handleStoryRenameUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3733,14 +3916,25 @@ export const handleStoryRename = async (
     project,
     backgroundTask,
   );
-  const finished = await finishStoryWrite(context, pjcode, project);
+  const finished = await finishStoryWrite(
+    context,
+    pjcode,
+    project,
+    renamedStories,
+  );
   if (finished.statusCode !== 200) {
     return finished;
   }
-  return { statusCode: 200, body: { ok: true }, backgroundTask };
+  return { statusCode: 200, body: finished.body, backgroundTask };
 };
 
-export const handleStoryUpdateDescription = async (
+export const handleStoryRename = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryRenameUnlocked(context, body));
+
+const handleStoryUpdateDescriptionUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3781,8 +3975,16 @@ export const handleStoryUpdateDescription = async (
     projectWithFreshStoryFieldId,
     updatedStories,
   );
-  return finishStoryWrite(context, pjcode, project);
+  return finishStoryWrite(context, pjcode, project, updatedStories);
 };
+
+export const handleStoryUpdateDescription = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() =>
+    handleStoryUpdateDescriptionUnlocked(context, body),
+  );
 
 export const handleTimer = (
   context: ConsoleOperationContext,
