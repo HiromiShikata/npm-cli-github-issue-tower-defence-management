@@ -1,12 +1,17 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
-import { CONSOLE_ACTION_DELIVERY_STORAGE_KEY } from './consoleActionDelivery';
+import {
+  awaitPersistedConsoleAction,
+  loadPersistedConsoleActions,
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} from './consoleActionDelivery';
 import {
   ConsoleActionPartiallySentError,
   useConsoleActionQueue,
 } from './useConsoleActionQueue';
 
-const OFFLINE_QUEUE_STORAGE_KEY = 'console-offline-action-queue';
 const ITEM_KEY = 'PVTI_2';
 const COMMENT_BODY = 'Checked during the flight.';
 const ITEM_URL = 'https://github.com/o/r/issues/866';
@@ -52,9 +57,19 @@ const makeMoveAction = (
   ...overrides,
 });
 
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
+
 const flush = async (): Promise<void> => {
   await act(async () => {
     await Promise.resolve();
+    await settlePersistence();
   });
 };
 
@@ -93,11 +108,9 @@ describe('useConsoleActionQueue comment draft restore', () => {
       'Status changed since this action was queued',
     );
     expect(
-      JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]'),
+      loadPersistedConsoleActions().filter((action) => action.failedReason === undefined),
     ).toHaveLength(0);
-    const kept = JSON.parse(
-      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-    ) as Array<{ failedReason?: string; composerDraftBody?: string }>;
+    const kept = loadPersistedConsoleActions() as Array<{ failedReason?: string; composerDraftBody?: string }>;
     expect(kept).toHaveLength(1);
     expect(kept[0]?.failedReason).toContain(
       'Status changed since this action was queued',
@@ -229,9 +242,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
         error: STALE_STATUS_MESSAGE,
         commentPosted,
       };
-      localStorage.setItem(
-        CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        JSON.stringify([
+      setPersistedConsoleActionsForStory([
           {
             ...triagePayloadWithComment,
             id: `replay-${String(commentPosted)}`,
@@ -239,8 +250,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
             color: 'green',
             enqueuedAt: Date.now(),
           },
-        ]),
-      );
+        ]);
       global.fetch = jest.fn(async () => ({
         ok: false,
         status: 400,
@@ -264,9 +274,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
   it('keeps a persisted comment the server definitively rejects on replay as a failed submit with its reason, and does not hand its draft back', async () => {
     const rejection = { error: STALE_STATUS_MESSAGE, commentPosted: false };
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...triagePayloadWithComment,
           id: 'replay-discard-1',
@@ -274,8 +282,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 400,
@@ -295,16 +302,12 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toEqual([expect.objectContaining({ failedReason: expect.any(String) })]);
   });
 
   it('keeps a persisted comment and hands nothing back when the replay fails on the network', async () => {
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...triagePayloadWithComment,
           id: 'replay-network-1',
@@ -312,8 +315,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
@@ -330,17 +332,13 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(1);
   });
 
   it('hands a persisted plain comment back when the server definitively rejects it on replay', async () => {
     const rejection = { error: 'comment rejected', commentPosted: false };
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...itemFields,
           composerDraftBody: COMMENT_BODY,
@@ -351,8 +349,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 422,
@@ -399,9 +396,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error).toHaveLength(1);
     expect(result.current.error[0]?.retry).toBeUndefined();
-    const kept = JSON.parse(
-      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-    ) as Array<{ failedReason?: string }>;
+    const kept = loadPersistedConsoleActions() as Array<{ failedReason?: string }>;
     expect(kept).toHaveLength(1);
     expect(kept[0]?.failedReason).toContain('upstream failure');
   });
@@ -413,9 +408,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     'a persisted comment that %s on replay stays as a failed submit with its reason and retry, and its draft is not restored',
     async (_name, reason, status) => {
       const rejection = { error: reason, commentPosted: false };
-      localStorage.setItem(
-        CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        JSON.stringify([
+      setPersistedConsoleActionsForStory([
           {
             ...itemFields,
             composerDraftBody: COMMENT_BODY,
@@ -426,8 +419,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
             color: 'green',
             enqueuedAt: Date.now(),
           },
-        ]),
-      );
+        ]);
       global.fetch = jest.fn(async () => ({
         ok: false,
         status,
@@ -447,9 +439,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
       expect(restoreCommentDraft).not.toHaveBeenCalled();
       expect(
-        JSON.parse(
-          localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-        ),
+        loadPersistedConsoleActions(),
       ).toEqual([
         expect.objectContaining({ failedReason: expect.any(String) }),
       ]);
@@ -485,9 +475,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(1);
 
     await act(async () => {
@@ -497,20 +485,16 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(commitWithActionId).toHaveBeenCalledTimes(2);
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(0);
     expect(
-      JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]'),
+      loadPersistedConsoleActions().filter((action) => action.failedReason === undefined),
     ).toHaveLength(0);
     expect(restoreCommentDraft).not.toHaveBeenCalled();
   });
 
   it('sends a persisted comment again when its Retry is pressed after an unknown failure', async () => {
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...itemFields,
           composerDraftBody: COMMENT_BODY,
@@ -521,8 +505,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce({
@@ -552,15 +535,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await act(async () => {
       result.current.error[0]?.retry?.();
     });
+    await awaitPersistedConsoleAction('replay-retry-1');
     await flush();
     await flush();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(0);
   });
 
@@ -594,9 +576,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(1);
   });
 
@@ -661,9 +641,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(1);
   });
 
@@ -673,9 +651,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
       commentPosted: false,
       error: 'comment failed',
     };
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...triagePayloadWithComment,
           id: 'replay-200-refused-1',
@@ -683,8 +659,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     global.fetch = jest.fn(async () => ({
       ok: true,
       status: 200,
@@ -707,9 +682,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
   it('keeps a persisted comment with its replay when the server does not say whether it was posted', async () => {
     const rejection = { error: 'upstream failure' };
-    localStorage.setItem(
-      CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-      JSON.stringify([
+    setPersistedConsoleActionsForStory([
         {
           ...itemFields,
           composerDraftBody: COMMENT_BODY,
@@ -720,8 +693,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
           color: 'green',
           enqueuedAt: Date.now(),
         },
-      ]),
-    );
+      ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 500,
@@ -741,9 +713,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(
-      JSON.parse(
-        localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-      ),
+      loadPersistedConsoleActions(),
     ).toHaveLength(1);
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
   });

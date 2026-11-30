@@ -4,6 +4,10 @@ import {
   ConsoleOperationRejectedError,
 } from '../lib/consoleApi';
 import {
+  durableSubmitQueueStore,
+  migrateLegacySubmitStorage,
+} from '../lib/durableSubmitQueueStore';
+import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
@@ -14,32 +18,104 @@ import type {
 } from './useConsoleActionQueue';
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
 
-export const CONSOLE_ACTION_DELIVERY_STORAGE_KEY =
-  'console-action-delivery-queue';
 const inFlightActionIds = new Set<string>();
 
-export const loadPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] => {
-  try {
-    const raw = localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY);
-    if (raw !== null) {
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed)
-        ? (parsed as ConsoleOfflineQueuedAction[])
-        : [];
-    }
-    return [];
-  } catch {
-    return [];
-  }
+let persistedActions: ConsoleOfflineQueuedAction[] = [];
+const committedWriteByActionId = new Map<string, Promise<void>>();
+const inFlightPersistedWrites = new Set<Promise<void>>();
+let hydration: Promise<void> | null = null;
+
+export type PersistedSubmitFailureHandler = (
+  action: ConsoleOfflineQueuedAction,
+  cause: unknown,
+) => void;
+
+let persistedSubmitFailureHandler: PersistedSubmitFailureHandler | null = null;
+
+export const setPersistedSubmitFailureHandler = (
+  handler: PersistedSubmitFailureHandler | null,
+): void => {
+  persistedSubmitFailureHandler = handler;
 };
+
+const trackPersistedWrite = (
+  action: ConsoleOfflineQueuedAction,
+  write: Promise<void>,
+): void => {
+  committedWriteByActionId.set(action.id, write);
+  inFlightPersistedWrites.add(write);
+  write.then(
+    () => inFlightPersistedWrites.delete(write),
+    () => inFlightPersistedWrites.delete(write),
+  );
+  write.catch((cause: unknown) => {
+    console.error('Failed to save a submit in IndexedDB:', cause);
+    persistedSubmitFailureHandler?.(action, cause);
+  });
+};
+
+export const loadPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] => [
+  ...persistedActions,
+];
 
 export const savePersistedConsoleActions = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
-  localStorage.setItem(
-    CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-    JSON.stringify(actions),
+  const nextIds = new Set(actions.map((action) => action.id));
+  for (const previous of persistedActions) {
+    if (!nextIds.has(previous.id)) {
+      trackPersistedWrite(
+        previous,
+        durableSubmitQueueStore.removeAction(previous.id),
+      );
+    }
+  }
+  const previousById = new Map(
+    persistedActions.map((action) => [action.id, action]),
   );
+  for (const action of actions) {
+    const previous = previousById.get(action.id);
+    if (
+      previous !== undefined &&
+      JSON.stringify(previous) === JSON.stringify(action)
+    ) {
+      continue;
+    }
+    trackPersistedWrite(action, durableSubmitQueueStore.putAction(action));
+  }
+  persistedActions = [...actions];
+};
+
+export const whenPersistedWritesSettled = async (): Promise<void> => {
+  await Promise.allSettled([...inFlightPersistedWrites]);
+};
+
+export const awaitPersistedConsoleAction = (id: string): Promise<void> =>
+  committedWriteByActionId.get(id) ?? Promise.resolve();
+
+export const hydrateConsoleActionQueue = (): Promise<void> => {
+  hydration ??= (async () => {
+    await migrateLegacySubmitStorage(
+      durableSubmitQueueStore,
+      window.localStorage,
+    );
+    const stored = await durableSubmitQueueStore.listActions();
+    const storedIds = new Set(stored.map((action) => action.id));
+    persistedActions = [
+      ...stored,
+      ...persistedActions.filter((action) => !storedIds.has(action.id)),
+    ];
+  })();
+  return hydration;
+};
+
+export const whenConsoleActionQueueHydrated = (): Promise<void> =>
+  hydration ?? Promise.resolve();
+
+export const setPersistedConsoleActionsForStory = (
+  actions: ConsoleOfflineQueuedAction[],
+): void => {
+  persistedActions = [...actions];
 };
 
 export const persistConsoleAction = (
@@ -113,6 +189,21 @@ const deliverAttachmentTask = async (
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
 const GATEWAY_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
 
+const readResponsePayload = async (response: Response): Promise<unknown> => {
+  if (typeof response.text === 'function') {
+    const raw = await response.text();
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return raw;
+    }
+  }
+  if (typeof response.json === 'function') {
+    return response.json().catch(() => ({}));
+  }
+  return {};
+};
+
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
   keepalive: boolean,
@@ -130,16 +221,7 @@ const deliverConsoleActionRequest = async (
       `Console server unavailable: HTTP ${response.status}`,
     );
   }
-  const payload: unknown =
-    typeof response.json === 'function'
-      ? await response
-          .json()
-          .catch(async () =>
-            typeof response.text === 'function' ? response.text() : {},
-          )
-      : typeof response.text === 'function'
-        ? await response.text()
-        : {};
+  const payload: unknown = await readResponsePayload(response);
   if (!response.ok) {
     const reason =
       typeof payload === 'object' && payload !== null && 'error' in payload
@@ -215,6 +297,7 @@ export const deliverPersistedConsoleAction = async (
   if (inFlightActionIds.has(action.id)) return undefined;
   inFlightActionIds.add(action.id);
   try {
+    await awaitPersistedConsoleAction(action.id);
     const result = await deliverConsoleAction(action, keepalive);
     removePersistedConsoleAction(action.id);
     return result;
@@ -243,6 +326,7 @@ const persistedSubmitQueue =
       save: savePersistedConsoleActions,
     },
     deliver: async (action) => {
+      await awaitPersistedConsoleAction(action.id);
       await deliverConsoleAction(action, submitKeepalive);
     },
     isNetworkFailure: (cause: unknown): boolean =>

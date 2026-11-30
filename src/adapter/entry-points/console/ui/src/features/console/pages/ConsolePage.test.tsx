@@ -6,7 +6,10 @@ import {
   within,
 } from '@testing-library/react';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
-import { deliverPersistedConsoleAction } from '../hooks/consoleActionDelivery';
+import {
+  deliverPersistedConsoleAction,
+  loadPersistedConsoleActions,
+} from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
@@ -1533,9 +1536,7 @@ describe('ConsolePage', () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
       await waitFor(() => {
-        const queued = JSON.parse(
-          localStorage.getItem('console-offline-action-queue') ?? '[]',
-        ) as unknown[];
+        const queued = loadPersistedConsoleActions().filter((action) => action.failedReason === undefined) as unknown[];
         expect(queued).toHaveLength(1);
       });
       fireEvent.click(
@@ -2520,9 +2521,7 @@ describe('ConsolePage', () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
       await waitFor(() => {
-        const queued = JSON.parse(
-          localStorage.getItem('console-offline-action-queue') ?? '[]',
-        ) as unknown[];
+        const queued = loadPersistedConsoleActions().filter((action) => action.failedReason === undefined) as unknown[];
         expect(queued).toHaveLength(1);
       });
       expect(document.body.textContent).not.toContain(
@@ -4491,9 +4490,7 @@ describe('ConsolePage comment draft reload persistence', () => {
 
       await waitFor(() => {
         expect(
-          JSON.parse(
-            localStorage.getItem('console-action-delivery-queue') ?? '[]',
-          ),
+          loadPersistedConsoleActions(),
         ).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
@@ -4596,9 +4593,7 @@ describe('ConsolePage comment draft reload persistence', () => {
 
       await waitFor(() => {
         expect(
-          JSON.parse(
-            localStorage.getItem('console-action-delivery-queue') ?? '[]',
-          ),
+          loadPersistedConsoleActions(),
         ).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
@@ -11014,17 +11009,15 @@ describe('ConsolePage selected item story color threading', () => {
 });
 
 describe('ConsolePage offline action queue', () => {
-  const OFFLINE_QUEUE_STORAGE_KEY = 'console-offline-action-queue';
-  const DELIVERY_QUEUE_STORAGE_KEY = 'console-action-delivery-queue';
   const pullRequestUrl = 'https://github.com/o/r/pull/851';
 
   type PostResponder = (url: string, init: RequestInit) => Promise<unknown>;
 
   const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-    JSON.parse(localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY) ?? '[]');
+    loadPersistedConsoleActions().filter((action) => action.failedReason === undefined);
 
   const readStoredDeliveryQueue = (): Record<string, unknown>[] =>
-    JSON.parse(localStorage.getItem(DELIVERY_QUEUE_STORAGE_KEY) ?? '[]');
+    loadPersistedConsoleActions();
 
   const respondWithPostedComment: PostResponder = async (_url, init) => ({
     ok: true,
@@ -11178,7 +11171,7 @@ describe('ConsolePage offline action queue', () => {
 
     expect(await view.findByText('Failed: HTTP 500.')).toBeInTheDocument();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
   });
 

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
 import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAirplaneModeFlag';
@@ -26,8 +27,15 @@ if (container === null) {
   throw new Error('Root container #root not found');
 }
 
-createRoot(container).render(
-  <StrictMode>
-    <ConsolePage />
-  </StrictMode>,
-);
+const renderConsolePage = (): void => {
+  createRoot(container).render(
+    <StrictMode>
+      <ConsolePage />
+    </StrictMode>,
+  );
+};
+
+void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+  console.error('Failed to load the saved submits:', cause);
+  renderConsolePage();
+});

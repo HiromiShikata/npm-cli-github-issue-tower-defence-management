@@ -1,5 +1,22 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { CONSOLE_ACTION_DELIVERY_STORAGE_KEY } from '../hooks/consoleActionDelivery';
+import { loadPersistedConsoleActions } from '../hooks/consoleActionDelivery';
+
+jest.mock('../lib/durableSubmitQueueStore', () => {
+  const actionsById = new Map<string, { id: string }>();
+  return {
+    ...jest.requireActual('../lib/durableSubmitQueueStore'),
+    durableSubmitQueueStore: {
+      putAction: async (action: { id: string }) => {
+        actionsById.set(action.id, action);
+      },
+      listActions: async () => Array.from(actionsById.values()),
+      removeAction: async (id: string) => {
+        actionsById.delete(id);
+      },
+    },
+  };
+});
+
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
@@ -3757,9 +3774,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       });
       let storageAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        storageAtFetch = localStorage.getItem(
-          CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        );
+        storageAtFetch = JSON.stringify(loadPersistedConsoleActions());
         await requestReleased;
         return response;
       });
@@ -3785,18 +3800,12 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           const alert = await findByRole('alert');
           expect(alert.textContent).toContain('Failed: HTTP 400.');
           expect(
-            JSON.parse(
-              localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                'null',
-            ),
+            loadPersistedConsoleActions(),
           ).toHaveLength(1);
         } else {
           await waitFor(() => {
             expect(
-              JSON.parse(
-                localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                  'null',
-              ),
+              loadPersistedConsoleActions(),
             ).toHaveLength(0);
           });
         }
@@ -4410,9 +4419,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       const originalFetch = global.fetch;
       let descriptorAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        descriptorAtFetch = localStorage.getItem(
-          CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        );
+        descriptorAtFetch = JSON.stringify(loadPersistedConsoleActions());
         return {
           ok: true,
           status: 200,
@@ -4467,10 +4474,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         await perform(view);
         await waitFor(() => {
           expect(
-            JSON.parse(
-              localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ??
-                'null',
-            ),
+            loadPersistedConsoleActions(),
           ).not.toHaveLength(0);
         });
         await act(async () => {
@@ -4574,11 +4578,10 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
   });
 
   it('bundles the same Awaiting Workspace transition again on a second submission after the panel reopens with an empty field', async () => {
+    let clockMs = 1000;
     const now = jest
       .spyOn(Date, 'now')
-      .mockReturnValueOnce(1000)
-      .mockReturnValueOnce(3500)
-      .mockReturnValueOnce(5000);
+      .mockImplementation(() => clockMs);
     const operations = buildOperations();
     const onQueueAction = jest.fn();
     const {
@@ -4588,6 +4591,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       queryByPlaceholderText,
     } = renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
 
+    clockMs = 3500;
     submitDependedIssueUrl(
       getByTitle,
       getByPlaceholderText,
@@ -4604,6 +4608,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
       expect(queryByPlaceholderText('Depended issue URL')).toBeNull();
     });
 
+    clockMs = 5000;
     submitDependedIssueUrl(
       getByTitle,
       getByPlaceholderText,
@@ -5063,7 +5068,6 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
 });
 
 describe('ConsoleItemDetailContainer depended issue save outcomes and reopened prefill', () => {
-  const OFFLINE_QUEUE_KEY = 'console-offline-action-queue';
   const urlA = 'https://github.com/owner/repo/issues/1';
   const urlB = 'https://github.com/owner/repo/issues/2';
   const itemWithDependedIssues = {
@@ -5075,8 +5079,7 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       (o) => o.name !== AWAITING_WORKSPACE_NAME,
     );
 
-  const readStoredOfflineQueue = (): unknown[] =>
-    JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) ?? '[]');
+  const readStoredOfflineQueue = (): unknown[] => loadPersistedConsoleActions().filter((action) => action.failedReason === undefined);
 
   const openRareActionsAndSubmit = (
     view: ReturnType<typeof render>,

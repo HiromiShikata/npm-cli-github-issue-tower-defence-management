@@ -9,7 +9,7 @@ if (typeof globalThis.structuredClone === 'undefined') {
 
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
-  CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
+  awaitPersistedConsoleAction,
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
@@ -46,15 +46,19 @@ const okResponse = {
 
 const storedIds = (): string[] =>
   (
-    JSON.parse(
-      localStorage.getItem(CONSOLE_ACTION_DELIVERY_STORAGE_KEY) ?? '[]',
-    ) as {
+    loadPersistedConsoleActions() as {
       id: string;
     }[]
   ).map((action) => action.id);
 
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
+
+const flushPendingMicrotasks = async (): Promise<void> => {
+  for (let tick = 0; tick < 20; tick += 1) {
+    await Promise.resolve();
+  }
+};
 
 describe('consoleActionDelivery persisted flush', () => {
   let originalFetch: typeof fetch;
@@ -238,7 +242,9 @@ describe('consoleActionDelivery persisted flush', () => {
           }),
       ) as unknown as typeof fetch;
 
+      await awaitPersistedConsoleAction('a');
       const outcome = flushPersistedConsoleActions();
+      await flushPendingMicrotasks();
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
 
       expect(await outcome).toBe('offline');

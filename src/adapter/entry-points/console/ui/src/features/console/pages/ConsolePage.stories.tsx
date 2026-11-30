@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { CONSOLE_ACTION_DELIVERY_STORAGE_KEY } from '../hooks/consoleActionDelivery';
+import { setPersistedConsoleActionsForStory } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
@@ -191,28 +191,23 @@ const storyState = (
     const originalFetch = window.fetch;
     const original = storybookPath();
     window.localStorage.clear();
+    setPersistedConsoleActionsForStory([]);
     await clearLocalCopy();
     if (state !== 'online') {
       await seedLocalCopy();
     }
     if (state === 'offline-with-queue') {
-      window.localStorage.setItem(
-        CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        JSON.stringify([
-          queuedAction('q1', 'Commented "first handoff"'),
-          queuedAction('q2', 'Commented "second handoff"'),
-        ]),
-      );
+      setPersistedConsoleActionsForStory([
+        queuedAction('q1', 'Commented "first handoff"'),
+        queuedAction('q2', 'Commented "second handoff"'),
+      ]);
     }
     if (state === 'failed') {
-      window.localStorage.setItem(
-        CONSOLE_ACTION_DELIVERY_STORAGE_KEY,
-        JSON.stringify([
-          queuedAction('f1', 'Commented "ok"', {
-            failedReason: '422 Validation Failed',
-          }),
-        ]),
-      );
+      setPersistedConsoleActionsForStory([
+        queuedAction('f1', 'Commented "ok"', {
+          failedReason: '422 Validation Failed',
+        }),
+      ]);
     }
     window.fetch =
       state === 'online' || state === 'failed' ? onlineFetch() : offlineFetch();
@@ -220,6 +215,7 @@ const storyState = (
     return () => {
       window.fetch = originalFetch;
       window.localStorage.clear();
+      setPersistedConsoleActionsForStory([]);
       routeOf(original);
     };
   },
