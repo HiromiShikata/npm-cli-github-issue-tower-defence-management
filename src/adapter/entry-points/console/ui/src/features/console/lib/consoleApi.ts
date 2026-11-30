@@ -746,8 +746,6 @@ export type ConsoleStoryColorRequest = {
 
 export type WrittenStory = { id: string; name: string; color: string };
 
-// The story write endpoints answer with the story list they wrote. null means
-// the response carried no list, and the caller must re-read the stories tab.
 const readStoriesFromWriteResponse = async (
   response: Response,
 ): Promise<WrittenStory[] | null> => {

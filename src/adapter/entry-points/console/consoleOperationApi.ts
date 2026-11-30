@@ -3605,10 +3605,6 @@ const handleDeletedStoryItemsInBackground = async (
 
 // Background story cleanup changes issues after the response has been sent, so
 // the lists the first rebuild read may still show the state before that
-// cleanup. The issues are fetched again once the cleanup has settled. That
-// fetch runs outside the story write queue, so later story writes do not wait
-// for it. Only the short rebuild that follows is queued, and it reads the
-// story options at the moment it runs.
 const refetchIssuesAfterBackgroundCleanup = async (
   context: ConsoleOperationContext,
   project: Project,

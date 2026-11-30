@@ -3512,9 +3512,6 @@ describe('ConsolePage', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
 
-    // The stories file is not rebuilt yet, so only the answer to the sort can
-    // show the new order. The sort controls are enabled again once the write
-    // has finished, so the order is read after that point.
     await waitFor(() => {
       expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
     });

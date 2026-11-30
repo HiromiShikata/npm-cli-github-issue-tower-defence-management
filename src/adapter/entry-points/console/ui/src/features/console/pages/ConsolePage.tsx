@@ -1113,8 +1113,6 @@ export const ConsolePage = () => {
     generatedAt: string | undefined;
     stories: ConsoleStoryEntry[];
   } | null>(null);
-  // Counts the story writes still waiting for their answer. While one is in
-  // flight, a list refresh must not drop the order that write is showing.
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
@@ -2009,8 +2007,6 @@ export const ConsolePage = () => {
         try {
           await applyStoryListFromServer();
         } catch (refreshError) {
-          // The failed write is not on the screen any more: the optimistic
-          // order is dropped even though the stories tab could not be re-read.
           setLocalStoryEntriesOverride(null);
           console.error(
             'Failed to refresh console stories after a write:',
