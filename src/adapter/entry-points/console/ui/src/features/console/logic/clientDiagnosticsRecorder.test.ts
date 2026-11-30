@@ -208,3 +208,42 @@ describe('clientDiagnosticsRecorder', () => {
     expect(recorder.buffered().map((item) => item.id)).toEqual(['a']);
   });
 });
+
+describe('client diagnostics recorder delivery rules', () => {
+  test('a batch rejected on every attempt keeps its head event, holds later events, and evicts the head at the buffer limit', async () => {
+    const attempts: string[][] = [];
+    const { recorder } = setup({
+      send: async (events) => {
+        attempts.push(events.map((item) => item.id));
+        throw new Error('HTTP 400');
+      },
+    });
+    recorder.record(event('head'));
+    for (let index = 0; index < CLIENT_DIAGNOSTICS_BUFFER_LIMIT; index += 1) {
+      recorder.record(event(`later-${index}`));
+    }
+    await recorder.flush();
+    expect(
+      attempts
+        .filter((batch) => batch.includes('head'))
+        .every((batch) => batch[0] === 'head'),
+    ).toBe(true);
+    expect(attempts.at(-1)?.[0]).toBe('later-0');
+    expect(recorder.buffered().map((item) => item.id)).toEqual(
+      Array.from(
+        { length: CLIENT_DIAGNOSTICS_BUFFER_LIMIT },
+        (_, index) => `later-${index}`,
+      ),
+    );
+  });
+
+  test('recording an event sends it without an explicit flush', async () => {
+    const { recorder, sent } = setup();
+    recorder.record(event('solo'));
+    for (let attempt = 0; attempt < 50 && sent.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(sent).toEqual([['solo']]);
+    expect(recorder.buffered()).toEqual([]);
+  });
+});

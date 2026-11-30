@@ -63,7 +63,7 @@ export const queueCountFields = (
   return { pendingCount: entries.length - failedCount, failedCount };
 };
 
-type LegacyEntry = { id: string };
+type LegacyEntry = { key: string; id: string };
 
 const readLegacyEntries = (): LegacyEntry[] => {
   const entries: LegacyEntry[] = [];
@@ -74,7 +74,7 @@ const readLegacyEntries = (): LegacyEntry[] => {
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed)) continue;
       for (const item of parsed as Array<{ id?: unknown }>) {
-        entries.push({ id: String(item.id) });
+        entries.push({ key, id: String(item.id) });
       }
     } catch (cause: unknown) {
       recordClientDiagnostic({
@@ -234,22 +234,23 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
         durableSubmitQueueStore,
         window.localStorage,
       );
-      for (const entry of legacyEntries) {
-        const alreadyKnown = knownBeforeIds.has(entry.id);
-        knownBeforeIds.add(entry.id);
-        recordClientDiagnostic({
-          type: 'submit_removed',
-          reason: alreadyKnown ? 'legacy_dropped' : 'legacy_migrated',
-          actionId: entry.id,
-          presentInQueue: true,
-        });
-      }
     } catch (cause: unknown) {
       migrationFailure = { cause };
       recordClientDiagnostic({
         type: 'queue_load_failed',
         reason: 'legacy_migration',
         ...errorFieldsOf(cause),
+      });
+    }
+    for (const entry of legacyEntries) {
+      if (window.localStorage.getItem(entry.key) !== null) continue;
+      const alreadyKnown = knownBeforeIds.has(entry.id);
+      knownBeforeIds.add(entry.id);
+      recordClientDiagnostic({
+        type: 'submit_removed',
+        reason: alreadyKnown ? 'legacy_dropped' : 'legacy_migrated',
+        actionId: entry.id,
+        presentInQueue: true,
       });
     }
     let stored: ConsoleOfflineQueuedAction[];

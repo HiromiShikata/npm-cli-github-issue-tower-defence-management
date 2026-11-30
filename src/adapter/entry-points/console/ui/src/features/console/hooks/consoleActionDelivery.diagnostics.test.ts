@@ -392,4 +392,33 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
       ]),
     );
   });
+
+  test('a partial legacy migration reports the entries of the key it removed', async () => {
+    globalThis.localStorage.setItem(
+      'console-action-delivery-queue',
+      JSON.stringify([makeAction('m1')]),
+    );
+    globalThis.localStorage.setItem(
+      'console-offline-action-queue',
+      '[not json',
+    );
+    await jest.isolateModulesAsync(async () => {
+      const fresh = await import('./consoleActionDelivery');
+      await expect(fresh.hydrateConsoleActionQueue()).rejects.toThrow();
+    });
+    expect(eventsOfType('submit_removed')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'legacy_migrated',
+          actionId: 'm1',
+          presentInQueue: true,
+        }),
+      ]),
+    );
+    expect(eventsOfType('queue_load_failed')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'legacy_migration' }),
+      ]),
+    );
+  });
 });
