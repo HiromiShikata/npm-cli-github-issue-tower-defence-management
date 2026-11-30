@@ -43,7 +43,9 @@ const projectWithStories = (stories: FieldOption[]): Project => ({
 const delay = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-type StoriesListFile = { stories: { storyName: string; color: string }[] };
+type StoriesListFile = {
+  stories: { storyName: string; color: string; storyOptionId: string }[];
+};
 
 describe('story writes during issue cache warm-up', () => {
   let dataDir: string;
@@ -170,8 +172,11 @@ describe('story writes during issue cache warm-up', () => {
         'utf8',
       ),
     ) as StoriesListFile;
-    expect(written.stories).toEqual(
+    expect(written.stories.map(({ storyName, color }) => ({ storyName, color }))).toEqual(
       expectedStories.map(({ name, color }) => ({ storyName: name, color })),
+    );
+    expect(written.stories.map((story) => story.storyOptionId)).toEqual(
+      expectedStories.map((story) => story.id),
     );
   };
 
