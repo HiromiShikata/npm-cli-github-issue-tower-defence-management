@@ -11262,6 +11262,9 @@ describe('ConsolePage offline action queue', () => {
     expect(await view.findByText('Failed: HTTP 500.')).toBeInTheDocument();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
     expect(await readStoredOfflineQueue()).toEqual([]);
+    expect(await readDurableSubmits()).toEqual([
+      expect.objectContaining({ failedReason: expect.any(String) }),
+    ]);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
   });
 
@@ -11473,6 +11476,12 @@ describe('ConsolePage offline action queue', () => {
       ).not.toBeNull();
     });
     expect(await readStoredOfflineQueue()).toEqual([]);
+    expect(await readDurableSubmits()).toContainEqual(
+      expect.objectContaining({
+        apiPath: '/api/triage',
+        failedReason: 'HTTP 500',
+      }),
+    );
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toEqual([
       {
