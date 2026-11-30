@@ -11,6 +11,7 @@ import {
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
 const SUBMIT_BODY = 'durable offline submit survives a browser SIGKILL';
+const SESSION_COOKIE_PERSIST_WAIT_MS = 35_000;
 
 const waitForServiceWorkerControl = (page: Page) =>
   page.waitForFunction(
@@ -65,6 +66,9 @@ test('a submit pressed offline is still queued after the browser process is SIGK
     await waitForServiceWorkerControl(firstPage);
     await openFixtureItem(firstPage, harness);
     await expect(firstPage.locator('.console-composer-input')).toBeVisible();
+    await new Promise((resolve) =>
+      setTimeout(resolve, SESSION_COOKIE_PERSIST_WAIT_MS),
+    );
 
     await firstLaunch.setOffline(true);
     await firstPage.locator('.console-composer-input').fill(SUBMIT_BODY);
