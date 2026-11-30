@@ -367,6 +367,15 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
         }),
       ]),
     );
+    expect(eventsOfType('submit_removed')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'legacy_unclassified',
+          actionId: 'x9',
+          presentInQueue: true,
+        }),
+      ]),
+    );
   });
 
   test('a failed stored-list read is reported and rethrown at start-up', async () => {
@@ -420,5 +429,19 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
         expect.objectContaining({ reason: 'legacy_migration' }),
       ]),
     );
+  });
+  test('marking an absent submit failed still reports one event with its id', () => {
+    markPersistedSubmitFailed('absent-2', 'HTTP 500');
+    const events = eventsOfType('submit_marked_failed').filter(
+      (event) => event.actionId === 'absent-2',
+    );
+    expect(events).toEqual([
+      expect.objectContaining({
+        reason: 'HTTP 500',
+        actionId: 'absent-2',
+        pendingCount: 0,
+        failedCount: 0,
+      }),
+    ]);
   });
 });

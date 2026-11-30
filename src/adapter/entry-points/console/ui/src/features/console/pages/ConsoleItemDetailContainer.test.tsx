@@ -27,6 +27,7 @@ import {
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
 import {
   COMMENT_OPERATION_PATH,
+  ConsoleNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -5434,5 +5435,51 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       jest.useRealTimers();
       localStorage.clear();
     }
+  });
+});
+
+describe('console comment held offline diagnostics', () => {
+  it('holds a comment whose submit fails with a network error and reports the persist and the held submit', async () => {
+    const operations = buildOperations();
+    operations.addComment = jest.fn(async () => {
+      throw new ConsoleNetworkError('Console server unavailable');
+    });
+    const { getByPlaceholderText, getByText } = render(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={issueItem}
+        caches={buildCaches()}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={jest.fn()}
+      />,
+    );
+
+    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+      target: { value: 'held comment body' },
+    });
+    fireEvent.click(getByText('Comment'));
+
+    await waitFor(() => {
+      const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+      const events: Array<{ type?: string; source?: string }> =
+        raw === null ? [] : JSON.parse(raw);
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'submit_persisted',
+            source: 'direct_comment',
+          }),
+          expect.objectContaining({ type: 'submit_held_offline' }),
+        ]),
+      );
+    });
   });
 });

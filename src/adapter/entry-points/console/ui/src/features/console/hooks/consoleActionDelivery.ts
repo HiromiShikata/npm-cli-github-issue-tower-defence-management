@@ -216,6 +216,7 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
     const legacyCount = legacyEntries.length;
     let migrationFailure: { cause: unknown } | null = null;
     let knownBeforeIds = new Set<string>();
+    let knownBeforeIdsUnavailable = false;
     try {
       knownBeforeIds = new Set(
         (await durableSubmitQueueStore.listActions()).map(
@@ -223,6 +224,7 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
         ),
       );
     } catch (cause: unknown) {
+      knownBeforeIdsUnavailable = true;
       recordClientDiagnostic({
         type: 'queue_load_failed',
         reason: 'legacy_known_ids',
@@ -248,7 +250,11 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
       knownBeforeIds.add(entry.id);
       recordClientDiagnostic({
         type: 'submit_removed',
-        reason: alreadyKnown ? 'legacy_dropped' : 'legacy_migrated',
+        reason: knownBeforeIdsUnavailable
+          ? 'legacy_unclassified'
+          : alreadyKnown
+            ? 'legacy_dropped'
+            : 'legacy_migrated',
         actionId: entry.id,
         presentInQueue: true,
       });
