@@ -248,10 +248,15 @@ export const useConsoleActionQueue = (
   const [flushProgress, setFlushProgress] =
     useState<ConsoleFlushProgress | null>(null);
   const [pageLoadedAt] = useState(() => Date.now());
-  const reconnectPendingRef = useRef(false);
+  const offlineJudgedRef = useRef(false);
+  const reconnectedAtRef = useRef<number | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
   const connectivity = useConsoleConnectivity({
     onOnline: () => {
+      if (offlineJudgedRef.current) {
+        offlineJudgedRef.current = false;
+        reconnectedAtRef.current = Date.now();
+      }
       resumeConsoleItemDetailPrefetch();
       replayRef.current();
     },
@@ -259,7 +264,7 @@ export const useConsoleActionQueue = (
   const connectivityRef = useRef(connectivity);
   connectivityRef.current = connectivity;
   useEffect(() => {
-    if (!connectivity.isOnline) reconnectPendingRef.current = true;
+    if (!connectivity.isOnline) offlineJudgedRef.current = true;
   }, [connectivity.isOnline]);
   useEffect(() => {
     setItemDetailPrefetchNetworkFailureHandler(() => {
@@ -693,8 +698,10 @@ export const useConsoleActionQueue = (
       const sendableAtStart = sendableSubmitsInPressOrder().filter(
         (submit) => submit.failedReason === undefined,
       );
+      const reconnectedAt = reconnectedAtRef.current;
       const progressKind: ConsoleFlushProgress['kind'] | null =
-        reconnectPendingRef.current
+        reconnectedAt !== null &&
+        sendableAtStart.every((submit) => submit.enqueuedAt < reconnectedAt)
           ? 'reconnected'
           : sendableAtStart.some((submit) => submit.enqueuedAt < pageLoadedAt)
             ? 'previousLoad'
@@ -721,7 +728,7 @@ export const useConsoleActionQueue = (
           connectivity.reportOffline();
           return;
         }
-        reconnectPendingRef.current = false;
+        reconnectedAtRef.current = null;
         const waiting = waitingForDrainRef.current.splice(0);
         for (const entry of waiting) {
           runCommitRef.current(
