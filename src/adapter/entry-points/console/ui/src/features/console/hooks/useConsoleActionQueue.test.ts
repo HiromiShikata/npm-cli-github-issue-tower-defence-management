@@ -69,10 +69,12 @@ const closeOfflinePayload = {
   },
 };
 
-const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-  loadPersistedConsoleActions().filter(
+const readStoredOfflineQueue = async (): Promise<Record<string, unknown>[]> => {
+  await whenPersistedWritesSettled();
+  return (await durableSubmitQueueStore.listActions()).filter(
     (action) => action.failedReason === undefined,
   );
+};
 
 const installOperationFetch = (): jest.Mock => {
   const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({
@@ -367,13 +369,13 @@ describe('useConsoleActionQueue', () => {
     ['add comment', commentOfflinePayload],
   ])(
     'persists the %s descriptor at press time, before the five second grace expires',
-    (_name, payload) => {
+    async (_name, payload) => {
       const { result } = renderHook(() => useConsoleActionQueue());
       act(() => {
         result.current.enqueue(makeAction({ offline: [payload] }));
       });
 
-      expect(readStoredOfflineQueue()).toEqual([
+      expect(await readStoredOfflineQueue()).toEqual([
         expect.objectContaining({
           ...payload,
           id: expect.any(String),
@@ -448,7 +450,7 @@ describe('useConsoleActionQueue', () => {
       act(() => {
         result.current.enqueue(makeAction({ offline: [offlinePayload] }));
       });
-      const [descriptor] = readStoredOfflineQueue();
+      const [descriptor] = await readStoredOfflineQueue();
       const id = String(descriptor.id);
 
       act(() => {
@@ -518,7 +520,7 @@ describe('useConsoleActionQueue', () => {
       '/api/triage',
       expect.objectContaining({ method: 'POST' }),
     );
-    expect(readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
   });
 
   it('pauses the item detail prefetch on an offline submit and resumes it only after the connectivity probe succeeds', async () => {
@@ -1479,7 +1481,7 @@ describe('useConsoleActionQueue', () => {
       jest.advanceTimersByTime(5000);
       await flushMicrotasks();
     });
-    const stored = readStoredOfflineQueue();
+    const stored = await readStoredOfflineQueue();
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({
       ...offlinePayload,

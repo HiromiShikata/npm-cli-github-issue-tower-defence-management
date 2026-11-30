@@ -1,7 +1,11 @@
 import { deserialize, serialize } from 'node:v8';
 import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom';
-import { setPersistedConsoleActionsForStory } from './src/features/console/hooks/consoleActionDelivery';
+import {
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} from './src/features/console/hooks/consoleActionDelivery';
+import { durableSubmitQueueStore } from './src/features/console/lib/durableSubmitQueueStore';
 
 if (typeof globalThis.structuredClone === 'undefined') {
   Object.defineProperty(globalThis, 'structuredClone', {
@@ -10,6 +14,11 @@ if (typeof globalThis.structuredClone === 'undefined') {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await whenPersistedWritesSettled();
+  const stored = await durableSubmitQueueStore.listActions();
+  await Promise.all(
+    stored.map((action) => durableSubmitQueueStore.removeAction(action.id)),
+  );
   setPersistedConsoleActionsForStory([]);
 });
