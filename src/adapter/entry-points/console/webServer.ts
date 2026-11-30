@@ -2036,7 +2036,7 @@ export const startWebServer = async (
         resolveIssueRepository: warmContext.resolveIssueRepository,
       }).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
-        console.error(`Console issue cache warm-up failed: ${message}`);
+        console.error('Console issue cache warm-up failed:', message);
       });
     }
   }

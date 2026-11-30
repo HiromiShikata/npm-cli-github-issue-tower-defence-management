@@ -804,6 +804,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setRenameOptionId(entry.storyOptionId);
@@ -815,6 +816,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setDescriptionEditOptionId(entry.storyOptionId);
@@ -827,6 +829,7 @@ export const ConsoleStoryList = ({
                           type="button"
                           role="menuitem"
                           className="console-story-overflow-option console-story-overflow-option--danger"
+                          disabled={storyWriteInFlight}
                           onClick={() => {
                             setOverflowMenuOpenId(null);
                             setDeleteConfirmOptionId(entry.storyOptionId);
@@ -872,6 +875,7 @@ export const ConsoleStoryList = ({
         <button
           type="button"
           className="console-op-button"
+          disabled={storyWriteInFlight}
           onClick={() => setStoryCreateDialogOpen(!storyCreateDialogOpen)}
         >
           Add story

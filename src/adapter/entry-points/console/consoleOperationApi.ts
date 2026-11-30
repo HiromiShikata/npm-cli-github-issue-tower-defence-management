@@ -2872,6 +2872,12 @@ export type ConsoleListsRebuilderDeps = {
     ((pjcode: string, updatedProject: Project) => void) | null;
 };
 
+class ConsoleProjectRebuildError extends Error {
+  constructor(readonly cause: unknown) {
+    super(String(cause));
+  }
+}
+
 // Rebuilds the console lists for a project from a read made after the story
 // write: the project and its issues are fetched from GitHub again, the server
 // cache is refreshed, and the list files the console serves are rewritten.
@@ -2894,9 +2900,14 @@ export const createConsoleListsRebuilder =
     const issueRepository = deps.resolveIssueRepository(
       `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
     );
-    const freshProject = await deps
-      .resolveProjectRepository(project.url)
-      .getProject(project.id);
+    let freshProject: Project | null;
+    try {
+      freshProject = await deps
+        .resolveProjectRepository(project.url)
+        .getProject(project.id);
+    } catch (error) {
+      throw new ConsoleProjectRebuildError(error);
+    }
     if (freshProject === null) {
       throw new Error(`GitHub returned no project for ${project.url}`);
     }
@@ -2941,7 +2952,7 @@ export type ConsoleIssueCacheWarmDeps = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
 };
 
-const issueCacheWarmUpsInFlight = new Set<string>();
+const issueCacheWarmUpsInFlight = new Map<string, Promise<void>>();
 
 export const warmConsoleIssueCaches = async (
   pjcodes: readonly string[],
@@ -2963,11 +2974,18 @@ export const warmConsoleIssueCaches = async (
       const issueRepository = deps.resolveIssueRepository(
         `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
       );
-      issueCacheWarmUpsInFlight.add(binding.project.id);
+      const warmUpPromise = issueRepository
+        .getAllIssues(binding.project.id)
+        .then(() => undefined);
+      issueCacheWarmUpsInFlight.set(binding.project.id, warmUpPromise);
       try {
-        await issueRepository.getAllIssues(binding.project.id);
+        await warmUpPromise;
       } finally {
-        issueCacheWarmUpsInFlight.delete(binding.project.id);
+        if (
+          issueCacheWarmUpsInFlight.get(binding.project.id) === warmUpPromise
+        ) {
+          issueCacheWarmUpsInFlight.delete(binding.project.id);
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3019,22 +3037,37 @@ const finishStoryWrite = async (
     issueRepository === null ||
     isIssueCacheReadyForStoryWrite(issueRepository, project);
   if (!ready) {
-    const backgroundTask = runStoryWriteExclusively(
-      () =>
-        context.rebuildConsoleLists?.(pjcode, project, options) ??
-        Promise.resolve(),
-    ).catch((error: unknown) => {
-      console.error(
-        'Failed to rebuild the console lists after a story write for pjcode:',
-        pjcode,
-        error,
-      );
-    });
+    const warmUpPromise = issueCacheWarmUpsInFlight.get(project.id);
+    const backgroundTask = (warmUpPromise ?? Promise.resolve())
+      .then(() =>
+        runStoryWriteExclusively(
+          () =>
+            context.rebuildConsoleLists?.(pjcode, project, options) ??
+            Promise.resolve(),
+        ),
+      )
+      .catch((error: unknown) => {
+        console.error(
+          'Failed to rebuild the console lists after a story write for pjcode:',
+          pjcode,
+          error,
+        );
+      });
     return { statusCode: 200, body: { ok: true, stories }, backgroundTask };
   }
   try {
     await context.rebuildConsoleLists?.(pjcode, project, options);
   } catch (error) {
+    if (error instanceof ConsoleProjectRebuildError) {
+      const backgroundTask = Promise.resolve().then(() => {
+        console.error(
+          'Failed to rebuild the console lists after a story write for pjcode:',
+          pjcode,
+          error.cause,
+        );
+      });
+      return { statusCode: 200, body: { ok: true, stories }, backgroundTask };
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.error(
       `Failed to rebuild the console lists after a story write for ${pjcode}: ${message}`,

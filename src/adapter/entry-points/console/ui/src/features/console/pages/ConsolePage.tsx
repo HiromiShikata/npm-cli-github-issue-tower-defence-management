@@ -1919,11 +1919,8 @@ export const ConsolePage = () => {
   // copy computed from the list it held before the write: the next write would
   // reuse that stale copy.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    try {
-      await refreshSingleTab('stories');
-    } finally {
-      setLocalStoryEntriesOverride(null);
-    }
+    await refreshSingleTab('stories');
+    setLocalStoryEntriesOverride(null);
   }, [refreshSingleTab]);
 
   const showStoryEntriesAtOnce = useCallback(
@@ -1936,21 +1933,87 @@ export const ConsolePage = () => {
     [storiesSnapshot?.generatedAt],
   );
 
+  const storyEntriesFromWriteResult = useCallback(
+    (result: unknown): ConsoleStoryEntry[] | null => {
+      const rawStories = Array.isArray(result)
+        ? result
+        : typeof result === 'object' &&
+            result !== null &&
+            'stories' in result &&
+            Array.isArray(result.stories)
+          ? result.stories
+          : null;
+      if (rawStories === null) {
+        return null;
+      }
+      const entries: ConsoleStoryEntry[] = [];
+      for (const rawStory of rawStories) {
+        if (
+          typeof rawStory !== 'object' ||
+          rawStory === null ||
+          !('id' in rawStory) ||
+          typeof rawStory.id !== 'string' ||
+          !('name' in rawStory) ||
+          typeof rawStory.name !== 'string' ||
+          !('color' in rawStory) ||
+          typeof rawStory.color !== 'string'
+        ) {
+          return null;
+        }
+        const existing = storyEntries.find(
+          (entry) => entry.storyOptionId === rawStory.id,
+        );
+        entries.push({
+          storyOptionId: rawStory.id,
+          storyName: rawStory.name,
+          color: rawStory.color as ConsoleColor,
+          description:
+            existing?.description ??
+            ('description' in rawStory &&
+            typeof rawStory.description === 'string'
+              ? rawStory.description
+              : ''),
+          openItemCount: existing?.openItemCount ?? 0,
+          storyViewUrl: existing?.storyViewUrl ?? null,
+          items: existing?.items ?? [],
+        });
+      }
+      return entries;
+    },
+    [storyEntries],
+  );
+
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const runStoryWrite = useCallback(
-    async (write: () => Promise<void>): Promise<void> => {
+    async (write: () => Promise<unknown>): Promise<void> => {
       setStoryWriteCount((count) => count + 1);
       try {
-        await write();
-        await applyStoryListFromServer();
+        const result = await write();
+        const returnedStories = storyEntriesFromWriteResult(result);
+        if (returnedStories === null) {
+          await applyStoryListFromServer();
+        } else {
+          showStoryEntriesAtOnce(returnedStories);
+        }
       } catch (error) {
-        await applyStoryListFromServer().catch(() => undefined);
+        try {
+          await applyStoryListFromServer();
+        } catch (refreshError) {
+          console.error(
+            'Failed to refresh console stories after a write:',
+            refreshError,
+          );
+        }
         throw error;
       } finally {
         setStoryWriteCount((count) => count - 1);
       }
     },
-    [applyStoryListFromServer],
+    [
+      applyStoryListFromServer,
+      showStoryEntriesAtOnce,
+      storyEntriesFromWriteResult,
+    ],
   );
 
   const handleReorderStory = useCallback(
@@ -1988,30 +2051,9 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      const returnedStories = await postConsoleAddStory({ pjcode, storyName });
-      if (returnedStories.length > 0) {
-        const nextEntries: ConsoleStoryEntry[] = returnedStories.map((api) => {
-          const existing = storyEntries.find((e) => e.storyOptionId === api.id);
-          return {
-            storyOptionId: api.id,
-            storyName: api.name,
-            color: api.color as ConsoleColor,
-            description: existing?.description ?? '',
-            openItemCount: existing?.openItemCount ?? 0,
-            storyViewUrl: existing?.storyViewUrl ?? null,
-            items: existing?.items ?? [],
-          };
-        });
-        setLocalStoryEntriesOverride({
-          generatedAt: storiesSnapshot?.generatedAt,
-          stories: nextEntries,
-        });
-      }
-      // The server rebuilt the lists before it responded; the refresh replaces
-      // the copy above with them once the server's generatedAt changes.
-      await refreshSingleTab('stories');
+      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }));
     },
-    [pjcode, storyEntries, storiesSnapshot?.generatedAt, refreshSingleTab],
+    [pjcode, runStoryWrite],
   );
 
   const handleStoryTaskCreateEdit = useCallback(

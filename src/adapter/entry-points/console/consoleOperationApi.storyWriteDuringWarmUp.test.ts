@@ -6,7 +6,10 @@ import type { Project } from '../../../domain/entities/Project';
 import type { FieldOption } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import type { ConsoleOperationContext } from './consoleOperationApi';
+import type {
+  ConsoleOperationContext,
+  ConsoleOperationResponse,
+} from './consoleOperationApi';
 import {
   createConsoleListsRebuilder,
   handleReorderStory,
@@ -167,7 +170,7 @@ describe('story writes during issue cache warm-up', () => {
   };
 
   const expectStoriesInResponseAndList = async (
-    responsePromise: Promise<{ statusCode: number; body: unknown }>,
+    responsePromise: Promise<ConsoleOperationResponse>,
     expectedStories: FieldOption[],
     warmUp: Promise<void>,
     releaseWarmUp: () => void,
@@ -188,7 +191,10 @@ describe('story writes during issue cache warm-up', () => {
     } finally {
       releaseWarmUp();
       await warmUp;
-      await responsePromise;
+      const response = await responsePromise;
+      if (response.backgroundTask !== undefined) {
+        await response.backgroundTask;
+      }
     }
 
     const parsed: unknown = JSON.parse(
@@ -373,17 +379,24 @@ describe('story writes during issue cache warm-up', () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual(
-        expect.objectContaining({ ok: true, stories: expect.any(Array) }),
-      );
+      if (
+        typeof response.body !== 'object' ||
+        response.body === null ||
+        !('stories' in response.body)
+      ) {
+        throw new Error('unexpected story write response shape');
+      }
+      expect(response.body).toEqual(expect.objectContaining({ ok: true }));
+      expect(Array.isArray(response.body.stories)).toBe(true);
       expect(consoleError).toHaveBeenCalledWith(
         expect.any(String),
         'acme',
         rebuildError,
       );
-      const format = consoleError.mock.calls[0]?.[0];
-      expect(typeof format).toBe('string');
-      expect(format).not.toContain('acme');
+      expect(consoleError.mock.calls[0]?.[0]).toEqual(expect.any(String));
+      expect(consoleError.mock.calls[0]?.[0]).not.toEqual(
+        expect.stringContaining('acme'),
+      );
     } finally {
       consoleError.mockRestore();
     }
