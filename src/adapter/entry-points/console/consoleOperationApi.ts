@@ -3042,7 +3042,7 @@ const finishStoryWrite = async (
       `The story change was written to GitHub, but rebuilding the console lists failed, so the screen may show the previous state. ${message}`,
     );
   }
-  return ok();
+  return response;
 };
 
 const handleStoryColorUnlocked = async (
