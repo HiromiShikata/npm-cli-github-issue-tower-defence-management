@@ -77,6 +77,7 @@ import {
   handleIssueCommentBodyUpdate,
   handleIssueRename,
   handleReorderStory,
+  createConsoleListsRebuilder,
   handleSortStoriesByColor,
   handleReview,
   handleReviewComment,
@@ -1089,7 +1090,19 @@ const operationContextOf = (
     options,
     nameWithOwnerByPjcode,
   );
+  const rebuildConsoleLists =
+    consoleDataOutputDir !== null && options.resolveProjectRepository
+      ? createConsoleListsRebuilder({
+          consoleDataOutputDir,
+          consoleProjectConfigDirectory:
+            options.dashboardProjectConfigDirectory ?? null,
+          resolveProjectRepository: options.resolveProjectRepository,
+          resolveIssueRepository,
+          updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
+        })
+      : null;
   return {
+    rebuildConsoleLists,
     resolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,

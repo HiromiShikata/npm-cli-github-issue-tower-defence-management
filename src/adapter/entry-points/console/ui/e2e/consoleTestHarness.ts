@@ -29,6 +29,7 @@ import {
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
+const CONSOLE_E2E_MANAGER = 'e2e-manager';
 export const CONSOLE_E2E_SECOND_PJCODE = 'beta';
 export const CONSOLE_E2E_TOKEN = 'console-e2e-fixture-token-3f9c1a';
 
@@ -729,6 +730,7 @@ const createStubIssueRepository = (
     project: buildE2eProject(),
     cacheUsed: false,
   }),
+  getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
   appendIssueToProjectCache: async (): Promise<void> => undefined,
   removeIssueFromProjectCache: async (): Promise<void> => undefined,
   getIssueByUrl: async (url: string): Promise<Issue | null> =>
@@ -1088,6 +1090,17 @@ export const startConsoleE2eHarness = async (options?: {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
   writeFixtureData(consoleDataOutputDir);
+  // Production keeps a per-project config file that names the manager the
+  // console lists are written for; a story write rebuilds them from it.
+  const consoleProjectConfigDirectory = path.join(tmpRoot, 'config');
+  fs.mkdirSync(consoleProjectConfigDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(
+      consoleProjectConfigDirectory,
+      `${CONSOLE_E2E_PJCODE}.config.yaml`,
+    ),
+    `manager: ${CONSOLE_E2E_MANAGER}\n`,
+  );
 
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
@@ -1133,6 +1146,7 @@ export const startConsoleE2eHarness = async (options?: {
     createdIssueListingDelaysMs: [],
     uiDistDir,
     consoleDataOutputDir,
+    dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
     issueAttachmentRepository: {
       uploadAttachment: async (
         request,

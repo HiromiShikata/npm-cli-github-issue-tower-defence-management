@@ -90,6 +90,7 @@ export interface IssueRepository {
     projectId: Project['id'],
     options?: { refresh: boolean },
   ) => Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }>;
+  getLastIssuesFetchedAt: (projectId: Project['id']) => string | null;
   appendIssueToProjectCache: (
     projectId: Project['id'],
     issue: Issue,

@@ -14875,6 +14875,77 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       });
     });
 
+    it('persists the option list GitHub returns into the project cache', async () => {
+      const storyProject: Project & {
+        story: NonNullable<Project['story']>;
+      } = {
+        ...buildTestProject('PVT_test'),
+        story: {
+          name: 'Story',
+          fieldId: 'storyField',
+          databaseId: 1,
+          stories: [
+            { id: 'opt_a', name: 'Alpha', color: 'BLUE', description: '' },
+            { id: 'opt_b', name: 'Beta', color: 'GREEN', description: '' },
+          ],
+          workflowManagementStory: { id: 'wms', name: 'workflow' },
+        },
+      };
+      const created = createApiV3CheerioRestIssueRepositoryWithStoredRecords(
+        new Map([
+          [
+            'allIssues-PVT_test',
+            JSON.stringify({
+              lastFetchedAt: '2026-01-01T00:00:00.000Z',
+              lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+              project: storyProject,
+              issues: [],
+            }),
+          ],
+        ]),
+      );
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              updateProjectV2Field: {
+                projectV2Field: {
+                  options: [
+                    {
+                      id: 'opt_a',
+                      name: 'Alpha',
+                      color: 'BLUE',
+                      description: '',
+                    },
+                    {
+                      id: 'opt_b',
+                      name: 'Beta',
+                      color: 'RED',
+                      description: '',
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+
+      await created.repository.updateStoryOptionColor(
+        storyProject,
+        'opt_b',
+        'RED',
+      );
+
+      const cached = await new ProjectIssuesCacheRepository(
+        created.localStorageCacheRepository,
+      ).read('PVT_test');
+      expect(
+        cached?.project.story?.stories.find((s) => s.id === 'opt_b')?.color,
+      ).toBe('RED');
+    });
+
     it('throws when the GitHub GraphQL response contains errors', async () => {
       const storyProject: Project & {
         story: NonNullable<Project['story']>;

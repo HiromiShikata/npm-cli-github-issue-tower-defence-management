@@ -7,6 +7,7 @@ import {
   formatConsoleGeneratedAt,
   writeConsoleLists,
 } from './consoleListsWriter';
+import { readConsoleListsProjectSettings } from '../console/consoleListsProjectSettings';
 import { writeDashboardRow } from './dashboardRowWriter';
 import { writeMachineStatus } from './machineStatusWriter';
 import { writeRemoteMachineStatus } from './remoteMachineStatusWriter';
@@ -29,7 +30,6 @@ import {
 import { writeRotationOrderFile } from './rotationOrderFileWriter';
 import {
   fetchProjectReadmeWithCache,
-  loadConfigFile,
   parseProjectReadmeConfig,
   type ProjectReadmeConfig,
 } from '../cli/projectConfig';
@@ -715,20 +715,22 @@ export class HandleScheduledEventUseCaseHandler {
             `No GitHub read time recorded for the project the console lists describe. projectId: ${project.id}`,
           );
         }
+        const consoleListsSettings =
+          readConsoleListsProjectSettings(configFilePath);
         writeConsoleLists({
           consoleDataOutputDir: mergedInput.consoleDataOutputDir ?? null,
           pjcode: input.projectName,
-          assigneeLogin: input.manager,
+          assigneeLogin: consoleListsSettings.manager,
           project,
           issues,
           generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
           workflowBlockerStoryName:
-            mergedInput.workflowBlockerStoryName ?? null,
+            consoleListsSettings.workflowBlockerStoryName,
           consoleVisibleAssigneeLogins:
-            loadConfigFile(configFilePath).consoleVisibleAssigneeLogins ?? null,
-          urlOfStoryView: mergedInput.urlOfStoryView,
+            consoleListsSettings.consoleVisibleAssigneeLogins,
+          urlOfStoryView: consoleListsSettings.urlOfStoryView,
           defaultTaskNameWithOwner:
-            mergedInput.defaultTaskNameWithOwner ?? null,
+            consoleListsSettings.defaultTaskNameWithOwner,
         });
       } catch (error) {
         console.error(

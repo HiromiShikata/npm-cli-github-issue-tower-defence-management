@@ -8591,7 +8591,7 @@ describe('consoleOperationApi', () => {
       const response = await handleReorderStory(
         contextWithProjectRepository(() => ({
           updateStoryList,
-          getProject: jest.fn(),
+          getProject: jest.fn().mockResolvedValue(projectWithOrderedStories()),
         })),
         {
           pjcode: 'unknown',
@@ -8610,7 +8610,7 @@ describe('consoleOperationApi', () => {
       const response = await handleReorderStory(
         contextWithProjectRepository(() => ({
           updateStoryList,
-          getProject: jest.fn(),
+          getProject: jest.fn().mockResolvedValue(projectWithOrderedStories()),
         })),
         {
           pjcode: 'acme',
@@ -8629,7 +8629,7 @@ describe('consoleOperationApi', () => {
       const response = await handleReorderStory(
         contextWithProjectRepository(() => ({
           updateStoryList,
-          getProject: jest.fn(),
+          getProject: jest.fn().mockResolvedValue(projectWithOrderedStories()),
         })),
         {
           pjcode: 'acme',
@@ -8648,7 +8648,7 @@ describe('consoleOperationApi', () => {
       const response = await handleReorderStory(
         contextWithProjectRepository(() => ({
           updateStoryList,
-          getProject: jest.fn(),
+          getProject: jest.fn().mockResolvedValue(projectWithOrderedStories()),
         })),
         {
           pjcode: 'acme',
@@ -9280,7 +9280,7 @@ describe('consoleOperationApi', () => {
     });
 
     describe('fresh project fetch fallback to the cached story list (issue #2619)', () => {
-      it('reorders using the previously-cached story list when the fresh project fetch does not succeed', async () => {
+      it('writes nothing and returns 502 when the fresh project fetch does not succeed', async () => {
         const cachedProject = projectWithOrderedStories();
         const localUpdateStoryList = jest.fn().mockResolvedValue([]);
         const localGetProject = jest.fn().mockResolvedValue(null);
@@ -9294,15 +9294,8 @@ describe('consoleOperationApi', () => {
           ),
           { pjcode: 'acme', storyOptionId: 'opt_b', direction: 'up' },
         );
-        expect(response).toEqual({ statusCode: 200, body: { ok: true } });
-        expect(localUpdateStoryList).toHaveBeenCalledWith(
-          expect.objectContaining({ id: cachedProject.id }),
-          [
-            expect.objectContaining({ id: 'opt_b' }),
-            expect.objectContaining({ id: 'opt_a' }),
-            expect.objectContaining({ id: 'opt_c' }),
-          ],
-        );
+        expect(response.statusCode).toBe(502);
+        expect(localUpdateStoryList).not.toHaveBeenCalled();
       });
     });
   });
@@ -10068,12 +10061,13 @@ describe('consoleOperationApi', () => {
         );
       });
 
-      it('combines the previously-cached project data with the resolved story list when the fresh project fetch does not succeed, matching current behavior', async () => {
+      it('writes nothing and returns 502 when the fresh project fetch does not succeed', async () => {
         const cachedProject: Project = {
           ...projectWithStory(),
           name: 'Cached Project Name',
         };
         const updatedEntries: { pjcode: string; project: Project }[] = [];
+        issueRepository.updateStoryOptionColor.mockClear();
         const ctx: ConsoleOperationContext = {
           ...contextForProject(cachedProject),
           resolveProjectRepository: () => ({
@@ -10092,15 +10086,9 @@ describe('consoleOperationApi', () => {
           nameWithOwner: 'acme-labs/portal',
         });
 
-        expect(response.statusCode).toBe(200);
-        expect(updatedEntries).toHaveLength(1);
-        expect(updatedEntries[0].project.name).toBe('Cached Project Name');
-        expect(updatedEntries[0].project.story?.stories).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ id: 'opt_blue', color: 'RED' }),
-            expect.objectContaining({ id: 'opt_green', color: 'GREEN' }),
-          ]),
-        );
+        expect(response.statusCode).toBe(502);
+        expect(issueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
+        expect(updatedEntries).toHaveLength(0);
       });
     });
 
@@ -12064,7 +12052,7 @@ describe('consoleOperationApi', () => {
 
     beforeEach(() => {
       updateStoryList.mockResolvedValue([]);
-      renameGetProject.mockResolvedValue(null);
+      renameGetProject.mockResolvedValue(projectWithStoriesToRename());
       projectRepositoryResolver.mockReturnValue({
         updateStoryList,
         getProject: renameGetProject,
@@ -12507,7 +12495,7 @@ describe('consoleOperationApi', () => {
 
     beforeEach(() => {
       updateDescriptionStoryList.mockResolvedValue([]);
-      descGetProject.mockResolvedValue(null);
+      descGetProject.mockResolvedValue(projectWithStoriesToUpdateDescription());
       descProjectRepositoryResolver.mockReturnValue({
         updateStoryList: updateDescriptionStoryList,
         getProject: descGetProject,

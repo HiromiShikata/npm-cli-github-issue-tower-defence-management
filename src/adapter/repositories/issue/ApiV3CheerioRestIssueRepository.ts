@@ -2258,6 +2258,11 @@ export class ApiV3CheerioRestIssueRepository
     );
     const response = await postGithubGraphqlJson<{
       errors?: { message: string }[];
+      data?: {
+        updateProjectV2Field?: {
+          projectV2Field?: { options?: FieldOption[] };
+        };
+      };
     }>({
       ghToken: this.ghToken,
       query: mutation,
@@ -2266,6 +2271,20 @@ export class ApiV3CheerioRestIssueRepository
     if (response.errors && response.errors.length > 0) {
       throw new Error(response.errors.map((e) => e.message).join('; '));
     }
+    const storedOptions =
+      response.data?.updateProjectV2Field?.projectV2Field?.options;
+    if (!storedOptions) {
+      throw new Error(
+        'GitHub GraphQL API returned no options for updateStoryOptionColor; the server cache was not updated',
+      );
+    }
+    // Persist what GitHub now stores, so the server cache that later reads
+    // (and the console UI after a reload) return the new color.
+    await this.projectIssuesCacheRepository.updateFieldOptions(
+      project.id,
+      project.story.fieldId,
+      storedOptions,
+    );
   };
   private logDependedIssueUrlFieldWriteLiveItemIdCrossCheck = async (
     project: Project,
