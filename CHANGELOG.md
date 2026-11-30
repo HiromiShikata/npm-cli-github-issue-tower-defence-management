@@ -1,3 +1,10 @@
+## [2.226.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.2...v2.226.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **console:** show back-online progress only after a real offline period ([#3854](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3854)) ([68a5261](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/68a5261bc4492638f5ffb7e350ce0d5cb74bfeb4))
+
 ## [2.226.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.1...v2.226.2) (2026-11-30)
 
 
