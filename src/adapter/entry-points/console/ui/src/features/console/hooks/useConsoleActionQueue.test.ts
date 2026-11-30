@@ -171,9 +171,8 @@ const pressedPayload = (name: string, apiPath: string) => ({
   requestBody: { ...offlinePayload.requestBody, action: name },
 });
 
-const directCommit =
-  (url: string) => (): Promise<void> =>
-    fetch(url, { method: 'POST' }).then(() => undefined);
+const directCommit = (url: string) => (): Promise<void> =>
+  fetch(url, { method: 'POST' }).then(() => undefined);
 
 const passUndoWindow = async (): Promise<void> => {
   await act(async () => {

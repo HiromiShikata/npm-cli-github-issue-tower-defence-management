@@ -245,9 +245,8 @@ export const useConsoleActionQueue = (
   const waitingForDrainRef = useRef<
     { action: ConsoleQueuedAction; sentStepCount: number; errorId: string }[]
   >([]);
-  const [flushProgress, setFlushProgress] = useState<ConsoleFlushProgress | null>(
-    null,
-  );
+  const [flushProgress, setFlushProgress] =
+    useState<ConsoleFlushProgress | null>(null);
   const [pageLoadedAt] = useState(() => Date.now());
   const reconnectPendingRef = useRef(false);
   const replayRef = useRef<() => void>(() => undefined);
