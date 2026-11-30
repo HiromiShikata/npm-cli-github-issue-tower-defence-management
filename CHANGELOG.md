@@ -1,3 +1,10 @@
+## [2.227.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.3...v2.227.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **console:** answer story writes without a full refetch and serialize them ([#3861](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3861)) ([fb8c4eb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fb8c4eb399d758c200dd5c22b62cb2eea279f483))
+
 ## [2.227.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.2...v2.227.3) (2026-11-30)
 
 
