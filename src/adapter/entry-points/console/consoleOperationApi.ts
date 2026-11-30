@@ -2855,9 +2855,15 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
+// refreshIssues: true re-reads every issue of the project from GitHub. A story
+// option write changes no issue, so it passes false and the rebuild uses the
+// issues already cached, which keeps the response quick.
+export type ConsoleListsRebuildOptions = { refreshIssues: boolean };
+
 export type ConsoleListsRebuilder = (
   pjcode: string,
   project: Project,
+  options: ConsoleListsRebuildOptions,
 ) => Promise<void>;
 
 export type ConsoleListsRebuilderDeps = {
@@ -2876,7 +2882,7 @@ export type ConsoleListsRebuilderDeps = {
 // derivation the scheduled handler uses.
 export const createConsoleListsRebuilder =
   (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
-  async (pjcode, project) => {
+  async (pjcode, project, options) => {
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -2897,9 +2903,9 @@ export const createConsoleListsRebuilder =
     if (freshProject === null) {
       throw new Error(`GitHub returned no project for ${project.url}`);
     }
-    const { issues } = await issueRepository.getAllIssues(project.id, {
-      refresh: true,
-    });
+    const { issues } = options.refreshIssues
+      ? await issueRepository.getAllIssues(project.id, { refresh: true })
+      : await issueRepository.getAllIssues(project.id);
     const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(project.id);
     if (issuesFetchedAt === null) {
       throw new Error(
@@ -2933,6 +2939,18 @@ export const createConsoleListsRebuilder =
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
+// A story write reads the whole story list from GitHub and writes it back as
+// a full list. Two writes that overlap would both start from the same read, so
+// the later write would drop the earlier one. Story writes therefore run one
+// at a time on this server, each one reading the list its predecessor wrote.
+let storyWriteQueue: Promise<unknown> = Promise.resolve();
+
+const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = storyWriteQueue.then(task, task);
+  storyWriteQueue = run.catch(() => undefined);
+  return run;
+};
+
 // Called after a story write has reached GitHub. The GitHub write cannot be
 // undone here, so a failed rebuild is returned as an error that says so.
 const finishStoryWrite = async (
@@ -2940,10 +2958,11 @@ const finishStoryWrite = async (
   pjcode: string,
   project: Project,
   response: ConsoleOperationResponse = ok(),
+  options: ConsoleListsRebuildOptions = { refreshIssues: false },
 ): Promise<ConsoleOperationResponse> => {
   context.invalidateProject?.(pjcode);
   try {
-    await context.rebuildConsoleLists?.(pjcode, project);
+    await context.rebuildConsoleLists?.(pjcode, project, options);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(
@@ -2956,7 +2975,7 @@ const finishStoryWrite = async (
   return response;
 };
 
-export const handleStoryColor = async (
+const handleStoryColorUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3030,6 +3049,12 @@ export const handleStoryColor = async (
   return finishStoryWrite(context, pjcode, project);
 };
 
+export const handleStoryColor = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body));
+
 export const handleIntmux = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -3089,7 +3114,7 @@ export const handleIntmux = async (
   );
 };
 
-export const handleReorderStory = async (
+const handleReorderStoryUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3143,7 +3168,13 @@ export const handleReorderStory = async (
   return finishStoryWrite(context, pjcode, project);
 };
 
-export const handleSortStoriesByColor = async (
+export const handleReorderStory = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleReorderStoryUnlocked(context, body));
+
+const handleSortStoriesByColorUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3178,7 +3209,15 @@ export const handleSortStoriesByColor = async (
   return finishStoryWrite(context, pjcode, project);
 };
 
-export const handleStoryAdd = async (
+export const handleSortStoriesByColor = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() =>
+    handleSortStoriesByColorUnlocked(context, body),
+  );
+
+const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3217,6 +3256,12 @@ export const handleStoryAdd = async (
     body: { ok: true, stories: savedStories },
   });
 };
+
+export const handleStoryAdd = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryAddUnlocked(context, body));
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
   /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+$/;
@@ -3464,7 +3509,9 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
   backgroundTask: Promise<void>,
 ): void => {
   backgroundTask
-    .then(() => context.rebuildConsoleLists?.(pjcode, project))
+    .then(() =>
+      context.rebuildConsoleLists?.(pjcode, project, { refreshIssues: true }),
+    )
     .catch((error: unknown) => {
       console.error(
         `Failed to rebuild the console lists after the background story cleanup for ${pjcode}:`,
@@ -3473,7 +3520,7 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
     });
 };
 
-export const handleDeleteStory = async (
+const handleDeleteStoryUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3548,6 +3595,12 @@ export const handleDeleteStory = async (
   }
   return { statusCode: 200, body: { ok: true }, backgroundTask };
 };
+
+export const handleDeleteStory = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleDeleteStoryUnlocked(context, body));
 
 export const handleIssueRename = async (
   context: ConsoleOperationContext,
@@ -3673,7 +3726,7 @@ const handleRenamedStoryIssueInBackground = async (
   }
 };
 
-export const handleStoryRename = async (
+const handleStoryRenameUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3740,7 +3793,13 @@ export const handleStoryRename = async (
   return { statusCode: 200, body: { ok: true }, backgroundTask };
 };
 
-export const handleStoryUpdateDescription = async (
+export const handleStoryRename = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryRenameUnlocked(context, body));
+
+const handleStoryUpdateDescriptionUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
@@ -3783,6 +3842,14 @@ export const handleStoryUpdateDescription = async (
   );
   return finishStoryWrite(context, pjcode, project);
 };
+
+export const handleStoryUpdateDescription = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() =>
+    handleStoryUpdateDescriptionUnlocked(context, body),
+  );
 
 export const handleTimer = (
   context: ConsoleOperationContext,

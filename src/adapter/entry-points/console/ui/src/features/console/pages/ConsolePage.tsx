@@ -1923,30 +1923,50 @@ export const ConsolePage = () => {
     await refreshSingleTab('stories');
   }, [refreshSingleTab]);
 
+  // Story writes are counted while they are in flight. Above zero, the story
+  // operation controls are disabled and show a pending state. A write ends by
+  // replacing the screen's list with the server's list, on success and failure.
+  const [storyWriteCount, setStoryWriteCount] = useState(0);
+  const runStoryWrite = useCallback(
+    async (write: () => Promise<void>): Promise<void> => {
+      setStoryWriteCount((count) => count + 1);
+      try {
+        await write();
+        await applyStoryListFromServer();
+      } catch (error) {
+        await applyStoryListFromServer().catch(() => undefined);
+        throw error;
+      } finally {
+        setStoryWriteCount((count) => count - 1);
+      }
+    },
+    [applyStoryListFromServer],
+  );
+
   const handleReorderStory = useCallback(
     async (storyOptionId: string, direction: 'up' | 'down'): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await postConsoleReorderStory({ pjcode, storyOptionId, direction });
-      await applyStoryListFromServer();
+      await runStoryWrite(() =>
+        postConsoleReorderStory({ pjcode, storyOptionId, direction }),
+      );
     },
-    [pjcode, applyStoryListFromServer],
+    [pjcode, runStoryWrite],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
     if (pjcode === null) {
       throw new Error('No project specified in the URL path.');
     }
-    await postConsoleSortStoriesByColor({ pjcode });
-    // Show the colour order at once. The refresh below replaces this copy with
-    // the list the server rebuilt, once the server's generatedAt changes.
+    // Show the colour order at once; the server's list replaces it when the
+    // write ends.
     setLocalStoryEntriesOverride({
       generatedAt: storiesSnapshot?.generatedAt,
       stories: sortFieldOptionsByColor(storyEntries),
     });
-    await refreshSingleTab('stories');
-  }, [pjcode, storyEntries, storiesSnapshot?.generatedAt, refreshSingleTab]);
+    await runStoryWrite(() => postConsoleSortStoriesByColor({ pjcode }));
+  }, [pjcode, storyEntries, storiesSnapshot?.generatedAt, runStoryWrite]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string): Promise<void> => {
@@ -2067,10 +2087,11 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await postConsoleDeleteStory({ pjcode, storyOptionId, deleteChildTasks });
-      await applyStoryListFromServer();
+      await runStoryWrite(() =>
+        postConsoleDeleteStory({ pjcode, storyOptionId, deleteChildTasks }),
+      );
     },
-    [pjcode, applyStoryListFromServer],
+    [pjcode, runStoryWrite],
   );
 
   const handleStoryRename = useCallback(
@@ -2078,10 +2099,11 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await postConsoleStoryRename({ pjcode, storyOptionId, newName });
-      await applyStoryListFromServer();
+      await runStoryWrite(() =>
+        postConsoleStoryRename({ pjcode, storyOptionId, newName }),
+      );
     },
-    [pjcode, applyStoryListFromServer],
+    [pjcode, runStoryWrite],
   );
 
   const handleStoryUpdateDescription = useCallback(
@@ -2089,14 +2111,15 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await postConsoleUpdateStoryDescription({
-        pjcode,
-        storyOptionId,
-        description: newDescription,
-      });
-      await applyStoryListFromServer();
+      await runStoryWrite(() =>
+        postConsoleUpdateStoryDescription({
+          pjcode,
+          storyOptionId,
+          description: newDescription,
+        }),
+      );
     },
-    [pjcode, applyStoryListFromServer],
+    [pjcode, runStoryWrite],
   );
 
   const latestStorySnapshotRef = useRef({
@@ -2553,6 +2576,9 @@ export const ConsolePage = () => {
             onClearStatuses={handleClearStoryStatuses}
             onReorderStory={handleReorderStory}
             onSortStoriesByColor={handleSortStoriesByColor}
+            storyWriteInFlight={
+              storyWriteCount > 0 || storyColorChangeInFlight !== null
+            }
             onDeleteStory={handleStoryDelete}
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}

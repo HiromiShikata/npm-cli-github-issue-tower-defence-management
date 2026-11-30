@@ -138,9 +138,8 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     const response = await handleStoryColor(contextWith({}), storyColorRequest);
 
     expect(response.statusCode).toBe(200);
-    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id', {
-      refresh: true,
-    });
+    // A colour change writes no issue, so the cached issues are used.
+    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id');
     const written: unknown = JSON.parse(
       fs.readFileSync(
         path.join(dataDir, 'acme', 'stories', 'list.json'),

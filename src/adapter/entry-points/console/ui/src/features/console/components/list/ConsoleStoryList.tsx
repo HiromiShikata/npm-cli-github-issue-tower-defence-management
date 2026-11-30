@@ -387,6 +387,9 @@ export type ConsoleStoryListProps = {
   hiddenRowFields: ConsoleStoryRowField[];
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
+  // True while a story write is in flight on the page. The story operation
+  // controls are disabled until the server's list has replaced the screen's.
+  storyWriteInFlight?: boolean;
 };
 
 type StoryDeleteState = {
@@ -428,6 +431,7 @@ export const ConsoleStoryList = ({
   hiddenRowFields,
   onToggleRowField,
   taskActions,
+  storyWriteInFlight = false,
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
     null,
@@ -656,8 +660,13 @@ export const ConsoleStoryList = ({
           checked={hideEmptyStories}
           onChange={onToggleHideEmptyStories}
         />
+        {storyWriteInFlight && (
+          <span role="status" className="console-story-reorder-progress">
+            Saving story change...
+          </span>
+        )}
         <ConsoleStorySortByColorButton
-          inProgress={sortByColorState.inProgress}
+          inProgress={sortByColorState.inProgress || storyWriteInFlight}
           error={sortByColorState.error}
           onSortByColor={() => void handleSortStoriesByColor()}
         />
@@ -735,7 +744,10 @@ export const ConsoleStoryList = ({
                     className="console-op-button"
                     aria-label="Move up"
                     disabled={
-                      isFirst || reorderInProgress || hasStatusSelection
+                      isFirst ||
+                      reorderInProgress ||
+                      hasStatusSelection ||
+                      storyWriteInFlight
                     }
                     title={reorderLockTitle}
                     onClick={() =>
@@ -748,7 +760,12 @@ export const ConsoleStoryList = ({
                     type="button"
                     className="console-op-button"
                     aria-label="Move down"
-                    disabled={isLast || reorderInProgress || hasStatusSelection}
+                    disabled={
+                      isLast ||
+                      reorderInProgress ||
+                      hasStatusSelection ||
+                      storyWriteInFlight
+                    }
                     title={reorderLockTitle}
                     onClick={() =>
                       void handleReorder(entry.storyOptionId, 'down')
