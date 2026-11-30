@@ -2488,7 +2488,8 @@ describe('useConsoleActionQueue waiting submits', () => {
       );
     });
     await passUndoWindow();
-    const progressWhilePressedAfterReconnect = result.current.consoleFlushProgress;
+    const progressWhilePressedAfterReconnect =
+      result.current.consoleFlushProgress;
 
     await act(async () => {
       releaseFlushedFirst?.();
