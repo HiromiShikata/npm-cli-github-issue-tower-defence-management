@@ -165,6 +165,33 @@ const reloadHoldCount = (): number =>
     }
   ).getReloadHoldCount();
 
+const pressedPayload = (name: string, apiPath: string) => ({
+  ...offlinePayload,
+  apiPath,
+  requestBody: { ...offlinePayload.requestBody, action: name },
+});
+
+const directCommit =
+  (url: string) => (): Promise<void> =>
+    fetch(url, { method: 'POST' }).then(() => undefined);
+
+const passUndoWindow = async (): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+  });
+  await act(async () => {
+    await flushMicrotasks();
+  });
+};
+
+const settleAfterRelease = async (): Promise<void> => {
+  await act(async () => {
+    for (let tick = 0; tick < 10; tick += 1) {
+      await flushMicrotasks();
+    }
+  });
+};
+
 describe('useConsoleActionQueue', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -2208,5 +2235,234 @@ describe('useConsoleActionQueue waiting submits', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
     ).toHaveLength(1);
+  });
+
+  it('never shows a back-online progress for actions pressed in quick succession while the console stays online', async () => {
+    const attempted: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+    global.fetch = jest.fn(async (url: string) => {
+      attempted.push(url);
+      if (url === '/api/first') {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'first',
+          commit: directCommit('/api/first'),
+          offline: [pressedPayload('first', '/api/first')],
+        }),
+      );
+    });
+    await passUndoWindow();
+
+    let releaseStoreRead: (() => void) | undefined;
+    const realListActions = durableSubmitQueueStore.listActions.bind(
+      durableSubmitQueueStore,
+    );
+    const listActionsSpy = jest
+      .spyOn(durableSubmitQueueStore, 'listActions')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            releaseStoreRead = () => {
+              listActionsSpy.mockRestore();
+              resolve(realListActions());
+            };
+          }),
+      );
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'second',
+          commit: directCommit('/api/second'),
+          offline: [pressedPayload('second', '/api/second')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    const progressWhileReplayReads = result.current.consoleFlushProgress;
+    const attemptedWhileReplayReads = [...attempted];
+
+    await act(async () => {
+      releaseStoreRead?.();
+    });
+    await settleAfterRelease();
+    await act(async () => {
+      releaseFirst?.();
+    });
+    await settleAfterRelease();
+
+    expect({
+      progressWhileReplayReads,
+      attemptedWhileReplayReads,
+      attempted,
+      progressAfter: result.current.consoleFlushProgress,
+    }).toEqual({
+      progressWhileReplayReads: null,
+      attemptedWhileReplayReads: ['/api/first'],
+      attempted: ['/api/first', '/api/second'],
+      progressAfter: null,
+    });
+  });
+
+  it('does not send an action still inside its undo window when an earlier action completes and replays the queue', async () => {
+    const attempted: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+    global.fetch = jest.fn(async (url: string) => {
+      attempted.push(url);
+      if (url === '/api/first') {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'first',
+          commit: directCommit('/api/first'),
+          offline: [pressedPayload('first', '/api/first')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'second',
+          commit: directCommit('/api/second'),
+          offline: [pressedPayload('second', '/api/second')],
+        }),
+      );
+    });
+    await act(async () => {
+      releaseFirst?.();
+    });
+    await settleAfterRelease();
+    const secondId = result.current.pending.find(
+      (view) => view.message === 'second',
+    )?.id;
+    expect(secondId).toBeDefined();
+
+    act(() => {
+      result.current.undo(secondId as string);
+    });
+    await passUndoWindow();
+
+    expect(attempted).toEqual(['/api/first']);
+  });
+
+  it('shows the back-online progress while the held actions are sent after a real offline period, sending each once in press order', async () => {
+    let consoleReachable = false;
+    let holdFirstDelivery = true;
+    let releaseFlushedFirst: (() => void) | undefined;
+    const delivered: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/connectivity') {
+        if (!consoleReachable) throw new TypeError('Failed to fetch');
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (!consoleReachable) throw new TypeError('Failed to fetch');
+      delivered.push(url);
+      if (url === '/api/first' && holdFirstDelivery) {
+        holdFirstDelivery = false;
+        await new Promise<void>((resolve) => {
+          releaseFlushedFirst = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'first',
+          commit: directCommit('/api/first'),
+          offline: [pressedPayload('first', '/api/first')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'second',
+          commit: directCommit('/api/second'),
+          offline: [pressedPayload('second', '/api/second')],
+        }),
+      );
+    });
+    await passUndoWindow();
+
+    consoleReachable = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settleAfterRelease();
+    const progressDuringSend = result.current.consoleFlushProgress;
+    const deliveredDuringSend = [...delivered];
+
+    await act(async () => {
+      releaseFlushedFirst?.();
+    });
+    await settleAfterRelease();
+
+    expect({
+      progressDuringSendIsShown: progressDuringSend !== null,
+      deliveredDuringSend,
+      deliveredAll: delivered,
+    }).toEqual({
+      progressDuringSendIsShown: true,
+      deliveredDuringSend: ['/api/first'],
+      deliveredAll: ['/api/first', '/api/second'],
+    });
+  });
+
+  it('shows a neutral progress for actions left from a previous page load that are sent at mount without an observed offline period', async () => {
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'previous',
+        actionId: 'previous',
+        message: 'previous',
+        color: 'green',
+        enqueuedAt: 1,
+        ...pressedPayload('previous', '/api/review'),
+      },
+    ]);
+    let releaseSend: (() => void) | undefined;
+    global.fetch = jest.fn(async () => {
+      await new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settleAfterRelease();
+    const progressDuringSend = result.current.consoleFlushProgress;
+
+    await act(async () => {
+      releaseSend?.();
+    });
+    await settleAfterRelease();
+
+    expect({
+      progressDuringSend,
+      progressAfter: result.current.consoleFlushProgress,
+    }).toEqual({
+      progressDuringSend: { sent: 0, total: 1, kind: 'previousLoad' },
+      progressAfter: null,
+    });
   });
 });
