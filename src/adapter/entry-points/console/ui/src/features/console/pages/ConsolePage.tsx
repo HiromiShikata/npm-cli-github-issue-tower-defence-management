@@ -1985,13 +1985,28 @@ export const ConsolePage = () => {
 
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const runStoryWrite = useCallback(
-    async (write: () => Promise<unknown>): Promise<void> => {
+    async (
+      write: () => Promise<unknown>,
+      options: { preserveListWhenWriteReturnsEmpty?: boolean } = {},
+    ): Promise<void> => {
+      setLocalStoryEntriesOverride(
+        (previous) =>
+          previous ?? {
+            generatedAt: storiesSnapshot?.generatedAt,
+            stories: storyEntries,
+          },
+      );
       setStoryWriteCount((count) => count + 1);
       try {
         const result = await write();
         const returnedStories = storyEntriesFromWriteResult(result);
         if (returnedStories === null) {
           await applyStoryListFromServer();
+        } else if (
+          returnedStories.length === 0 &&
+          options.preserveListWhenWriteReturnsEmpty === true
+        ) {
+          return;
         } else {
           showStoryEntriesAtOnce(returnedStories);
         }
@@ -2012,6 +2027,7 @@ export const ConsolePage = () => {
     [
       applyStoryListFromServer,
       showStoryEntriesAtOnce,
+      storyEntries,
       storyEntriesFromWriteResult,
     ],
   );
@@ -2051,7 +2067,9 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }));
+      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }), {
+        preserveListWhenWriteReturnsEmpty: true,
+      });
     },
     [pjcode, runStoryWrite],
   );
