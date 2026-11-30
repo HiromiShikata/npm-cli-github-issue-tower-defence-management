@@ -199,7 +199,9 @@ describe('story writes during issue cache warm-up', () => {
       throw new Error('unexpected stories list file shape');
     }
     const written = parsed;
-    expect(written.stories.map(({ storyName, color }) => ({ storyName, color }))).toEqual(
+    expect(
+      written.stories.map(({ storyName, color }) => ({ storyName, color })),
+    ).toEqual(
       expectedStories.map(({ name, color }) => ({ storyName: name, color })),
     );
     expect(written.stories.map((story) => story.storyOptionId)).toEqual(
