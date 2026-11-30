@@ -183,17 +183,14 @@ describe('clientDiagnosticsRecorder', () => {
   test.each([
     ['a stored value that is not JSON', 'not json'],
     ['a stored value that is not a list', '{"events":[]}'],
-  ])(
-    'reports %s as a load error and starts empty',
-    (_name, raw) => {
-      const { recorder, storageErrors } = setup({
-        initial: { [CLIENT_DIAGNOSTICS_STORAGE_KEY]: raw },
-        send: () => new Promise<void>(() => undefined),
-      });
-      expect(storageErrors).toEqual(['load']);
-      expect(recorder.buffered()).toEqual([]);
-    },
-  );
+  ])('reports %s as a load error and starts empty', (_name, raw) => {
+    const { recorder, storageErrors } = setup({
+      initial: { [CLIENT_DIAGNOSTICS_STORAGE_KEY]: raw },
+      send: () => new Promise<void>(() => undefined),
+    });
+    expect(storageErrors).toEqual(['load']);
+    expect(recorder.buffered()).toEqual([]);
+  });
 
   test('reports a failed write without losing the in-memory buffer', () => {
     const throwing: ClientDiagnosticsKeyValueStorage = {

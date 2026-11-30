@@ -213,7 +213,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
     let migrationFailure: { cause: unknown } | null = null;
     try {
       const knownBeforeIds = new Set(
-        (await durableSubmitQueueStore.listActions()).map((action) => action.id),
+        (await durableSubmitQueueStore.listActions()).map(
+          (action) => action.id,
+        ),
       );
       await migrateLegacySubmitStorage(
         durableSubmitQueueStore,
@@ -346,7 +348,9 @@ export const markPersistedSubmitFailed = (id: string, reason: string): void => {
   recordClientDiagnostic({
     type: 'submit_marked_failed',
     reason,
-    ...(failed === undefined ? { actionId: id } : actionDiagnosticFields(failed)),
+    ...(failed === undefined
+      ? { actionId: id }
+      : actionDiagnosticFields(failed)),
     ...queueCountFields(next),
   });
 };
@@ -383,11 +387,7 @@ export const updatePersistedRequestBody = (
 };
 
 export type PersistedSubmitRemovalReason =
-  | 'delivered'
-  | 'undone'
-  | 'discarded'
-  | 'handed_back'
-  | 'unspecified';
+  'delivered' | 'undone' | 'discarded' | 'handed_back' | 'unspecified';
 
 export const removePersistedConsoleAction = (
   id: string,

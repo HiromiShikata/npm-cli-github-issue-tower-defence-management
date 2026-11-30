@@ -56,8 +56,7 @@ const FIELD_SPECS: Record<
 };
 
 export type ClientDiagnosticBatchParseResult =
-  | { ok: true; events: ClientDiagnosticEvent[] }
-  | { ok: false; error: string };
+  { ok: true; events: ClientDiagnosticEvent[] } | { ok: false; error: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -80,8 +79,7 @@ const validateEvent = (
   raw: unknown,
   index: number,
 ):
-  | { ok: true; event: ClientDiagnosticEvent }
-  | { ok: false; error: string } => {
+  { ok: true; event: ClientDiagnosticEvent } | { ok: false; error: string } => {
   const where = `events[${index}]`;
   if (!isRecord(raw)) return { ok: false, error: `${where} must be an object` };
   const type = raw.type;

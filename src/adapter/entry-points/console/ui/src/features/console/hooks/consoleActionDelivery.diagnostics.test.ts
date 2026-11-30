@@ -202,8 +202,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
           source: 'direct_comment',
           errorName: 'Error',
           errorMessage: 'disk full',
-          pendingCount: stored.filter((a) => a.failedReason === undefined).length,
-          failedCount: stored.filter((a) => a.failedReason !== undefined).length,
+          pendingCount: stored.filter((a) => a.failedReason === undefined)
+            .length,
+          failedCount: stored.filter((a) => a.failedReason !== undefined)
+            .length,
         }),
       ]);
     } finally {
@@ -260,7 +262,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
   });
 
   test('a corrupt legacy key records the error name only, never the parse message', async () => {
-    globalThis.localStorage.setItem('console-offline-action-queue', '[not json');
+    globalThis.localStorage.setItem(
+      'console-offline-action-queue',
+      '[not json',
+    );
     await jest.isolateModulesAsync(async () => {
       const fresh = await import('./consoleActionDelivery');
       await expect(fresh.hydrateConsoleActionQueue()).rejects.toThrow();

@@ -150,7 +150,12 @@ describe('parseClientDiagnosticBatch', () => {
       'accepts a boolean presentInQueue on a removal',
       {
         events: [
-          { ...baseEvent, type: 'submit_removed', actionId: 'a1', presentInQueue: false },
+          {
+            ...baseEvent,
+            type: 'submit_removed',
+            actionId: 'a1',
+            presentInQueue: false,
+          },
         ],
       },
       true,
