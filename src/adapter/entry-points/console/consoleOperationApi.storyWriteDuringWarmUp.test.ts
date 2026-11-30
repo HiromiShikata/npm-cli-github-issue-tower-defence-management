@@ -12,6 +12,8 @@ import {
   handleReorderStory,
   handleSortStoriesByColor,
   handleStoryColor,
+  handleStoryRename,
+  handleDeleteStory,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
 
@@ -301,6 +303,130 @@ describe('story writes during issue cache warm-up', () => {
       expectedStories,
       warmUpState.warmUp,
       warmUpState.releaseWarmUp,
+    );
+  });
+
+  it('lets a second story write finish while the same project warm-up is pending', async () => {
+    let currentStories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+    ]);
+    const warmUpState = startWarmUp(currentStories, () => currentStories);
+    await warmUpState.warmUpStarted;
+    issueRepository.updateStoryOptionColor.mockResolvedValue(undefined);
+    const firstWrite = handleStoryColor(contextWith(currentStories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-a',
+      newColor: 'PINK',
+      nameWithOwner: 'acme/portal',
+    });
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, stories) => {
+        currentStories = stories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-option',
+        }));
+        return currentStories;
+      },
+    );
+    const secondWrite = handleStoryRename(contextWith(currentStories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-b',
+      newName: 'Beta renamed',
+      nameWithOwner: 'acme/portal',
+    });
+
+    try {
+      const result = await Promise.race([
+        secondWrite,
+        delay(25).then(() => null),
+      ]);
+      expect(result).not.toBeNull();
+      expect(result?.statusCode).toBe(200);
+      expect(projectRepository.updateStoryList).toHaveBeenCalled();
+    } finally {
+      warmUpState.releaseWarmUp();
+      await warmUpState.warmUp;
+      await firstWrite;
+      await secondWrite;
+    }
+  });
+
+  it('returns the successful story response and logs a cold rebuild failure', async () => {
+    const stories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+    ]);
+    const rebuildError = new Error('rebuild unavailable');
+    projectRepository.getProject
+      .mockResolvedValueOnce(projectWithStories(stories))
+      .mockRejectedValue(rebuildError);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      const response = await handleStoryColor(contextWith(stories), {
+        pjcode: 'acme',
+        storyOptionId: 'opt-a',
+        newColor: 'PINK',
+        nameWithOwner: 'acme/portal',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toEqual(
+        expect.objectContaining({ ok: true, stories: expect.any(Array) }),
+      );
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.any(String),
+        'acme',
+        rebuildError,
+      );
+      const format = consoleError.mock.calls[0]?.[0];
+      expect(typeof format).toBe('string');
+      expect(format).not.toContain('acme');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it.each([
+    ['rename', handleStoryRename],
+    ['delete', handleDeleteStory],
+  ] as const)('does not refresh the warm issue cache before %s responds', async (_operation, handler) => {
+    const stories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+    ]);
+    issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [],
+      project: projectWithStories(stories),
+      cacheUsed: true,
+    });
+    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
+    projectRepository.updateStoryList.mockResolvedValue(stories);
+
+    const response = await handler(
+      contextWith(stories),
+      handler === handleStoryRename
+        ? {
+            pjcode: 'acme',
+            storyOptionId: 'opt-a',
+            newName: 'Alpha renamed',
+            nameWithOwner: 'acme/portal',
+          }
+        : {
+            pjcode: 'acme',
+            storyOptionId: 'opt-a',
+            deleteChildTasks: false,
+            nameWithOwner: 'acme/portal',
+          },
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(issueRepository.getAllIssues).not.toHaveBeenCalledWith(
+      'project-id',
+      { refresh: true },
     );
   });
 });

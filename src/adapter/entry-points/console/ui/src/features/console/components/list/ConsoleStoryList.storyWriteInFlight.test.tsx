@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import type { ConsoleStoryEntry } from '../../logic/types';
 import { ConsoleStoryList } from './ConsoleStoryList';
 
@@ -84,5 +84,28 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     expect(getByRole('button', { name: 'Sort by color' })).toBeEnabled();
     expect(getAllByRole('button', { name: 'Move down' })[0]).toBeEnabled();
     expect(queryByText('Saving story change...')).toBeNull();
+  });
+
+  it('disables rename, delete, description, and add story controls during a write', () => {
+    const { getByRole, getAllByRole } = render(
+      <ConsoleStoryList {...props} storyWriteInFlight={true} />,
+    );
+
+    expect(getByRole('button', { name: 'Add story' })).toBeDisabled();
+    fireEvent.click(getAllByRole('button', { name: 'More options' })[0]);
+    for (const name of ['Rename', 'Delete story', 'Edit description']) {
+      expect(getAllByRole('menuitem', { name })).toHaveLength(1);
+      expect(getByRole('menuitem', { name })).toBeDisabled();
+    }
+  });
+
+  it('enables rename, delete, description, and add story controls when idle', () => {
+    const { getByRole, getAllByRole } = render(<ConsoleStoryList {...props} />);
+
+    expect(getByRole('button', { name: 'Add story' })).toBeEnabled();
+    fireEvent.click(getAllByRole('button', { name: 'More options' })[0]);
+    expect(getByRole('menuitem', { name: 'Rename' })).toBeEnabled();
+    expect(getByRole('menuitem', { name: 'Delete story' })).toBeEnabled();
+    expect(getByRole('menuitem', { name: 'Edit description' })).toBeEnabled();
   });
 });
