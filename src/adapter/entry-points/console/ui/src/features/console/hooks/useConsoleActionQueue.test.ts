@@ -2428,6 +2428,88 @@ describe('useConsoleActionQueue waiting submits', () => {
     });
   });
 
+  it('does not count or relabel an action pressed while the reconnect drain is still sending as back-online progress', async () => {
+    let consoleReachable = false;
+    let holdFirstDelivery = true;
+    let releaseFlushedFirst: (() => void) | undefined;
+    const delivered: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/connectivity') {
+        if (!consoleReachable) throw new TypeError('Failed to fetch');
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (!consoleReachable) throw new TypeError('Failed to fetch');
+      delivered.push(url);
+      if (url === '/api/first' && holdFirstDelivery) {
+        holdFirstDelivery = false;
+        await new Promise<void>((resolve) => {
+          releaseFlushedFirst = resolve;
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'first',
+          commit: directCommit('/api/first'),
+          offline: [pressedPayload('first', '/api/first')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'second',
+          commit: directCommit('/api/second'),
+          offline: [pressedPayload('second', '/api/second')],
+        }),
+      );
+    });
+    await passUndoWindow();
+
+    consoleReachable = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settleAfterRelease();
+    const progressOfReconnectDrain = result.current.consoleFlushProgress;
+
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'third',
+          commit: directCommit('/api/third'),
+          offline: [pressedPayload('third', '/api/third')],
+        }),
+      );
+    });
+    await passUndoWindow();
+    const progressWhilePressedAfterReconnect = result.current.consoleFlushProgress;
+
+    await act(async () => {
+      releaseFlushedFirst?.();
+    });
+    await settleAfterRelease();
+
+    expect({
+      progressOfReconnectDrain,
+      progressWhilePressedAfterReconnect,
+      delivered,
+    }).toEqual({
+      progressOfReconnectDrain: { sent: 0, total: 2, kind: 'reconnected' },
+      progressWhilePressedAfterReconnect: {
+        sent: 0,
+        total: 2,
+        kind: 'reconnected',
+      },
+      delivered: ['/api/first', '/api/second', '/api/third'],
+    });
+  });
+
   it('shows a neutral progress for actions left from a previous page load that are sent at mount without an observed offline period', async () => {
     setPersistedConsoleActionsForStory([
       {
