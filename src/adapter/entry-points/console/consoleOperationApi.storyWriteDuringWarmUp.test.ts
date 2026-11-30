@@ -1,0 +1,272 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { mock, type MockProxy } from 'jest-mock-extended';
+import type { Project } from '../../../domain/entities/Project';
+import type { FieldOption } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import type { ConsoleOperationContext } from './consoleOperationApi';
+import {
+  createConsoleListsRebuilder,
+  handleReorderStory,
+  handleSortStoriesByColor,
+  handleStoryColor,
+  warmConsoleIssueCaches,
+} from './consoleOperationApi';
+
+const optionsFixture = (
+  options: { id: string; name: string; color: FieldOption['color'] }[],
+): FieldOption[] => options.map((option) => ({ ...option, description: '' }));
+
+const projectWithStories = (stories: FieldOption[]): Project => ({
+  id: 'project-id',
+  url: 'https://github.com/orgs/acme/projects/1',
+  databaseId: 1,
+  name: 'Acme',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+  story: {
+    name: 'Story',
+    fieldId: 'story-field',
+    databaseId: 1,
+    stories,
+    workflowManagementStory: { id: 'workflow-id', name: 'Workflow' },
+  },
+});
+
+const delay = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+type StoriesListFile = { stories: { storyName: string; color: string }[] };
+
+describe('story writes during issue cache warm-up', () => {
+  let dataDir: string;
+  let configDir: string;
+  let projectRepository: MockProxy<ProjectRepository>;
+  let issueRepository: MockProxy<IssueRepository>;
+
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-warmup-data-'));
+    configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-warmup-config-'));
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'manager: alice\n',
+    );
+    projectRepository = mock<ProjectRepository>();
+    issueRepository = mock<IssueRepository>();
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-11-30T00:00:00.000Z',
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(configDir, { recursive: true, force: true });
+  });
+
+  const contextWith = (stories: FieldOption[]): ConsoleOperationContext => ({
+    resolveIssueRepository: () => issueRepository,
+    resolveProject: async () => ({
+      pjcode: 'acme',
+      project: projectWithStories(stories),
+    }),
+    isPjcodeConfigured: () => true,
+    isRepositoryConfigured: null,
+    consoleDataOutputDir: dataDir,
+    rebuildConsoleLists: createConsoleListsRebuilder({
+      consoleDataOutputDir: dataDir,
+      consoleProjectConfigDirectory: configDir,
+      resolveProjectRepository: () => projectRepository,
+      resolveIssueRepository: () => issueRepository,
+      updateProjectCacheEntry: null,
+    }),
+    issueAttachmentRepository: null,
+    resolveProjectRepository: () => projectRepository,
+    invalidateProject: null,
+    updateProjectCacheEntry: null,
+    patchItemIntoQueuedTab: null,
+    resolveWorkflowProjectBinding: null,
+    workflowRepositoryNameWithOwner: null,
+  });
+
+  const startWarmUp = (
+    initialStories: FieldOption[],
+    getCurrentStories: () => FieldOption[],
+  ): {
+    warmUp: Promise<void>;
+    releaseWarmUp: () => void;
+    warmUpStarted: Promise<void>;
+  } => {
+    let releaseWarmUp: (() => void) | null = null;
+    const warmUpRead = new Promise<void>((resolve) => {
+      releaseWarmUp = resolve;
+    });
+    let warmUpStartedResolve: (() => void) | null = null;
+    const warmUpStarted = new Promise<void>((resolve) => {
+      warmUpStartedResolve = resolve;
+    });
+    issueRepository.getAllIssues.mockImplementation(async () => {
+      if (warmUpStartedResolve !== null) {
+        warmUpStartedResolve?.();
+        warmUpStartedResolve = null;
+      }
+      await warmUpRead;
+      return {
+        issues: [],
+        project: projectWithStories(getCurrentStories()),
+        cacheUsed: true,
+      };
+    });
+    projectRepository.getProject.mockImplementation(async () =>
+      projectWithStories(getCurrentStories()),
+    );
+    return {
+      warmUp: warmConsoleIssueCaches(['acme'], {
+        resolveProject: async () => ({
+          pjcode: 'acme',
+          project: projectWithStories(initialStories),
+        }),
+        resolveIssueRepository: () => issueRepository,
+      }),
+      releaseWarmUp: () => releaseWarmUp?.(),
+      warmUpStarted,
+    };
+  };
+
+  const expectStoriesInResponseAndList = async (
+    responsePromise: Promise<{ statusCode: number; body: unknown }>,
+    expectedStories: FieldOption[],
+    warmUp: Promise<void>,
+    releaseWarmUp: () => void,
+  ): Promise<void> => {
+    try {
+      const result = await Promise.race([
+        responsePromise.then((response) => ({ kind: 'response', response })),
+        delay(25).then(() => ({ kind: 'pending' as const })),
+      ]);
+      expect(result.kind).toBe('response');
+      if (result.kind !== 'response') {
+        return;
+      }
+      expect(result.response.statusCode).toBe(200);
+      expect(result.response.body).toEqual(
+        expect.objectContaining({ ok: true, stories: expectedStories }),
+      );
+    } finally {
+      releaseWarmUp();
+      await warmUp;
+      await responsePromise;
+    }
+
+    const written = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'acme', 'stories', 'list.json'),
+        'utf8',
+      ),
+    ) as StoriesListFile;
+    expect(written.stories).toEqual(
+      expectedStories.map(({ name, color }) => ({ storyName: name, color })),
+    );
+  };
+
+  it('responds to a color write while warm-up is still pending', async () => {
+    let currentStories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+    ]);
+    const expectedStories = currentStories.map((story) =>
+      story.id === 'opt-a' ? { ...story, color: 'PINK' as const } : story,
+    );
+    const warmUpState = startWarmUp(currentStories, () => currentStories);
+    await warmUpState.warmUpStarted;
+    issueRepository.updateStoryOptionColor.mockImplementation(async () => {
+      currentStories = expectedStories;
+    });
+
+    await expectStoriesInResponseAndList(
+      handleStoryColor(contextWith(currentStories), {
+        pjcode: 'acme',
+        storyOptionId: 'opt-a',
+        newColor: 'PINK',
+        nameWithOwner: 'acme/portal',
+      }),
+      expectedStories,
+      warmUpState.warmUp,
+      warmUpState.releaseWarmUp,
+    );
+  });
+
+  it('responds to sorting by color while warm-up is still pending', async () => {
+    let currentStories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'GRAY' },
+      { id: 'opt-b', name: 'Beta', color: 'BLUE' },
+      { id: 'opt-c', name: 'Gamma', color: 'RED' },
+    ]);
+    const expectedStories = [
+      currentStories[2],
+      currentStories[1],
+      currentStories[0],
+    ];
+    const warmUpState = startWarmUp(currentStories, () => currentStories);
+    await warmUpState.warmUpStarted;
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, stories) => {
+        const normalizedStories = stories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-option',
+        }));
+        currentStories = normalizedStories;
+        return normalizedStories;
+      },
+    );
+
+    await expectStoriesInResponseAndList(
+      handleSortStoriesByColor(contextWith(currentStories), { pjcode: 'acme' }),
+      expectedStories,
+      warmUpState.warmUp,
+      warmUpState.releaseWarmUp,
+    );
+  });
+
+  it('responds to moving a story while warm-up is still pending', async () => {
+    let currentStories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+      { id: 'opt-c', name: 'Gamma', color: 'GREEN' },
+    ]);
+    const expectedStories = [
+      currentStories[1],
+      currentStories[0],
+      currentStories[2],
+    ];
+    const warmUpState = startWarmUp(currentStories, () => currentStories);
+    await warmUpState.warmUpStarted;
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, stories) => {
+        const normalizedStories = stories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-option',
+        }));
+        currentStories = normalizedStories;
+        return normalizedStories;
+      },
+    );
+
+    await expectStoriesInResponseAndList(
+      handleReorderStory(contextWith(currentStories), {
+        pjcode: 'acme',
+        storyOptionId: 'opt-b',
+        direction: 'up',
+      }),
+      expectedStories,
+      warmUpState.warmUp,
+      warmUpState.releaseWarmUp,
+    );
+  });
+});
