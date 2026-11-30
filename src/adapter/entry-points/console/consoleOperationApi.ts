@@ -3503,7 +3503,11 @@ const rebuildConsoleListsAfterBackgroundCleanup = (
 ): void => {
   backgroundTask
     .then(() =>
-      context.rebuildConsoleLists?.(pjcode, project, { refreshIssues: true }),
+      runStoryWriteExclusively(async () => {
+        await context.rebuildConsoleLists?.(pjcode, project, {
+          refreshIssues: true,
+        });
+      }),
     )
     .catch((error: unknown) => {
       console.error(

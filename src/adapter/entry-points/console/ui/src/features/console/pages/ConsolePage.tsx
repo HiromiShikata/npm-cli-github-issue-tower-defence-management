@@ -1918,10 +1918,27 @@ export const ConsolePage = () => {
   // server, which holds the lists the write rebuilt. The screen never keeps a
   // copy computed from the list it held before the write: the next write would
   // reuse that stale copy.
+  // The screen's copy stays on screen until the server's list has arrived, so
+  // the result does not flicker back to the old order in between.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    setLocalStoryEntriesOverride(null);
-    await refreshSingleTab('stories');
+    try {
+      await refreshSingleTab('stories');
+    } finally {
+      setLocalStoryEntriesOverride(null);
+    }
   }, [refreshSingleTab]);
+
+  // Shows the result of a story write at once. The copy is replaced by the
+  // server's list when the write ends.
+  const showStoryEntriesAtOnce = useCallback(
+    (stories: ConsoleStoryEntry[]): void => {
+      setLocalStoryEntriesOverride({
+        generatedAt: storiesSnapshot?.generatedAt,
+        stories,
+      });
+    },
+    [storiesSnapshot?.generatedAt],
+  );
 
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const runStoryWrite = useCallback(
@@ -1945,23 +1962,30 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
+      const index = storyEntries.findIndex(
+        (entry) => entry.storyOptionId === storyOptionId,
+      );
+      const swapIndex = index + (direction === 'up' ? -1 : 1);
+      if (index >= 0 && swapIndex >= 0 && swapIndex < storyEntries.length) {
+        const swapped = [...storyEntries];
+        swapped[index] = storyEntries[swapIndex];
+        swapped[swapIndex] = storyEntries[index];
+        showStoryEntriesAtOnce(swapped);
+      }
       await runStoryWrite(() =>
         postConsoleReorderStory({ pjcode, storyOptionId, direction }),
       );
     },
-    [pjcode, runStoryWrite],
+    [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
     if (pjcode === null) {
       throw new Error('No project specified in the URL path.');
     }
-    setLocalStoryEntriesOverride({
-      generatedAt: storiesSnapshot?.generatedAt,
-      stories: sortFieldOptionsByColor(storyEntries),
-    });
+    showStoryEntriesAtOnce(sortFieldOptionsByColor(storyEntries));
     await runStoryWrite(() => postConsoleSortStoriesByColor({ pjcode }));
-  }, [pjcode, storyEntries, storiesSnapshot?.generatedAt, runStoryWrite]);
+  }, [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string): Promise<void> => {
@@ -2082,11 +2106,14 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
+      showStoryEntriesAtOnce(
+        storyEntries.filter((entry) => entry.storyOptionId !== storyOptionId),
+      );
       await runStoryWrite(() =>
         postConsoleDeleteStory({ pjcode, storyOptionId, deleteChildTasks }),
       );
     },
-    [pjcode, runStoryWrite],
+    [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
   );
 
   const handleStoryRename = useCallback(
@@ -2094,11 +2121,18 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
+      showStoryEntriesAtOnce(
+        storyEntries.map((entry) =>
+          entry.storyOptionId === storyOptionId
+            ? { ...entry, storyName: newName }
+            : entry,
+        ),
+      );
       await runStoryWrite(() =>
         postConsoleStoryRename({ pjcode, storyOptionId, newName }),
       );
     },
-    [pjcode, runStoryWrite],
+    [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
   );
 
   const handleStoryUpdateDescription = useCallback(
@@ -2106,6 +2140,13 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
+      showStoryEntriesAtOnce(
+        storyEntries.map((entry) =>
+          entry.storyOptionId === storyOptionId
+            ? { ...entry, description: newDescription }
+            : entry,
+        ),
+      );
       await runStoryWrite(() =>
         postConsoleUpdateStoryDescription({
           pjcode,
@@ -2114,7 +2155,7 @@ export const ConsolePage = () => {
         }),
       );
     },
-    [pjcode, runStoryWrite],
+    [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
   );
 
   const latestStorySnapshotRef = useRef({

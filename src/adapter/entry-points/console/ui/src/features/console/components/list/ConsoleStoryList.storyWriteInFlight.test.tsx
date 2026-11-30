@@ -67,12 +67,12 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     );
 
     expect(getByRole('button', { name: 'Sort by color' })).toBeDisabled();
-    getAllByRole('button', { name: 'Move up' }).forEach((button) =>
-      expect(button).toBeDisabled(),
-    );
-    getAllByRole('button', { name: 'Move down' }).forEach((button) =>
-      expect(button).toBeDisabled(),
-    );
+    for (const button of getAllByRole('button', { name: 'Move up' })) {
+      expect(button).toBeDisabled();
+    }
+    for (const button of getAllByRole('button', { name: 'Move down' })) {
+      expect(button).toBeDisabled();
+    }
     expect(getByText('Saving story change...')).toBeInTheDocument();
   });
 
