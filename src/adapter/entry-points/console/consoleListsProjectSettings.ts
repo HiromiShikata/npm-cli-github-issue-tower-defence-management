@@ -15,10 +15,25 @@ export type ConsoleListsProjectSettings = {
   defaultTaskNameWithOwner: string | null;
 };
 
+// Production keeps some project config files as `.yml` and others as `.yaml`,
+// so both extensions are looked up. A project with neither file is an error
+// that names both paths; the caller never falls back to another file.
 export const consoleListsProjectConfigPath = (
   consoleProjectConfigDirectory: string,
   pjcode: string,
-): string => path.join(consoleProjectConfigDirectory, `${pjcode}.config.yaml`);
+): string => {
+  const candidates = [
+    path.join(consoleProjectConfigDirectory, `${pjcode}.config.yaml`),
+    path.join(consoleProjectConfigDirectory, `${pjcode}.config.yml`),
+  ];
+  const found = candidates.find((candidate) => fs.existsSync(candidate));
+  if (found === undefined) {
+    throw new Error(
+      `no project config file for ${pjcode}; tried ${candidates.join(' and ')}`,
+    );
+  }
+  return found;
+};
 
 const readOptionalStringKey = (
   raw: Record<string, unknown>,
