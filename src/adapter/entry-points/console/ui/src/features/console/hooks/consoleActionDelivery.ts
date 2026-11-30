@@ -151,6 +151,14 @@ export const releasePersistedConsoleActions = (
   for (const id of ids) heldSubmitIds.delete(id);
 };
 
+const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
+  const persisted = loadPersistedConsoleActions();
+  const firstHeldIndex = persisted.findIndex((action) =>
+    heldSubmitIds.has(action.id),
+  );
+  return firstHeldIndex === -1 ? persisted : persisted.slice(0, firstHeldIndex);
+};
+
 const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
   loadPersistedConsoleActions().filter(
     (action) => !heldSubmitIds.has(action.id),
@@ -169,10 +177,13 @@ export const setPersistedConsoleActionsForStory = (
 const mergeSaveWithHeldSubmits = (
   next: ConsoleOfflineQueuedAction[],
 ): ConsoleOfflineQueuedAction[] => {
+  const shownIds = new Set(
+    sendableSubmitsInPressOrder().map((action) => action.id),
+  );
   const nextById = new Map(next.map((action) => [action.id, action]));
   const merged: ConsoleOfflineQueuedAction[] = [];
   for (const current of loadPersistedConsoleActions()) {
-    if (heldSubmitIds.has(current.id)) {
+    if (!shownIds.has(current.id)) {
       merged.push(current);
     } else if (nextById.has(current.id)) {
       merged.push(nextById.get(current.id) as ConsoleOfflineQueuedAction);
@@ -393,7 +404,7 @@ let submitKeepalive = false;
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
-      load: releasedPersistedConsoleActions,
+      load: sendableSubmitsInPressOrder,
       save: (actions) =>
         savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },

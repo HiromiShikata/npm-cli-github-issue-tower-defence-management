@@ -2,23 +2,15 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import {
   loadPersistedConsoleActions,
   setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 
-jest.mock('../lib/durableSubmitQueueStore', () => {
-  const actionsById = new Map<string, { id: string }>();
-  return {
-    ...jest.requireActual('../lib/durableSubmitQueueStore'),
-    durableSubmitQueueStore: {
-      putAction: async (action: { id: string }) => {
-        actionsById.set(action.id, action);
-      },
-      listActions: async () => Array.from(actionsById.values()),
-      removeAction: async (id: string) => {
-        actionsById.delete(id);
-      },
-    },
-  };
-});
+const readDurableSubmits = async (): Promise<
+  Array<Record<string, unknown>>
+> => {
+  await whenPersistedWritesSettled();
+  return durableSubmitQueueStore.listActions();
+};
 
 import {
   ConsoleActionPartiallySentError,
@@ -38,6 +30,7 @@ import {
   COMMENT_OPERATION_PATH,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
 import {
@@ -3782,7 +3775,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       expect(
         fetchMock.mock.calls.filter(([url]) => url === '/api/comment'),
       ).toHaveLength(0);
-      expect(loadPersistedConsoleActions()).toContainEqual(
+      expect(await readDurableSubmits()).toContainEqual(
         expect.objectContaining({ id: 'earlier-submit' }),
       );
     } finally {
@@ -3851,10 +3844,10 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         if (result === 'failure') {
           const alert = await findByRole('alert');
           expect(alert.textContent).toContain('Failed: HTTP 400.');
-          expect(loadPersistedConsoleActions()).toHaveLength(1);
+          expect(await readDurableSubmits()).toHaveLength(1);
         } else {
-          await waitFor(() => {
-            expect(loadPersistedConsoleActions()).toHaveLength(0);
+          await waitFor(async () => {
+            expect(await readDurableSubmits()).toHaveLength(0);
           });
         }
       } finally {
@@ -4520,8 +4513,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       try {
         const view = render(<QueueHarness />);
         await perform(view);
-        await waitFor(() => {
-          expect(loadPersistedConsoleActions()).not.toHaveLength(0);
+        await waitFor(async () => {
+          expect(await readDurableSubmits()).not.toHaveLength(0);
         });
         await act(async () => {
           jest.advanceTimersByTime(5000);

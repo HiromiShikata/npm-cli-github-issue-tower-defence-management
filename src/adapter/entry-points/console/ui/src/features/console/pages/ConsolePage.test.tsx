@@ -29,6 +29,11 @@ import {
   createIssueWithAttachments,
 } from './ConsolePage';
 
+const readDurableSubmits = async (): Promise<Record<string, unknown>[]> => {
+  await whenPersistedWritesSettled();
+  return durableSubmitQueueStore.listActions();
+};
+
 const settlePersistence = async (): Promise<void> => {
   for (let round = 0; round < 10; round += 1) {
     await whenPersistedWritesSettled();
@@ -4520,8 +4525,8 @@ describe('ConsolePage comment draft reload persistence', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(loadPersistedConsoleActions()).toContainEqual(
+      await waitFor(async () => {
+        expect(await readDurableSubmits()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'survives the project switch',
@@ -4621,8 +4626,8 @@ describe('ConsolePage comment draft reload persistence', () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(loadPersistedConsoleActions()).toContainEqual(
+      await waitFor(async () => {
+        expect(await readDurableSubmits()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'shown after the rejection',

@@ -443,6 +443,9 @@ export const useConsoleActionQueue = (
         })
         .catch((cause: unknown) => {
           releaseReloadHoldFor(action);
+          releasePersistedConsoleActions(
+            offlinePayloads.map((payload) => String(payload.id)),
+          );
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -476,6 +479,9 @@ export const useConsoleActionQueue = (
                 }
               }
               syncPersistedSubmits();
+              if (offlinePayloads.length > 0) {
+                replayRef.current();
+              }
             }
             if (
               refusedToComposer &&
@@ -810,6 +816,7 @@ export const useConsoleActionQueue = (
     (id: string): void => {
       removePersistedConsoleAction(id);
       syncPersistedSubmits();
+      replayRef.current();
     },
     [syncPersistedSubmits],
   );

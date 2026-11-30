@@ -3,7 +3,6 @@ import { act, renderHook } from '@testing-library/react';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
-  loadPersistedConsoleActions,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
@@ -460,7 +459,8 @@ describe('useConsoleActionQueue', () => {
         await flushMicrotasks();
       });
 
-      const persisted = loadPersistedConsoleActions();
+      await whenPersistedWritesSettled();
+      const persisted = await durableSubmitQueueStore.listActions();
       expect(persisted.some((entry) => entry.id === id)).toBe(
         offlineEntryRemains,
       );

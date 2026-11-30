@@ -288,7 +288,7 @@ describe('consoleActionDelivery persisted flush', () => {
 
     await secondTabStore.removeAction(action.id);
     expect(await secondTabStore.listActions()).toEqual([]);
-    const fetchMock = jest.fn(async () => okResponse);
+    const fetchMock = jest.fn(async (_url: string) => okResponse);
     global.fetch = fetchMock as unknown as typeof fetch;
     await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -423,5 +423,24 @@ describe('consoleActionDelivery persisted flush', () => {
 
     expect(hasPendingPersistedConsoleActionsAhead(['later'])).toBe(true);
     releasePersistedConsoleActions(['held-ahead']);
+  });
+
+  it('sends nothing behind a held submit, then sends in press order once it is released', async () => {
+    persistConsoleAction(makeAction('first'));
+    persistConsoleAction(makeAction('second'));
+    await whenPersistedWritesSettled();
+    holdPersistedConsoleActions(['first']);
+    const fetchMock = jest.fn(async (_url: string) => okResponse);
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    expect(await flushPersistedConsoleActions()).toBe('drained');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    releasePersistedConsoleActions(['first']);
+    expect(await flushPersistedConsoleActions()).toBe('drained');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/first',
+      '/api/second',
+    ]);
   });
 });
