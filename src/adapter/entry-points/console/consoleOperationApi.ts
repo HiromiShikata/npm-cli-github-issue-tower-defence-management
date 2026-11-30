@@ -469,52 +469,52 @@ const isOperationResponse = <T extends object>(
   value: T | ConsoleOperationResponse,
 ): value is ConsoleOperationResponse => Object.hasOwn(value, 'statusCode');
 
-const buildProjectWithFreshStoryFieldId = (
-  staleProject: Project,
-  staleStory: NonNullable<Project['story']>,
+type ProjectWithStory = Project & { story: NonNullable<Project['story']> };
+
+const FRESH_STORY_LIST_UNAVAILABLE_MESSAGE =
+  'could not read the current story list from GitHub; nothing was written';
+
+// A story list is written back to GitHub as a full list, so it is only ever
+// built from a read made for this request. A stale list is never used as a
+// fallback, because writing it would overwrite edits GitHub already holds.
+const requireFreshProjectWithStory = (
   freshProject: Project | null,
-  freshStories: FieldOption[],
-): Project & { story: NonNullable<Project['story']> } => {
-  const freshStory = freshProject?.story ?? null;
-  return freshProject !== null && freshStory !== null
-    ? { ...freshProject, story: freshStory }
-    : { ...staleProject, story: { ...staleStory, stories: freshStories } };
+): ProjectWithStory | ConsoleOperationResponse => {
+  if (!freshProject?.story) {
+    return badGateway(FRESH_STORY_LIST_UNAVAILABLE_MESSAGE);
+  }
+  return { ...freshProject, story: freshProject.story };
 };
 
 const resolveFreshStoryOption = async (
   projectRepository: Pick<ProjectRepository, 'updateStoryList' | 'getProject'>,
   project: Project,
-  story: NonNullable<Project['story']>,
   storyOptionId: string,
   notFoundMessage: string,
 ): Promise<
   | {
       storyOption: FieldOption;
       freshStories: FieldOption[];
-      freshProject: Project | null;
-      projectWithFreshStoryFieldId: Project & {
-        story: NonNullable<Project['story']>;
-      };
+      projectWithFreshStoryFieldId: ProjectWithStory;
     }
   | ConsoleOperationResponse
 > => {
-  const freshProject = await projectRepository.getProject(project.id);
-  const freshStories = freshProject?.story?.stories ?? story.stories;
-  const storyOption = freshStories.find((s) => s.id === storyOptionId);
+  const freshProject = requireFreshProjectWithStory(
+    await projectRepository.getProject(project.id),
+  );
+  if (isOperationResponse(freshProject)) {
+    return freshProject;
+  }
+  const storyOption = freshProject.story.stories.find(
+    (s) => s.id === storyOptionId,
+  );
   if (storyOption === undefined) {
     return badRequest(notFoundMessage);
   }
-  const projectWithFreshStoryFieldId = buildProjectWithFreshStoryFieldId(
-    project,
-    story,
-    freshProject,
-    freshStories,
-  );
   return {
     storyOption,
-    freshStories,
-    freshProject,
-    projectWithFreshStoryFieldId,
+    freshStories: freshProject.story.stories,
+    projectWithFreshStoryFieldId: freshProject,
   };
 };
 
@@ -2888,16 +2888,13 @@ export const handleStoryColor = async (
   const resolved = await resolveFreshStoryOption(
     projectRepository,
     project,
-    story,
     storyOptionId,
     notFoundMessage,
   );
   if (isOperationResponse(resolved)) {
     return resolved;
   }
-  const { freshStories, freshProject, projectWithFreshStoryFieldId } = resolved;
-  const freshStory = { ...story, stories: freshStories };
-  const projectWithFreshStory = { ...project, story: freshStory };
+  const { freshStories, projectWithFreshStoryFieldId } = resolved;
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
   await context
@@ -2912,20 +2909,10 @@ export const handleStoryColor = async (
     const updatedStories = freshStories.map((s) =>
       s.id === storyOptionId ? { ...s, color: newColor } : s,
     );
-    const updatedProject: Project =
-      freshProject !== null
-        ? {
-            ...freshProject,
-            story:
-              freshProject.story !== null
-                ? { ...freshProject.story, stories: updatedStories }
-                : { ...freshStory, stories: updatedStories },
-          }
-        : {
-            ...projectWithFreshStory,
-            story: { ...freshStory, stories: updatedStories },
-          };
-    context.updateProjectCacheEntry(pjcode, updatedProject);
+    context.updateProjectCacheEntry(pjcode, {
+      ...projectWithFreshStoryFieldId,
+      story: { ...projectWithFreshStoryFieldId.story, stories: updatedStories },
+    });
   }
 
   return ok();
@@ -3021,7 +3008,6 @@ export const handleReorderStory = async (
   const resolved = await resolveFreshStoryOption(
     projectRepository,
     project,
-    project.story,
     storyOptionId,
     'story option not found',
   );
@@ -3066,22 +3052,18 @@ export const handleSortStoriesByColor = async (
     return badRequest('project does not have a story field');
   }
   const projectRepository = context.resolveProjectRepository(project.url);
-  const freshProject = await projectRepository.getProject(project.id);
-  const freshStories = freshProject?.story?.stories ?? project.story.stories;
-  const projectWithFreshStoryFieldId = buildProjectWithFreshStoryFieldId(
-    project,
-    project.story,
-    freshProject,
-    freshStories,
+  const freshProject = requireFreshProjectWithStory(
+    await projectRepository.getProject(project.id),
   );
+  if (isOperationResponse(freshProject)) {
+    return freshProject;
+  }
+  const freshStories = freshProject.story.stories;
   const sortedStories = sortFieldOptionsByColor(freshStories);
   if (sortedStories.every((story, index) => story === freshStories[index])) {
     return ok();
   }
-  await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
-    sortedStories,
-  );
+  await projectRepository.updateStoryList(freshProject, sortedStories);
   context.invalidateProject?.(pjcode);
   return ok();
 };
@@ -3106,17 +3088,18 @@ export const handleStoryAdd = async (
     return badRequest('project does not have a story field');
   }
   const projectRepository = context.resolveProjectRepository(project.url);
-  const freshProject = await projectRepository.getProject(project.id);
-  const freshStories = freshProject?.story?.stories ?? project.story.stories;
-  const newStoryList = buildStoryListWithNew(freshStories, storyName);
-  const projectWithFreshStoryFieldId = buildProjectWithFreshStoryFieldId(
-    project,
-    project.story,
-    freshProject,
-    freshStories,
+  const freshProject = requireFreshProjectWithStory(
+    await projectRepository.getProject(project.id),
+  );
+  if (isOperationResponse(freshProject)) {
+    return freshProject;
+  }
+  const newStoryList = buildStoryListWithNew(
+    freshProject.story.stories,
+    storyName,
   );
   const savedStories = await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
+    freshProject,
     newStoryList,
   );
   context.invalidateProject?.(pjcode);
@@ -3393,7 +3376,6 @@ export const handleDeleteStory = async (
     resolveFreshStoryOption(
       projectRepository,
       project,
-      projectStory,
       storyOptionId,
       `story option "${storyOptionId}" not found in project`,
     ),
@@ -3577,7 +3559,6 @@ export const handleStoryRename = async (
   const resolved = await resolveFreshStoryOption(
     projectRepository,
     project,
-    project.story,
     storyOptionId,
     `story option "${storyOptionId}" not found in project`,
   );
@@ -3635,7 +3616,6 @@ export const handleStoryUpdateDescription = async (
   const resolved = await resolveFreshStoryOption(
     projectRepository,
     project,
-    project.story,
     storyOptionId,
     `story option "${storyOptionId}" not found in project`,
   );
