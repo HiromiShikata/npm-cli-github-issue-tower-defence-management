@@ -3799,14 +3799,10 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         if (result === 'failure') {
           const alert = await findByRole('alert');
           expect(alert.textContent).toContain('Failed: HTTP 400.');
-          expect(
-            loadPersistedConsoleActions(),
-          ).toHaveLength(1);
+          expect(loadPersistedConsoleActions()).toHaveLength(1);
         } else {
           await waitFor(() => {
-            expect(
-              loadPersistedConsoleActions(),
-            ).toHaveLength(0);
+            expect(loadPersistedConsoleActions()).toHaveLength(0);
           });
         }
       } finally {
@@ -4473,9 +4469,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         const view = render(<QueueHarness />);
         await perform(view);
         await waitFor(() => {
-          expect(
-            loadPersistedConsoleActions(),
-          ).not.toHaveLength(0);
+          expect(loadPersistedConsoleActions()).not.toHaveLength(0);
         });
         await act(async () => {
           jest.advanceTimersByTime(5000);
@@ -4579,9 +4573,7 @@ describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaitin
 
   it('bundles the same Awaiting Workspace transition again on a second submission after the panel reopens with an empty field', async () => {
     let clockMs = 1000;
-    const now = jest
-      .spyOn(Date, 'now')
-      .mockImplementation(() => clockMs);
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clockMs);
     const operations = buildOperations();
     const onQueueAction = jest.fn();
     const {
@@ -5079,7 +5071,10 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       (o) => o.name !== AWAITING_WORKSPACE_NAME,
     );
 
-  const readStoredOfflineQueue = (): unknown[] => loadPersistedConsoleActions().filter((action) => action.failedReason === undefined);
+  const readStoredOfflineQueue = (): unknown[] =>
+    loadPersistedConsoleActions().filter(
+      (action) => action.failedReason === undefined,
+    );
 
   const openRareActionsAndSubmit = (
     view: ReturnType<typeof render>,

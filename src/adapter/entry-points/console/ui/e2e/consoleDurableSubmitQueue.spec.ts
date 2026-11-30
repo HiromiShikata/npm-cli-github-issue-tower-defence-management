@@ -82,13 +82,12 @@ test('a submit pressed offline is still queued after the browser process is SIGK
     const browserPid = findBrowserPid(userDataDir);
     expect(browserPid).toBeDefined();
     process.kill(browserPid as number, 'SIGKILL');
-    await expect
-      .poll(() => isBrowserRunning(userDataDir))
-      .toBe(false);
+    await expect.poll(() => isBrowserRunning(userDataDir)).toBe(false);
 
     const secondLaunch = await launchProfile(userDataDir);
     await secondLaunch.setOffline(true);
-    const secondPage = secondLaunch.pages()[0] ?? (await secondLaunch.newPage());
+    const secondPage =
+      secondLaunch.pages()[0] ?? (await secondLaunch.newPage());
     await openFixtureItem(secondPage, harness);
 
     await expect(secondPage.locator('.console-offline-bar')).toContainText(
@@ -100,9 +99,8 @@ test('a submit pressed offline is still queued after the browser process is SIGK
     await expect
       .poll(
         () =>
-          harness.commentCalls.filter((call) =>
-            call.body.includes(SUBMIT_BODY),
-          ).length,
+          harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
+            .length,
       )
       .toBe(1);
     await expect(secondPage.locator('.console-offline-bar')).toHaveCount(0);

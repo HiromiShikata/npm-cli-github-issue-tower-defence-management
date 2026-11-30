@@ -108,9 +108,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
       'Status changed since this action was queued',
     );
     expect(
-      loadPersistedConsoleActions().filter((action) => action.failedReason === undefined),
+      loadPersistedConsoleActions().filter(
+        (action) => action.failedReason === undefined,
+      ),
     ).toHaveLength(0);
-    const kept = loadPersistedConsoleActions() as Array<{ failedReason?: string; composerDraftBody?: string }>;
+    const kept = loadPersistedConsoleActions() as Array<{
+      failedReason?: string;
+      composerDraftBody?: string;
+    }>;
     expect(kept).toHaveLength(1);
     expect(kept[0]?.failedReason).toContain(
       'Status changed since this action was queued',
@@ -243,14 +248,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
         commentPosted,
       };
       setPersistedConsoleActionsForStory([
-          {
-            ...triagePayloadWithComment,
-            id: `replay-${String(commentPosted)}`,
-            message: 'Move to Awaiting Workspace',
-            color: 'green',
-            enqueuedAt: Date.now(),
-          },
-        ]);
+        {
+          ...triagePayloadWithComment,
+          id: `replay-${String(commentPosted)}`,
+          message: 'Move to Awaiting Workspace',
+          color: 'green',
+          enqueuedAt: Date.now(),
+        },
+      ]);
       global.fetch = jest.fn(async () => ({
         ok: false,
         status: 400,
@@ -275,14 +280,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
   it('keeps a persisted comment the server definitively rejects on replay as a failed submit with its reason, and does not hand its draft back', async () => {
     const rejection = { error: STALE_STATUS_MESSAGE, commentPosted: false };
     setPersistedConsoleActionsForStory([
-        {
-          ...triagePayloadWithComment,
-          id: 'replay-discard-1',
-          message: 'Move to Awaiting Workspace',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...triagePayloadWithComment,
+        id: 'replay-discard-1',
+        message: 'Move to Awaiting Workspace',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 400,
@@ -301,21 +306,21 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(
-      loadPersistedConsoleActions(),
-    ).toEqual([expect.objectContaining({ failedReason: expect.any(String) })]);
+    expect(loadPersistedConsoleActions()).toEqual([
+      expect.objectContaining({ failedReason: expect.any(String) }),
+    ]);
   });
 
   it('keeps a persisted comment and hands nothing back when the replay fails on the network', async () => {
     setPersistedConsoleActionsForStory([
-        {
-          ...triagePayloadWithComment,
-          id: 'replay-network-1',
-          message: 'Move to Awaiting Workspace',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...triagePayloadWithComment,
+        id: 'replay-network-1',
+        message: 'Move to Awaiting Workspace',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
@@ -331,25 +336,23 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(1);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
   });
 
   it('hands a persisted plain comment back when the server definitively rejects it on replay', async () => {
     const rejection = { error: 'comment rejected', commentPosted: false };
     setPersistedConsoleActionsForStory([
-        {
-          ...itemFields,
-          composerDraftBody: COMMENT_BODY,
-          apiPath: '/api/comment',
-          requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
-          id: 'replay-plain-1',
-          message: 'Add comment',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...itemFields,
+        composerDraftBody: COMMENT_BODY,
+        apiPath: '/api/comment',
+        requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
+        id: 'replay-plain-1',
+        message: 'Add comment',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 422,
@@ -396,7 +399,9 @@ describe('useConsoleActionQueue comment draft restore', () => {
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error).toHaveLength(1);
     expect(result.current.error[0]?.retry).toBeUndefined();
-    const kept = loadPersistedConsoleActions() as Array<{ failedReason?: string }>;
+    const kept = loadPersistedConsoleActions() as Array<{
+      failedReason?: string;
+    }>;
     expect(kept).toHaveLength(1);
     expect(kept[0]?.failedReason).toContain('upstream failure');
   });
@@ -409,17 +414,17 @@ describe('useConsoleActionQueue comment draft restore', () => {
     async (_name, reason, status) => {
       const rejection = { error: reason, commentPosted: false };
       setPersistedConsoleActionsForStory([
-          {
-            ...itemFields,
-            composerDraftBody: COMMENT_BODY,
-            apiPath: '/api/comment',
-            requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
-            id: `replay-status-${status}`,
-            message: 'Add comment',
-            color: 'green',
-            enqueuedAt: Date.now(),
-          },
-        ]);
+        {
+          ...itemFields,
+          composerDraftBody: COMMENT_BODY,
+          apiPath: '/api/comment',
+          requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
+          id: `replay-status-${status}`,
+          message: 'Add comment',
+          color: 'green',
+          enqueuedAt: Date.now(),
+        },
+      ]);
       global.fetch = jest.fn(async () => ({
         ok: false,
         status,
@@ -438,9 +443,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
       await flush();
 
       expect(restoreCommentDraft).not.toHaveBeenCalled();
-      expect(
-        loadPersistedConsoleActions(),
-      ).toEqual([
+      expect(loadPersistedConsoleActions()).toEqual([
         expect.objectContaining({ failedReason: expect.any(String) }),
       ]);
       expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
@@ -474,9 +477,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     });
     await flush();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(1);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
 
     await act(async () => {
       result.current.error[0]?.retry?.();
@@ -484,28 +485,28 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(commitWithActionId).toHaveBeenCalledTimes(2);
+    expect(loadPersistedConsoleActions()).toHaveLength(0);
     expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(0);
-    expect(
-      loadPersistedConsoleActions().filter((action) => action.failedReason === undefined),
+      loadPersistedConsoleActions().filter(
+        (action) => action.failedReason === undefined,
+      ),
     ).toHaveLength(0);
     expect(restoreCommentDraft).not.toHaveBeenCalled();
   });
 
   it('sends a persisted comment again when its Retry is pressed after an unknown failure', async () => {
     setPersistedConsoleActionsForStory([
-        {
-          ...itemFields,
-          composerDraftBody: COMMENT_BODY,
-          apiPath: '/api/comment',
-          requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
-          id: 'replay-retry-1',
-          message: 'Add comment',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...itemFields,
+        composerDraftBody: COMMENT_BODY,
+        apiPath: '/api/comment',
+        requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
+        id: 'replay-retry-1',
+        message: 'Add comment',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce({
@@ -541,9 +542,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(0);
+    expect(loadPersistedConsoleActions()).toHaveLength(0);
   });
 
   it('keeps the persisted action with its Retry when a network error follows a partially sent comment', async () => {
@@ -575,9 +574,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(1);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
   });
 
   it('hands back a composer comment refused before any request when the page is hidden during the countdown', async () => {
@@ -640,9 +637,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(1);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
   });
 
   it('hands a persisted comment back on replay when the server answers HTTP 200 with commentPosted false', async () => {
@@ -652,14 +647,14 @@ describe('useConsoleActionQueue comment draft restore', () => {
       error: 'comment failed',
     };
     setPersistedConsoleActionsForStory([
-        {
-          ...triagePayloadWithComment,
-          id: 'replay-200-refused-1',
-          message: 'Move to Awaiting Workspace',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...triagePayloadWithComment,
+        id: 'replay-200-refused-1',
+        message: 'Move to Awaiting Workspace',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: true,
       status: 200,
@@ -683,17 +678,17 @@ describe('useConsoleActionQueue comment draft restore', () => {
   it('keeps a persisted comment with its replay when the server does not say whether it was posted', async () => {
     const rejection = { error: 'upstream failure' };
     setPersistedConsoleActionsForStory([
-        {
-          ...itemFields,
-          composerDraftBody: COMMENT_BODY,
-          apiPath: '/api/comment',
-          requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
-          id: 'replay-ambiguous-1',
-          message: 'Add comment',
-          color: 'green',
-          enqueuedAt: Date.now(),
-        },
-      ]);
+      {
+        ...itemFields,
+        composerDraftBody: COMMENT_BODY,
+        apiPath: '/api/comment',
+        requestBody: { pjcode: 'acme', url: ITEM_URL, body: COMMENT_BODY },
+        id: 'replay-ambiguous-1',
+        message: 'Add comment',
+        color: 'green',
+        enqueuedAt: Date.now(),
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 500,
@@ -712,9 +707,7 @@ describe('useConsoleActionQueue comment draft restore', () => {
     await flush();
 
     expect(restoreCommentDraft).not.toHaveBeenCalled();
-    expect(
-      loadPersistedConsoleActions(),
-    ).toHaveLength(1);
+    expect(loadPersistedConsoleActions()).toHaveLength(1);
     expect(result.current.error[0]?.retry).toEqual(expect.any(Function));
   });
 });

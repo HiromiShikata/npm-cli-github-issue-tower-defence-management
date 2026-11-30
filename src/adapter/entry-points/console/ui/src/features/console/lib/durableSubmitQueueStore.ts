@@ -100,12 +100,10 @@ export const createDurableSubmitQueueStore = (
       );
     }
     if (databasePromise === null) {
-      databasePromise = openDatabase(factory).catch(
-        (cause: unknown): never => {
-          databasePromise = null;
-          throw cause;
-        },
-      );
+      databasePromise = openDatabase(factory).catch((cause: unknown): never => {
+        databasePromise = null;
+        throw cause;
+      });
     }
     return databasePromise;
   };

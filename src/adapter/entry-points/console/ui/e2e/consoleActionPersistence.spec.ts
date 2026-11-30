@@ -154,9 +154,7 @@ test.describe('console action persistence acceptance scenarios', () => {
           ).length,
       )
       .toBe(0);
-    await expect
-      .poll(() => readPersistedSubmits(page))
-      .toEqual([]);
+    await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
   });
   test('two actions pressed offline are kept in the bar across a reload and sent once each in press order when back online', async ({
     page,

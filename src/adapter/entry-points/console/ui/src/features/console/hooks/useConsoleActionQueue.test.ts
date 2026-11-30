@@ -22,7 +22,6 @@ const seedCommentExpandedState = (): void => {
   );
 };
 
-
 const offlinePayload = {
   itemUrl: 'https://github.com/o/r/pull/851',
   projectItemId: 'PVTI_1',
@@ -70,7 +69,9 @@ const closeOfflinePayload = {
 };
 
 const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-  loadPersistedConsoleActions().filter((action) => action.failedReason === undefined);
+  loadPersistedConsoleActions().filter(
+    (action) => action.failedReason === undefined,
+  );
 
 const installOperationFetch = (): jest.Mock => {
   const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({
@@ -401,7 +402,9 @@ describe('useConsoleActionQueue', () => {
         loadPersistedConsoleActions().some((entry) => entry.id === id),
       ).toBe(offlineEntryRemains);
       expect(
-        loadPersistedConsoleActions().some((entry: { id?: unknown }) => entry.id === id),
+        loadPersistedConsoleActions().some(
+          (entry: { id?: unknown }) => entry.id === id,
+        ),
       ).toBe(deliveryEntryRemains);
       expect(result.current.error.length > 0).toBe(errorVisible);
     },
@@ -467,15 +470,15 @@ describe('useConsoleActionQueue', () => {
     prefetch.pauseConsoleItemDetailPrefetch.mockClear();
     prefetch.resumeConsoleItemDetailPrefetch.mockClear();
     setPersistedConsoleActionsForStory([
-        {
-          id: 'queued',
-          actionId: 'queued',
-          message: 'queued',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-        },
-      ]);
+      {
+        id: 'queued',
+        actionId: 'queued',
+        message: 'queued',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+      },
+    ]);
     let consoleReachable = false;
     global.fetch = jest.fn(async (url: string) => {
       if (url === '/api/connectivity' && consoleReachable) {
@@ -525,15 +528,15 @@ describe('useConsoleActionQueue', () => {
     prefetch.pauseConsoleItemDetailPrefetch.mockClear();
     prefetch.resumeConsoleItemDetailPrefetch.mockClear();
     setPersistedConsoleActionsForStory([
-        {
-          id: 'queued',
-          actionId: 'queued',
-          message: 'queued',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-        },
-      ]);
+      {
+        id: 'queued',
+        actionId: 'queued',
+        message: 'queued',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+      },
+    ]);
     let consoleReachable = false;
     const probes: string[] = [];
     const delivered: string[] = [];
@@ -582,16 +585,16 @@ describe('useConsoleActionQueue', () => {
 
   it('shows the server reason for a rejected comment submit as a failed submit that can be retried', async () => {
     setPersistedConsoleActionsForStory([
-        {
-          id: 'rejected-comment',
-          actionId: 'rejected-comment',
-          message: 'Commented',
-          color: 'green',
-          enqueuedAt: 1,
-          ...commentOfflinePayload,
-          composerDraftBody: 'Checked during the flight.',
-        },
-      ]);
+      {
+        id: 'rejected-comment',
+        actionId: 'rejected-comment',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
     global.fetch = jest.fn(async () => ({
       ok: false,
       status: 422,
@@ -615,16 +618,16 @@ describe('useConsoleActionQueue', () => {
 
   it('keeps a queued submit that fails on the network on load without a failure toast, and leaves it pending in the queue', async () => {
     setPersistedConsoleActionsForStory([
-        {
-          id: 'offline-network',
-          actionId: 'offline-network',
-          message: 'Commented',
-          color: 'green',
-          enqueuedAt: 1,
-          ...commentOfflinePayload,
-          composerDraftBody: 'Checked during the flight.',
-        },
-      ]);
+      {
+        id: 'offline-network',
+        actionId: 'offline-network',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
@@ -703,16 +706,16 @@ describe('useConsoleActionQueue', () => {
 
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {
     setPersistedConsoleActionsForStory([
-        {
-          id: 'earlier',
-          actionId: 'earlier',
-          message: 'earlier',
-          color: 'green',
-          enqueuedAt: 1,
-          ...offlinePayload,
-          apiPath: '/api/earlier',
-        },
-      ]);
+      {
+        id: 'earlier',
+        actionId: 'earlier',
+        message: 'earlier',
+        color: 'green',
+        enqueuedAt: 1,
+        ...offlinePayload,
+        apiPath: '/api/earlier',
+      },
+    ]);
     const attempted: string[] = [];
     let releaseEarlier: (() => void) | undefined;
     global.fetch = jest.fn(async (url: string) => {
@@ -761,15 +764,15 @@ describe('useConsoleActionQueue', () => {
       requestBody: { ...offlinePayload.requestBody, action: 'earlier' },
     };
     setPersistedConsoleActionsForStory([
-        {
-          id: 'earlier',
-          actionId: 'earlier',
-          message: 'earlier',
-          color: 'green',
-          enqueuedAt: 1,
-          ...earlierPayload,
-        },
-      ]);
+      {
+        id: 'earlier',
+        actionId: 'earlier',
+        message: 'earlier',
+        color: 'green',
+        enqueuedAt: 1,
+        ...earlierPayload,
+      },
+    ]);
     const attempted: string[] = [];
     let releaseEarlier: (() => void) | undefined;
     global.fetch = jest.fn(async (url: string) => {

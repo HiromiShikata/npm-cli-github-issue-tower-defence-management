@@ -330,12 +330,15 @@ export const useConsoleActionQueue = (
     };
   }, [appendError]);
   useEffect(() => {
-    whenConsoleActionQueueHydrated().then(syncPersistedSubmits, (cause: unknown) => {
-      appendError({
-        message: 'Saved submits could not be loaded',
-        reason: errorReason(cause),
-      });
-    });
+    whenConsoleActionQueueHydrated().then(
+      syncPersistedSubmits,
+      (cause: unknown) => {
+        appendError({
+          message: 'Saved submits could not be loaded',
+          reason: errorReason(cause),
+        });
+      },
+    );
   }, [appendError, syncPersistedSubmits]);
 
   const runCommit = useCallback(

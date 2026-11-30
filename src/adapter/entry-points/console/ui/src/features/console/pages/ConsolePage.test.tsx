@@ -1536,7 +1536,9 @@ describe('ConsolePage', () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
       await waitFor(() => {
-        const queued = loadPersistedConsoleActions().filter((action) => action.failedReason === undefined) as unknown[];
+        const queued = loadPersistedConsoleActions().filter(
+          (action) => action.failedReason === undefined,
+        ) as unknown[];
         expect(queued).toHaveLength(1);
       });
       fireEvent.click(
@@ -2521,7 +2523,9 @@ describe('ConsolePage', () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
       await waitFor(() => {
-        const queued = loadPersistedConsoleActions().filter((action) => action.failedReason === undefined) as unknown[];
+        const queued = loadPersistedConsoleActions().filter(
+          (action) => action.failedReason === undefined,
+        ) as unknown[];
         expect(queued).toHaveLength(1);
       });
       expect(document.body.textContent).not.toContain(
@@ -4489,9 +4493,7 @@ describe('ConsolePage comment draft reload persistence', () => {
       });
 
       await waitFor(() => {
-        expect(
-          loadPersistedConsoleActions(),
-        ).toContainEqual(
+        expect(loadPersistedConsoleActions()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'survives the project switch',
@@ -4592,9 +4594,7 @@ describe('ConsolePage comment draft reload persistence', () => {
       });
 
       await waitFor(() => {
-        expect(
-          loadPersistedConsoleActions(),
-        ).toContainEqual(
+        expect(loadPersistedConsoleActions()).toContainEqual(
           expect.objectContaining({
             failedReason: expect.any(String),
             composerDraftBody: 'shown after the rejection',
@@ -11014,7 +11014,9 @@ describe('ConsolePage offline action queue', () => {
   type PostResponder = (url: string, init: RequestInit) => Promise<unknown>;
 
   const readStoredOfflineQueue = (): Record<string, unknown>[] =>
-    loadPersistedConsoleActions().filter((action) => action.failedReason === undefined);
+    loadPersistedConsoleActions().filter(
+      (action) => action.failedReason === undefined,
+    );
 
   const readStoredDeliveryQueue = (): Record<string, unknown>[] =>
     loadPersistedConsoleActions();
