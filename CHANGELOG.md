@@ -1,3 +1,10 @@
+## [2.227.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.0...v2.227.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **voice-console:** pass WORKER_MODEL_ID equal to the launched model ([#3857](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3857)) ([c0fde1c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c0fde1cb9e28b3f064fff14c1856d5f54c93f863))
+
 # [2.227.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.3...v2.227.0) (2026-11-30)
 
 
