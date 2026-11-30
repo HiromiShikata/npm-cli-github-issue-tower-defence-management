@@ -445,6 +445,101 @@ describe('story writes during issue cache warm-up', () => {
         'project-id',
         { refresh: true },
       );
+      expect(response.body).toEqual(
+        expect.objectContaining({
+          ok: true,
+          stories:
+            _operation === 'rename'
+              ? [
+                  { ...stories[0], name: 'Alpha renamed' },
+                  stories[1],
+                ]
+              : [stories[1]],
+        }),
+      );
     },
   );
+
+  it('answers a story write while the full refetch after a rename is still pending', async () => {
+    let currentStories = optionsFixture([
+      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+    ]);
+    let releaseRefetch: () => void = () => undefined;
+    const refetchRead = new Promise<void>((resolve) => {
+      releaseRefetch = resolve;
+    });
+    let refetchStartedResolve: () => void = () => undefined;
+    const refetchStarted = new Promise<void>((resolve) => {
+      refetchStartedResolve = resolve;
+    });
+    issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
+    issueRepository.getAllIssues.mockImplementation(async (_projectId, options) => {
+      if (options?.refresh === true) {
+        refetchStartedResolve();
+        await refetchRead;
+      }
+      return {
+        issues: [],
+        project: projectWithStories(currentStories),
+        cacheUsed: true,
+      };
+    });
+    projectRepository.getProject.mockImplementation(async () =>
+      projectWithStories(currentStories),
+    );
+    projectRepository.updateStoryList.mockImplementation(async (_project, next) => {
+      currentStories = next.filter(
+        (story): story is FieldOption => story.id !== null,
+      );
+      return currentStories;
+    });
+    issueRepository.updateStoryOptionColor.mockImplementation(
+      async (_project, storyOptionId, newColor) => {
+        currentStories = currentStories.map((story) =>
+          story.id === storyOptionId ? { ...story, color: newColor } : story,
+        );
+      },
+    );
+
+    const renameResponse = await handleStoryRename(contextWith(currentStories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-a',
+      newName: 'Alpha renamed',
+      nameWithOwner: 'acme/portal',
+    });
+    await refetchStarted;
+
+    const colorResponse = await Promise.race([
+      handleStoryColor(contextWith(currentStories), {
+        pjcode: 'acme',
+        storyOptionId: 'opt-b',
+        newColor: 'PINK',
+        nameWithOwner: 'acme/portal',
+      }).then((response) => ({ kind: 'response' as const, response })),
+      delay(25).then(() => ({ kind: 'pending' as const })),
+    ]);
+    expect(colorResponse.kind).toBe('response');
+
+    releaseRefetch();
+    if (renameResponse.backgroundTask !== undefined) {
+      await renameResponse.backgroundTask;
+    }
+
+    const parsed: unknown = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'acme', 'stories', 'list.json'),
+        'utf8',
+      ),
+    );
+    if (!isStoriesListFile(parsed)) {
+      throw new Error('unexpected stories list file shape');
+    }
+    expect(
+      parsed.stories.map(({ storyName, color }) => ({ storyName, color })),
+    ).toEqual([
+      { storyName: 'Alpha renamed', color: 'BLUE' },
+      { storyName: 'Beta', color: 'PINK' },
+    ]);
+  });
 });
