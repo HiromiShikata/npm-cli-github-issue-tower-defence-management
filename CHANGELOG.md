@@ -1,3 +1,10 @@
+## [2.226.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.1...v2.226.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **console:** persist offline submit queue in IndexedDB ([#3852](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3852)) ([2b9f5f0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2b9f5f00f3112cf8bc5c9e1c723443088d345da7))
+
 ## [2.226.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.226.0...v2.226.1) (2026-11-29)
 
 
