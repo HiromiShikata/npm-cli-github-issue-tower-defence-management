@@ -1,3 +1,10 @@
+## [2.227.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.2...v2.227.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **console:** find project config files written as .yml ([#3860](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3860)) ([eb09d8c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eb09d8c6aa69e590f3aaa492f8f87efe6f4f69d9))
+
 ## [2.227.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.1...v2.227.2) (2026-11-30)
 
 
