@@ -1,7 +1,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { readConsoleListsProjectSettings } from './consoleListsProjectSettings';
+import {
+  consoleListsProjectConfigPath,
+  readConsoleListsProjectSettings,
+} from './consoleListsProjectSettings';
 
 describe('readConsoleListsProjectSettings', () => {
   let dir: string;
@@ -73,6 +76,22 @@ describe('readConsoleListsProjectSettings', () => {
   ])('throws and names the key when $key is not a string', ({ key, yaml }) => {
     expect(() => readConsoleListsProjectSettings(writeConfig(yaml))).toThrow(
       `config key "${key}" must be a string`,
+    );
+  });
+
+  it.each([
+    { name: 'yaml', file: 'acme.config.yaml', expected: 'acme.config.yaml' },
+    { name: 'yml', file: 'acme.config.yml', expected: 'acme.config.yml' },
+  ])('finds the $name config file for the project', ({ file, expected }) => {
+    fs.writeFileSync(path.join(dir, file), 'manager: alice\n');
+    expect(consoleListsProjectConfigPath(dir, 'acme')).toBe(
+      path.join(dir, expected),
+    );
+  });
+
+  it('throws and names both paths when the project has no config file', () => {
+    expect(() => consoleListsProjectConfigPath(dir, 'acme')).toThrow(
+      `no project config file for acme; tried ${path.join(dir, 'acme.config.yaml')} and ${path.join(dir, 'acme.config.yml')}`,
     );
   });
 });
