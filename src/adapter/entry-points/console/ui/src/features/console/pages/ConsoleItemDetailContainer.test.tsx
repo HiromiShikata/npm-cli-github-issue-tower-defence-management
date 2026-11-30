@@ -1,5 +1,8 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { loadPersistedConsoleActions } from '../hooks/consoleActionDelivery';
+import {
+  loadPersistedConsoleActions,
+  setPersistedConsoleActionsForStory,
+} from '../hooks/consoleActionDelivery';
 
 jest.mock('../lib/durableSubmitQueueStore', () => {
   const actionsById = new Map<string, { id: string }>();
@@ -20,6 +23,7 @@ jest.mock('../lib/durableSubmitQueueStore', () => {
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
+  type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
@@ -3737,6 +3741,54 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         ) as HTMLTextAreaElement
       ).value,
     ).toBe('Rejected by the host.');
+  });
+
+  it('holds a plain comment behind an earlier pending submit instead of sending it first', async () => {
+    const earlier: ConsoleOfflineQueuedAction = {
+      id: 'earlier-submit',
+      actionId: 'earlier-submit',
+      message: 'Earlier submit',
+      color: 'green' as const,
+      enqueuedAt: 1,
+      itemUrl: 'https://github.com/owner/repo/issues/1',
+      projectItemId: 'item-1',
+      itemNumber: 1,
+      repo: 'repo',
+      nameWithOwner: 'owner/repo',
+      isPr: false,
+      apiPath: '/api/earlier',
+      requestBody: { pjcode: 'acme' },
+    };
+    setPersistedConsoleActionsForStory([earlier]);
+    const fetchMock = jest.fn(
+      (url: string) =>
+        new Promise<never>(() => {
+          void url;
+        }),
+    );
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { getByPlaceholderText, getByText } =
+        renderIssueDetailWithNetworkOperations();
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'After the earlier submit.' },
+      });
+      fireEvent.click(getByText('Comment'));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      expect(
+        fetchMock.mock.calls.filter(([url]) => url === '/api/comment'),
+      ).toHaveLength(0);
+      expect(loadPersistedConsoleActions()).toContainEqual(
+        expect.objectContaining({ id: 'earlier-submit' }),
+      );
+    } finally {
+      global.fetch = originalFetch;
+      setPersistedConsoleActionsForStory([]);
+    }
   });
 
   it.each([

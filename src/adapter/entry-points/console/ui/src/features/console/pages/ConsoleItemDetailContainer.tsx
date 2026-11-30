@@ -8,6 +8,7 @@ import { ConsoleItemDetail } from '../components/detail/ConsoleItemDetail';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import { ConsoleOperationMenu } from '../components/operations/ConsoleOperationMenu';
 import {
+  hasPendingPersistedConsoleActionsAhead,
   markPersistedSubmitFailed,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
@@ -480,6 +481,9 @@ export const ConsoleItemDetailContainer = ({
         composerDraftBody: body,
       };
       await persistConsoleActionAndWait(descriptor);
+      if (hasPendingPersistedConsoleActionsAhead([actionId])) {
+        return commentHoldOffline();
+      }
       try {
         const comment = await operations.addComment(
           item,

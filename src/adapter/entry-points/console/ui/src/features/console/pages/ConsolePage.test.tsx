@@ -11256,7 +11256,7 @@ describe('ConsolePage offline action queue', () => {
 
     expect(await view.findByText('Failed: HTTP 500.')).toBeInTheDocument();
     expect(postedRequestBodies(fetchMock, '/api/comment')).toHaveLength(1);
-    expect(await await readStoredOfflineQueue()).toEqual([]);
+    expect(await readStoredOfflineQueue()).toEqual([]);
     expect(view.container.querySelector('.console-offline-panel')).toBeNull();
   });
 

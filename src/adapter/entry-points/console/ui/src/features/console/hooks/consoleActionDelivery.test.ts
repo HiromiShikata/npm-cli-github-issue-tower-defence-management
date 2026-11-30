@@ -26,6 +26,8 @@ import {
   SUBMIT_REQUEST_TIMEOUT_MS,
   setAttachmentTaskDeliverer,
   setPersistedConsoleActionsForStory,
+  setPersistedSubmitFailureHandler,
+  whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -386,5 +388,26 @@ describe('consoleActionDelivery persisted flush', () => {
     expect(storedIds()).toEqual(['stored']);
     expect(localStorage.getItem(legacyKey)).toBe(legacyValue);
     localStorage.removeItem(legacyKey);
+  });
+
+  it('reports a failed save to the failure handler and rejects the awaited save', async () => {
+    const failures: string[] = [];
+    setPersistedSubmitFailureHandler((_action, cause) => {
+      failures.push(cause instanceof Error ? cause.message : String(cause));
+    });
+    const putSpy = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(new Error('IndexedDB is full'));
+    try {
+      persistConsoleAction(makeAction('unsaved'));
+      await expect(awaitPersistedConsoleAction('unsaved')).rejects.toThrow(
+        'IndexedDB is full',
+      );
+      await whenPersistedWritesSettled();
+      expect(failures).toEqual(['IndexedDB is full']);
+    } finally {
+      putSpy.mockRestore();
+      setPersistedSubmitFailureHandler(null);
+    }
   });
 });

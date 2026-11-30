@@ -325,7 +325,10 @@ export const useConsoleActionQueue = (
 
   useEffect(() => {
     setPersistedSubmitFailureHandler((action, cause) => {
-      appendError({ message: action.message, reason: errorReason(cause) });
+      appendError({
+        message: action.message,
+        reason: `Could not save to this browser: ${errorReason(cause)}`,
+      });
     });
     return () => {
       setPersistedSubmitFailureHandler(null);

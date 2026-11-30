@@ -356,7 +356,7 @@ describe('useConsoleActionQueue', () => {
       expect(result.current.error).toEqual([
         expect.objectContaining({
           message: action.message,
-          reason: 'IndexedDB is unavailable',
+          reason: 'Could not save to this browser: IndexedDB is unavailable',
         }),
       ]);
     } finally {
