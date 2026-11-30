@@ -3665,8 +3665,6 @@ describe('ConsolePage', () => {
       const grayStyleAfterColorChange = styleOf('Gray story');
       expect(grayStyleAfterColorChange).not.toBe(grayStyleBefore);
 
-      // The periodic refresh re-reads the stories file, which still holds the
-      // colors from before the color change, under a newer generatedAt.
       const storiesReadsBefore = fetchMock.mock.calls.filter(([url]) =>
         /list\.json/.test(url),
       ).length;
@@ -3692,8 +3690,6 @@ describe('ConsolePage', () => {
         ).toBe(true);
       });
 
-      // While the add is in flight, the screen must not show the earlier color
-      // answer. The gray story is shown with the color of the server list.
       expect(styleOf('Gray story')).toBe(grayStyleBefore);
 
       await act(async () => {
@@ -3811,8 +3807,6 @@ describe('ConsolePage', () => {
         ).toBe(true);
       });
 
-      // A periodic refresh lands while the color write is still in flight. It
-      // carries a newer generatedAt and the stories file from before the change.
       generatedAt = '2026-06-19T00:01:00.000Z';
       await act(async () => {
         await jest.advanceTimersByTimeAsync(60000);
@@ -3997,8 +3991,6 @@ describe('ConsolePage', () => {
     fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
     fireEvent.click(view.getByRole('button', { name: 'RED' }));
 
-    // The stories file still holds the colors from before the change, so only
-    // the answer to the color change can show the new color.
     await waitFor(() => {
       expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
     });

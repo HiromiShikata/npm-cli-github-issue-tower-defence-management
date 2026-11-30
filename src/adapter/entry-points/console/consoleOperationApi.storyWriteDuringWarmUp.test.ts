@@ -389,13 +389,9 @@ describe('story writes during issue cache warm-up', () => {
       expect(response.body).toEqual(expect.objectContaining({ ok: true }));
       expect(Array.isArray(response.body.stories)).toBe(true);
       expect(consoleError).toHaveBeenCalledWith(
-        expect.any(String),
+        'Failed to rebuild the console lists after a story write for pjcode:',
         'acme',
         rebuildError,
-      );
-      expect(consoleError.mock.calls[0]?.[0]).toEqual(expect.any(String));
-      expect(consoleError.mock.calls[0]?.[0]).not.toEqual(
-        expect.stringContaining('acme'),
       );
     } finally {
       consoleError.mockRestore();
