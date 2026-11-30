@@ -3453,12 +3453,42 @@ describe('ConsolePage', () => {
             json: async () => ({
               ok: true,
               stories: [
-                { id: 'st-red-a', name: 'Red story A', color: 'RED', description: '' },
-                { id: 'st-red-b', name: 'Red story B', color: 'RED', description: '' },
-                { id: 'st-yellow', name: 'Yellow story', color: 'YELLOW', description: '' },
-                { id: 'st-blue', name: 'Blue story', color: 'BLUE', description: '' },
-                { id: 'st-green', name: 'Green story', color: 'GREEN', description: '' },
-                { id: 'st-gray', name: 'Gray story', color: 'GRAY', description: '' },
+                {
+                  id: 'st-red-a',
+                  name: 'Red story A',
+                  color: 'RED',
+                  description: '',
+                },
+                {
+                  id: 'st-red-b',
+                  name: 'Red story B',
+                  color: 'RED',
+                  description: '',
+                },
+                {
+                  id: 'st-yellow',
+                  name: 'Yellow story',
+                  color: 'YELLOW',
+                  description: '',
+                },
+                {
+                  id: 'st-blue',
+                  name: 'Blue story',
+                  color: 'BLUE',
+                  description: '',
+                },
+                {
+                  id: 'st-green',
+                  name: 'Green story',
+                  color: 'GREEN',
+                  description: '',
+                },
+                {
+                  id: 'st-gray',
+                  name: 'Gray story',
+                  color: 'GRAY',
+                  description: '',
+                },
               ],
             }),
           } as Response;
@@ -3486,9 +3516,7 @@ describe('ConsolePage', () => {
     // show the new order. The sort controls are enabled again once the write
     // has finished, so the order is read after that point.
     await waitFor(() => {
-      expect(
-        view.getByRole('button', { name: 'Sort by color' }),
-      ).toBeEnabled();
+      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
     });
     await waitFor(() => {
       const storyNames = Array.from(

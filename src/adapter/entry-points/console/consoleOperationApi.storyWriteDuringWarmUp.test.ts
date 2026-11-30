@@ -446,10 +446,7 @@ describe('story writes during issue cache warm-up', () => {
           ok: true,
           stories:
             _operation === 'rename'
-              ? [
-                  { ...stories[0], name: 'Alpha renamed' },
-                  stories[1],
-                ]
+              ? [{ ...stories[0], name: 'Alpha renamed' }, stories[1]]
               : [stories[1]],
         }),
       );
@@ -470,26 +467,30 @@ describe('story writes during issue cache warm-up', () => {
       refetchStartedResolve = resolve;
     });
     issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
-    issueRepository.getAllIssues.mockImplementation(async (_projectId, options) => {
-      if (options?.refresh === true) {
-        refetchStartedResolve();
-        await refetchRead;
-      }
-      return {
-        issues: [],
-        project: projectWithStories(currentStories),
-        cacheUsed: true,
-      };
-    });
+    issueRepository.getAllIssues.mockImplementation(
+      async (_projectId, options) => {
+        if (options?.refresh === true) {
+          refetchStartedResolve();
+          await refetchRead;
+        }
+        return {
+          issues: [],
+          project: projectWithStories(currentStories),
+          cacheUsed: true,
+        };
+      },
+    );
     projectRepository.getProject.mockImplementation(async () =>
       projectWithStories(currentStories),
     );
-    projectRepository.updateStoryList.mockImplementation(async (_project, next) => {
-      currentStories = next.filter(
-        (story): story is FieldOption => story.id !== null,
-      );
-      return currentStories;
-    });
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, next) => {
+        currentStories = next.filter(
+          (story): story is FieldOption => story.id !== null,
+        );
+        return currentStories;
+      },
+    );
     issueRepository.updateStoryOptionColor.mockImplementation(
       async (_project, storyOptionId, newColor) => {
         currentStories = currentStories.map((story) =>
@@ -498,12 +499,15 @@ describe('story writes during issue cache warm-up', () => {
       },
     );
 
-    const renameResponse = await handleStoryRename(contextWith(currentStories), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      newName: 'Alpha renamed',
-      nameWithOwner: 'acme/portal',
-    });
+    const renameResponse = await handleStoryRename(
+      contextWith(currentStories),
+      {
+        pjcode: 'acme',
+        storyOptionId: 'opt-a',
+        newName: 'Alpha renamed',
+        nameWithOwner: 'acme/portal',
+      },
+    );
     await refetchStarted;
 
     const colorResponse = await Promise.race([

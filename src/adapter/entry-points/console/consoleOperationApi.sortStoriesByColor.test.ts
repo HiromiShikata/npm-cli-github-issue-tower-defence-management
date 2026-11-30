@@ -123,12 +123,7 @@ describe('handleSortStoriesByColor', () => {
     };
     expect(
       await handleSortStoriesByColor(context, { pjcode: 'acme' }),
-    ).toEqual(
-      expect.objectContaining({
-        statusCode: 200,
-        body: expect.objectContaining({ ok: true }),
-      }),
-    );
+    ).toMatchObject({ statusCode: 200, body: { ok: true } });
     expect(repository.updateStoryList).toHaveBeenCalledWith(freshProject, [
       freshStories[1],
       freshStories[0],

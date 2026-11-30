@@ -8679,9 +8679,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual(
-        expect.objectContaining({ statusCode: 200, body: expect.objectContaining({ ok: true }) }),
-      );
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(resolveProjectRepository).toHaveBeenCalledWith(
         projectWithOrderedStories().url,
       );
@@ -8762,9 +8760,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual(
-        expect.objectContaining({ statusCode: 200, body: expect.objectContaining({ ok: true }) }),
-      );
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(invalidateProject).toHaveBeenCalledWith('acme');
     });
 
@@ -8834,9 +8830,7 @@ describe('consoleOperationApi', () => {
           direction: 'up',
         },
       );
-      expect(response).toEqual(
-        expect.objectContaining({ statusCode: 200, body: expect.objectContaining({ ok: true }) }),
-      );
+      expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(updateStoryList).toHaveBeenCalledWith(
         expect.objectContaining({ id: projectWithGray.id }),
         [
@@ -9153,9 +9147,7 @@ describe('consoleOperationApi', () => {
           ),
           { pjcode: 'acme', storyOptionId: 'opt_c', direction: 'down' },
         );
-        expect(response).toEqual(
-        expect.objectContaining({ statusCode: 200, body: expect.objectContaining({ ok: true }) }),
-      );
+        expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
         expect(localUpdateStoryList).toHaveBeenCalledWith(expect.anything(), [
           expect.objectContaining({ id: 'opt_a' }),
           expect.objectContaining({ id: 'opt_b' }),
@@ -9197,9 +9189,7 @@ describe('consoleOperationApi', () => {
           ),
           { pjcode: 'acme', storyOptionId: 'opt_a', direction: 'up' },
         );
-        expect(response).toEqual(
-        expect.objectContaining({ statusCode: 200, body: expect.objectContaining({ ok: true }) }),
-      );
+        expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
         expect(localUpdateStoryList).toHaveBeenCalledWith(expect.anything(), [
           expect.objectContaining({ id: 'opt_a' }),
           expect.objectContaining({ id: 'opt_z' }),
