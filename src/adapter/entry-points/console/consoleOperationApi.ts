@@ -2936,6 +2936,48 @@ export const createConsoleListsRebuilder =
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
+export type ConsoleIssueCacheWarmDeps = {
+  resolveProject: ConsoleProjectResolver;
+  resolveIssueRepository: ConsoleIssueRepositoryResolver;
+};
+
+// Reads the issues of each configured project once when the console starts,
+// so the issue cache is warm before the first story write arrives. Every
+// project is attempted; the failures are then thrown together.
+export const warmConsoleIssueCaches = async (
+  pjcodes: readonly string[],
+  deps: ConsoleIssueCacheWarmDeps,
+): Promise<void> => {
+  const failures: string[] = [];
+  for (const pjcode of pjcodes) {
+    try {
+      const binding = await deps.resolveProject(pjcode);
+      if (binding === null) {
+        continue;
+      }
+      const projectOwner = extractProjectOwner(binding.project.url);
+      if (projectOwner === null) {
+        throw new Error(
+          `cannot determine project owner from project URL ${binding.project.url}`,
+        );
+      }
+      await deps
+        .resolveIssueRepository(
+          `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+        )
+        .getAllIssues(binding.project.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${pjcode}: ${message}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `Failed to warm the issue cache for ${failures.join('; ')}`,
+    );
+  }
+};
+
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
 
 const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {

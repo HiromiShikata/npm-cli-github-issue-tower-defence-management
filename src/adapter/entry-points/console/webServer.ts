@@ -78,6 +78,7 @@ import {
   handleIssueRename,
   handleReorderStory,
   createConsoleListsRebuilder,
+  warmConsoleIssueCaches,
   handleSortStoriesByColor,
   handleReview,
   handleReviewComment,
@@ -1890,6 +1891,10 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
 
 export type StartWebServerOptions = WebServerOptions & {
   port: number;
+  // When true, the issues of every configured project are read in the
+  // background after the server starts listening, so the first story write
+  // does not wait for the whole project to be read.
+  warmIssueCachesAtStart?: boolean;
 };
 
 type WebServerResources = {
@@ -2026,6 +2031,18 @@ export const startWebServer = async (
       server.listen(options.port, options.listenHost, onListening);
     }
   });
+  if (options.warmIssueCachesAtStart === true) {
+    const warmContext = operationContextOf(options);
+    if (warmContext !== null) {
+      warmConsoleIssueCaches(options.dashboardProjectNames, {
+        resolveProject: warmContext.resolveProject,
+        resolveIssueRepository: warmContext.resolveIssueRepository,
+      }).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Console issue cache warm-up failed: ${message}`);
+      });
+    }
+  }
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(options, httpsServer);
