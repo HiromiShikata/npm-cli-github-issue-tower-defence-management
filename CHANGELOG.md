@@ -1,3 +1,10 @@
+## [2.227.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.1...v2.227.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **console:** rebuild console lists after every story write ([#3858](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3858)) ([4e25011](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4e25011d8e2b88c5067c91de580560a14cc0de78))
+
 ## [2.227.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.0...v2.227.1) (2026-11-30)
 
 
