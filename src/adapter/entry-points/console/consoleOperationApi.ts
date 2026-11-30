@@ -3454,6 +3454,25 @@ const handleDeletedStoryItemsInBackground = async (
   }
 };
 
+// Background story cleanup changes issues after the response has been sent, so
+// the lists the first rebuild read may still show the state before that
+// cleanup. The lists are rebuilt once more when the cleanup has settled.
+const rebuildConsoleListsAfterBackgroundCleanup = (
+  context: ConsoleOperationContext,
+  pjcode: string,
+  project: Project,
+  backgroundTask: Promise<void>,
+): void => {
+  backgroundTask
+    .then(() => context.rebuildConsoleLists?.(pjcode, project))
+    .catch((error: unknown) => {
+      console.error(
+        `Failed to rebuild the console lists after the background story cleanup for ${pjcode}:`,
+        error,
+      );
+    });
+};
+
 export const handleDeleteStory = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -3516,6 +3535,12 @@ export const handleDeleteStory = async (
   );
   backgroundTask.catch((e) =>
     console.error('Background delete story cleanup failed:', e),
+  );
+  rebuildConsoleListsAfterBackgroundCleanup(
+    context,
+    pjcode,
+    project,
+    backgroundTask,
   );
   const finished = await finishStoryWrite(context, pjcode, project);
   if (finished.statusCode !== 200) {
@@ -3701,6 +3726,12 @@ export const handleStoryRename = async (
     project,
     storyOptionId,
     newName,
+  );
+  rebuildConsoleListsAfterBackgroundCleanup(
+    context,
+    pjcode,
+    project,
+    backgroundTask,
   );
   const finished = await finishStoryWrite(context, pjcode, project);
   if (finished.statusCode !== 200) {

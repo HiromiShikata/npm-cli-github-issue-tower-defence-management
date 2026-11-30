@@ -729,6 +729,7 @@ const createStubIssueRepository = (
     project: buildE2eProject(),
     cacheUsed: false,
   }),
+  getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
   appendIssueToProjectCache: async (): Promise<void> => undefined,
   removeIssueFromProjectCache: async (): Promise<void> => undefined,
   getIssueByUrl: async (url: string): Promise<Issue | null> =>

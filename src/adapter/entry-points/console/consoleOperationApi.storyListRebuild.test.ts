@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { mock, type MockProxy } from 'jest-mock-extended';
+import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -9,6 +10,7 @@ import type { ConsoleOperationContext } from './consoleOperationApi';
 import {
   createConsoleListsRebuilder,
   handleStoryColor,
+  handleStoryRename,
 } from './consoleOperationApi';
 
 // A plain object, not a jest-mock-extended proxy: the list writer reads real
@@ -187,6 +189,31 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
 
     expect(response.statusCode).toBe(502);
     expect(JSON.stringify(response.body)).toContain('manager is not set');
+  });
+
+  it('rebuilds the lists again after the background cleanup of a rename has settled', async () => {
+    projectRepository.getProject.mockResolvedValue(storyProject('GRAY'));
+    // The background task waits for this promise, so the test can observe the
+    // lists before and after the background cleanup settles.
+    let releaseBackground: (value: StoryObjectMap) => void = () => undefined;
+    issueRepository.getStoryObjectMap.mockReturnValue(
+      new Promise<StoryObjectMap>((resolve) => {
+        releaseBackground = resolve;
+      }),
+    );
+    const rebuildConsoleLists = jest.fn().mockResolvedValue(undefined);
+
+    const response = await handleStoryRename(
+      contextWith({ rebuildConsoleLists }),
+      { pjcode: 'acme', storyOptionId: 'opt-blue', newName: 'Renamed' },
+    );
+    expect(response.statusCode).toBe(200);
+    expect(rebuildConsoleLists).toHaveBeenCalledTimes(1);
+
+    releaseBackground(new Map());
+    await response.backgroundTask;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(rebuildConsoleLists).toHaveBeenCalledTimes(2);
   });
 
   it('skips the list rebuild when the console serves no lists', async () => {

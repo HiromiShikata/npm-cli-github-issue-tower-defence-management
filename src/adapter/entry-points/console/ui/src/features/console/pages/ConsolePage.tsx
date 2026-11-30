@@ -1972,8 +1972,11 @@ export const ConsolePage = () => {
           stories: nextEntries,
         });
       }
+      // The server rebuilt the lists before it responded; the refresh replaces
+      // the copy above with them once the server's generatedAt changes.
+      await refreshSingleTab('stories');
     },
-    [pjcode, storyEntries, storiesSnapshot?.generatedAt],
+    [pjcode, storyEntries, storiesSnapshot?.generatedAt, refreshSingleTab],
   );
 
   const handleStoryTaskCreateEdit = useCallback(
