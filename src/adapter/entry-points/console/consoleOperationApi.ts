@@ -40,6 +40,14 @@ import {
   updateProjectV2Readme,
 } from '../cli/projectConfig';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
+import {
+  formatConsoleGeneratedAt,
+  writeConsoleLists,
+} from '../handlers/consoleListsWriter';
+import {
+  consoleListsProjectConfigPath,
+  readConsoleListsProjectSettings,
+} from './consoleListsProjectSettings';
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { IssueCloseOutcomeConfirmUseCase } from '../../../domain/usecases/IssueCloseOutcomeConfirmUseCase';
@@ -90,6 +98,9 @@ export type ConsoleOperationContext = {
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
+  // Rebuilds the console lists after a story write; null when the console
+  // serves no lists. See createConsoleListsRebuilder.
+  rebuildConsoleLists?: ConsoleListsRebuilder | null;
   createdIssueListingDelaysMs?: readonly number[];
   duplicateSweeper?: Pick<DuplicateSweeper, 'schedule'> | null;
   issueAttachmentRepository: IssueAttachmentRepository | null;
@@ -2844,6 +2855,107 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
+export type ConsoleListsRebuilder = (
+  pjcode: string,
+  project: Project,
+) => Promise<void>;
+
+export type ConsoleListsRebuilderDeps = {
+  consoleDataOutputDir: string;
+  consoleProjectConfigDirectory: string | null;
+  resolveProjectRepository: ConsoleProjectRepositoryResolver;
+  resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  updateProjectCacheEntry:
+    ((pjcode: string, updatedProject: Project) => void) | null;
+};
+
+// Rebuilds the console lists for a project from a read made after the story
+// write: the project and its issues are fetched from GitHub again, the server
+// cache is refreshed, and the list files the console serves are rewritten.
+// The settings come from the per-project config file, through the same
+// derivation the scheduled handler uses.
+export const createConsoleListsRebuilder =
+  (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
+  async (pjcode, project) => {
+    if (deps.consoleProjectConfigDirectory === null) {
+      throw new Error(
+        'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
+      );
+    }
+    const projectOwner = extractProjectOwner(project.url);
+    if (projectOwner === null) {
+      throw new Error(
+        `cannot determine project owner from project URL ${project.url}`,
+      );
+    }
+    const issueRepository = deps.resolveIssueRepository(
+      `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+    );
+    const freshProject = await deps
+      .resolveProjectRepository(project.url)
+      .getProject(project.id);
+    if (freshProject === null) {
+      throw new Error(`GitHub returned no project for ${project.url}`);
+    }
+    const { issues } = await issueRepository.getAllIssues(project.id, {
+      refresh: true,
+    });
+    const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(project.id);
+    if (issuesFetchedAt === null) {
+      throw new Error(
+        `No GitHub read time recorded for the project the console lists describe. projectId: ${project.id}`,
+      );
+    }
+    const configFilePath = consoleListsProjectConfigPath(
+      deps.consoleProjectConfigDirectory,
+      pjcode,
+    );
+    const settings = readConsoleListsProjectSettings(configFilePath);
+    if (settings.manager === null) {
+      // writeConsoleLists skips the write without a manager, so the console
+      // would keep serving the old lists with no error. Fail here instead.
+      throw new Error(
+        `manager is not set in ${configFilePath}, so the console lists cannot be written`,
+      );
+    }
+    writeConsoleLists({
+      consoleDataOutputDir: deps.consoleDataOutputDir,
+      pjcode,
+      assigneeLogin: settings.manager,
+      project: freshProject,
+      issues,
+      generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+      workflowBlockerStoryName: settings.workflowBlockerStoryName,
+      consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
+      urlOfStoryView: settings.urlOfStoryView,
+      defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+    });
+    deps.updateProjectCacheEntry?.(pjcode, freshProject);
+  };
+
+// Called after a story write has reached GitHub. The GitHub write cannot be
+// undone here, so a failed rebuild is returned as an error that says so.
+const finishStoryWrite = async (
+  context: ConsoleOperationContext,
+  pjcode: string,
+  project: Project,
+  response: ConsoleOperationResponse = ok(),
+): Promise<ConsoleOperationResponse> => {
+  context.invalidateProject?.(pjcode);
+  try {
+    await context.rebuildConsoleLists?.(pjcode, project);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `Failed to rebuild the console lists after a story write for ${pjcode}: ${message}`,
+    );
+    return badGateway(
+      `The story change was written to GitHub, but rebuilding the console lists failed, so the screen may show the previous state. ${message}`,
+    );
+  }
+  return response;
+};
+
 export const handleStoryColor = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -2915,7 +3027,7 @@ export const handleStoryColor = async (
     });
   }
 
-  return ok();
+  return finishStoryWrite(context, pjcode, project);
 };
 
 export const handleIntmux = async (
@@ -3028,8 +3140,7 @@ export const handleReorderStory = async (
     projectWithFreshStoryFieldId,
     reordered,
   );
-  context.invalidateProject?.(pjcode);
-  return ok();
+  return finishStoryWrite(context, pjcode, project);
 };
 
 export const handleSortStoriesByColor = async (
@@ -3064,8 +3175,7 @@ export const handleSortStoriesByColor = async (
     return ok();
   }
   await projectRepository.updateStoryList(freshProject, sortedStories);
-  context.invalidateProject?.(pjcode);
-  return ok();
+  return finishStoryWrite(context, pjcode, project);
 };
 
 export const handleStoryAdd = async (
@@ -3102,8 +3212,10 @@ export const handleStoryAdd = async (
     freshProject,
     newStoryList,
   );
-  context.invalidateProject?.(pjcode);
-  return { statusCode: 200, body: { ok: true, stories: savedStories } };
+  return finishStoryWrite(context, pjcode, project, {
+    statusCode: 200,
+    body: { ok: true, stories: savedStories },
+  });
 };
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
@@ -3405,6 +3517,10 @@ export const handleDeleteStory = async (
   backgroundTask.catch((e) =>
     console.error('Background delete story cleanup failed:', e),
   );
+  const finished = await finishStoryWrite(context, pjcode, project);
+  if (finished.statusCode !== 200) {
+    return finished;
+  }
   return { statusCode: 200, body: { ok: true }, backgroundTask };
 };
 
@@ -3586,6 +3702,10 @@ export const handleStoryRename = async (
     storyOptionId,
     newName,
   );
+  const finished = await finishStoryWrite(context, pjcode, project);
+  if (finished.statusCode !== 200) {
+    return finished;
+  }
   return { statusCode: 200, body: { ok: true }, backgroundTask };
 };
 
@@ -3630,8 +3750,7 @@ export const handleStoryUpdateDescription = async (
     projectWithFreshStoryFieldId,
     updatedStories,
   );
-  context.invalidateProject?.(pjcode);
-  return ok();
+  return finishStoryWrite(context, pjcode, project);
 };
 
 export const handleTimer = (

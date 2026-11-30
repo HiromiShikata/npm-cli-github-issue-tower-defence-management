@@ -1,0 +1,205 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { mock, type MockProxy } from 'jest-mock-extended';
+import type { Project } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import type { ConsoleOperationContext } from './consoleOperationApi';
+import {
+  createConsoleListsRebuilder,
+  handleStoryColor,
+} from './consoleOperationApi';
+
+// A plain object, not a jest-mock-extended proxy: the list writer reads real
+// arrays such as project.status.statuses, which a proxy does not provide.
+// arrays such as project.status.statuses, which a proxy does not provide.
+const storyProject = (blueColor: 'BLUE' | 'GRAY'): Project => ({
+  id: 'project-id',
+  url: 'https://github.com/orgs/acme/projects/1',
+  databaseId: 1,
+  name: 'Acme',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+  story: {
+    name: 'Story',
+    fieldId: 'story-field',
+    databaseId: 1,
+    stories: [
+      { id: 'opt-blue', name: 'Blue', color: blueColor, description: '' },
+      { id: 'opt-gray', name: 'Gray', color: 'GRAY', description: '' },
+    ],
+    workflowManagementStory: { id: 'workflow-id', name: 'Workflow' },
+  },
+});
+
+type StoriesListFile = { stories: { storyName: string; color: string }[] };
+
+const isStoriesListFile = (value: unknown): value is StoriesListFile => {
+  if (typeof value !== 'object' || value === null || !('stories' in value)) {
+    return false;
+  }
+  const { stories } = value;
+  if (!Array.isArray(stories)) {
+    return false;
+  }
+  return stories.every(
+    (story: unknown) =>
+      typeof story === 'object' &&
+      story !== null &&
+      'storyName' in story &&
+      typeof story.storyName === 'string' &&
+      'color' in story &&
+      typeof story.color === 'string',
+  );
+};
+
+const storyColorRequest = {
+  pjcode: 'acme',
+  storyOptionId: 'opt-blue',
+  newColor: 'GRAY',
+  nameWithOwner: 'acme/portal',
+};
+
+describe('a story write rebuilds the console lists from a fresh GitHub read', () => {
+  let dataDir: string;
+  let configDir: string;
+  let projectRepository: MockProxy<ProjectRepository>;
+  let issueRepository: MockProxy<IssueRepository>;
+  let invalidateProject: jest.Mock;
+  let updateProjectCacheEntry: jest.Mock;
+
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lists-data-'));
+    configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-lists-config-'));
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'manager: alice\n',
+    );
+    projectRepository = mock<ProjectRepository>();
+    issueRepository = mock<IssueRepository>();
+    invalidateProject = jest.fn();
+    updateProjectCacheEntry = jest.fn();
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [],
+      project: storyProject('GRAY'),
+      cacheUsed: false,
+    });
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-11-30T00:00:00.000Z',
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(configDir, { recursive: true, force: true });
+  });
+
+  const contextWith = (
+    overrides: Partial<ConsoleOperationContext>,
+  ): ConsoleOperationContext => ({
+    resolveIssueRepository: () => issueRepository,
+    resolveProject: async () => ({
+      pjcode: 'acme',
+      project: storyProject('BLUE'),
+    }),
+    isPjcodeConfigured: () => true,
+    isRepositoryConfigured: null,
+    consoleDataOutputDir: dataDir,
+    rebuildConsoleLists: createConsoleListsRebuilder({
+      consoleDataOutputDir: dataDir,
+      consoleProjectConfigDirectory: configDir,
+      resolveProjectRepository: () => projectRepository,
+      resolveIssueRepository: () => issueRepository,
+      updateProjectCacheEntry,
+    }),
+    issueAttachmentRepository: null,
+    resolveProjectRepository: () => projectRepository,
+    invalidateProject,
+    updateProjectCacheEntry,
+    patchItemIntoQueuedTab: null,
+    resolveWorkflowProjectBinding: null,
+    workflowRepositoryNameWithOwner: null,
+    ...overrides,
+  });
+
+  it('rewrites the stories list file with the colour GitHub now holds', async () => {
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+
+    const response = await handleStoryColor(contextWith({}), storyColorRequest);
+
+    expect(response.statusCode).toBe(200);
+    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id', {
+      refresh: true,
+    });
+    const written: unknown = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'acme', 'stories', 'list.json'),
+        'utf8',
+      ),
+    );
+    if (!isStoriesListFile(written)) {
+      throw new Error('stories/list.json does not have the expected shape');
+    }
+    expect(
+      written.stories.find((story) => story.storyName === 'Blue')?.color,
+    ).toBe('GRAY');
+    expect(invalidateProject).toHaveBeenCalledWith('acme');
+    expect(updateProjectCacheEntry).toHaveBeenLastCalledWith(
+      'acme',
+      expect.objectContaining({ id: 'project-id' }),
+    );
+  });
+
+  it('returns 502 and says the GitHub write happened when the rebuild read fails', async () => {
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+    issueRepository.getAllIssues.mockRejectedValue(
+      new Error('GitHub unreachable'),
+    );
+
+    const response = await handleStoryColor(contextWith({}), storyColorRequest);
+
+    expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(1);
+    expect(response.statusCode).toBe(502);
+    expect(JSON.stringify(response.body)).toContain('written to GitHub');
+    expect(JSON.stringify(response.body)).toContain('GitHub unreachable');
+  });
+
+  it('returns 502 and names the manager key when the config file omits it', async () => {
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'urlOfStoryView: x\n',
+    );
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+
+    const response = await handleStoryColor(contextWith({}), storyColorRequest);
+
+    expect(response.statusCode).toBe(502);
+    expect(JSON.stringify(response.body)).toContain('manager is not set');
+  });
+
+  it('skips the list rebuild when the console serves no lists', async () => {
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+
+    const response = await handleStoryColor(
+      contextWith({ consoleDataOutputDir: null, rebuildConsoleLists: null }),
+      storyColorRequest,
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
+  });
+});
