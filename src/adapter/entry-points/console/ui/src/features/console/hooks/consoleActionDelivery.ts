@@ -151,7 +151,7 @@ export const releasePersistedConsoleActions = (
   for (const id of ids) heldSubmitIds.delete(id);
 };
 
-const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
+export const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
   const persisted = loadPersistedConsoleActions();
   const firstHeldIndex = persisted.findIndex((action) =>
     heldSubmitIds.has(action.id),

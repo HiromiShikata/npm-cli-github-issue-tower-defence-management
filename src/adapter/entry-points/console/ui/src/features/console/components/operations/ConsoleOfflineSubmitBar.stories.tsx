@@ -62,6 +62,14 @@ export const BackOnlineSending: Story = {
   args: { isOnline: true, queued, flush: { sent: 1, total: 3 } },
 };
 
+export const SendingHeldActionsFromPreviousLoad: Story = {
+  args: {
+    isOnline: true,
+    queued,
+    flush: { sent: 0, total: 2, kind: 'previousLoad' },
+  },
+};
+
 export const Failed: Story = {
   args: { isOnline: true, failed },
 };
