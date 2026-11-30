@@ -724,6 +724,7 @@ export const useConsoleActionQueue = (
         syncPersistedSubmits();
         setFlushProgress(null);
         if (outcome === 'offline') {
+          reconnectedAtRef.current = null;
           pauseConsoleItemDetailPrefetch();
           connectivity.reportOffline();
           return;
