@@ -24,12 +24,7 @@ let persistedActions: ConsoleOfflineQueuedAction[] = [];
 const committedWriteByActionId = new Map<string, Promise<void>>();
 const inFlightPersistedWrites = new Set<Promise<void>>();
 let hydration: Promise<void> | null = null;
-// Bumped on every change of the in-memory queue so that a store read started
-// earlier cannot overwrite a newer in-memory change when it resolves.
 let queueVersion = 0;
-// Submits saved at press time whose undo grace window is still open. They stay
-// in IndexedDB, so a browser crash keeps them, but no flush sends them until
-// the hook releases them at commit (or undo removes them).
 const heldSubmitIds = new Set<string>();
 
 export type PersistedSubmitFailureHandler = (
@@ -150,8 +145,6 @@ const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
     (action) => !heldSubmitIds.has(action.id),
   );
 
-// Writes the given submits in place of the stored ones. Used by the Storybook
-// stories and tests to seed the queue; the durable store stays the source of truth.
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
@@ -162,8 +155,6 @@ export const setPersistedConsoleActionsForStory = (
   }
 };
 
-// Held submits are not handed to the flush, so a save of the released list
-// must keep them where they are instead of deleting them from the store.
 const mergeSaveWithHeldSubmits = (
   next: ConsoleOfflineQueuedAction[],
 ): ConsoleOfflineQueuedAction[] => {

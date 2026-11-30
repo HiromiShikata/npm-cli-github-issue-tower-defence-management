@@ -1467,8 +1467,6 @@ describe('useConsoleActionQueue', () => {
   });
 
   it('stores a held action in IndexedDB with its payload, message and color', async () => {
-    // The network is down, so a flush that re-reads the store stops as offline
-    // and leaves the held action stored.
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;

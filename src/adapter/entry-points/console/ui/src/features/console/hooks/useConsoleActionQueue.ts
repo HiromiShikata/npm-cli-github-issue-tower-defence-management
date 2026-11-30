@@ -638,8 +638,6 @@ export const useConsoleActionQueue = (
             persistenceSettled = true;
             action.advance();
             action.optimistic?.();
-            // The countdown may have elapsed while the write was still
-            // committing; commit now instead of waiting for the next tick.
             if (Date.now() - entry.startedAt >= ACTION_TOAST_DELAY_MS) {
               commitEntry(id);
             }

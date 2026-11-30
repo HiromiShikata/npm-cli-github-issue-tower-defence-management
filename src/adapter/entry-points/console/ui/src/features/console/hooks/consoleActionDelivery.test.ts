@@ -233,8 +233,6 @@ describe('consoleActionDelivery persisted flush', () => {
   });
 
   it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
-    // fake-indexeddb schedules its transactions with setImmediate; that stays
-    // real so the IndexedDB write settles, while the request timeout is faked.
     jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     try {
       persistConsoleAction(makeAction('a'));
@@ -250,8 +248,6 @@ describe('consoleActionDelivery persisted flush', () => {
 
       await awaitPersistedConsoleAction('a');
       const outcome = flushPersistedConsoleActions();
-      // The flush reads the durable store before it sends, so the request
-      // timeout only starts once fetch has been called.
       await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
 
