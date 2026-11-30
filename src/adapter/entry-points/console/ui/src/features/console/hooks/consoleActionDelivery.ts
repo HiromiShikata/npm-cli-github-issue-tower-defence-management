@@ -110,6 +110,7 @@ export const setPersistedSubmitFailureHandler = (
 const trackPersistedWrite = (
   action: ConsoleOfflineQueuedAction,
   write: Promise<void>,
+  kind: 'put' | 'remove' = 'put',
 ): void => {
   queueVersion += 1;
   committedWriteByActionId.set(action.id, write);
@@ -118,12 +119,14 @@ const trackPersistedWrite = (
   write.then(
     () => {
       inFlightPersistedWrites.delete(write);
-      recordClientDiagnostic({
-        type: 'submit_persisted',
-        source,
-        ...actionDiagnosticFields(action),
-        ...queueCountFields(loadPersistedConsoleActions()),
-      });
+      if (kind === 'put') {
+        recordClientDiagnostic({
+          type: 'submit_persisted',
+          source,
+          ...actionDiagnosticFields(action),
+          ...queueCountFields(loadPersistedConsoleActions()),
+        });
+      }
     },
     () => inFlightPersistedWrites.delete(write),
   );
@@ -168,6 +171,7 @@ export const savePersistedConsoleActions = (
       trackPersistedWrite(
         previous,
         durableSubmitQueueStore.removeAction(previous.id),
+        'remove',
       );
     }
   }
@@ -211,12 +215,21 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
     const legacyEntries = readLegacyEntries();
     const legacyCount = legacyEntries.length;
     let migrationFailure: { cause: unknown } | null = null;
+    let knownBeforeIds = new Set<string>();
     try {
-      const knownBeforeIds = new Set(
+      knownBeforeIds = new Set(
         (await durableSubmitQueueStore.listActions()).map(
           (action) => action.id,
         ),
       );
+    } catch (cause: unknown) {
+      recordClientDiagnostic({
+        type: 'queue_load_failed',
+        reason: 'legacy_known_ids',
+        ...errorFieldsOf(cause),
+      });
+    }
+    try {
       await migrateLegacySubmitStorage(
         durableSubmitQueueStore,
         window.localStorage,
@@ -239,7 +252,17 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
         ...errorFieldsOf(cause),
       });
     }
-    const stored = await durableSubmitQueueStore.listActions();
+    let stored: ConsoleOfflineQueuedAction[];
+    try {
+      stored = await durableSubmitQueueStore.listActions();
+    } catch (cause: unknown) {
+      recordClientDiagnostic({
+        type: 'queue_load_failed',
+        reason: 'stored_list',
+        ...errorFieldsOf(cause),
+      });
+      throw cause;
+    }
     const storedIds = new Set(stored.map((action) => action.id));
     persistedActions = [
       ...stored,

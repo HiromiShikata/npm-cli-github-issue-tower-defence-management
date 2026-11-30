@@ -572,3 +572,84 @@ describe('webServer live session creation when closing the session after a sideb
     }
   });
 });
+
+describe('webServer client diagnostics route', () => {
+  const validBody = JSON.stringify({
+    events: [
+      {
+        type: 'mount_snapshot',
+        at: '2026-11-30T03:30:00.000Z',
+        pageLoadId: 'sample-load',
+        bundleVersion: 'sample-bundle',
+        pendingCount: 0,
+        failedCount: 0,
+      },
+    ],
+  });
+
+  it('logs an accepted authenticated diagnostics batch with the console tag', async () => {
+    const lines: string[] = [];
+    const logSpy = jest.spyOn(console, 'log').mockImplementation((line) => {
+      lines.push(String(line));
+    });
+    const server = await createTestServer(null);
+    try {
+      const response = await requestServer(
+        server,
+        'POST',
+        '/api/clientdiagnostics',
+        validBody,
+        'application/json',
+      );
+      expect(response.statusCode).toBe(200);
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^\[console-client-diagnostic\] \{.*"type":"mount_snapshot"/,
+        ),
+      ]);
+    } finally {
+      logSpy.mockRestore();
+      await close(server);
+    }
+  });
+
+  it('rejects an unauthenticated diagnostics batch and logs nothing', async () => {
+    const logSpy = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+    const server = await createTestServer(null);
+    try {
+      const response = await requestServer(
+        server,
+        'POST',
+        '/api/clientdiagnostics',
+        validBody,
+        'application/json',
+        null,
+      );
+      expect(response.statusCode).toBe(401);
+      expect(logSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('[console-client-diagnostic]'),
+      );
+    } finally {
+      logSpy.mockRestore();
+      await close(server);
+    }
+  });
+
+  it('answers 400 for an invalid authenticated diagnostics batch', async () => {
+    const server = await createTestServer(null);
+    try {
+      const response = await requestServer(
+        server,
+        'POST',
+        '/api/clientdiagnostics',
+        JSON.stringify({ events: [{ type: 'not_a_type' }] }),
+        'application/json',
+      );
+      expect(response.statusCode).toBe(400);
+    } finally {
+      await close(server);
+    }
+  });
+});

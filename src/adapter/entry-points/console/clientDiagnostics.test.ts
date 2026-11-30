@@ -1,9 +1,8 @@
 import {
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
-  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_SOURCES,
-  CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
 } from './ui/src/features/console/logic/clientDiagnosticsContract';
+import { createClientDiagnosticEvent } from './ui/src/features/console/logic/clientDiagnosticEventWriter';
 import { Readable } from 'node:stream';
 import {
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -262,32 +261,44 @@ describe('handleClientDiagnosticsPost', () => {
   });
 });
 
-describe('the client and the server share one contract', () => {
+describe('the client writer and the server reader share one contract', () => {
   const combinations = CLIENT_DIAGNOSTIC_EVENT_TYPES.flatMap((type) =>
     CLIENT_DIAGNOSTIC_SOURCES.map((source) => [type, source] as const),
   );
+  const context = {
+    pageLoadId: 'sample-load',
+    bundleVersion: 'sample-bundle',
+    now: () => new Date('2026-11-30T03:30:00.000Z'),
+    createId: () => 'local-id',
+  };
 
   test.each(combinations)(
-    'a %s event from source %s at the client maximum field lengths is accepted',
+    'an event the client writes for %s from source %s is accepted by the server',
     (type, source) => {
-      const max = CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH;
-      const event = {
-        ...baseEvent,
-        type,
-        source,
-        actionId: 'a'.repeat(max.actionId),
-        apiPath: 'p'.repeat(max.apiPath),
-        projectItemId: 'j'.repeat(max.projectItemId),
-        reason: 'r'.repeat(max.reason),
-        errorName: 'e'.repeat(max.errorName),
-        errorMessage: 'm'.repeat(max.errorMessage),
-        actionIds: Array.from(
-          { length: CLIENT_DIAGNOSTIC_MAX_ACTION_IDS },
-          () => 'a'.repeat(max.actionId),
-        ),
-        presentInQueue: true,
-      };
-      expect(parseClientDiagnosticBatch({ events: [event] }).ok).toBe(true);
+      const oversized = 'x'.repeat(1000);
+      const written = createClientDiagnosticEvent(
+        {
+          type,
+          source,
+          actionId: oversized,
+          apiPath: oversized,
+          projectItemId: oversized,
+          reason: oversized,
+          errorName: oversized,
+          errorMessage: oversized,
+          actionIds: Array.from({ length: 30 }, () => oversized),
+          issueNumber: 720,
+          pendingCount: 1,
+          failedCount: 0,
+          legacyCount: 0,
+          presentInQueue: true,
+        },
+        context,
+      );
+      const wire = Object.fromEntries(
+        Object.entries(written).filter(([key]) => key !== 'id'),
+      );
+      expect(parseClientDiagnosticBatch({ events: [wire] }).ok).toBe(true);
     },
   );
 });

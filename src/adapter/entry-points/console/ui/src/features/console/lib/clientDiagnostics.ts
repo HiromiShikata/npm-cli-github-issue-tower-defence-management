@@ -1,101 +1,28 @@
 import {
-  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
-  CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
-  CLIENT_DIAGNOSTICS_REQUEST_PATH,
-  type ClientDiagnosticFieldName,
-  type ClientDiagnosticSource,
-  type ClientDiagnosticType,
+  type ClientDiagnosticContext,
+  type ClientDiagnosticDraft,
+  type ClientDiagnosticFields,
+  createClientDiagnosticEvent,
+} from '../logic/clientDiagnosticEventWriter';
+import type {
+  ClientDiagnosticSource,
+  ClientDiagnosticType,
 } from '../logic/clientDiagnosticsContract';
+import { CLIENT_DIAGNOSTICS_REQUEST_PATH } from '../logic/clientDiagnosticsContract';
 import {
   type ClientDiagnosticEvent,
   createClientDiagnosticsRecorder,
 } from '../logic/clientDiagnosticsRecorder';
 
-export type { ClientDiagnosticSource, ClientDiagnosticType };
-
-export { CLIENT_DIAGNOSTICS_REQUEST_PATH };
+export type {
+  ClientDiagnosticContext,
+  ClientDiagnosticDraft,
+  ClientDiagnosticFields,
+  ClientDiagnosticSource,
+  ClientDiagnosticType,
+};
+export { CLIENT_DIAGNOSTICS_REQUEST_PATH, createClientDiagnosticEvent };
 export const CLIENT_DIAGNOSTICS_TIMEOUT_MS = 15_000;
-
-export type ClientDiagnosticFields = {
-  actionId?: string;
-  apiPath?: string;
-  projectItemId?: string;
-  issueNumber?: number;
-  pendingCount?: number;
-  failedCount?: number;
-  legacyCount?: number;
-  presentInQueue?: boolean;
-  source?: ClientDiagnosticSource;
-  reason?: string;
-  errorName?: string;
-  errorMessage?: string;
-  actionIds?: string[];
-};
-
-type ClientDiagnosticFieldOutsideContract = Exclude<
-  keyof ClientDiagnosticFields,
-  ClientDiagnosticFieldName
->;
-export const clientDiagnosticFieldsWithinContract: [
-  ClientDiagnosticFieldOutsideContract,
-] extends [never]
-  ? true
-  : never = true;
-
-export type ClientDiagnosticDraft = ClientDiagnosticFields & {
-  type: ClientDiagnosticType;
-};
-
-export type ClientDiagnosticContext = {
-  pageLoadId: string;
-  bundleVersion: string;
-  now: () => Date;
-  createId: () => string;
-};
-
-const limitField = (key: string, value: unknown): unknown => {
-  if (key === 'actionIds' && Array.isArray(value)) {
-    return value
-      .map((item) =>
-        String(item).slice(0, CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId),
-      )
-      .filter((item) => item.length > 0)
-      .slice(0, CLIENT_DIAGNOSTIC_MAX_ACTION_IDS);
-  }
-  if (
-    key in CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH &&
-    typeof value === 'string'
-  ) {
-    const limited = value.slice(
-      0,
-      CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH[
-        key as keyof typeof CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH
-      ],
-    );
-    return limited.length > 0 ? limited : undefined;
-  }
-  return value;
-};
-
-export const createClientDiagnosticEvent = (
-  draft: ClientDiagnosticDraft,
-  context: ClientDiagnosticContext,
-): ClientDiagnosticEvent => {
-  const fields: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(draft)) {
-    if (value === undefined) continue;
-    const limited = limitField(key, value);
-    if (limited !== undefined) fields[key] = limited;
-  }
-  return {
-    ...fields,
-    id: context.createId(),
-    type: draft.type,
-    at: context.now().toISOString(),
-    pageLoadId: context.pageLoadId,
-    bundleVersion: context.bundleVersion,
-  };
-};
 
 export const sendClientDiagnostics = (
   events: ClientDiagnosticEvent[],

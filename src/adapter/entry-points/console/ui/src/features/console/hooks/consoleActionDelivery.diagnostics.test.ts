@@ -16,6 +16,7 @@ import {
   markPersistedSubmitFailed,
   persistConsoleAction,
   removePersistedConsoleAction,
+  whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -326,5 +327,69 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
       putSpy.mockRestore();
       listSpy.mockRestore();
     }
+  });
+
+  test('a removal does not report submit_persisted', async () => {
+    persistConsoleAction(makeAction('q1'), 'queued_action');
+    await awaitPersistedConsoleAction('q1');
+    const before = eventsOfType('submit_persisted').filter(
+      (event) => event.actionId === 'q1',
+    ).length;
+    removePersistedConsoleAction('q1', 'delivered');
+    await whenPersistedWritesSettled();
+    const after = eventsOfType('submit_persisted').filter(
+      (event) => event.actionId === 'q1',
+    ).length;
+    expect(after).toBe(before);
+  });
+
+  test('a failed known-ids read does not block the legacy migration', async () => {
+    globalThis.localStorage.setItem(
+      'console-action-delivery-queue',
+      JSON.stringify([makeAction('x9')]),
+    );
+    await jest.isolateModulesAsync(async () => {
+      const store = await import('../lib/durableSubmitQueueStore');
+      const spy = jest
+        .spyOn(store.durableSubmitQueueStore, 'listActions')
+        .mockRejectedValueOnce(new Error('read failed'));
+      const fresh = await import('./consoleActionDelivery');
+      await fresh.hydrateConsoleActionQueue();
+      spy.mockRestore();
+    });
+    const stored = await durableSubmitQueueStore.listActions();
+    expect(stored.map((action) => action.id)).toContain('x9');
+    expect(eventsOfType('queue_load_failed')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'legacy_known_ids',
+          errorName: 'Error',
+        }),
+      ]),
+    );
+  });
+
+  test('a failed stored-list read is reported and rethrown at start-up', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const store = await import('../lib/durableSubmitQueueStore');
+      const spy = jest
+        .spyOn(store.durableSubmitQueueStore, 'listActions')
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error('final read failed'));
+      const fresh = await import('./consoleActionDelivery');
+      await expect(fresh.hydrateConsoleActionQueue()).rejects.toThrow(
+        'final read failed',
+      );
+      spy.mockRestore();
+    });
+    expect(eventsOfType('queue_load_failed')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'stored_list',
+          errorMessage: 'final read failed',
+        }),
+      ]),
+    );
   });
 });
