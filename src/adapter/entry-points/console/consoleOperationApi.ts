@@ -3025,7 +3025,8 @@ const finishStoryWrite = async (
         Promise.resolve(),
     ).catch((error: unknown) => {
       console.error(
-        `Failed to rebuild the console lists after a story write for ${pjcode}:`,
+        'Failed to rebuild the console lists after a story write for pjcode:',
+        pjcode,
         error,
       );
     });
