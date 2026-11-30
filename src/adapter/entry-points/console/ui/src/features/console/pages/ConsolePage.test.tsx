@@ -3355,6 +3355,167 @@ describe('ConsolePage', () => {
     });
   });
 
+  it('keeps the color order the sort answered with while the stories file still holds the order from before the sort', async () => {
+    localStorage.setItem('console-story-show-archived', 'true');
+    const snapshotStories = [
+      {
+        storyName: 'Gray story',
+        storyOptionId: 'st-gray',
+        color: 'GRAY',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Blue story',
+        storyOptionId: 'st-blue',
+        color: 'BLUE',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Green story',
+        storyOptionId: 'st-green',
+        color: 'GREEN',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Red story A',
+        storyOptionId: 'st-red-a',
+        color: 'RED',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Yellow story',
+        storyOptionId: 'st-yellow',
+        color: 'YELLOW',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Red story B',
+        storyOptionId: 'st-red-b',
+        color: 'RED',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+    ];
+    const fetchMock = jest.fn(
+      async (url: string, init?: RequestInit): Promise<Response> => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          if (tab !== 'stories') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => listPayload(tab),
+            } as Response;
+          }
+          const payload = listPayload('stories');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...payload,
+              storyOptions: [
+                { id: 'st-gray', name: 'Gray story', color: 'GRAY' },
+                { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
+                { id: 'st-green', name: 'Green story', color: 'GREEN' },
+                { id: 'st-red-a', name: 'Red story A', color: 'RED' },
+                { id: 'st-yellow', name: 'Yellow story', color: 'YELLOW' },
+                { id: 'st-red-b', name: 'Red story B', color: 'RED' },
+              ],
+              storyColors: {
+                'Gray story': { color: 'GRAY' },
+                'Blue story': { color: 'BLUE' },
+                'Green story': { color: 'GREEN' },
+                'Red story A': { color: 'RED' },
+                'Yellow story': { color: 'YELLOW' },
+                'Red story B': { color: 'RED' },
+              },
+              stories: snapshotStories.map((story) => ({ ...story })),
+            }),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          } as Response;
+        }
+        if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              stories: [
+                { id: 'st-red-a', name: 'Red story A', color: 'RED', description: '' },
+                { id: 'st-red-b', name: 'Red story B', color: 'RED', description: '' },
+                { id: 'st-yellow', name: 'Yellow story', color: 'YELLOW', description: '' },
+                { id: 'st-blue', name: 'Blue story', color: 'BLUE', description: '' },
+                { id: 'st-green', name: 'Green story', color: 'GREEN', description: '' },
+                { id: 'st-gray', name: 'Gray story', color: 'GRAY', description: '' },
+              ],
+            }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        } as Response;
+      },
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+
+    // The stories file is not rebuilt yet, so only the answer to the sort can
+    // show the new order. The sort controls are enabled again once the write
+    // has finished, so the order is read after that point.
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeEnabled();
+    });
+    await waitFor(() => {
+      const storyNames = Array.from(
+        document.querySelectorAll(
+          '.console-story-list-row .console-story-name-toggle',
+        ),
+      ).map((element) => element.textContent?.trim());
+      expect(storyNames).toEqual([
+        'Red story A',
+        'Red story B',
+        'Yellow story',
+        'Blue story',
+        'Green story',
+        'Gray story',
+      ]);
+    });
+
+    const sortCalls = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/sortstoriesbycolor' && init?.method === 'POST',
+    );
+    expect(sortCalls).toHaveLength(1);
+    expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
+      pjcode: 'acme',
+    });
+  });
+
   it('shows the detail screen for an item that exists only inside a story entry nested items array while the stories tab is active', async () => {
     window.history.replaceState(
       {},
