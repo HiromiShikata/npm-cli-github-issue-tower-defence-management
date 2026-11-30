@@ -3,12 +3,13 @@ import { buildClaudeCodeVoiceConsoleLaunch } from './claudeCodeVoiceConsoleLaunc
 const BACKEND_NOTE = 'backend note';
 const OAUTH_TOKEN = 'oauth-token-for-test';
 const PROXY_BASE_URL = 'http://127.0.0.1:8787';
+const CLAUDE_CODE_MODEL_ID = 'claude-opus-5-5';
 
 const FIXED_ARGS_BEFORE_EFFORT = [
   '--agent',
   'general',
   '--model',
-  'claude-opus-5-5',
+  CLAUDE_CODE_MODEL_ID,
 ];
 const EFFORT_ARGS = ['--effort', 'high'];
 const FIXED_ARGS_AFTER_EFFORT = [
@@ -46,6 +47,7 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
           PATH: '/usr/bin',
           HOME: '/home/test',
           CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
           ANTHROPIC_BASE_URL: PROXY_BASE_URL,
         },
       },
@@ -58,6 +60,7 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
         expectedEnv: {
           PATH: '/usr/bin',
           CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
           ANTHROPIC_BASE_URL: PROXY_BASE_URL,
         },
       },
@@ -77,6 +80,7 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
         expectedEnv: {
           PATH: '/usr/bin',
           CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
         },
       },
       {
@@ -97,6 +101,7 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
         expectedEnv: {
           PATH: '/usr/bin',
           CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
         },
       },
       {
@@ -109,7 +114,10 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
           ...EFFORT_ARGS,
           ...FIXED_ARGS_AFTER_EFFORT,
         ],
-        expectedEnv: { CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN },
+        expectedEnv: {
+          CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
+        },
       },
       {
         name: 'undefined inherited values are dropped from the environment',
@@ -124,6 +132,7 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
         expectedEnv: {
           PATH: '/usr/bin',
           CLAUDE_CODE_OAUTH_TOKEN: OAUTH_TOKEN,
+          WORKER_MODEL_ID: CLAUDE_CODE_MODEL_ID,
           ANTHROPIC_BASE_URL: PROXY_BASE_URL,
         },
       },
@@ -150,6 +159,38 @@ describe('buildClaudeCodeVoiceConsoleLaunch', () => {
         env: testCase.expectedEnv,
       });
     }
+  });
+
+  it('sets WORKER_MODEL_ID to the launched model argument', () => {
+    const launch = buildClaudeCodeVoiceConsoleLaunch({
+      oauthToken: OAUTH_TOKEN,
+      proxyBaseUrl: null,
+      effortFlagSupported: true,
+      backendNote: BACKEND_NOTE,
+      baseEnv: {},
+    });
+
+    const modelArgumentIndex = launch.args.indexOf('--model');
+
+    expect(launch.env.WORKER_MODEL_ID).toBe(
+      launch.args[modelArgumentIndex + 1],
+    );
+  });
+
+  it('overrides an inherited WORKER_MODEL_ID with the launched model', () => {
+    const launch = buildClaudeCodeVoiceConsoleLaunch({
+      oauthToken: OAUTH_TOKEN,
+      proxyBaseUrl: null,
+      effortFlagSupported: true,
+      backendNote: BACKEND_NOTE,
+      baseEnv: { WORKER_MODEL_ID: 'stale-model' },
+    });
+
+    const modelArgumentIndex = launch.args.indexOf('--model');
+
+    expect(launch.env.WORKER_MODEL_ID).toBe(
+      launch.args[modelArgumentIndex + 1],
+    );
   });
 
   it('passes no voice tool list and no MCP config to the child', () => {

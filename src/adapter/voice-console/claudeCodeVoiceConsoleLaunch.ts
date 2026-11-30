@@ -21,6 +21,8 @@ const REMOVED_ENV_NAMES = [
   'ANTHROPIC_BASE_URL',
 ];
 
+const VOICE_CONSOLE_MODEL_ID = 'claude-opus-5-5';
+
 const buildChildEnv = (
   input: ClaudeCodeVoiceConsoleLaunchInput,
 ): Record<string, string> => {
@@ -30,6 +32,7 @@ const buildChildEnv = (
     env[name] = value;
   }
   env.CLAUDE_CODE_OAUTH_TOKEN = input.oauthToken;
+  env.WORKER_MODEL_ID = VOICE_CONSOLE_MODEL_ID;
   if (input.proxyBaseUrl !== null) {
     env.ANTHROPIC_BASE_URL = input.proxyBaseUrl;
   }
@@ -46,7 +49,7 @@ export const buildClaudeCodeVoiceConsoleLaunch = (
       '--agent',
       'general',
       '--model',
-      'claude-opus-5-5',
+      VOICE_CONSOLE_MODEL_ID,
       ...effortArgs,
       '-p',
       '--input-format',
