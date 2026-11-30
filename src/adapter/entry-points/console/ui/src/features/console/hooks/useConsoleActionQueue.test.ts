@@ -136,6 +136,17 @@ jest.mock('../lib/clientDiagnostics', () => ({
   ...jest.requireActual('../lib/clientDiagnostics'),
   flushClientDiagnostics: jest.fn(() => Promise.resolve()),
 }));
+const mockConnectivityOptions: { onOnline?: () => void } = {};
+jest.mock('./useConsoleConnectivity', () => {
+  const actual = jest.requireActual('./useConsoleConnectivity');
+  return {
+    ...actual,
+    useConsoleConnectivity: (options: { onOnline?: () => void }) => {
+      mockConnectivityOptions.onOnline = options.onOnline;
+      return actual.useConsoleConnectivity(options);
+    },
+  };
+});
 jest.mock('../lib/consoleReloadGate', () => {
   let busyCount = 0;
   return {
@@ -2637,6 +2648,20 @@ describe('client diagnostics flush triggers in the console action queue', () => 
     flushMock.mockClear();
     act(() => {
       window.dispatchEvent(new Event('online'));
+    });
+    expect(flushMock).toHaveBeenCalled();
+    unmount();
+  });
+});
+
+describe('client diagnostics reconnect flush in the console action queue', () => {
+  test('flushes client diagnostics when the connectivity hook reports online', () => {
+    const flushMock = flushClientDiagnostics as unknown as jest.Mock;
+    flushMock.mockClear();
+    const { unmount } = renderHook(() => useConsoleActionQueue());
+    flushMock.mockClear();
+    act(() => {
+      mockConnectivityOptions.onOnline?.();
     });
     expect(flushMock).toHaveBeenCalled();
     unmount();

@@ -1,9 +1,14 @@
 import type * as http from 'node:http';
 import {
+  CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
+  CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
   CLIENT_DIAGNOSTIC_SOURCES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
+  type ClientDiagnosticFieldName,
   type ClientDiagnosticSource,
   type ClientDiagnosticType,
 } from './ui/src/features/console/logic/clientDiagnosticsContract';
@@ -11,15 +16,15 @@ import {
 export {
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
+  CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
   CLIENT_DIAGNOSTIC_SOURCES,
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
   type ClientDiagnosticSource,
   type ClientDiagnosticType,
 };
 
-export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
 export const CLIENT_DIAGNOSTICS_LOG_TAG = '[console-client-diagnostic]';
-export const CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST = 50;
-export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 64 * 1024;
 const MAX_USER_AGENT_LENGTH = 200;
 
 export type ClientDiagnosticEventType = ClientDiagnosticType;
@@ -30,12 +35,24 @@ export type ClientDiagnosticEvent = {
 
 type FieldKind = 'string' | 'count' | 'source' | 'stringList' | 'boolean';
 const FIELD_SPECS: Record<
-  keyof Omit<ClientDiagnosticEvent, 'type'>,
+  ClientDiagnosticFieldName,
   { kind: FieldKind; maxLength: number; required?: boolean }
 > = {
-  at: { kind: 'string', maxLength: 40, required: true },
-  pageLoadId: { kind: 'string', maxLength: 64, required: true },
-  bundleVersion: { kind: 'string', maxLength: 64, required: true },
+  at: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.at,
+    required: true,
+  },
+  pageLoadId: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.pageLoadId,
+    required: true,
+  },
+  bundleVersion: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.bundleVersion,
+    required: true,
+  },
   actionId: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,

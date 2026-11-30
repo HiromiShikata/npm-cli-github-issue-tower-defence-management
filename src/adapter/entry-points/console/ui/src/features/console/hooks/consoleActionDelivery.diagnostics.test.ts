@@ -228,6 +228,9 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
   });
 
   test('a normal queue load reports the stored submits in the mount snapshot', async () => {
+    for (const action of await durableSubmitQueueStore.listActions()) {
+      await durableSubmitQueueStore.removeAction(action.id);
+    }
     await durableSubmitQueueStore.putAction(makeAction('n1'));
     await jest.isolateModulesAsync(async () => {
       const fresh = await import('./consoleActionDelivery');
@@ -236,9 +239,9 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
     expect(eventsOfType('mount_snapshot').at(-1)).toEqual(
       expect.objectContaining({
         legacyCount: 0,
-        actionIds: expect.arrayContaining(['n1']),
-        pendingCount: expect.any(Number),
-        failedCount: expect.any(Number),
+        actionIds: ['n1'],
+        pendingCount: 1,
+        failedCount: 0,
       }),
     );
   });
@@ -284,6 +287,15 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
     for (const failure of failures) {
       expect(failure).not.toHaveProperty('errorMessage');
     }
+    expect(bufferedEvents()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'queue_load_failed',
+          reason: 'legacy_count',
+          errorName: 'SyntaxError',
+        }),
+      ]),
+    );
   });
 
   test('a failed write whose stored count cannot be read reports persist_threw without counts', async () => {

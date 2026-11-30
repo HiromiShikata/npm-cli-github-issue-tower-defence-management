@@ -1,7 +1,13 @@
+import {
+  CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET,
+  CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
+} from './clientDiagnosticsContract';
 export const CLIENT_DIAGNOSTICS_STORAGE_KEY = 'console-client-diagnostics';
 export const CLIENT_DIAGNOSTICS_BUFFER_LIMIT = 200;
-export const CLIENT_DIAGNOSTICS_BATCH_LIMIT = 50;
-export const CLIENT_DIAGNOSTICS_BATCH_BYTE_BUDGET = 48 * 1024;
+export const CLIENT_DIAGNOSTICS_BATCH_LIMIT =
+  CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST;
+export const CLIENT_DIAGNOSTICS_BATCH_BYTE_BUDGET =
+  CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET;
 
 const utf8ByteLength = (value: string): number =>
   new TextEncoder().encode(value).length;

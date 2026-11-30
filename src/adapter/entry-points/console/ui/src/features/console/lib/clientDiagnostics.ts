@@ -1,6 +1,8 @@
 import {
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
+  type ClientDiagnosticFieldName,
   type ClientDiagnosticSource,
   type ClientDiagnosticType,
 } from '../logic/clientDiagnosticsContract';
@@ -11,7 +13,7 @@ import {
 
 export type { ClientDiagnosticSource, ClientDiagnosticType };
 
-export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
+export { CLIENT_DIAGNOSTICS_REQUEST_PATH };
 export const CLIENT_DIAGNOSTICS_TIMEOUT_MS = 15_000;
 
 export type ClientDiagnosticFields = {
@@ -29,6 +31,16 @@ export type ClientDiagnosticFields = {
   errorMessage?: string;
   actionIds?: string[];
 };
+
+type ClientDiagnosticFieldOutsideContract = Exclude<
+  keyof ClientDiagnosticFields,
+  ClientDiagnosticFieldName
+>;
+export const clientDiagnosticFieldsWithinContract: [
+  ClientDiagnosticFieldOutsideContract,
+] extends [never]
+  ? true
+  : never = true;
 
 export type ClientDiagnosticDraft = ClientDiagnosticFields & {
   type: ClientDiagnosticType;
