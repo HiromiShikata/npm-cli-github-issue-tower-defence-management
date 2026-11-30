@@ -1,0 +1,265 @@
+import type * as http from 'node:http';
+
+export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
+export const CLIENT_DIAGNOSTICS_LOG_TAG = '[console-client-diagnostic]';
+export const CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST = 50;
+export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 64 * 1024;
+export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
+const MAX_USER_AGENT_LENGTH = 200;
+
+export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
+  'submit_persisted',
+  'persist_threw',
+  'submit_held_offline',
+  'submit_removed',
+  'submit_marked_failed',
+  'mount_snapshot',
+  'queue_load_failed',
+] as const;
+export type ClientDiagnosticEventType =
+  (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
+
+export const CLIENT_DIAGNOSTIC_SOURCES = [
+  'direct_comment',
+  'queued_action',
+  'failed_submit',
+  'legacy_migration',
+  'unspecified',
+] as const;
+export type ClientDiagnosticSource = (typeof CLIENT_DIAGNOSTIC_SOURCES)[number];
+
+export type ClientDiagnosticEvent = {
+  type: ClientDiagnosticEventType;
+} & Record<string, unknown>;
+
+type FieldKind = 'string' | 'count' | 'source' | 'stringList' | 'boolean';
+const FIELD_SPECS: Record<
+  keyof Omit<ClientDiagnosticEvent, 'type'>,
+  { kind: FieldKind; maxLength: number; required?: boolean }
+> = {
+  at: { kind: 'string', maxLength: 40, required: true },
+  pageLoadId: { kind: 'string', maxLength: 64, required: true },
+  bundleVersion: { kind: 'string', maxLength: 64, required: true },
+  actionId: { kind: 'string', maxLength: 120 },
+  apiPath: { kind: 'string', maxLength: 200 },
+  projectItemId: { kind: 'string', maxLength: 120 },
+  issueNumber: { kind: 'count', maxLength: 10_000_000 },
+  pendingCount: { kind: 'count', maxLength: 100_000 },
+  failedCount: { kind: 'count', maxLength: 100_000 },
+  legacyCount: { kind: 'count', maxLength: 100_000 },
+  presentInQueue: { kind: 'boolean', maxLength: 0 },
+  source: { kind: 'source', maxLength: 0 },
+  reason: { kind: 'string', maxLength: 200 },
+  errorName: { kind: 'string', maxLength: 100 },
+  errorMessage: { kind: 'string', maxLength: 300 },
+  actionIds: { kind: 'stringList', maxLength: 120 },
+};
+
+export type ClientDiagnosticBatchParseResult =
+  | { ok: true; events: ClientDiagnosticEvent[] }
+  | { ok: false; error: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const hasOwnField = (key: string): boolean => Object.hasOwn(FIELD_SPECS, key);
+
+const isEventType = (value: unknown): value is ClientDiagnosticEventType =>
+  CLIENT_DIAGNOSTIC_EVENT_TYPES.some((type) => type === value);
+
+const isSource = (value: unknown): value is ClientDiagnosticSource =>
+  CLIENT_DIAGNOSTIC_SOURCES.some((source) => source === value);
+
+const isCountInRange = (value: unknown, maxValue: number): boolean =>
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= 0 &&
+  value <= maxValue;
+
+const validateEvent = (
+  raw: unknown,
+  index: number,
+):
+  | { ok: true; event: ClientDiagnosticEvent }
+  | { ok: false; error: string } => {
+  const where = `events[${index}]`;
+  if (!isRecord(raw)) return { ok: false, error: `${where} must be an object` };
+  const type = raw.type;
+  if (!isEventType(type)) {
+    return { ok: false, error: `${where}.type is not an allowed event type` };
+  }
+  const event: ClientDiagnosticEvent = { type };
+  for (const key of Object.keys(raw)) {
+    if (key === 'type') continue;
+    if (!hasOwnField(key)) {
+      return { ok: false, error: `${where}.${key} is not an allowed field` };
+    }
+  }
+  for (const [key, spec] of Object.entries(FIELD_SPECS)) {
+    const value = raw[key];
+    if (value === undefined) {
+      if (spec.required)
+        return { ok: false, error: `${where}.${key} is required` };
+      continue;
+    }
+    if (spec.kind === 'string') {
+      if (
+        typeof value !== 'string' ||
+        value.length === 0 ||
+        value.length > spec.maxLength
+      ) {
+        return {
+          ok: false,
+          error: `${where}.${key} must be a string of 1-${spec.maxLength} characters`,
+        };
+      }
+    } else if (spec.kind === 'count') {
+      if (!isCountInRange(value, spec.maxLength)) {
+        return {
+          ok: false,
+          error: `${where}.${key} must be an integer from 0 to ${spec.maxLength}`,
+        };
+      }
+    } else if (spec.kind === 'boolean') {
+      if (typeof value !== 'boolean') {
+        return { ok: false, error: `${where}.${key} must be a boolean` };
+      }
+    } else if (spec.kind === 'source') {
+      if (!isSource(value)) {
+        return { ok: false, error: `${where}.${key} is not an allowed source` };
+      }
+    } else {
+      if (
+        !Array.isArray(value) ||
+        value.length > CLIENT_DIAGNOSTIC_MAX_ACTION_IDS ||
+        value.some(
+          (item) =>
+            typeof item !== 'string' ||
+            item.length === 0 ||
+            item.length > spec.maxLength,
+        )
+      ) {
+        return {
+          ok: false,
+          error: `${where}.${key} must be a list of at most ${CLIENT_DIAGNOSTIC_MAX_ACTION_IDS} strings of 1-${spec.maxLength} characters`,
+        };
+      }
+    }
+    event[key] = value;
+  }
+  return { ok: true, event };
+};
+
+export const parseClientDiagnosticBatch = (
+  body: unknown,
+): ClientDiagnosticBatchParseResult => {
+  if (!isRecord(body)) return { ok: false, error: 'body must be an object' };
+  for (const key of Object.keys(body)) {
+    if (key !== 'events')
+      return { ok: false, error: `${key} is not an allowed field` };
+  }
+  const events = body.events;
+  if (!Array.isArray(events) || events.length === 0) {
+    return { ok: false, error: 'events must be a non-empty array' };
+  }
+  if (events.length > CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST) {
+    return {
+      ok: false,
+      error: `events must contain at most ${CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST} entries`,
+    };
+  }
+  const parsed: ClientDiagnosticEvent[] = [];
+  for (let index = 0; index < events.length; index += 1) {
+    const result = validateEvent(events[index], index);
+    if (!result.ok) return result;
+    parsed.push(result.event);
+  }
+  return { ok: true, events: parsed };
+};
+
+const sanitizeUserAgent = (
+  raw: string | string[] | undefined,
+): string | null => {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.length === 0) return null;
+  return value.slice(0, MAX_USER_AGENT_LENGTH);
+};
+
+export const formatClientDiagnosticLogLine = (input: {
+  receivedAt: string;
+  userAgent: string | null;
+  event: ClientDiagnosticEvent;
+}): string =>
+  `${CLIENT_DIAGNOSTICS_LOG_TAG} ${JSON.stringify({
+    receivedAt: input.receivedAt,
+    userAgent: input.userAgent,
+    ...input.event,
+  })}`;
+
+export type ClientDiagnosticsHttpRequest = AsyncIterable<Uint8Array> & {
+  headers: http.IncomingHttpHeaders;
+};
+export type ClientDiagnosticsHttpResponse = {
+  writeHead: (statusCode: number, headers: Record<string, string>) => unknown;
+  end: (body: string) => unknown;
+};
+
+const sendResult = (
+  response: ClientDiagnosticsHttpResponse,
+  statusCode: number,
+  body: unknown,
+): void => {
+  response.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(body));
+};
+
+const readBoundedBody = async (
+  request: ClientDiagnosticsHttpRequest,
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.byteLength;
+    if (total > CLIENT_DIAGNOSTIC_MAX_BODY_BYTES) {
+      return {
+        ok: false,
+        error: `body must be at most ${CLIENT_DIAGNOSTIC_MAX_BODY_BYTES} bytes`,
+      };
+    }
+    chunks.push(Buffer.from(chunk));
+  }
+  return { ok: true, text: Buffer.concat(chunks).toString('utf-8') };
+};
+
+export const handleClientDiagnosticsPost = async (
+  request: ClientDiagnosticsHttpRequest,
+  response: ClientDiagnosticsHttpResponse,
+  writeLogLine: (line: string) => void = (line) => console.log(line),
+  now: () => Date = () => new Date(),
+): Promise<void> => {
+  const bodyResult = await readBoundedBody(request);
+  if (!bodyResult.ok) {
+    sendResult(response, 400, { error: bodyResult.error });
+    return;
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(bodyResult.text);
+  } catch {
+    sendResult(response, 400, { error: 'body must be valid JSON' });
+    return;
+  }
+  const batch = parseClientDiagnosticBatch(parsedJson);
+  if (!batch.ok) {
+    sendResult(response, 400, { error: batch.error });
+    return;
+  }
+  const receivedAt = now().toISOString();
+  const userAgent = sanitizeUserAgent(request.headers['user-agent']);
+  for (const event of batch.events) {
+    writeLogLine(
+      formatClientDiagnosticLogLine({ receivedAt, userAgent, event }),
+    );
+  }
+  sendResult(response, 200, { ok: true, accepted: batch.events.length });
+};
