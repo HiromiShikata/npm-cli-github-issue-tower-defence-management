@@ -2855,9 +2855,6 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
-// refreshIssues: true re-reads every issue of the project from GitHub. A story
-// option write changes no issue, so it passes false and the rebuild uses the
-// issues already cached, which keeps the response quick.
 export type ConsoleListsRebuildOptions = { refreshIssues: boolean };
 
 export type ConsoleListsRebuilder = (
@@ -2939,10 +2936,6 @@ export const createConsoleListsRebuilder =
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
-// A story write reads the whole story list from GitHub and writes it back as
-// a full list. Two writes that overlap would both start from the same read, so
-// the later write would drop the earlier one. Story writes therefore run one
-// at a time on this server, each one reading the list its predecessor wrote.
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
 
 const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {

@@ -387,8 +387,6 @@ export type ConsoleStoryListProps = {
   hiddenRowFields: ConsoleStoryRowField[];
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
-  // True while a story write is in flight on the page. The story operation
-  // controls are disabled until the server's list has replaced the screen's.
   storyWriteInFlight?: boolean;
 };
 

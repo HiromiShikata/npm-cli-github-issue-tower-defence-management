@@ -18,8 +18,7 @@ import {
 
 const optionsFixture = (
   options: { id: string; name: string; color: FieldOption['color'] }[],
-): FieldOption[] =>
-  options.map((option) => ({ ...option, description: '' }));
+): FieldOption[] => options.map((option) => ({ ...option, description: '' }));
 
 const projectWithStories = (stories: FieldOption[]): Project => ({
   id: 'project-id',
@@ -83,9 +82,7 @@ describe('a story write answers without a full issue refetch', () => {
     fs.rmSync(configDir, { recursive: true, force: true });
   });
 
-  const contextWith = (
-    stories: FieldOption[],
-  ): ConsoleOperationContext => ({
+  const contextWith = (stories: FieldOption[]): ConsoleOperationContext => ({
     resolveIssueRepository: () => issueRepository,
     resolveProject: async () => ({
       pjcode: 'acme',
@@ -193,9 +190,6 @@ describe('a story write answers without a full issue refetch', () => {
   });
 
   it('two move operations that arrive together both survive', async () => {
-    // GitHub is simulated as one stored list. Each read and write takes time,
-    // so without serialization both operations read the same list and the
-    // later write drops the earlier move.
     let storedStories = fourStories();
     projectRepository.getProject.mockImplementation(async () => {
       const snapshot = projectWithStories(storedStories);

@@ -1923,9 +1923,6 @@ export const ConsolePage = () => {
     await refreshSingleTab('stories');
   }, [refreshSingleTab]);
 
-  // Story writes are counted while they are in flight. Above zero, the story
-  // operation controls are disabled and show a pending state. A write ends by
-  // replacing the screen's list with the server's list, on success and failure.
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const runStoryWrite = useCallback(
     async (write: () => Promise<void>): Promise<void> => {
@@ -1959,8 +1956,6 @@ export const ConsolePage = () => {
     if (pjcode === null) {
       throw new Error('No project specified in the URL path.');
     }
-    // Show the colour order at once; the server's list replaces it when the
-    // write ends.
     setLocalStoryEntriesOverride({
       generatedAt: storiesSnapshot?.generatedAt,
       stories: sortFieldOptionsByColor(storyEntries),
