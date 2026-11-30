@@ -81,9 +81,7 @@ test.describe('console action persistence acceptance scenarios', () => {
     await openFixtureItem(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
 
-    await expect
-      .poll(() => readPersistedSubmits(page))
-      .toHaveLength(1);
+    await expect.poll(() => readPersistedSubmits(page)).toHaveLength(1);
     const persisted = await readPersistedSubmits(page);
     expect(persisted).not.toBeNull();
     expect(persisted).toEqual([

@@ -308,9 +308,10 @@ describe('useConsoleActionQueue', () => {
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
       .mockImplementation(
-        () => new Promise<void>((resolve) => {
-          releasePut = resolve;
-        }),
+        () =>
+          new Promise<void>((resolve) => {
+            releasePut = resolve;
+          }),
       );
     try {
       const { result } = renderHook(() => useConsoleActionQueue());

@@ -29,7 +29,9 @@ describe('console startup durable submit hydration', () => {
       .mockImplementation(() => undefined);
     document.body.innerHTML = '<div id="root"></div>';
     window.fetch = jest.fn() as unknown as typeof fetch;
-    (globalThis as { __CONSOLE_BUNDLE_VERSION__?: string }).__CONSOLE_BUNDLE_VERSION__ = 'test';
+    (
+      globalThis as { __CONSOLE_BUNDLE_VERSION__?: string }
+    ).__CONSOLE_BUNDLE_VERSION__ = 'test';
 
     jest.isolateModules(() => {
       require('./main');
