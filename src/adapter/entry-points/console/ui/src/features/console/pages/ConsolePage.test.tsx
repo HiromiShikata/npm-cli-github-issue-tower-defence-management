@@ -3541,6 +3541,213 @@ describe('ConsolePage', () => {
     });
   });
 
+  it('shows the server list while a later story write is in flight, not the answer of an earlier write', async () => {
+    jest.useFakeTimers();
+    try {
+      localStorage.setItem('console-story-show-archived', 'true');
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const gray = { id: 'st-gray', name: 'Gray story', color: 'GRAY', description: '' };
+      const blue = { id: 'st-blue', name: 'Blue story', color: 'BLUE', description: '' };
+      let generatedAt = '2026-06-19T00:00:00.000Z';
+      let serverStories = [gray, blue];
+      let releaseAdd: () => void = () => undefined;
+      const storiesPayload = () => ({
+        ...listPayload('stories'),
+        generatedAt,
+        defaultNameWithOwner: 'o/r',
+        storyOptions: serverStories.map((s) => ({ id: s.id, name: s.name, color: s.color })),
+        storyColors: Object.fromEntries(serverStories.map((s) => [s.name, { color: s.color }])),
+        stories: serverStories.map((s) => ({
+          storyName: s.name,
+          storyOptionId: s.id,
+          color: s.color,
+          openItemCount: 0,
+          storyViewUrl: null,
+        })),
+      });
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit): Promise<Response> => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => (tab === 'stories' ? storiesPayload() : listPayload(tab)),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return { ok: true, status: 200, json: async () => ({ pjcodes: ['acme'] }) } as Response;
+        }
+        if (url === '/api/storycolor' && init?.method === 'POST') {
+          serverStories = [{ ...gray, color: 'RED' }, blue];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, stories: serverStories }),
+          } as Response;
+        }
+        if (url === '/api/addstory' && init?.method === 'POST') {
+          await new Promise<void>((resolve) => {
+            releaseAdd = resolve;
+          });
+          serverStories = [...serverStories, { id: 'st-new', name: 'Late story', color: 'PINK', description: '' }];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, stories: serverStories }),
+          } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ body: '# body' }) } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: 'Sort by color' })).toBeInTheDocument();
+      });
+      const styleOf = (name: string): string | null | undefined =>
+        Array.from(document.querySelectorAll('.console-story-list-row'))
+          .find((row) => row.querySelector('.console-story-name-toggle')?.textContent?.trim() === name)
+          ?.querySelector('.console-storytag')
+          ?.getAttribute('style');
+      const grayStyleBefore = styleOf('Gray story');
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+      fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
+      });
+      const grayStyleAfterColorChange = styleOf('Gray story');
+      expect(grayStyleAfterColorChange).not.toBe(grayStyleBefore);
+
+      // The periodic refresh re-reads the stories file, which still holds the
+      // colors from before the color change, under a newer generatedAt.
+      const storiesReadsBefore = fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length;
+      generatedAt = '2026-06-19T00:01:00.000Z';
+      serverStories = [gray, blue];
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60000);
+      });
+      await waitFor(() => {
+        expect(
+          fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length,
+        ).toBeGreaterThan(storiesReadsBefore);
+      });
+
+      fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+      fireEvent.change(view.getByPlaceholderText('Story name'), {
+        target: { value: 'Late story' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Create' }));
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.some(([url]) => url === '/api/addstory')).toBe(true);
+      });
+
+      // While the add is in flight, the screen must not show the earlier color
+      // answer. The gray story is shown with the color of the server list.
+      expect(styleOf('Gray story')).toBe(grayStyleBefore);
+
+      await act(async () => {
+        releaseAdd();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the color a color change answered with when a periodic refresh lands while the change is in flight', async () => {
+    jest.useFakeTimers();
+    try {
+      localStorage.setItem('console-story-show-archived', 'true');
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const gray = { id: 'st-gray', name: 'Gray story', color: 'GRAY', description: '' };
+      const blue = { id: 'st-blue', name: 'Blue story', color: 'BLUE', description: '' };
+      let generatedAt = '2026-06-19T00:00:00.000Z';
+      let serverStories = [gray, blue];
+      let releaseColor: () => void = () => undefined;
+      const storiesPayload = () => ({
+        ...listPayload('stories'),
+        generatedAt,
+        defaultNameWithOwner: 'o/r',
+        storyOptions: serverStories.map((s) => ({ id: s.id, name: s.name, color: s.color })),
+        storyColors: Object.fromEntries(serverStories.map((s) => [s.name, { color: s.color }])),
+        stories: serverStories.map((s) => ({
+          storyName: s.name,
+          storyOptionId: s.id,
+          color: s.color,
+          openItemCount: 0,
+          storyViewUrl: null,
+        })),
+      });
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit): Promise<Response> => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => (tab === 'stories' ? storiesPayload() : listPayload(tab)),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return { ok: true, status: 200, json: async () => ({ pjcodes: ['acme'] }) } as Response;
+        }
+        if (url === '/api/storycolor' && init?.method === 'POST') {
+          await new Promise<void>((resolve) => {
+            releaseColor = resolve;
+          });
+          serverStories = [{ ...gray, color: 'RED' }, blue];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, stories: serverStories }),
+          } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ body: '# body' }) } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: 'Sort by color' })).toBeInTheDocument();
+      });
+      const styleOf = (name: string): string | null | undefined =>
+        Array.from(document.querySelectorAll('.console-story-list-row'))
+          .find((row) => row.querySelector('.console-story-name-toggle')?.textContent?.trim() === name)
+          ?.querySelector('.console-storytag')
+          ?.getAttribute('style');
+      const grayStyleBefore = styleOf('Gray story');
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+      fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.some(([url]) => url === '/api/storycolor')).toBe(true);
+      });
+
+      // A periodic refresh lands while the color write is still in flight. It
+      // carries a newer generatedAt and the stories file from before the change.
+      generatedAt = '2026-06-19T00:01:00.000Z';
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60000);
+      });
+      await act(async () => {
+        releaseColor();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
+      });
+
+      const grayStyleAfterColorChange = styleOf('Gray story');
+      expect(grayStyleAfterColorChange).not.toBe(grayStyleBefore);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shows the color a color change answered with while the stories file still holds the color from before the change', async () => {
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
