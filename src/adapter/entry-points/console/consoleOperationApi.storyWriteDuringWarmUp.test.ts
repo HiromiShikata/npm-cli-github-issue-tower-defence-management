@@ -405,41 +405,46 @@ describe('story writes during issue cache warm-up', () => {
   it.each([
     ['rename', handleStoryRename],
     ['delete', handleDeleteStory],
-  ] as const)('does not refresh the warm issue cache before %s responds', async (_operation, handler) => {
-    const stories = optionsFixture([
-      { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
-      { id: 'opt-b', name: 'Beta', color: 'GRAY' },
-    ]);
-    issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
-    issueRepository.getAllIssues.mockResolvedValue({
-      issues: [],
-      project: projectWithStories(stories),
-      cacheUsed: true,
-    });
-    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
-    projectRepository.updateStoryList.mockResolvedValue(stories);
+  ] as const)(
+    'does not refresh the warm issue cache before %s responds',
+    async (_operation, handler) => {
+      const stories = optionsFixture([
+        { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
+        { id: 'opt-b', name: 'Beta', color: 'GRAY' },
+      ]);
+      issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: [],
+        project: projectWithStories(stories),
+        cacheUsed: true,
+      });
+      projectRepository.getProject.mockResolvedValue(
+        projectWithStories(stories),
+      );
+      projectRepository.updateStoryList.mockResolvedValue(stories);
 
-    const response = await handler(
-      contextWith(stories),
-      handler === handleStoryRename
-        ? {
-            pjcode: 'acme',
-            storyOptionId: 'opt-a',
-            newName: 'Alpha renamed',
-            nameWithOwner: 'acme/portal',
-          }
-        : {
-            pjcode: 'acme',
-            storyOptionId: 'opt-a',
-            deleteChildTasks: false,
-            nameWithOwner: 'acme/portal',
-          },
-    );
+      const response = await handler(
+        contextWith(stories),
+        handler === handleStoryRename
+          ? {
+              pjcode: 'acme',
+              storyOptionId: 'opt-a',
+              newName: 'Alpha renamed',
+              nameWithOwner: 'acme/portal',
+            }
+          : {
+              pjcode: 'acme',
+              storyOptionId: 'opt-a',
+              deleteChildTasks: false,
+              nameWithOwner: 'acme/portal',
+            },
+      );
 
-    expect(response.statusCode).toBe(200);
-    expect(issueRepository.getAllIssues).not.toHaveBeenCalledWith(
-      'project-id',
-      { refresh: true },
-    );
-  });
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.getAllIssues).not.toHaveBeenCalledWith(
+        'project-id',
+        { refresh: true },
+      );
+    },
+  );
 });
