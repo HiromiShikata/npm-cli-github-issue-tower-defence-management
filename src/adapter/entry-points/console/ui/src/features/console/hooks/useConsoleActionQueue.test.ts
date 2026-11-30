@@ -6,6 +6,7 @@ import {
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflineQueuedAction,
@@ -300,6 +301,64 @@ describe('useConsoleActionQueue', () => {
     });
     expect(action.commit).toHaveBeenCalledTimes(1);
     expect(result.current.pending).toHaveLength(0);
+  });
+
+  it('does not advance the composer until the offline submit is durably committed', async () => {
+    let releasePut!: () => void;
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementation(
+        () => new Promise<void>((resolve) => {
+          releasePut = resolve;
+        }),
+      );
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({ offline: [offlinePayload] });
+
+      act(() => {
+        result.current.enqueue(action);
+      });
+      expect(action.advance).not.toHaveBeenCalled();
+
+      releasePut();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+      expect(action.advance).toHaveBeenCalledTimes(1);
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
+  it('surfaces a durable write failure without advancing or clearing the composer', async () => {
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValue(new Error('IndexedDB is unavailable'));
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({ offline: [offlinePayload] });
+
+      act(() => {
+        result.current.enqueue(action);
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(action.advance).not.toHaveBeenCalled();
+      expect(result.current.pending).toHaveLength(1);
+      expect(result.current.error).toEqual([
+        expect.objectContaining({
+          message: action.message,
+          reason: 'IndexedDB is unavailable',
+        }),
+      ]);
+    } finally {
+      putAction.mockRestore();
+    }
   });
 
   it.each([

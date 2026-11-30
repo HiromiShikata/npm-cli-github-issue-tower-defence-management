@@ -8,6 +8,7 @@ if (typeof globalThis.structuredClone === 'undefined') {
 }
 
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import { createDurableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   awaitPersistedConsoleAction,
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
@@ -19,6 +20,7 @@ import {
   retryFailedPersistedConsoleAction,
   SUBMIT_REQUEST_TIMEOUT_MS,
   setAttachmentTaskDeliverer,
+  setPersistedConsoleActionsForStory,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -259,6 +261,26 @@ describe('consoleActionDelivery persisted flush', () => {
     persistConsoleAction(makeAction('b'));
     persistConsoleAction(makeAction('a'));
     expect(storedIds()).toEqual(['a', 'b']);
+  });
+
+  it('refreshes the durable store before a second tab flushes submits and after another tab removes one', async () => {
+    const action = makeAction('cross-tab');
+    setPersistedConsoleActionsForStory([]);
+    persistConsoleAction(action);
+    await awaitPersistedConsoleAction(action.id);
+
+    const secondTabStore = createDurableSubmitQueueStore(() => indexedDB);
+    expect((await secondTabStore.listActions()).map(({ id }) => id)).toEqual([
+      action.id,
+    ]);
+    expect(loadPersistedConsoleActions()).toEqual([action]);
+
+    await secondTabStore.removeAction(action.id);
+    expect(await secondTabStore.listActions()).toEqual([]);
+    const fetchMock = jest.fn(async () => okResponse);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   describe('attachment task entries', () => {
