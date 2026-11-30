@@ -25,10 +25,12 @@ import {
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   persistConsoleAction,
   persistConsoleActionAndWait,
+  releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   setPersistedSubmitFailureHandler,
@@ -372,6 +374,9 @@ export const useConsoleActionQueue = (
       };
       const offlinePayloads = action.offline ?? [];
       const actionHoldOffline = (): void => {
+        releasePersistedConsoleActions(
+          offlinePayloads.map((payload) => String(payload.id)),
+        );
         syncPersistedSubmits();
         pauseConsoleItemDetailPrefetch();
         connectivity.reportOffline();
@@ -385,6 +390,9 @@ export const useConsoleActionQueue = (
         )
       ) {
         releaseReloadHoldFor(action);
+        releasePersistedConsoleActions(
+          offlinePayloads.map((payload) => String(payload.id)),
+        );
         action.onUncommitted?.({ status: 'held_offline' });
         setWriteState({ status: 'offline', attempt });
         replayRef.current();
@@ -539,6 +547,9 @@ export const useConsoleActionQueue = (
       const payloadId = payload.id ?? '';
       removePersistedConsoleAction(payloadId);
     }
+    releasePersistedConsoleActions(
+      (entry.action.offline ?? []).map((payload) => String(payload.id)),
+    );
     releaseReloadHoldFor(entry.action);
     entry.action.revertAdvance?.();
     entry.action.revertOptimistic?.();
@@ -595,6 +606,7 @@ export const useConsoleActionQueue = (
       });
       const entryAction =
         persisted.length > 0 ? { ...action, offline: persisted } : action;
+      holdPersistedConsoleActions(persisted.map((submit) => submit.id));
       const persistence = Promise.all(
         persisted.map((submit) => persistConsoleActionAndWait(submit)),
       );
@@ -626,6 +638,11 @@ export const useConsoleActionQueue = (
             persistenceSettled = true;
             action.advance();
             action.optimistic?.();
+            // The countdown may have elapsed while the write was still
+            // committing; commit now instead of waiting for the next tick.
+            if (Date.now() - entry.startedAt >= ACTION_TOAST_DELAY_MS) {
+              commitEntry(id);
+            }
           },
           () => {
             persistenceSettled = true;
@@ -698,6 +715,9 @@ export const useConsoleActionQueue = (
         setPending((prev) => prev.filter((pending) => pending.id !== entry.id));
         const offlinePayloads = entry.action.offline ?? [];
         if (offlinePayloads.length > 0) {
+          releasePersistedConsoleActions(
+            offlinePayloads.map((payload) => String(payload.id)),
+          );
           entry.action.onUncommitted?.({ status: 'held_offline' });
           releaseReloadHoldFor(entry.action);
         } else {

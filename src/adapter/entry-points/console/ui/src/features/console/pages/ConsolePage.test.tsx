@@ -1,3 +1,4 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import {
   act,
   fireEvent,
@@ -9,6 +10,7 @@ import type { IssueCreateParams } from '../components/layout/IssueCreateModalDia
 import {
   deliverPersistedConsoleAction,
   loadPersistedConsoleActions,
+  whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
@@ -25,6 +27,15 @@ import {
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
 } from './ConsolePage';
+
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
 
 const createUploadTestFile = (name: string): File => {
   const file = new File(['content'], name, { type: 'image/png' });
@@ -1562,7 +1573,9 @@ describe('ConsolePage', () => {
     });
     fireEvent.click(getByText('Stories detail task'));
     fireEvent.click(await waitFor(() => getByText('Close')));
-    expect(document.body.textContent).not.toContain('Stories detail task');
+    await waitFor(() => {
+      expect(document.body.textContent).not.toContain('Stories detail task');
+    });
     fireEvent.click(getByRole('button', { name: 'Undo' }));
     fireEvent.click(
       await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -1587,7 +1600,9 @@ describe('ConsolePage', () => {
       });
       fireEvent.click(getByText('Stories detail task'));
       fireEvent.click(await waitFor(() => getByText('Close')));
-      expect(document.body.textContent).not.toContain('Stories detail task');
+      await waitFor(() => {
+        expect(document.body.textContent).not.toContain('Stories detail task');
+      });
       await act(async () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS);
       });
@@ -1665,6 +1680,9 @@ describe('ConsolePage', () => {
       });
       fireEvent.click(getByText('Stories detail task'));
       fireEvent.click(await waitFor(() => getByText('Close')));
+      await act(async () => {
+        await settlePersistence();
+      });
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS);
       });
@@ -2519,6 +2537,9 @@ describe('ConsolePage', () => {
       fireEvent.click(getByText('Notify finished issue preparation'));
       expect(await findByText('Close')).toBeInTheDocument();
       fireEvent.click(getByText('Close'));
+      await act(async () => {
+        await settlePersistence();
+      });
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
@@ -2867,6 +2888,9 @@ describe('ConsolePage', () => {
       fireEvent.click(await findByText('Approve & Merge'));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -2925,6 +2949,9 @@ describe('ConsolePage', () => {
       fireEvent.click(getByText('Add serveConsole subcommand'));
       fireEvent.click(await findByText('Approve & Merge'));
 
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -7399,6 +7426,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(navigatePush).toHaveBeenCalledTimes(1);
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -7467,6 +7497,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
       expect(navigatePush).toHaveBeenCalledTimes(1);
 
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -7615,6 +7648,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(await findByText('Approve & Merge')).toBeInTheDocument();
       fireEvent.click(getByText('Approve & Merge'));
 
+      await act(async () => {
+        await settlePersistence();
+      });
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
 
       fireEvent.click(getByText('Undo'));
@@ -8138,6 +8174,9 @@ describe('ConsolePage task creation action queue', () => {
 
       fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       act(() => {
         jest.advanceTimersByTime(4900);
@@ -8230,6 +8269,9 @@ describe('ConsolePage task creation action queue', () => {
 
       fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
       fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       await act(async () => {
         jest.advanceTimersByTime(5100);
@@ -9176,6 +9218,9 @@ describe('ConsolePage story selection auto-reset', () => {
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9205,6 +9250,9 @@ describe('ConsolePage story selection auto-reset', () => {
         target: { value: 'Second task' },
       });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
 
       await act(async () => {
         jest.advanceTimersByTime(5100);
@@ -9475,6 +9523,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: 'Create' }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9587,6 +9638,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: 'Create' }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9655,6 +9709,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -9695,6 +9752,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Failing fleet task' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -9930,6 +9990,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -10053,6 +10116,9 @@ describe('ConsolePage workflow issue creation', () => {
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
         await act(async () => {
+          await settlePersistence();
+        });
+        await act(async () => {
           for (let i = 0; i < 20; i++) {
             await Promise.resolve();
           }
@@ -10158,6 +10224,9 @@ describe('ConsolePage workflow issue creation', () => {
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
@@ -10198,6 +10267,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Switched to project task' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -10294,6 +10366,9 @@ describe('ConsolePage workflow issue creation', () => {
         target: { value: 'Task sourced from workflow lists' },
       });
       fireEvent.click(getByRole('button', { name: /^create$/i }));
+      await act(async () => {
+        await settlePersistence();
+      });
       await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
@@ -13199,7 +13274,11 @@ describe('ConsolePage Set Depended Issue submission and Undo return to the submi
       await waitFor(() => {
         expect(activeTabLabel()).toBe(tabLabelAfterSubmission);
       });
-      expect(view.container.querySelector('.console-detail-screen')).toBeNull();
+      await waitFor(() => {
+        expect(
+          view.container.querySelector('.console-detail-screen'),
+        ).toBeNull();
+      });
 
       pressUndo(view);
 
@@ -13258,6 +13337,9 @@ describe('ConsolePage Set Depended Issue submission and Undo return to the submi
         if (pressesUndo) {
           pressUndo(view);
         }
+        await act(async () => {
+          await settlePersistence();
+        });
 
         scenario.generatedAt = refreshedSnapshotGeneratedAt;
         scenario.tabTasks = {
@@ -15723,9 +15805,15 @@ describe('ConsolePage create-task idempotent retry', () => {
       fireEvent.click(getByRole('button', { name: 'Create' }));
 
       await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       await act(async () => {
         jest.advanceTimersByTime(500);

@@ -24,6 +24,13 @@ let persistedActions: ConsoleOfflineQueuedAction[] = [];
 const committedWriteByActionId = new Map<string, Promise<void>>();
 const inFlightPersistedWrites = new Set<Promise<void>>();
 let hydration: Promise<void> | null = null;
+// Bumped on every change of the in-memory queue so that a store read started
+// earlier cannot overwrite a newer in-memory change when it resolves.
+let queueVersion = 0;
+// Submits saved at press time whose undo grace window is still open. They stay
+// in IndexedDB, so a browser crash keeps them, but no flush sends them until
+// the hook releases them at commit (or undo removes them).
+const heldSubmitIds = new Set<string>();
 
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
@@ -42,6 +49,7 @@ const trackPersistedWrite = (
   action: ConsoleOfflineQueuedAction,
   write: Promise<void>,
 ): void => {
+  queueVersion += 1;
   committedWriteByActionId.set(action.id, write);
   inFlightPersistedWrites.add(write);
   write.then(
@@ -61,6 +69,7 @@ export const loadPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] => [
 export const savePersistedConsoleActions = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
+  queueVersion += 1;
   const nextIds = new Set(actions.map((action) => action.id));
   for (const previous of persistedActions) {
     if (!nextIds.has(previous.id)) {
@@ -94,8 +103,15 @@ export const awaitPersistedConsoleAction = (id: string): Promise<void> =>
   committedWriteByActionId.get(id) ?? Promise.resolve();
 
 const refreshPersistedConsoleActions = async (): Promise<void> => {
-  await whenPersistedWritesSettled();
-  persistedActions = await durableSubmitQueueStore.listActions();
+  for (;;) {
+    await whenPersistedWritesSettled();
+    const versionBeforeRead = queueVersion;
+    const stored = await durableSubmitQueueStore.listActions();
+    if (versionBeforeRead === queueVersion) {
+      persistedActions = stored;
+      return;
+    }
+  }
 };
 
 export const hydrateConsoleActionQueue = (): Promise<void> => {
@@ -117,10 +133,51 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
 export const whenConsoleActionQueueHydrated = (): Promise<void> =>
   hydration ?? Promise.resolve();
 
+export const holdPersistedConsoleActions = (
+  ids: ReadonlyArray<string>,
+): void => {
+  for (const id of ids) heldSubmitIds.add(id);
+};
+
+export const releasePersistedConsoleActions = (
+  ids: ReadonlyArray<string>,
+): void => {
+  for (const id of ids) heldSubmitIds.delete(id);
+};
+
+const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
+  loadPersistedConsoleActions().filter(
+    (action) => !heldSubmitIds.has(action.id),
+  );
+
+// Writes the given submits in place of the stored ones. Used by the Storybook
+// stories and tests to seed the queue; the durable store stays the source of truth.
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
+  queueVersion += 1;
   persistedActions = [...actions];
+  for (const action of actions) {
+    trackPersistedWrite(action, durableSubmitQueueStore.putAction(action));
+  }
+};
+
+// Held submits are not handed to the flush, so a save of the released list
+// must keep them where they are instead of deleting them from the store.
+const mergeSaveWithHeldSubmits = (
+  next: ConsoleOfflineQueuedAction[],
+): ConsoleOfflineQueuedAction[] => {
+  const nextById = new Map(next.map((action) => [action.id, action]));
+  const merged: ConsoleOfflineQueuedAction[] = [];
+  for (const current of loadPersistedConsoleActions()) {
+    if (heldSubmitIds.has(current.id)) {
+      merged.push(current);
+    } else if (nextById.has(current.id)) {
+      merged.push(nextById.get(current.id) as ConsoleOfflineQueuedAction);
+      nextById.delete(current.id);
+    }
+  }
+  return [...merged, ...nextById.values()];
 };
 
 export const persistConsoleAction = (
@@ -334,8 +391,9 @@ let submitKeepalive = false;
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
-      load: loadPersistedConsoleActions,
-      save: savePersistedConsoleActions,
+      load: releasedPersistedConsoleActions,
+      save: (actions) =>
+        savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
@@ -363,14 +421,14 @@ export const deliverPersistedConsoleActions = async (): Promise<void> => {
 };
 
 export const hasPendingPersistedConsoleActions = (): boolean =>
-  loadPersistedConsoleActions().some(
+  releasedPersistedConsoleActions().some(
     (action) => action.failedReason === undefined,
   );
 
 export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
 ): boolean => {
-  const persisted = loadPersistedConsoleActions();
+  const persisted = releasedPersistedConsoleActions();
   const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
   const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
   return ahead.some((action) => action.failedReason === undefined);

@@ -1,3 +1,4 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import 'fake-indexeddb/auto';
 
 if (typeof globalThis.structuredClone === 'undefined') {
@@ -56,9 +57,9 @@ const storedIds = (): string[] =>
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
-const flushPendingMicrotasks = async (): Promise<void> => {
-  for (let tick = 0; tick < 20; tick += 1) {
-    await Promise.resolve();
+const waitUntilCalled = async (mock: jest.Mock): Promise<void> => {
+  while (mock.mock.calls.length === 0) {
+    await new Promise<void>((resolve) => realSetImmediate(resolve));
   }
 };
 
@@ -232,21 +233,26 @@ describe('consoleActionDelivery persisted flush', () => {
   });
 
   it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
-    jest.useFakeTimers();
+    // fake-indexeddb schedules its transactions with setImmediate; that stays
+    // real so the IndexedDB write settles, while the request timeout is faked.
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     try {
       persistConsoleAction(makeAction('a'));
-      global.fetch = jest.fn(
+      const fetchMock = jest.fn(
         (_url: RequestInfo | URL, init?: RequestInit) =>
           new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () => {
               reject(new DOMException('aborted', 'AbortError'));
             });
           }),
-      ) as unknown as typeof fetch;
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
 
       await awaitPersistedConsoleAction('a');
       const outcome = flushPersistedConsoleActions();
-      await flushPendingMicrotasks();
+      // The flush reads the durable store before it sends, so the request
+      // timeout only starts once fetch has been called.
+      await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
 
       expect(await outcome).toBe('offline');
