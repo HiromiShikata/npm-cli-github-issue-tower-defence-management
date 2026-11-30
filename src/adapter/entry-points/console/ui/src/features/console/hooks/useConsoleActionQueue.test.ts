@@ -457,14 +457,13 @@ describe('useConsoleActionQueue', () => {
         await flushMicrotasks();
       });
 
-      expect(
-        loadPersistedConsoleActions().some((entry) => entry.id === id),
-      ).toBe(offlineEntryRemains);
-      expect(
-        loadPersistedConsoleActions().some(
-          (entry: { id?: unknown }) => entry.id === id,
-        ),
-      ).toBe(deliveryEntryRemains);
+      const persisted = loadPersistedConsoleActions();
+      expect(persisted.some((entry) => entry.id === id)).toBe(
+        offlineEntryRemains,
+      );
+      expect(persisted.some((entry: { id?: unknown }) => entry.id === id)).toBe(
+        deliveryEntryRemains,
+      );
       expect(result.current.error.length > 0).toBe(errorVisible);
     },
   );

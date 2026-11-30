@@ -83,7 +83,12 @@ test.describe('console action persistence acceptance scenarios', () => {
 
     await expect
       .poll(() => readPersistedSubmits(page))
-      .toEqual([expect.objectContaining({ id: expect.any(String) })]);
+      .toHaveLength(1);
+    const persisted = await readPersistedSubmits(page);
+    expect(persisted).not.toBeNull();
+    expect(persisted).toEqual([
+      expect.objectContaining({ id: expect.any(String) }),
+    ]);
 
     await page.reload();
     await expect
