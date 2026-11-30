@@ -472,16 +472,14 @@ export const useConsoleActionQueue = (
             const keepsPersistedEntry =
               !ambiguousForRetry &&
               offlinePayloads.some((payload) => payload.id !== undefined);
-            if (!ambiguousForRetry) {
-              for (const payload of offlinePayloads) {
-                if (payload.id !== undefined) {
-                  markPersistedSubmitFailed(payload.id, reason);
-                }
+            for (const payload of offlinePayloads) {
+              if (payload.id !== undefined) {
+                markPersistedSubmitFailed(payload.id, reason);
               }
-              syncPersistedSubmits();
-              if (offlinePayloads.length > 0) {
-                replayRef.current();
-              }
+            }
+            syncPersistedSubmits();
+            if (offlinePayloads.length > 0 && !ambiguousForRetry) {
+              replayRef.current();
             }
             if (
               refusedToComposer &&

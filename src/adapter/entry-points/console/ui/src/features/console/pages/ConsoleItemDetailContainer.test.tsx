@@ -1,6 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import {
-  loadPersistedConsoleActions,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
@@ -3819,7 +3818,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       });
       let storageAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        storageAtFetch = JSON.stringify(loadPersistedConsoleActions());
+        storageAtFetch = JSON.stringify(await readDurableSubmits());
         await requestReleased;
         return response;
       });
@@ -4460,7 +4459,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       const originalFetch = global.fetch;
       let descriptorAtFetch: string | null = null;
       const fetchMock = jest.fn(async () => {
-        descriptorAtFetch = JSON.stringify(loadPersistedConsoleActions());
+        descriptorAtFetch = JSON.stringify(await readDurableSubmits());
         return {
           ok: true,
           status: 200,
@@ -4521,6 +4520,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           await Promise.resolve();
         });
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await waitFor(() => expect(descriptorAtFetch).not.toBeNull());
         const descriptor = JSON.parse(descriptorAtFetch ?? 'null')[0] as {
           requestBody: { actionId?: unknown };
         };
@@ -5116,8 +5116,8 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       (o) => o.name !== AWAITING_WORKSPACE_NAME,
     );
 
-  const readStoredOfflineQueue = (): unknown[] =>
-    loadPersistedConsoleActions().filter(
+  const readStoredOfflineQueue = async (): Promise<unknown[]> =>
+    (await readDurableSubmits()).filter(
       (action) => action.failedReason === undefined,
     );
 
@@ -5223,8 +5223,8 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
       openRareActionsAndSubmit(view, urlB);
       await runFakeWindow();
 
-      await waitFor(() => {
-        expect(readStoredOfflineQueue()).toHaveLength(2);
+      await waitFor(async () => {
+        expect(await readStoredOfflineQueue()).toHaveLength(2);
       });
       await waitFor(() => {
         expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();

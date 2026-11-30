@@ -1,10 +1,11 @@
 import {
-  loadPersistedConsoleActions,
   setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { ConsoleNetworkError } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   type AttachmentSubmissionProgress,
   persistAttachmentProgress,
@@ -81,7 +82,7 @@ describe('replayCreateTaskWithAttachments', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('saves the press-time progress into the persisted entry so a replay resumes without repeating a step', () => {
+  it('saves the press-time progress into the persisted entry so a replay resumes without repeating a step', async () => {
     setPersistedConsoleActionsForStory([
       {
         id: 'action-1',
@@ -102,7 +103,8 @@ describe('replayCreateTaskWithAttachments', () => {
     persistAttachmentProgress('action-1', progress);
     progress.onProgress?.(progress);
 
-    const stored = loadPersistedConsoleActions() as Array<{
+    await whenPersistedWritesSettled();
+    const stored = (await durableSubmitQueueStore.listActions()) as Array<{
       id: string;
       requestBody: { progress?: unknown };
     }>;

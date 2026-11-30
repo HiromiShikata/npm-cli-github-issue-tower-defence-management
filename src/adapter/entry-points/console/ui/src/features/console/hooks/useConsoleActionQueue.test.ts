@@ -2055,3 +2055,60 @@ describe('consoleActionStepsRun', () => {
     expect(steps.map((step) => step.mock.calls.length)).toEqual([1, 0]);
   });
 });
+
+describe('useConsoleActionQueue waiting submits', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('sends a submit that waited behind an in-flight submit once that submit has committed', async () => {
+    const fetchMock = installOperationFetch();
+    const { result } = renderHook(() => useConsoleActionQueue());
+    let finishAhead: () => void = () => undefined;
+    const ahead = makeAction({
+      commit: jest.fn<Promise<void>, []>(
+        () =>
+          new Promise<void>((resolve) => {
+            finishAhead = resolve;
+          }),
+      ),
+      offline: [offlinePayload],
+    });
+    const waiting = makeAction({
+      commit: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
+      offline: [
+        {
+          ...offlinePayload,
+          apiPath: '/api/waiting',
+          requestBody: { ...offlinePayload.requestBody, action: 'waiting' },
+        },
+      ],
+    });
+
+    act(() => {
+      result.current.enqueue(ahead);
+      result.current.enqueue(waiting);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      finishAhead();
+      await flushMicrotasks();
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/waiting'),
+    ).toHaveLength(1);
+  });
+});

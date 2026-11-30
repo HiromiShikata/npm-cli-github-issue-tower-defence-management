@@ -9,7 +9,6 @@ import {
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import {
   deliverPersistedConsoleAction,
-  loadPersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
@@ -1552,8 +1551,8 @@ describe('ConsolePage', () => {
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
-      await waitFor(() => {
-        const queued = loadPersistedConsoleActions().filter(
+      await waitFor(async () => {
+        const queued = (await readDurableSubmits()).filter(
           (action) => action.failedReason === undefined,
         ) as unknown[];
         expect(queued).toHaveLength(1);
@@ -2549,8 +2548,8 @@ describe('ConsolePage', () => {
       act(() => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       });
-      await waitFor(() => {
-        const queued = loadPersistedConsoleActions().filter(
+      await waitFor(async () => {
+        const queued = (await readDurableSubmits()).filter(
           (action) => action.failedReason === undefined,
         ) as unknown[];
         expect(queued).toHaveLength(1);
@@ -11104,8 +11103,8 @@ describe('ConsolePage offline action queue', () => {
     );
   };
 
-  const readStoredDeliveryQueue = (): Record<string, unknown>[] =>
-    loadPersistedConsoleActions();
+  const readStoredDeliveryQueue = (): Promise<Record<string, unknown>[]> =>
+    readDurableSubmits();
 
   const respondWithPostedComment: PostResponder = async (_url, init) => ({
     ok: true,
@@ -11302,8 +11301,8 @@ describe('ConsolePage offline action queue', () => {
     fireEvent.click(view.getByText('Comment'));
 
     let persistedActions: Record<string, unknown>[] = [];
-    await waitFor(() => {
-      persistedActions = readStoredDeliveryQueue().filter(
+    await waitFor(async () => {
+      persistedActions = (await readStoredDeliveryQueue()).filter(
         (entry) => entry.apiPath === '/api/comment',
       );
       expect(persistedActions.length).toBeGreaterThan(0);
