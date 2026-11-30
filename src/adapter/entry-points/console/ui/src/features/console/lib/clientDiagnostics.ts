@@ -1,36 +1,18 @@
 import {
+  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
+  type ClientDiagnosticSource,
+  type ClientDiagnosticType,
+} from '../logic/clientDiagnosticsContract';
+import {
   type ClientDiagnosticEvent,
   createClientDiagnosticsRecorder,
 } from '../logic/clientDiagnosticsRecorder';
 
+export type { ClientDiagnosticSource, ClientDiagnosticType };
+
 export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
 export const CLIENT_DIAGNOSTICS_TIMEOUT_MS = 15_000;
-
-const TEXT_FIELD_MAX_LENGTH = {
-  actionId: 120,
-  apiPath: 200,
-  projectItemId: 120,
-  reason: 200,
-  errorName: 100,
-  errorMessage: 300,
-} as const;
-const ACTION_IDS_MAX_COUNT = 20;
-
-export type ClientDiagnosticType =
-  | 'submit_persisted'
-  | 'persist_threw'
-  | 'submit_held_offline'
-  | 'submit_removed'
-  | 'submit_marked_failed'
-  | 'mount_snapshot'
-  | 'queue_load_failed';
-
-export type ClientDiagnosticSource =
-  | 'direct_comment'
-  | 'queued_action'
-  | 'failed_submit'
-  | 'legacy_migration'
-  | 'unspecified';
 
 export type ClientDiagnosticFields = {
   actionId?: string;
@@ -62,14 +44,21 @@ export type ClientDiagnosticContext = {
 const limitField = (key: string, value: unknown): unknown => {
   if (key === 'actionIds' && Array.isArray(value)) {
     return value
-      .map((item) => String(item).slice(0, TEXT_FIELD_MAX_LENGTH.actionId))
+      .map((item) =>
+        String(item).slice(0, CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId),
+      )
       .filter((item) => item.length > 0)
-      .slice(0, ACTION_IDS_MAX_COUNT);
+      .slice(0, CLIENT_DIAGNOSTIC_MAX_ACTION_IDS);
   }
-  if (key in TEXT_FIELD_MAX_LENGTH && typeof value === 'string') {
+  if (
+    key in CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH &&
+    typeof value === 'string'
+  ) {
     const limited = value.slice(
       0,
-      TEXT_FIELD_MAX_LENGTH[key as keyof typeof TEXT_FIELD_MAX_LENGTH],
+      CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH[
+        key as keyof typeof CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH
+      ],
     );
     return limited.length > 0 ? limited : undefined;
   }

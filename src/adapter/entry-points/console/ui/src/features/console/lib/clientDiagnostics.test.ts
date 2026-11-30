@@ -57,7 +57,7 @@ describe('createClientDiagnosticEvent limits', () => {
   });
 });
 
-type FakeRequestOutcome = { status: number } | 'network-error';
+type FakeRequestOutcome = { status: number } | 'network-error' | 'timeout';
 
 const installFakeXhr = (outcome: FakeRequestOutcome) => {
   const sent: {
@@ -72,6 +72,8 @@ const installFakeXhr = (outcome: FakeRequestOutcome) => {
     status = 0;
     onload: (() => void) | null = null;
     onerror: (() => void) | null = null;
+    ontimeout: (() => void) | null = null;
+    timeout = 0;
     open(method: string, url: string) {
       sent.method = method;
       sent.url = url;
@@ -84,6 +86,10 @@ const installFakeXhr = (outcome: FakeRequestOutcome) => {
       queueMicrotask(() => {
         if (outcome === 'network-error') {
           this.onerror?.();
+          return;
+        }
+        if (outcome === 'timeout') {
+          this.ontimeout?.();
           return;
         }
         this.status = outcome.status;
@@ -198,6 +204,25 @@ describe('sendClientDiagnostics', () => {
       }
     },
   );
+
+  test('rejects on a timeout so the events are kept', async () => {
+    const fake = installFakeXhr('timeout');
+    try {
+      await expect(
+        sendClientDiagnostics([
+          {
+            id: 'x',
+            type: 'mount_snapshot',
+            at: 't',
+            pageLoadId: 'p',
+            bundleVersion: 'v',
+          },
+        ]),
+      ).rejects.toThrow('Client diagnostics request timed out');
+    } finally {
+      fake.restore();
+    }
+  });
 
   test('rejects on a network error so the events are kept', async () => {
     const fake = installFakeXhr('network-error');

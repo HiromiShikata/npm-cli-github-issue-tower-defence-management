@@ -285,4 +285,34 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
       expect(failure).not.toHaveProperty('errorMessage');
     }
   });
+
+  test('a failed write whose stored count cannot be read reports persist_threw without counts', async () => {
+    const putSpy = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(new Error('disk full'));
+    const listSpy = jest
+      .spyOn(durableSubmitQueueStore, 'listActions')
+      .mockRejectedValueOnce(new Error('read failed'));
+    try {
+      persistConsoleAction(makeAction('p2'), 'queued_action');
+      await awaitPersistedConsoleAction('p2').catch(() => undefined);
+      await waitUntil(() =>
+        eventsOfType('persist_threw').some((event) => event.actionId === 'p2'),
+      );
+      const events = eventsOfType('persist_threw').filter(
+        (event) => event.actionId === 'p2',
+      );
+      expect(events).toEqual([
+        expect.objectContaining({
+          source: 'queued_action',
+          errorMessage: 'disk full',
+          reason: 'stored_count_unavailable',
+        }),
+      ]);
+      expect(events[0]).not.toHaveProperty('pendingCount');
+    } finally {
+      putSpy.mockRestore();
+      listSpy.mockRestore();
+    }
+  });
 });

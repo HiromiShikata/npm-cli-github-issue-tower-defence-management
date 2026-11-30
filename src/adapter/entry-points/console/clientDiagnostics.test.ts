@@ -1,3 +1,9 @@
+import {
+  CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_SOURCES,
+  CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
+} from './ui/src/features/console/logic/clientDiagnosticsContract';
 import { Readable } from 'node:stream';
 import {
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -254,4 +260,34 @@ describe('handleClientDiagnosticsPost', () => {
     );
     expect(payloadOf(lines[0])).toMatchObject({ userAgent: null });
   });
+});
+
+describe('the client and the server share one contract', () => {
+  const combinations = CLIENT_DIAGNOSTIC_EVENT_TYPES.flatMap((type) =>
+    CLIENT_DIAGNOSTIC_SOURCES.map((source) => [type, source] as const),
+  );
+
+  test.each(combinations)(
+    'a %s event from source %s at the client maximum field lengths is accepted',
+    (type, source) => {
+      const max = CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH;
+      const event = {
+        ...baseEvent,
+        type,
+        source,
+        actionId: 'a'.repeat(max.actionId),
+        apiPath: 'p'.repeat(max.apiPath),
+        projectItemId: 'j'.repeat(max.projectItemId),
+        reason: 'r'.repeat(max.reason),
+        errorName: 'e'.repeat(max.errorName),
+        errorMessage: 'm'.repeat(max.errorMessage),
+        actionIds: Array.from(
+          { length: CLIENT_DIAGNOSTIC_MAX_ACTION_IDS },
+          () => 'a'.repeat(max.actionId),
+        ),
+        presentInQueue: true,
+      };
+      expect(parseClientDiagnosticBatch({ events: [event] }).ok).toBe(true);
+    },
+  );
 });

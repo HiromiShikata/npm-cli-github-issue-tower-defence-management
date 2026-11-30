@@ -1,32 +1,28 @@
 import type * as http from 'node:http';
+import {
+  CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_SOURCES,
+  CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
+  type ClientDiagnosticSource,
+  type ClientDiagnosticType,
+} from './ui/src/features/console/logic/clientDiagnosticsContract';
+
+export {
+  CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_SOURCES,
+  type ClientDiagnosticSource,
+  type ClientDiagnosticType,
+};
 
 export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
 export const CLIENT_DIAGNOSTICS_LOG_TAG = '[console-client-diagnostic]';
 export const CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST = 50;
 export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 64 * 1024;
-export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
 const MAX_USER_AGENT_LENGTH = 200;
 
-export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
-  'submit_persisted',
-  'persist_threw',
-  'submit_held_offline',
-  'submit_removed',
-  'submit_marked_failed',
-  'mount_snapshot',
-  'queue_load_failed',
-] as const;
-export type ClientDiagnosticEventType =
-  (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
-
-export const CLIENT_DIAGNOSTIC_SOURCES = [
-  'direct_comment',
-  'queued_action',
-  'failed_submit',
-  'legacy_migration',
-  'unspecified',
-] as const;
-export type ClientDiagnosticSource = (typeof CLIENT_DIAGNOSTIC_SOURCES)[number];
+export type ClientDiagnosticEventType = ClientDiagnosticType;
 
 export type ClientDiagnosticEvent = {
   type: ClientDiagnosticEventType;
@@ -40,19 +36,40 @@ const FIELD_SPECS: Record<
   at: { kind: 'string', maxLength: 40, required: true },
   pageLoadId: { kind: 'string', maxLength: 64, required: true },
   bundleVersion: { kind: 'string', maxLength: 64, required: true },
-  actionId: { kind: 'string', maxLength: 120 },
-  apiPath: { kind: 'string', maxLength: 200 },
-  projectItemId: { kind: 'string', maxLength: 120 },
+  actionId: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,
+  },
+  apiPath: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.apiPath,
+  },
+  projectItemId: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.projectItemId,
+  },
   issueNumber: { kind: 'count', maxLength: 10_000_000 },
   pendingCount: { kind: 'count', maxLength: 100_000 },
   failedCount: { kind: 'count', maxLength: 100_000 },
   legacyCount: { kind: 'count', maxLength: 100_000 },
   presentInQueue: { kind: 'boolean', maxLength: 0 },
   source: { kind: 'source', maxLength: 0 },
-  reason: { kind: 'string', maxLength: 200 },
-  errorName: { kind: 'string', maxLength: 100 },
-  errorMessage: { kind: 'string', maxLength: 300 },
-  actionIds: { kind: 'stringList', maxLength: 120 },
+  reason: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.reason,
+  },
+  errorName: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.errorName,
+  },
+  errorMessage: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.errorMessage,
+  },
+  actionIds: {
+    kind: 'stringList',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,
+  },
 };
 
 export type ClientDiagnosticBatchParseResult =

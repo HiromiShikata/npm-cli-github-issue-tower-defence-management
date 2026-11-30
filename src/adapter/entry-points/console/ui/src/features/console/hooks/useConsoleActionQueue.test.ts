@@ -1,5 +1,6 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
+import { flushClientDiagnostics } from '../lib/clientDiagnostics';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
@@ -131,6 +132,10 @@ const settlePersistence = async (): Promise<void> => {
 const flushMicrotasks = (): Promise<void> =>
   Promise.resolve().then(settlePersistence);
 
+jest.mock('../lib/clientDiagnostics', () => ({
+  ...jest.requireActual('../lib/clientDiagnostics'),
+  flushClientDiagnostics: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('../lib/consoleReloadGate', () => {
   let busyCount = 0;
   return {
@@ -2620,5 +2625,20 @@ describe('useConsoleActionQueue waiting submits', () => {
       progressDuringSend: { sent: 0, total: 1, kind: 'previousLoad' },
       progressAfter: null,
     });
+  });
+});
+
+describe('client diagnostics flush triggers in the console action queue', () => {
+  test('flushes client diagnostics on mount and when the window comes online', () => {
+    const flushMock = flushClientDiagnostics as unknown as jest.Mock;
+    flushMock.mockClear();
+    const { unmount } = renderHook(() => useConsoleActionQueue());
+    expect(flushMock).toHaveBeenCalled();
+    flushMock.mockClear();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(flushMock).toHaveBeenCalled();
+    unmount();
   });
 });
