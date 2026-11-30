@@ -25,17 +25,6 @@ const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>
     request.onerror = () => reject(request.error);
   });
 
-const transactionDone = (transaction: IDBTransaction): Promise<void> =>
-  new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () =>
-      reject(
-        transaction.error ??
-          new Error('The IndexedDB transaction for a submit was aborted.'),
-      );
-  });
-
 const openDatabase = (factory: IDBFactory): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     const request = factory.open(DATABASE_NAME, DATABASE_VERSION);
@@ -67,10 +56,10 @@ const upsertInTransaction = async (
     store.index(ID_INDEX_NAME).getKey(action.id),
   );
   if (existingKey === undefined) {
-    store.add(action);
+    await requestToPromise(store.add(action));
     return;
   }
-  store.put(action, existingKey);
+  await requestToPromise(store.put(action, existingKey));
 };
 
 const removeInTransaction = async (
@@ -82,7 +71,7 @@ const removeInTransaction = async (
     store.index(ID_INDEX_NAME).getKey(id),
   );
   if (existingKey !== undefined) {
-    store.delete(existingKey);
+    await requestToPromise(store.delete(existingKey));
   }
 };
 
@@ -112,10 +101,7 @@ export const createDurableSubmitQueueStore = (
     putAction: async (action) => {
       const db = await database();
       const transaction = createReadwriteTransaction(db);
-      await Promise.all([
-        upsertInTransaction(transaction, action),
-        transactionDone(transaction),
-      ]);
+      await upsertInTransaction(transaction, action);
     },
     listActions: async () => {
       const db = await database();
@@ -128,10 +114,7 @@ export const createDurableSubmitQueueStore = (
     removeAction: async (id) => {
       const db = await database();
       const transaction = createReadwriteTransaction(db);
-      await Promise.all([
-        removeInTransaction(transaction, id),
-        transactionDone(transaction),
-      ]);
+      await removeInTransaction(transaction, id);
     },
   };
 };
