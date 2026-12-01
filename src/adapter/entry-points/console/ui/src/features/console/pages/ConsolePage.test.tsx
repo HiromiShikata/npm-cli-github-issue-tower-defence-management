@@ -138,6 +138,7 @@ const listPayload = (tab: string) => ({
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+  sessionStorage.clear();
 });
 
 jest.mock('../lib/attachmentBlobStore', () => {
