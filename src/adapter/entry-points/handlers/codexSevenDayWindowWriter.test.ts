@@ -377,6 +377,39 @@ describe('writeCodexSevenDayWindowStatus', () => {
     },
   );
 
+  it('does not carry an earlier at-limit placeholder forward once no limit is reported', () => {
+    writePersistedWindowFile([
+      persistedObservedWindow({
+        usedPercent: 100,
+        resetsAtEpochSeconds: null,
+        capturedAt: null,
+      }),
+    ]);
+    writeCodexSevenDayWindowStatus({
+      dashboardDataDir,
+      pjcode: 'acme',
+      codexHomeCandidates: ['.codex-a'],
+      codexHomeEnv: undefined,
+      homeDirectory: '/home/u',
+      now: NOW,
+      repository: stubRepository({}),
+      logError: () => undefined,
+    });
+    expect(readWritten()).toEqual({
+      capturedAt: '2026-11-18T02:20:00.000Z',
+      windows: [
+        {
+          codexHome: '.codex-a',
+          state: 'no-data',
+          usedPercent: null,
+          resetsAtEpochSeconds: null,
+          capturedAt: null,
+          errorMessage: null,
+        },
+      ],
+    });
+  });
+
   it('logs an unreadable persisted file and rewrites it from the current read', () => {
     const directory = path.join(dashboardDataDir, 'codex-seven-day-window');
     fs.mkdirSync(directory, { recursive: true });
