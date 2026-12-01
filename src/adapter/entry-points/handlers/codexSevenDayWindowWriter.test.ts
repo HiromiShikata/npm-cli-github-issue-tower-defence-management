@@ -220,6 +220,166 @@ describe('writeCodexSevenDayWindowStatus', () => {
     expect(logged).toHaveLength(1);
   });
 
+  const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
+
+  const writePersistedWindowFile = (windows: unknown[]): void => {
+    const directory = path.join(dashboardDataDir, 'codex-seven-day-window');
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, 'acme.json'),
+      JSON.stringify({ capturedAt: '2026-11-18T02:10:00.000Z', windows }),
+    );
+  };
+
+  const persistedObservedWindow = (overrides: {
+    usedPercent: number;
+    resetsAtEpochSeconds: number | null;
+    capturedAt: string | null;
+  }): unknown => ({
+    codexHome: '.codex-a',
+    state: 'observed',
+    errorMessage: null,
+    ...overrides,
+  });
+
+  it('keeps the persisted observation when the read finds none and no error', () => {
+    const persisted = persistedObservedWindow({
+      usedPercent: 100,
+      resetsAtEpochSeconds: NOW_EPOCH_SECONDS + 3600,
+      capturedAt: '2026-11-18T01:00:00.000Z',
+    });
+    writePersistedWindowFile([persisted]);
+    writeCodexSevenDayWindowStatus({
+      dashboardDataDir,
+      pjcode: 'acme',
+      codexHomeCandidates: ['.codex-a'],
+      codexHomeEnv: undefined,
+      homeDirectory: '/home/u',
+      now: NOW,
+      repository: stubRepository({}),
+      logError: () => undefined,
+    });
+    expect(readWritten()).toEqual({
+      capturedAt: '2026-11-18T02:20:00.000Z',
+      windows: [persisted],
+    });
+  });
+
+  it('replaces the persisted observation with a fresh observation', () => {
+    writePersistedWindowFile([
+      persistedObservedWindow({
+        usedPercent: 100,
+        resetsAtEpochSeconds: NOW_EPOCH_SECONDS + 3600,
+        capturedAt: '2026-11-18T01:00:00.000Z',
+      }),
+    ]);
+    const repository = stubRepository({
+      '/home/u/.codex-a': {
+        observation: {
+          capturedAt: '2026-11-18T02:16:17.179Z',
+          usedPercent: 11,
+          resetsAtEpochSeconds: 1795004568,
+        },
+        errorMessages: [],
+      },
+    });
+    writeCodexSevenDayWindowStatus({
+      dashboardDataDir,
+      pjcode: 'acme',
+      codexHomeCandidates: ['.codex-a'],
+      codexHomeEnv: undefined,
+      homeDirectory: '/home/u',
+      now: NOW,
+      repository,
+      logError: () => undefined,
+    });
+    expect(readWritten()).toEqual({
+      capturedAt: '2026-11-18T02:20:00.000Z',
+      windows: [
+        {
+          codexHome: '.codex-a',
+          state: 'observed',
+          usedPercent: 11,
+          resetsAtEpochSeconds: 1795004568,
+          capturedAt: '2026-11-18T02:16:17.179Z',
+          errorMessage: null,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    {
+      name: 'shows the usage limit with an unknown reset when no observation was persisted',
+      persisted: null,
+      expected: {
+        codexHome: '.codex-a',
+        state: 'observed',
+        usedPercent: 100,
+        resetsAtEpochSeconds: null,
+        capturedAt: null,
+        errorMessage: null,
+      },
+    },
+    {
+      name: 'keeps a persisted observation whose reset is still ahead',
+      persisted: persistedObservedWindow({
+        usedPercent: 100,
+        resetsAtEpochSeconds: NOW_EPOCH_SECONDS + 3600,
+        capturedAt: '2026-11-18T01:00:00.000Z',
+      }),
+      expected: persistedObservedWindow({
+        usedPercent: 100,
+        resetsAtEpochSeconds: NOW_EPOCH_SECONDS + 3600,
+        capturedAt: '2026-11-18T01:00:00.000Z',
+      }),
+    },
+    {
+      name: 'shows the usage limit again with an unknown reset when the persisted reset has passed',
+      persisted: persistedObservedWindow({
+        usedPercent: 40,
+        resetsAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        capturedAt: '2026-11-11T01:00:00.000Z',
+      }),
+      expected: {
+        codexHome: '.codex-a',
+        state: 'observed',
+        usedPercent: 100,
+        resetsAtEpochSeconds: null,
+        capturedAt: null,
+        errorMessage: null,
+      },
+    },
+  ])(
+    '$name when the newest rollout reports usage_limit_exceeded and no observation exists',
+    ({ persisted, expected }) => {
+      if (persisted !== null) {
+        writePersistedWindowFile([persisted]);
+      }
+      const repository = stubRepository({
+        '/home/u/.codex-a': {
+          observation: null,
+          errorMessages: [],
+          usageLimitReached: true,
+        },
+      });
+      writeCodexSevenDayWindowStatus({
+        dashboardDataDir,
+        pjcode: 'acme',
+        codexHomeCandidates: ['.codex-a'],
+        codexHomeEnv: undefined,
+        homeDirectory: '/home/u',
+        now: NOW,
+        repository,
+        logError: () => undefined,
+      });
+      expect(readWritten()).toEqual({
+        capturedAt: '2026-11-18T02:20:00.000Z',
+        windows: [expected],
+      });
+    },
+  );
+
   it('does not read or write anything when the dashboard data directory is not configured', () => {
     const repository = stubRepository({});
     writeCodexSevenDayWindowStatus({

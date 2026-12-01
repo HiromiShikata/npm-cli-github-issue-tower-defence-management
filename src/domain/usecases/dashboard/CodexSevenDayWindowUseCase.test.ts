@@ -2,6 +2,7 @@ import {
   CODEX_SEVEN_DAY_WINDOW_MINUTES,
   findLatestCodexSevenDayRateLimit,
   isCodexSevenDayWindowReset,
+  isCodexUsageLimitExceededLine,
   parseCodexRateLimitLine,
 } from './CodexSevenDayWindowUseCase';
 
@@ -189,5 +190,53 @@ describe('isCodexSevenDayWindowReset', () => {
 
   it.each(cases)('$name', ({ now, expected }) => {
     expect(isCodexSevenDayWindowReset(RESETS_AT, now)).toBe(expected);
+  });
+});
+
+describe('isCodexUsageLimitExceededLine', () => {
+  const taskCompleteLine = (codexErrorInfo: string | null): string =>
+    JSON.stringify({
+      timestamp: '2026-12-01T10:00:00.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'task_complete',
+        error: {
+          message: 'You have hit your usage limit.',
+          codex_error_info: codexErrorInfo,
+        },
+      },
+    });
+  const cases: { name: string; line: string; expected: boolean }[] = [
+    {
+      name: 'is true for a task_complete error with usage_limit_exceeded',
+      line: taskCompleteLine('usage_limit_exceeded'),
+      expected: true,
+    },
+    {
+      name: 'is false for a task_complete error with another codex_error_info',
+      line: taskCompleteLine('internal_server_error'),
+      expected: false,
+    },
+    {
+      name: 'is false for a task_complete event without an error',
+      line: JSON.stringify({
+        timestamp: '2026-12-01T10:00:00.000Z',
+        type: 'event_msg',
+        payload: { type: 'task_complete' },
+      }),
+      expected: false,
+    },
+    {
+      name: 'is false for a line that does not mention the error code',
+      line: JSON.stringify({
+        timestamp: '2026-12-01T10:00:00.000Z',
+        type: 'event_msg',
+        payload: { type: 'token_count', info: null },
+      }),
+      expected: false,
+    },
+  ];
+  it.each(cases)('$name', ({ line, expected }) => {
+    expect(isCodexUsageLimitExceededLine(line)).toBe(expected);
   });
 });

@@ -30,6 +30,18 @@ const writeRollout = (
   fs.utimesSync(filePath, mtimeEpochSeconds, mtimeEpochSeconds);
 };
 
+const usageLimitLine = JSON.stringify({
+  timestamp: '2026-12-01T10:00:01.000Z',
+  type: 'event_msg',
+  payload: {
+    type: 'task_complete',
+    error: {
+      message: 'You have hit your usage limit.',
+      codex_error_info: 'usage_limit_exceeded',
+    },
+  },
+});
+
 describe('FileSystemCodexRolloutRateLimitRepository', () => {
   let codexHome: string;
 
@@ -254,5 +266,58 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
       );
     expect(result.observation?.usedPercent).toBe(40);
     expect(result.errorMessages).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'flags the usage limit when the newest rollout ends with usage_limit_exceeded and no observation exists',
+      newestLines: [usageLimitLine],
+      olderLines: [],
+      expected: { observation: null, errorMessages: [], usageLimitReached: true },
+    },
+    {
+      name: 'returns the older observation and does not flag the limit when one exists',
+      newestLines: [usageLimitLine],
+      olderLines: [sevenDayLine('2026-11-29T10:00:00.000Z', 100)],
+      expected: {
+        observation: {
+          capturedAt: '2026-11-29T10:00:00.000Z',
+          usedPercent: 100,
+          resetsAtEpochSeconds: 1795004568,
+        },
+        errorMessages: [],
+      },
+    },
+    {
+      name: 'does not flag the limit when the newest rollout carries no usage-limit error',
+      newestLines: [sevenDayLine('2026-12-01T10:00:00.000Z', 12)],
+      olderLines: [],
+      expected: {
+        observation: {
+          capturedAt: '2026-12-01T10:00:00.000Z',
+          usedPercent: 12,
+          resetsAtEpochSeconds: 1795004568,
+        },
+        errorMessages: [],
+      },
+    },
+  ])('$name', ({ newestLines, olderLines, expected }) => {
+    if (olderLines.length > 0) {
+      writeRollout(
+        path.join(codexHome, 'sessions', 'rollout-older.jsonl'),
+        olderLines,
+        1795000000,
+      );
+    }
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-newest.jsonl'),
+      newestLines,
+      1795200000,
+    );
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result).toEqual(expected);
   });
 });

@@ -81,6 +81,38 @@ describe('buildComposeDashboardInput Codex seven day windows', () => {
     }
   });
 
+  it('keeps an observed window at the usage limit whose reset time is unknown', () => {
+    const dataDir = makeDataDir();
+    try {
+      writeCodexWindowFile(dataDir, 'acme', {
+        capturedAt: '2026-12-01T10:00:00.000Z',
+        windows: [
+          {
+            ...window('.codex', 100),
+            resetsAtEpochSeconds: null,
+            capturedAt: null,
+          },
+        ],
+      });
+      const input = buildComposeDashboardInput({
+        dashboardDataDir: dataDir,
+        projectNames: ['acme'],
+      });
+      expect(input.codexSevenDayWindows).toEqual([
+        {
+          codexHome: '.codex',
+          state: 'observed',
+          usedPercent: 100,
+          resetsAtEpochSeconds: null,
+          capturedAt: null,
+          errorMessage: null,
+        },
+      ]);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('skips malformed entries and entries with an unknown state', () => {
     const dataDir = makeDataDir();
     try {
