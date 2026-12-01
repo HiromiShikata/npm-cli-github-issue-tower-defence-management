@@ -156,13 +156,13 @@ describe('findInsertIndexByColorOrder', () => {
     expectedIndex: number;
   }>([
     {
-      name: 'A1 duplicate colors around the missing yellow option',
+      name: 'duplicate colors around the missing yellow option',
       existingColors: ['RED', 'YELLOW', 'GRAY', 'GRAY', 'RED'],
       missingColor: 'YELLOW',
       expectedIndex: 2,
     },
     {
-      name: 'A2 interleaved colors B missing yellow option',
+      name: 'interleaved colors B missing yellow option',
       existingColors: [
         'RED',
         'GRAY',
@@ -179,7 +179,7 @@ describe('findInsertIndexByColorOrder', () => {
       expectedIndex: 7,
     },
     {
-      name: 'A3 interleaved colors A missing yellow option',
+      name: 'interleaved colors A missing yellow option',
       existingColors: [
         'RED',
         'RED',
@@ -201,19 +201,19 @@ describe('findInsertIndexByColorOrder', () => {
       expectedIndex: 7,
     },
     {
-      name: 'A4 sorted missing yellow option',
+      name: 'sorted missing yellow option',
       existingColors: ['RED', 'RED', 'YELLOW', 'YELLOW', 'BLUE', 'GRAY'],
       missingColor: 'YELLOW',
       expectedIndex: 4,
     },
     {
-      name: 'A5 missing blue after yellow options',
+      name: 'missing blue after yellow options',
       existingColors: ['RED', 'YELLOW', 'YELLOW', 'GRAY'],
       missingColor: 'BLUE',
       expectedIndex: 3,
     },
     {
-      name: 'A6 missing red after leading red options',
+      name: 'missing red after leading red options',
       existingColors: ['RED', 'RED', 'YELLOW', 'GRAY'],
       missingColor: 'RED',
       expectedIndex: 2,
