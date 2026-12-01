@@ -1,3 +1,11 @@
+## [2.229.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.3...v2.229.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **codex:** show the reset time reported with the usage limit ([#3877](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3877)) ([76be58f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76be58f300439af1005217d97c40d0baf6a81737))
+* **console:** verify reachability before showing Offline on network errors ([#3879](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3879)) ([18b76ae](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/18b76aeb76ef5f22504dc9d9741028d78b592e5b))
+
 ## [2.229.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.2...v2.229.3) (2026-12-01)
 
 
