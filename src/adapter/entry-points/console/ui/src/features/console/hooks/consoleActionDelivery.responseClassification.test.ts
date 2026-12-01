@@ -36,10 +36,7 @@ const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
   requestBody: { pjcode: 'pj', url: 'https://github.com/owner/repo/issues/1' },
 });
 
-const responseWithJson = (
-  status: number,
-  payload: unknown,
-): Response =>
+const responseWithJson = (status: number, payload: unknown): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
@@ -67,7 +64,9 @@ describe('deliverConsoleAction response classification', () => {
   it('preserves the server error for HTTP 502', async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValue(responseWithJson(502, { error: 'GitHub rate limit exceeded' })) as unknown as typeof fetch;
+      .mockResolvedValue(
+        responseWithJson(502, { error: 'GitHub rate limit exceeded' }),
+      ) as unknown as typeof fetch;
 
     const error = await deliverConsoleAction(makeAction('502')).catch(
       (cause: unknown) => cause,
@@ -81,7 +80,9 @@ describe('deliverConsoleAction response classification', () => {
   it('preserves the server error for HTTP 503', async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValue(responseWithJson(503, { error: 'upstream busy' })) as unknown as typeof fetch;
+      .mockResolvedValue(
+        responseWithJson(503, { error: 'upstream busy' }),
+      ) as unknown as typeof fetch;
 
     const error = await deliverConsoleAction(makeAction('503')).catch(
       (cause: unknown) => cause,
@@ -138,7 +139,9 @@ describe('deliverConsoleAction response classification', () => {
     const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
     global.fetch = jest
       .fn()
-      .mockResolvedValue(responseWithJson(200, { ok: true, id: 'payload-1' })) as unknown as typeof fetch;
+      .mockResolvedValue(
+        responseWithJson(200, { ok: true, id: 'payload-1' }),
+      ) as unknown as typeof fetch;
 
     await deliverConsoleAction(makeAction('reachable'));
 
@@ -172,11 +175,13 @@ describe('deliverConsoleAction response classification', () => {
   it('classifies a fetch TypeError as a network error', async () => {
     global.fetch = jest
       .fn()
-      .mockRejectedValue(new TypeError('Failed to fetch')) as unknown as typeof fetch;
+      .mockRejectedValue(
+        new TypeError('Failed to fetch'),
+      ) as unknown as typeof fetch;
 
-    await expect(deliverConsoleAction(makeAction('type-error'))).rejects.toBeInstanceOf(
-      ConsoleNetworkError,
-    );
+    await expect(
+      deliverConsoleAction(makeAction('type-error')),
+    ).rejects.toBeInstanceOf(ConsoleNetworkError);
   });
 
   it('classifies an aborted submit after the timeout as a network error', async () => {
@@ -199,9 +204,13 @@ describe('deliverConsoleAction response classification', () => {
   it('rejects a successful HTTP response whose payload reports failure', async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValue(responseWithJson(200, { ok: false, error: 'nope' })) as unknown as typeof fetch;
+      .mockResolvedValue(
+        responseWithJson(200, { ok: false, error: 'nope' }),
+      ) as unknown as typeof fetch;
 
-    await expect(deliverConsoleAction(makeAction('payload-error'))).rejects.toMatchObject({
+    await expect(
+      deliverConsoleAction(makeAction('payload-error')),
+    ).rejects.toMatchObject({
       name: 'ConsoleOperationRejectedError',
       message: 'nope',
     });

@@ -68,9 +68,11 @@ describe('console connectivity probe outcome', () => {
 
     for (const probeCase of probeCases) {
       installProbeResponse(probeCase.probe);
-      const { result, unmount } = renderHook(() => useConsoleConnectivity({
-        onOnline: () => undefined,
-      }));
+      const { result, unmount } = renderHook(() =>
+        useConsoleConnectivity({
+          onOnline: () => undefined,
+        }),
+      );
       await settle();
 
       act(() => {

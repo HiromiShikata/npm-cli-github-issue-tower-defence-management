@@ -922,7 +922,10 @@ describe('useConsoleActionQueue', () => {
 
   it('sends a create action exactly once when its page commit and the queue flush both run, in either order', async () => {
     const cases: {
-      order: 'commit-then-flush' | 'flush-then-commit' | 'flush-while-commit-in-flight';
+      order:
+        | 'commit-then-flush'
+        | 'flush-then-commit'
+        | 'flush-while-commit-in-flight';
       steps: ('window' | 'flush' | 'release')[];
     }[] = [
       { order: 'commit-then-flush', steps: ['window', 'flush'] },

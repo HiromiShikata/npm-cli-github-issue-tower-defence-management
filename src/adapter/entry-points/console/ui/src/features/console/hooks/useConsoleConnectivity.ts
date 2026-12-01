@@ -24,19 +24,19 @@ const writeLastOnlineAt = (value: string): void => {
 
 export const CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS = 10_000;
 
+// Resolves on any HTTP answer, whatever its status: the console server is
+// reachable as soon as it answers. Rejects only when no answer arrives (network
+// failure or timeout), which is the one case that means the console is offline.
 export const probeConsoleOnline = async (): Promise<void> => {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
   try {
-    const response = await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
+    await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
       cache: 'no-store',
       signal: controller.signal,
     });
-    if (!response.ok) {
-      throw new Error(`Console server responded HTTP ${response.status}`);
-    }
   } finally {
     clearTimeout(timer);
   }
@@ -111,18 +111,21 @@ export const useConsoleConnectivity = (options: {
     }
   }, [clearTimer]);
 
-  const reportOffline = useCallback((cause?: unknown): void => {
-    if (!isOnlineRef.current) return;
-    isOnlineRef.current = false;
-    setIsOnline(false);
-    failedChecksRef.current = 1;
-    recordClientDiagnostic({
-      type: 'connectivity_changed',
-      to: 'offline',
-      reason: cause instanceof Error ? cause.message : 'probe failed',
-    });
-    scheduleCheck(connectivityCheckDelayMs(0));
-  }, [scheduleCheck]);
+  const reportOffline = useCallback(
+    (cause?: unknown): void => {
+      if (!isOnlineRef.current) return;
+      isOnlineRef.current = false;
+      setIsOnline(false);
+      failedChecksRef.current = 1;
+      recordClientDiagnostic({
+        type: 'connectivity_changed',
+        to: 'offline',
+        reason: cause instanceof Error ? cause.message : 'probe failed',
+      });
+      scheduleCheck(connectivityCheckDelayMs(0));
+    },
+    [scheduleCheck],
+  );
 
   useEffect(() => {
     probeRef.current = probeOnline;
