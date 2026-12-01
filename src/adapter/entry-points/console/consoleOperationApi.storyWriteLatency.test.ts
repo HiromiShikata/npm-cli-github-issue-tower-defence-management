@@ -75,6 +75,10 @@ describe('a story write answers without a full issue refetch', () => {
     issueRepository.getLastIssuesFetchedAt.mockReturnValue(
       '2026-11-30T00:00:00.000Z',
     );
+    issueRepository.readCachedIssues.mockResolvedValue({
+      issues: [],
+      lastFetchedAt: '2026-11-30T00:00:00.000Z',
+    });
   });
 
   afterEach(() => {

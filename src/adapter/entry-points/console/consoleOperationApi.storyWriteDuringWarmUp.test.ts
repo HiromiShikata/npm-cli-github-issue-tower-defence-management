@@ -93,6 +93,10 @@ describe('story writes during issue cache warm-up', () => {
     issueRepository.getLastIssuesFetchedAt.mockReturnValue(
       '2026-11-30T00:00:00.000Z',
     );
+    issueRepository.readCachedIssues.mockResolvedValue({
+      issues: [],
+      lastFetchedAt: '2026-11-30T00:00:00.000Z',
+    });
   });
 
   afterEach(() => {

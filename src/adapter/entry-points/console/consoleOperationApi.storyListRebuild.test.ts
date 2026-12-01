@@ -4,6 +4,8 @@ import path from 'path';
 import { mock, type MockProxy } from 'jest-mock-extended';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { Project } from '../../../domain/entities/Project';
+import type { Issue } from '../../../domain/entities/Issue';
+import { formatConsoleGeneratedAt } from '../handlers/consoleListsWriter';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { ConsoleOperationContext } from './consoleOperationApi';
@@ -61,6 +63,38 @@ const isStoriesListFile = (value: unknown): value is StoriesListFile => {
   );
 };
 
+const consoleIssue = (overrides: Partial<Issue>): Issue => ({
+  nameWithOwner: 'acme/portal',
+  number: 1,
+  title: 'Task',
+  state: 'OPEN',
+  status: 'Awaiting Workspace',
+  story: 'Blue',
+  storyOptionId: 'opt-blue',
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: 'https://github.com/acme/portal/issues/1',
+  assignees: ['alice'],
+  labels: [],
+  org: 'acme',
+  repo: 'portal',
+  body: '',
+  itemId: 'item-id',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2026-11-01T00:00:00.000Z'),
+  author: 'alice',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  ...overrides,
+});
+
 const storyColorRequest = {
   pjcode: 'acme',
   storyOptionId: 'opt-blue',
@@ -95,6 +129,7 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     issueRepository.getLastIssuesFetchedAt.mockReturnValue(
       '2026-11-30T00:00:00.000Z',
     );
+    issueRepository.readCachedIssues.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -138,7 +173,10 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     const response = await handleStoryColor(contextWith({}), storyColorRequest);
 
     expect(response.statusCode).toBe(200);
-    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id');
+    expect(issueRepository.readCachedIssues).toHaveBeenCalledWith('project-id');
+    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id', {
+      refresh: true,
+    });
     const written: unknown = JSON.parse(
       fs.readFileSync(
         path.join(dataDir, 'acme', 'stories', 'list.json'),
@@ -156,6 +194,68 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
       'acme',
       expect.objectContaining({ id: 'project-id' }),
     );
+  });
+
+  it('builds the queued tab from the scheduled read, not the in-process memo', async () => {
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        consoleIssue({
+          itemId: 'item-stale',
+          number: 1,
+          status: 'Awaiting Workspace',
+        }),
+        consoleIssue({
+          itemId: 'item-pending',
+          number: 2,
+          status: 'Awaiting Workspace',
+        }),
+      ],
+      project: storyProject('GRAY'),
+      cacheUsed: false,
+    });
+    issueRepository.readCachedIssues.mockResolvedValue({
+      lastFetchedAt: '2026-12-01T03:23:00.000Z',
+      issues: [
+        consoleIssue({
+          itemId: 'item-stale',
+          number: 1,
+          status: 'Preparation',
+        }),
+        consoleIssue({
+          itemId: 'item-pending',
+          number: 2,
+          status: 'Awaiting Workspace',
+          nextActionDate: new Date('2099-01-01T00:00:00.000Z'),
+        }),
+      ],
+    });
+
+    const response = await handleStoryColor(contextWith({}), storyColorRequest);
+
+    expect(response.statusCode).toBe(200);
+    const queued: unknown = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'acme', 'queued', 'list.json'),
+        'utf8',
+      ),
+    );
+    expect(queued).toEqual(
+      expect.objectContaining({
+        generatedAt: formatConsoleGeneratedAt(
+          new Date('2026-12-01T03:23:00.000Z'),
+        ),
+        items: [
+          expect.objectContaining({
+            itemId: 'item-stale',
+            status: 'Preparation',
+          }),
+        ],
+      }),
+    );
+    expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
   });
 
   it('returns 502 and says the GitHub write happened when the rebuild read fails', async () => {

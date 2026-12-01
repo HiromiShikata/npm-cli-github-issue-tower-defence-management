@@ -178,6 +178,8 @@ export const createReadOnlyTokenRotatingIssueRepository = (
       writeRepository.getAllIssues(projectId, options),
     getLastIssuesFetchedAt: (projectId: Project['id']) =>
       writeRepository.getLastIssuesFetchedAt(projectId),
+    readCachedIssues: (projectId: Project['id']) =>
+      writeRepository.readCachedIssues(projectId),
     appendIssueToProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.appendIssueToProjectCache(projectId, issue),
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>

@@ -2878,9 +2878,26 @@ class ConsoleProjectRebuildError extends Error {
   }
 }
 
-// Rebuilds the console lists for a project from a read made after the story
-// write: the project and its issues are fetched from GitHub again, the server
-// cache is refreshed, and the list files the console serves are rewritten.
+const readIssuesForConsoleLists = async (
+  issueRepository: IssueRepository,
+  projectId: Project['id'],
+  options: ConsoleListsRebuildOptions,
+): Promise<{ issues: Issue[]; issuesFetchedAt: string | null }> => {
+  if (!options.refreshIssues) {
+    const cached = await issueRepository.readCachedIssues(projectId);
+    if (cached) {
+      return { issues: cached.issues, issuesFetchedAt: cached.lastFetchedAt };
+    }
+  }
+  const { issues } = await issueRepository.getAllIssues(projectId, {
+    refresh: true,
+  });
+  return {
+    issues,
+    issuesFetchedAt: issueRepository.getLastIssuesFetchedAt(projectId),
+  };
+};
+
 // The settings come from the per-project config file, through the same
 // derivation the scheduled handler uses.
 export const createConsoleListsRebuilder =
@@ -2911,10 +2928,11 @@ export const createConsoleListsRebuilder =
     if (freshProject === null) {
       throw new Error(`GitHub returned no project for ${project.url}`);
     }
-    const { issues } = options.refreshIssues
-      ? await issueRepository.getAllIssues(project.id, { refresh: true })
-      : await issueRepository.getAllIssues(project.id);
-    const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(project.id);
+    const { issues, issuesFetchedAt } = await readIssuesForConsoleLists(
+      issueRepository,
+      project.id,
+      options,
+    );
     if (issuesFetchedAt === null) {
       throw new Error(
         `No GitHub read time recorded for the project the console lists describe. projectId: ${project.id}`,
