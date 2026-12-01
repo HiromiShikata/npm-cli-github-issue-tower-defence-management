@@ -273,7 +273,11 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
       name: 'flags the usage limit when the newest rollout ends with usage_limit_exceeded and no observation exists',
       newestLines: [usageLimitLine],
       olderLines: [],
-      expected: { observation: null, errorMessages: [], usageLimitReached: true },
+      expected: {
+        observation: null,
+        errorMessages: [],
+        usageLimitReached: true,
+      },
     },
     {
       name: 'returns the older observation and does not flag the limit when one exists',

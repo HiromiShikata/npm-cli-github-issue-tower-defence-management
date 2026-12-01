@@ -4,6 +4,8 @@ export const CODEX_SEVEN_DAY_WINDOW_DIR_NAME = 'codex-seven-day-window';
 
 const RATE_LIMITS_MARKER = '"rate_limits"';
 
+export const CODEX_USAGE_LIMIT_EXCEEDED_CODE = 'usage_limit_exceeded';
+
 export type CodexSevenDayRateLimitObservation = {
   capturedAt: string;
   usedPercent: number;
@@ -86,3 +88,18 @@ export const isCodexSevenDayWindowReset = (
   resetsAtEpochSeconds: number,
   nowEpochSeconds: number,
 ): boolean => nowEpochSeconds >= resetsAtEpochSeconds;
+
+export const isCodexUsageLimitExceededLine = (line: string): boolean => {
+  if (!line.includes(CODEX_USAGE_LIMIT_EXCEEDED_CODE)) {
+    return false;
+  }
+  const parsed: unknown = JSON.parse(line);
+  if (!isRecord(parsed) || !isRecord(parsed.payload)) {
+    return false;
+  }
+  const error = parsed.payload.error;
+  return (
+    isRecord(error) &&
+    error.codex_error_info === CODEX_USAGE_LIMIT_EXCEEDED_CODE
+  );
+};

@@ -382,10 +382,7 @@ const parseCodexSevenDayWindowStatus = (
   }
   const usedPercent = asNullableNumber(value.usedPercent);
   const resetsAtEpochSeconds = asNullableNumber(value.resetsAtEpochSeconds);
-  if (
-    value.state === 'observed' &&
-    (usedPercent === null || resetsAtEpochSeconds === null)
-  ) {
+  if (value.state === 'observed' && usedPercent === null) {
     return null;
   }
   return {

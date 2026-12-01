@@ -3,6 +3,7 @@ import { CodexSevenDayRateLimitObservation } from '../dashboard/CodexSevenDayWin
 export type CodexRolloutRateLimitReadResult = {
   observation: CodexSevenDayRateLimitObservation | null;
   errorMessages: string[];
+  usageLimitReached?: boolean;
 };
 
 export type CodexRolloutRateLimitRepository = {
