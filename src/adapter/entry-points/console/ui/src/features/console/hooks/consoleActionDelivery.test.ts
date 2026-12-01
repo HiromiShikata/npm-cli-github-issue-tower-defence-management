@@ -33,6 +33,7 @@ import {
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+import { CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS } from './useConsoleConnectivity';
 
 const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
   id,
@@ -259,6 +260,12 @@ describe('consoleActionDelivery persisted flush', () => {
       const outcome = flushPersistedConsoleActions();
       await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+      // The timed-out submit is probed; the probe gets no answer either, so the
+      // console is offline once the probe's own timeout passes.
+      while (fetchMock.mock.calls.length < 2) {
+        await new Promise<void>((resolve) => realSetImmediate(resolve));
+      }
+      jest.advanceTimersByTime(CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
 
       expect(await outcome).toBe('offline');
       expect(storedIds()).toEqual(['a']);
