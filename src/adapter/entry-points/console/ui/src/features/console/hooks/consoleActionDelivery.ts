@@ -704,7 +704,8 @@ type ConsoleActionDeliveredListener = (
   action: ConsoleOfflineQueuedAction,
 ) => void;
 
-const consoleActionDeliveredListeners = new Set<ConsoleActionDeliveredListener>();
+const consoleActionDeliveredListeners =
+  new Set<ConsoleActionDeliveredListener>();
 
 export const subscribeConsoleActionDelivered = (
   listener: ConsoleActionDeliveredListener,
@@ -715,7 +716,9 @@ export const subscribeConsoleActionDelivered = (
   };
 };
 
-const notifyConsoleActionDelivered = (action: ConsoleOfflineQueuedAction): void => {
+const notifyConsoleActionDelivered = (
+  action: ConsoleOfflineQueuedAction,
+): void => {
   for (const listener of consoleActionDeliveredListeners) {
     listener(action);
   }

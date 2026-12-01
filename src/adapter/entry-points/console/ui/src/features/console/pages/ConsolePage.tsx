@@ -1059,7 +1059,9 @@ export const ConsolePage = () => {
           setDialogSubmitFailure(null);
           setIsDialogOpen(false);
         }
-        if (fleetDialogSubmitFailureRef.current?.progress.actionId === action.id) {
+        if (
+          fleetDialogSubmitFailureRef.current?.progress.actionId === action.id
+        ) {
           setFleetDialogSubmitFailure(null);
           setIsFleetTaskCreateDialogOpen(false);
         }

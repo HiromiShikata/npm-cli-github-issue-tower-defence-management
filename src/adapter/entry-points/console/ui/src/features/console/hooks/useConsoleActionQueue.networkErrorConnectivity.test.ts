@@ -4,7 +4,6 @@ import type {
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
 
-
 jest.resetModules();
 
 const mockRecordClientDiagnostic: jest.Mock = jest.fn();
@@ -131,9 +130,7 @@ const advanceByMs = async (ms: number, stepMs: number): Promise<void> => {
 
 const offlineReasonsRecorded = (): unknown[] =>
   mockRecordClientDiagnostic.mock.calls
-    .map(
-      ([event]: [{ type: string; to?: string; reason?: unknown }]) => event,
-    )
+    .map(([event]: [{ type: string; to?: string; reason?: unknown }]) => event)
     .filter(
       (event: { type: string; to?: string }) =>
         event.type === 'connectivity_changed' && event.to === 'offline',
@@ -214,13 +211,11 @@ const mountQueue = (): {
     onlineHistory.push(queue.consoleOnline);
     return queue;
   });
-  const handlerCalls = (
-    setItemDetailPrefetchNetworkFailureHandler as jest.Mock
-  ).mock.calls;
+  const handlerCalls = (setItemDetailPrefetchNetworkFailureHandler as jest.Mock)
+    .mock.calls;
   const prefetchNetworkFailure = (): void => {
     const handler = handlerCalls[handlerCalls.length - 1]?.[0] as
-      | (() => void)
-      | undefined;
+      (() => void) | undefined;
     if (handler === undefined) {
       throw new Error('the item-detail prefetch failure handler is not set');
     }
