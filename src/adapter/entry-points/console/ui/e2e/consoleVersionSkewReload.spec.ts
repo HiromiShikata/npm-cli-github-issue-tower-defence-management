@@ -102,6 +102,7 @@ test('a page whose API responses report a different console version is not reloa
       'draft that must survive the hidden-page reload',
     );
   } finally {
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   }
 });
@@ -125,6 +126,7 @@ test('a comment typed in the item composer is shown again in that composer after
       UNSENT_COMMENT,
     );
   } finally {
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   }
 });

@@ -16,7 +16,8 @@ test.describe('console action replay', () => {
     harness = await startConsoleE2eHarness();
   });
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   });
 
