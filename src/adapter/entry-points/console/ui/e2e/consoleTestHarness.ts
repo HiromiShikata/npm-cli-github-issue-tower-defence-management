@@ -550,6 +550,23 @@ export const writeConsoleE2eStoriesSnapshot = (
   );
 };
 
+const buildE2eIssues = (): Issue[] => [
+  ...Object.values(CONSOLE_E2E_TAB_ITEMS)
+    .flat()
+    .map((item) => ({
+      ...buildIssueForUrl(item.url),
+      itemId: item.projectItemId,
+    })),
+  ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
+    .map(Number)
+    .map((issueNumber) => ({
+      ...buildIssueForUrl(
+        `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+      ),
+      itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
+    })),
+];
+
 const buildE2eProject = (): Project => ({
   id: 'PVT_console_e2e',
   url: `https://github.com/orgs/HiromiShikata/projects/1`,
@@ -711,26 +728,18 @@ const createStubIssueRepository = (
     _projectId: Project['id'],
     _options?: { refresh: boolean },
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => ({
-    issues: [
-      ...Object.values(CONSOLE_E2E_TAB_ITEMS)
-        .flat()
-        .map((item) => ({
-          ...buildIssueForUrl(item.url),
-          itemId: item.projectItemId,
-        })),
-      ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
-        .map(Number)
-        .map((issueNumber) => ({
-          ...buildIssueForUrl(
-            `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
-          ),
-          itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
-        })),
-    ],
+    issues: buildE2eIssues(),
     project: buildE2eProject(),
     cacheUsed: false,
   }),
   getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
+  readCachedIssues: async (): Promise<{
+    issues: Issue[];
+    lastFetchedAt: string;
+  } | null> => ({
+    issues: buildE2eIssues(),
+    lastFetchedAt: '2026-11-30T00:00:00.000Z',
+  }),
   appendIssueToProjectCache: async (): Promise<void> => undefined,
   removeIssueFromProjectCache: async (): Promise<void> => undefined,
   getIssueByUrl: async (url: string): Promise<Issue | null> =>

@@ -3128,6 +3128,43 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     });
   });
 
+  describe('readCachedIssues', () => {
+    it('reports null when the project has no cache file yet', async () => {
+      const { repository, localStorageCacheRepository } =
+        createApiV3CheerioRestIssueRepository();
+      localStorageCacheRepository.getSingle.mockResolvedValue(null);
+
+      expect(await repository.readCachedIssues('test-project-id')).toBeNull();
+    });
+
+    it('reports the cached issues and their read time without reading GitHub', async () => {
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+        projectRepository,
+      } = createApiV3CheerioRestIssueRepository();
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        lastFetchedAt: '2026-12-01T03:23:00.000Z',
+        lastFullFetchAt: '2026-12-01T00:00:00.000Z',
+        project: buildTestProject('cached-project'),
+        issues: [],
+      });
+
+      expect(await repository.readCachedIssues('cached-project')).toEqual({
+        issues: [],
+        lastFetchedAt: '2026-12-01T03:23:00.000Z',
+      });
+      expect(
+        graphqlProjectItemRepository.fetchProjectItems,
+      ).not.toHaveBeenCalled();
+      expect(
+        graphqlProjectItemRepository.fetchProjectItemsLight,
+      ).not.toHaveBeenCalled();
+      expect(projectRepository.getProject).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getAllIssues throws when fetchProjectItems throws', () => {
     it('should not write cache and should propagate error when fetchProjectItems throws', async () => {
       const {
@@ -3153,6 +3190,84 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         fetchError,
       );
       expect(localStorageCacheRepository.setSingle).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateStatus on-disk cache', () => {
+    it('mirrors the status the owner set into the on-disk cache, not only the in-process memo', async () => {
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+      } = createApiV3CheerioRestIssueRepository();
+      graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'applied',
+      );
+      const project: Project = {
+        ...buildTestProject('test-project-id'),
+        status: {
+          name: 'Status',
+          fieldId: 'test-status-field-id',
+          statuses: [
+            {
+              id: 'awaiting-id',
+              name: 'Awaiting Workspace',
+              color: 'BLUE',
+              description: '',
+            },
+          ],
+        },
+      };
+      const issue = {
+        nameWithOwner: 'acme/portal',
+        number: 38,
+        title: 'task',
+        state: 'OPEN' as const,
+        status: 'Todo',
+        story: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        estimationMinutes: null,
+        dependedIssueUrls: [],
+        completionDate50PercentConfidence: null,
+        url: 'https://github.com/acme/portal/issues/38',
+        assignees: [],
+        labels: [],
+        org: 'acme',
+        repo: 'portal',
+        body: '',
+        itemId: 'test-item-id',
+        isPr: false,
+        isInProgress: false,
+        isClosed: false,
+        createdAt: new Date('2024-01-01'),
+        author: '',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+      };
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        lastFetchedAt: '2026-12-01T03:23:00.000Z',
+        lastFullFetchAt: '2026-12-01T00:00:00.000Z',
+        project,
+        issues: [issue],
+      });
+      localStorageCacheRepository.setSingle.mockResolvedValue();
+      await repository.updateStatus(project, issue, 'awaiting-id');
+
+      const written =
+        localStorageCacheRepository.setSingle.mock.calls.at(-1)?.[1];
+      expect(written).toEqual(
+        expect.objectContaining({
+          issues: [
+            expect.objectContaining({
+              itemId: 'test-item-id',
+              status: 'Awaiting Workspace',
+            }),
+          ],
+        }),
+      );
     });
   });
 

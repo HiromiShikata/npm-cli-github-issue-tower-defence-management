@@ -1070,6 +1070,15 @@ export class ApiV3CheerioRestIssueRepository
   getLastIssuesFetchedAt = (projectId: Project['id']): string | null =>
     this.lastIssuesFetchedAtByProjectId.get(projectId) ?? null;
 
+  readCachedIssues = async (
+    projectId: Project['id'],
+  ): Promise<{ issues: Issue[]; lastFetchedAt: string } | null> => {
+    const cache = await this.readCachedProjectIssues(projectId);
+    return cache === null
+      ? null
+      : { issues: cache.issues, lastFetchedAt: cache.lastFetchedAt };
+  };
+
   private fetchWithRateLimitRetry = (
     request: () => Promise<Response>,
     requestInfo: GithubRestRequestInfo = {},
@@ -1166,16 +1175,10 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
-    const memoized = this.getAllIssuesRefreshMemo.get(project.id);
-    if (memoized) {
-      const memoIssue = memoized.issues.find((i) => i.itemId === issue.itemId);
-      if (memoIssue) {
-        const statusOption = project.status.statuses.find(
-          (s) => s.id === statusId,
-        );
-        memoIssue.status = statusOption?.name ?? null;
-      }
-    }
+    const statusOption = project.status.statuses.find((s) => s.id === statusId);
+    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
+      status: statusOption?.name ?? null,
+    });
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {
@@ -2462,6 +2465,7 @@ export class ApiV3CheerioRestIssueRepository
     patch: Partial<
       Pick<
         Issue,
+        | 'status'
         | 'dependedIssueUrls'
         | 'nextActionDate'
         | 'nextActionHour'
