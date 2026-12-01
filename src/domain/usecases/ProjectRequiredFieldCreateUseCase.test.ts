@@ -912,8 +912,8 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 5,
-            'regular / minor priority': 6,
+            'regular / middle priority': 7,
+            'regular / minor priority': 8,
           },
           expectedExistingNames: [
             'regular / NO STORY',
@@ -921,6 +921,63 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             'regular / high priority',
             'regular / backlog',
             'regular / workflow management',
+          ],
+        },
+        {
+          name: 'board with the NO STORY option after a GRAY option',
+          stories: [
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / inquiry': 2,
+            'regular / high priority': 3,
+            'regular / workflow management': 4,
+          },
+          expectedExistingNames: ['regular / backlog', 'regular / NO STORY'],
+        },
+        {
+          name: 'board with the NO STORY option between GRAY options',
+          stories: [
+            {
+              id: 'gray-minor-bug',
+              name: 'regular / minor bug',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'gray-refactor',
+              name: 'regular / refactor',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / inquiry': 2,
+            'regular / high priority': 3,
+            'regular / workflow management': 4,
+            'regular / minor priority': 7,
+          },
+          expectedExistingNames: [
+            'regular / minor bug',
+            'regular / NO STORY',
+            'regular / refactor',
           ],
         },
       ];
