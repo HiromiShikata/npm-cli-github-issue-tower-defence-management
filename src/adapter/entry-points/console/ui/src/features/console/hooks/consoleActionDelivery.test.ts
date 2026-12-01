@@ -33,6 +33,7 @@ import {
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+import { CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS } from './useConsoleConnectivity';
 
 const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
   id,
@@ -224,7 +225,7 @@ describe('consoleActionDelivery persisted flush', () => {
     await flushPersistedConsoleActions({ keepalive: true });
     expect(keepaliveFlags).toEqual([true, true]);
   });
-  it('treats a gateway unavailable response as a network failure and keeps the action pending', async () => {
+  it('stores the real server error for a gateway unavailable response', async () => {
     persistConsoleAction(makeAction('a'));
     global.fetch = jest.fn(async () => ({
       ok: false,
@@ -232,13 +233,13 @@ describe('consoleActionDelivery persisted flush', () => {
       json: async () => ({ error: 'upstream down' }),
     })) as unknown as typeof fetch;
 
-    expect(await flushPersistedConsoleActions()).toBe('offline');
+    expect(await flushPersistedConsoleActions()).not.toBe('offline');
     expect(
       loadPersistedConsoleActions().map((action) => ({
         id: action.id,
         failedReason: action.failedReason,
       })),
-    ).toEqual([{ id: 'a', failedReason: undefined }]);
+    ).toEqual([{ id: 'a', failedReason: 'upstream down' }]);
   });
 
   it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
@@ -259,6 +260,12 @@ describe('consoleActionDelivery persisted flush', () => {
       const outcome = flushPersistedConsoleActions();
       await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+      // The timed-out submit is probed; the probe gets no answer either, so the
+      // console is offline once the probe's own timeout passes.
+      while (fetchMock.mock.calls.length < 2) {
+        await new Promise<void>((resolve) => realSetImmediate(resolve));
+      }
+      jest.advanceTimersByTime(CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
 
       expect(await outcome).toBe('offline');
       expect(storedIds()).toEqual(['a']);

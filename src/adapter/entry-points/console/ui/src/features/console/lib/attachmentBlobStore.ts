@@ -1,3 +1,12 @@
+export class AttachmentFilesMissingError extends Error {
+  constructor() {
+    super(
+      'The attachment files for this task are no longer stored in this browser. Discard this entry and create the task again.',
+    );
+    this.name = 'AttachmentFilesMissingError';
+  }
+}
+
 const DATABASE_NAME = 'console-attachments';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'files';
@@ -86,9 +95,7 @@ export const createAttachmentBlobStore = (
           store.get(keyOf(actionId, index)),
         )) as StoredAttachment | undefined;
         if (stored === undefined) {
-          throw new Error(
-            'The attachment files for this task are no longer stored in this browser. Discard this entry and create the task again.',
-          );
+          throw new AttachmentFilesMissingError();
         }
         loaded.push(
           new File([stored.blob], stored.name, { type: stored.type }),

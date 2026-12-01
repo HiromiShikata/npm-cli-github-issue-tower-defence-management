@@ -9,6 +9,7 @@ import {
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import {
   deliverPersistedConsoleAction,
+  flushPersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
@@ -8723,6 +8724,8 @@ describe('ConsolePage task creation action queue', () => {
     defaultNameWithOwner: 'o/r',
   });
 
+  const blockedCreateReleases: Array<() => void> = [];
+
   const installFetchWithBlockingCreate = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -8743,7 +8746,17 @@ describe('ConsolePage task creation action queue', () => {
         };
       }
       if (url === '/api/createissue') {
-        return new Promise<never>(() => {});
+        // Held until the test ends: releaseBlockedCreates settles it, so a
+        // later test's flush of the shared persisted queue is not stuck behind it.
+        return new Promise<unknown>((resolve) => {
+          blockedCreateReleases.push(() =>
+            resolve({
+              ok: false,
+              status: 400,
+              json: async () => ({ ok: false, error: 'released at test end' }),
+            }),
+          );
+        });
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
     });
@@ -8790,6 +8803,10 @@ describe('ConsolePage task creation action queue', () => {
   beforeEach(() => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+  });
+
+  afterEach(() => {
+    for (const release of blockedCreateReleases.splice(0)) release();
   });
 
   it('closes the create-task dialog immediately when Create is pressed, before postConsoleCreateIssue resolves', async () => {
@@ -8900,6 +8917,52 @@ describe('ConsolePage task creation action queue', () => {
         ([url]: [string]) => url === '/api/createissue',
       );
       expect(createIssueCalls.length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends a page-submitted create once when the queue flush runs while that create is in flight', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = installFetchWithBlockingCreate();
+      const { getByRole, getByLabelText } = render(<ConsolePage />);
+
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'My new task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
+
+      act(() => {
+        jest.advanceTimersByTime(6000);
+      });
+      await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
+        await flushPersistedConsoleActions();
+        await settlePersistence();
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([url]: [string]) => url === '/api/createissue',
+      );
+      expect(createIssueCalls.length).toBe(1);
     } finally {
       jest.useRealTimers();
     }

@@ -18,6 +18,7 @@ export type ClientDiagnosticFields = {
   presentInQueue?: boolean;
   source?: ClientDiagnosticSource;
   reason?: string;
+  to?: 'offline' | 'online';
   errorName?: string;
   errorMessage?: string;
   actionIds?: string[];

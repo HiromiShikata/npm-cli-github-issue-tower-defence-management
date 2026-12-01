@@ -1,4 +1,4 @@
-import ky from 'ky';
+import ky, { HTTPError } from 'ky';
 import {
   extractCallSite,
   CALL_SITE_FRAME_COUNT,
@@ -203,6 +203,7 @@ export const postGithubGraphqlJson = async <T>(
   sleep: (ms: number) => Promise<void> = realSleep,
 ): Promise<T> => {
   const callSite = captureGraphqlCallSite();
+  const operationName = extractGraphqlOperationName(params.query);
   let attempt = 0;
   for (;;) {
     if (isMutationOperation(params.query)) {
@@ -228,6 +229,17 @@ export const postGithubGraphqlJson = async <T>(
             limit: GRAPHQL_RETRY_LIMIT,
             methods: ['post'],
             statusCodes: GRAPHQL_RETRY_STATUS_CODES,
+          },
+          hooks: {
+            beforeRetry: [
+              ({ error, retryCount }) => {
+                const status =
+                  error instanceof HTTPError ? error.response.status : 'none';
+                console.log(
+                  `${new Date().toISOString()} githubGraphqlClient: retry operation=${operationName} attempt=${retryCount} status=${status}`,
+                );
+              },
+            ],
           },
         })
         .json<T>();

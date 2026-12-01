@@ -409,7 +409,41 @@ export const attachmentSubmissionParamsChanged = (
 const isTransportFailure = (cause: unknown): boolean =>
   cause instanceof TypeError || cause instanceof ConsoleNetworkError;
 
-export const createIssueWithAttachments = async (
+// One create per action id is in flight at a time. The live submit and the
+// persisted replay of the same action share it, so the server gets one request.
+const inFlightAttachmentCreates = new Map<string, Promise<void>>();
+
+export const createIssueWithAttachments = (
+  pjcode: string,
+  nameWithOwner: string,
+  params: IssueCreateParams,
+  progress: AttachmentSubmissionProgress,
+  onNotice?: (message: string) => void,
+  deps?: Parameters<typeof sendIssueWithAttachments>[5],
+): Promise<void> => {
+  const actionId = progress.actionId ?? generateActionId();
+  progress.actionId = actionId;
+  const inFlight = inFlightAttachmentCreates.get(actionId);
+  if (inFlight !== undefined) return inFlight;
+  const send = sendIssueWithAttachments(
+    pjcode,
+    nameWithOwner,
+    params,
+    progress,
+    onNotice,
+    deps,
+  );
+  inFlightAttachmentCreates.set(actionId, send);
+  const release = (): void => {
+    if (inFlightAttachmentCreates.get(actionId) === send) {
+      inFlightAttachmentCreates.delete(actionId);
+    }
+  };
+  send.then(release, release);
+  return send;
+};
+
+const sendIssueWithAttachments = async (
   pjcode: string,
   nameWithOwner: string,
   { title, storyName, agentOptionId, body, files }: IssueCreateParams,

@@ -1916,6 +1916,50 @@ describe('webServer new routes integration', () => {
     }
   });
 
+  it('logs slow console operations with their path, elapsed time, and status', async () => {
+    const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const consoleWarnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => {});
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.createNewIssue.mockImplementation(async () => {
+      dateNowSpy.mockReturnValue(7001);
+      return 42;
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      isRepositoryConfigured: () => true,
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createworkflowissue?k=${testToken}`,
+        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^\d{4}-\d{2}-\d{2}T\S+Z console operation slow: path=\/api\/createworkflowissue elapsedMs=6001 status=200$/,
+        ),
+      );
+    } finally {
+      consoleWarnSpy.mockRestore();
+      dateNowSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('returns 502 with the error message and does not report /api/createworkflowissue GraphqlRateLimitError', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const issueRepository = mock<IssueRepository>();
@@ -7125,6 +7169,7 @@ describe('duplicate sweep production wiring across a process restart', () => {
       new Error('response lost'),
     );
     issueRepository.listIssuesCreatedSince
+      .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error('network unreachable'))
       .mockResolvedValue([
         {

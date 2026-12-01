@@ -1,10 +1,14 @@
-import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import {
+  AttachmentFilesMissingError,
+  attachmentBlobStore,
+} from '../lib/attachmentBlobStore';
 import {
   type ClientDiagnosticFields,
   type ClientDiagnosticSource,
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  announceServerReachable,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
 } from '../lib/consoleApi';
@@ -21,9 +25,11 @@ import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
+import { probeConsoleOnline } from './useConsoleConnectivity';
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
 
 const inFlightActionIds = new Set<string>();
+const inFlightDeliveries = new Map<string, Promise<unknown>>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';
 const LEGACY_OFFLINE_STORAGE_KEY = 'console-offline-action-queue';
@@ -455,18 +461,80 @@ export const setAttachmentTaskDeliverer = (
   attachmentTaskDeliverer = deliverer;
 };
 
+export const CREATE_TASK_STATUS_PATH = '/api/createtaskstatus';
+
+// Asks the server whether the creation under this actionId already produced an
+// issue. Resolves true when it did, false when it did not, and throws a network
+// failure (the entry stays pending) when the server could not answer.
+const askServerWhetherTaskCreated = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<boolean> => {
+  let response: Response;
+  try {
+    response = await fetch(CREATE_TASK_STATUS_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nameWithOwner: action.requestBody.nameWithOwner,
+        title: action.requestBody.title,
+        actionId: action.id,
+      }),
+    });
+  } catch (cause: unknown) {
+    throw new ConsoleNetworkError(
+      cause instanceof Error ? cause.message : String(cause),
+    );
+  }
+  announceServerReachable();
+  const payload = await readResponsePayload(response);
+  if (response.ok && typeof payload === 'object' && payload !== null) {
+    if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
+      return false;
+    }
+    if (
+      'ok' in payload &&
+      (payload as { ok: unknown }).ok === true &&
+      typeof (payload as { url?: unknown }).url === 'string'
+    ) {
+      return true;
+    }
+  }
+  throw new ConsoleNetworkError(
+    `The console could not confirm the task creation (HTTP ${response.status}).`,
+  );
+};
+
 const deliverAttachmentTask = async (
   action: ConsoleOfflineQueuedAction,
 ): Promise<void> => {
   if (attachmentTaskDeliverer === null) {
     throw new Error('Creating a task with attachments is not available here.');
   }
-  await attachmentTaskDeliverer(action);
+  try {
+    await attachmentTaskDeliverer(action);
+  } catch (cause: unknown) {
+    if (!(cause instanceof AttachmentFilesMissingError)) throw cause;
+    // The stored files are gone, so the entry is settled only by what the
+    // server says: an issue that exists is delivered, otherwise the entry
+    // fails with the reason it carries.
+    const created = await askServerWhetherTaskCreated(action);
+    if (!created) throw cause;
+  }
   await attachmentBlobStore.deleteAttachments(action.id);
 };
 
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
-const GATEWAY_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
+
+// The submit got no answer within SUBMIT_REQUEST_TIMEOUT_MS. The console server
+// is reachable when the probe gets any HTTP answer, so the submit stays pending
+// and is sent again with the same actionId, which the server joins. Only a probe
+// that gets no answer means the console is offline.
+export class ConsoleSubmitTimeoutError extends ConsoleNetworkError {
+  constructor() {
+    super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
+    this.name = 'ConsoleSubmitTimeoutError';
+  }
+}
 
 const readResponsePayload = async (response: Response): Promise<unknown> => {
   if (typeof response.text === 'function') {
@@ -488,18 +556,21 @@ const deliverConsoleActionRequest = async (
   keepalive: boolean,
   signal: AbortSignal,
 ): Promise<unknown> => {
-  const response = await fetch(action.apiPath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
-    signal,
-    ...(keepalive ? { keepalive: true } : {}),
-  });
-  if (GATEWAY_UNAVAILABLE_STATUSES.includes(response.status)) {
+  let response: Response;
+  try {
+    response = await fetch(action.apiPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
+      signal,
+      ...(keepalive ? { keepalive: true } : {}),
+    });
+  } catch (cause: unknown) {
     throw new ConsoleNetworkError(
-      `Console server unavailable: HTTP ${response.status}`,
+      cause instanceof Error ? cause.message : String(cause),
     );
   }
+  announceServerReachable();
   const payload: unknown = await readResponsePayload(response);
   if (!response.ok) {
     const reason =
@@ -540,33 +611,44 @@ export const deliverConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
 ): Promise<unknown> => {
-  if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
-    await deliverAttachmentTask(action);
-    return undefined;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, SUBMIT_REQUEST_TIMEOUT_MS);
-  let payload: unknown;
-  try {
-    payload = await deliverConsoleActionRequest(
-      action,
-      keepalive,
-      controller.signal,
-    );
-  } catch (cause: unknown) {
-    if (controller.signal.aborted) {
-      throw new ConsoleNetworkError(
-        `Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`,
-      );
+  const existingDelivery = inFlightDeliveries.get(action.id);
+  if (existingDelivery !== undefined) return existingDelivery;
+  const delivery = (async (): Promise<unknown> => {
+    if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
+      await deliverAttachmentTask(action);
+      return undefined;
     }
-    throw cause;
-  } finally {
-    clearTimeout(timer);
-  }
-  overlayCloseSuccessRecord(action.requestBody, payload);
-  return payload;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SUBMIT_REQUEST_TIMEOUT_MS);
+    let payload: unknown;
+    try {
+      payload = await deliverConsoleActionRequest(
+        action,
+        keepalive,
+        controller.signal,
+      );
+    } catch (cause: unknown) {
+      if (controller.signal.aborted) {
+        throw new ConsoleSubmitTimeoutError();
+      }
+      throw cause;
+    } finally {
+      clearTimeout(timer);
+    }
+    overlayCloseSuccessRecord(action.requestBody, payload);
+    return payload;
+  })();
+  inFlightDeliveries.set(action.id, delivery);
+  delivery
+    .then(undefined, () => undefined)
+    .finally(() => {
+      if (inFlightDeliveries.get(action.id) === delivery) {
+        inFlightDeliveries.delete(action.id);
+      }
+    });
+  return delivery;
 };
 
 export const deliverPersistedConsoleAction = async (
@@ -598,6 +680,26 @@ export type PersistedSubmitFlushOptions = {
 
 let submitKeepalive = false;
 
+const deliverUntilAnsweredOrOffline = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
+  for (;;) {
+    try {
+      await deliverConsoleAction(action, submitKeepalive);
+      return;
+    } catch (cause: unknown) {
+      if (!(cause instanceof ConsoleSubmitTimeoutError)) throw cause;
+      try {
+        await probeConsoleOnline();
+      } catch (probeCause: unknown) {
+        throw new ConsoleNetworkError(
+          probeCause instanceof Error ? probeCause.message : String(probeCause),
+        );
+      }
+    }
+  }
+};
+
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
@@ -624,7 +726,7 @@ const persistedSubmitQueue =
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
-      await deliverConsoleAction(action, submitKeepalive);
+      await deliverUntilAnsweredOrOffline(action);
     },
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,

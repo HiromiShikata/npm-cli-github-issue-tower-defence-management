@@ -76,6 +76,7 @@ import {
   handleAttachmentUpload,
   handleComment,
   handleCreateIssue,
+  handleCreateTaskStatus,
   handleCreateWorkflowIssue,
   handleDeleteAllComments,
   handleDeleteStory,
@@ -454,6 +455,7 @@ const OWNER_CALL_FILE = new RegExp(
 );
 
 export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
+export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
 
@@ -996,6 +998,8 @@ const dispatchOperation = (
       return handleAttachmentUpload(context, body);
     case '/api/createissue':
       return handleCreateIssue(context, body);
+    case '/api/createtaskstatus':
+      return handleCreateTaskStatus(context, body);
     case '/api/reorderstory':
       return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
@@ -1152,25 +1156,96 @@ const handleOperationApi = async (
   requestPath: string,
   body: Record<string, unknown>,
 ): Promise<{ statusCode: number; body: unknown } | null> => {
-  const issueRepository = options.issueRepository ?? null;
-  if (requestPath === '/api/createworkflowissue') {
-    if (issueRepository === null) {
+  const startedAt = Date.now();
+  let statusCode = 404;
+  try {
+    const issueRepository = options.issueRepository ?? null;
+    if (requestPath === '/api/createworkflowissue') {
+      if (issueRepository === null) {
+        return null;
+      }
+      try {
+        const result = await handleCreateWorkflowIssue(
+          issueRepository,
+          body,
+          options.isRepositoryConfigured ?? null,
+        );
+        statusCode = result.statusCode;
+        return result;
+      } catch (error) {
+        console.error('console operation failed', error);
+        if (error instanceof GraphqlRateLimitError) {
+          statusCode = 502;
+          return { statusCode, body: { error: error.message } };
+        }
+        if (error instanceof GitHubRateLimitError) {
+          statusCode = 502;
+          return {
+            statusCode,
+            body: {
+              error: error.message,
+              rateLimitResetAt: error.rateLimitResetAt,
+            },
+          };
+        }
+        if (options.consoleErrorReporter != null) {
+          void options.consoleErrorReporter(error, requestPath, body);
+        }
+        statusCode = 502;
+        return {
+          statusCode,
+          body: {
+            error:
+              error instanceof Error && error.message.length > 0
+                ? error.message
+                : String(error),
+          },
+        };
+      }
+    }
+    const context = operationContextOf(options);
+    if (context === null) {
       return null;
     }
     try {
-      return await handleCreateWorkflowIssue(
-        issueRepository,
-        body,
-        options.isRepositoryConfigured ?? null,
+      const dispatched = await runConsoleOperationOnce(
+        context,
+        body.actionId,
+        (attemptContext) =>
+          dispatchOperation(
+            attemptContext,
+            options.resolveGithubToken ?? null,
+            requestPath,
+            body,
+          ),
       );
+      if (dispatched === null) {
+        return null;
+      }
+      const result = dispatched;
+      if (result.statusCode >= 400 && result.statusCode < 500) {
+        const errorMsg =
+          typeof result.body === 'object' &&
+          result.body !== null &&
+          'error' in result.body
+            ? String(result.body.error)
+            : String(result.body);
+        console.warn(
+          `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+        );
+      }
+      statusCode = result.statusCode;
+      return result;
     } catch (error) {
       console.error('console operation failed', error);
       if (error instanceof GraphqlRateLimitError) {
-        return { statusCode: 502, body: { error: error.message } };
+        statusCode = 502;
+        return { statusCode, body: { error: error.message } };
       }
       if (error instanceof GitHubRateLimitError) {
+        statusCode = 502;
         return {
-          statusCode: 502,
+          statusCode,
           body: {
             error: error.message,
             rateLimitResetAt: error.rateLimitResetAt,
@@ -1180,70 +1255,19 @@ const handleOperationApi = async (
       if (options.consoleErrorReporter != null) {
         void options.consoleErrorReporter(error, requestPath, body);
       }
+      statusCode = 502;
       return {
-        statusCode: 502,
-        body: {
-          error:
-            error instanceof Error && error.message.length > 0
-              ? error.message
-              : String(error),
-        },
+        statusCode,
+        body: { error: operationErrorMessage(error) },
       };
     }
-  }
-  const context = operationContextOf(options);
-  if (context === null) {
-    return null;
-  }
-  try {
-    const dispatched = await runConsoleOperationOnce(
-      context,
-      body.actionId,
-      (attemptContext) =>
-        dispatchOperation(
-          attemptContext,
-          options.resolveGithubToken ?? null,
-          requestPath,
-          body,
-        ),
-    );
-    if (dispatched === null) {
-      return null;
-    }
-    const result = dispatched;
-    if (result.statusCode >= 400 && result.statusCode < 500) {
-      const errorMsg =
-        typeof result.body === 'object' &&
-        result.body !== null &&
-        'error' in result.body
-          ? String(result.body.error)
-          : String(result.body);
+  } finally {
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs > CONSOLE_OPERATION_SLOW_LOG_MS) {
       console.warn(
-        `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+        `${new Date().toISOString()} console operation slow: path=${requestPath} elapsedMs=${elapsedMs} status=${statusCode}`,
       );
     }
-    return result;
-  } catch (error) {
-    console.error('console operation failed', error);
-    if (error instanceof GraphqlRateLimitError) {
-      return { statusCode: 502, body: { error: error.message } };
-    }
-    if (error instanceof GitHubRateLimitError) {
-      return {
-        statusCode: 502,
-        body: {
-          error: error.message,
-          rateLimitResetAt: error.rateLimitResetAt,
-        },
-      };
-    }
-    if (options.consoleErrorReporter != null) {
-      void options.consoleErrorReporter(error, requestPath, body);
-    }
-    return {
-      statusCode: 502,
-      body: { error: operationErrorMessage(error) },
-    };
   }
 };
 

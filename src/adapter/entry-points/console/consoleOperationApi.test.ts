@@ -6245,6 +6245,53 @@ describe('consoleOperationApi', () => {
       );
     });
 
+    it('answers a resend of an actionId whose issue the server already created with that issue and creates no second issue', async () => {
+      const existingIssueUrl = 'https://github.com/acme-labs/portal/issues/42';
+      const actionId = 'create-issue-already-created-1';
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        {
+          url: existingIssueUrl,
+          title: 'New task title',
+          number: '42',
+          body: `Task body\n\n<!-- tdpm-create-action-id: ${actionId} -->`,
+        },
+      ]);
+      issueRepository.get.mockResolvedValue({
+        ...mock<Issue>(),
+        url: existingIssueUrl,
+        itemId: 'PVTI_existing',
+      });
+
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+        },
+      );
+      await response.backgroundTask;
+
+      expect({
+        statusCode: response.statusCode,
+        isSuccess: !(isRecord(response.body) && response.body.ok === false),
+        carriesExistingIssue:
+          isRecord(response.body) &&
+          response.body.issueUrl === existingIssueUrl,
+        createCalls: issueRepository.createNewIssue.mock.calls.length,
+      }).toEqual({
+        statusCode: 200,
+        isSuccess: true,
+        carriesExistingIssue: true,
+        createCalls: 0,
+      });
+    });
+
     it('uses the fresh story fieldId when the cached fieldId is stale', async () => {
       const cachedProject: Project = {
         ...projectWithStory(),
@@ -6515,6 +6562,7 @@ describe('consoleOperationApi', () => {
     });
 
     it('keeps the creation intent durable across a restart in the console data directory', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
       const dataDir = fs.mkdtempSync(
         path.join(os.tmpdir(), 'console-restart-'),
       );
@@ -7550,6 +7598,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('adopts the issue found by the first listing attempt and creates nothing again', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue.mockRejectedValueOnce(
           ambiguousFailure(),
         );
@@ -7566,7 +7615,8 @@ describe('consoleOperationApi', () => {
           body: { ok: true, issueUrl: recoveredUrl },
         });
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(1);
+        // one pre-create lookup by action id, then the listing after the ambiguous create
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(2);
         expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
           expect.objectContaining({
             creator: 'authenticated-user',
@@ -7586,6 +7636,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('lists the creator issues with no since bound', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue.mockRejectedValueOnce(
           ambiguousFailure(),
         );
@@ -7664,6 +7715,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('creates the issue once more under the same action when the whole listing window finds nothing', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7678,7 +7730,7 @@ describe('consoleOperationApi', () => {
         });
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(2);
         expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(
-          12,
+          13,
         );
         expect(
           issueRepository.listIssuesCreatedSince.mock.calls.every(
@@ -7730,6 +7782,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('closes the newer duplicate after a recreate, keeps the oldest issue and returns it', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7799,6 +7852,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('reports a failed duplicate close as success on the kept issue and leaves the retry to the duplicate sweep', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7834,6 +7888,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('registers the duplicate sweep once after a recreate with the kept issue, the creator and the requested settings', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7864,6 +7919,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('keeps the recreated issue and still succeeds when the duplicate listing is unavailable during the settle', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7888,6 +7944,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('creates the issue once under the same action when a same-key retry with a pending intent finds nothing', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -7971,6 +8028,7 @@ describe('consoleOperationApi', () => {
       });
 
       it('settles the duplicate check with the creator from the create attempt, so a second lookup failure cannot skip the settle', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         issueRepository.createNewIssue
           .mockRejectedValueOnce(ambiguousFailure())
           .mockResolvedValueOnce(77);
@@ -8124,6 +8182,7 @@ describe('consoleOperationApi', () => {
       );
 
       it('completes project placement, Story and Agent on the issue the duplicate sweep adopts after an unconfirmed create, without a resubmission', async () => {
+        issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
         const actionId = 'adopt-unconfirmed-create';
         const agentField = {
           name: 'Agent',
@@ -8314,6 +8373,7 @@ describe('consoleOperationApi', () => {
       test.each(listingFailures)(
         'returns a retryable server error without issueCreated false when the listing fails with %s',
         async (_label, listingError) => {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
           issueRepository.createNewIssue.mockRejectedValueOnce(
             ambiguousFailure(),
           );
@@ -8337,6 +8397,7 @@ describe('consoleOperationApi', () => {
       test.each(listingFailures)(
         'adopts the issue on a same-key retry after the listing failed with %s',
         async (_label, listingError) => {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
           issueRepository.createNewIssue.mockRejectedValueOnce(
             ambiguousFailure(),
           );
@@ -8364,6 +8425,7 @@ describe('consoleOperationApi', () => {
       test.each(listingFailures)(
         'creates the issue once on a same-key retry when the listing failed with %s and then finds nothing',
         async (_label, listingError) => {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
           issueRepository.createNewIssue
             .mockRejectedValueOnce(ambiguousFailure())
             .mockResolvedValueOnce(77);
@@ -8405,6 +8467,7 @@ describe('consoleOperationApi', () => {
       ])(
         'never calls createNewIssue twice for one action when %s',
         async (_label, firstCreate, steps) => {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
           const title = 'Single creation task';
           if (firstCreate === 'resolve') {
             issueRepository.createNewIssue.mockResolvedValueOnce(77);
@@ -14240,6 +14303,7 @@ describe('consoleOperationApi', () => {
     });
 
     it('keeps an ambiguous failed creation pending until a later listing finds the issue', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
       const issueUrl = 'https://github.com/acme-labs/portal/issues/81';
       const createdIssue: Issue = {
         ...mock<Issue>(),
@@ -14273,6 +14337,7 @@ describe('consoleOperationApi', () => {
     });
 
     it('does not retry creation while an ambiguous action remains unconfirmed', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
       issueRepository.createNewIssue.mockRejectedValue(
         new Error('response lost'),
       );
@@ -14291,10 +14356,11 @@ describe('consoleOperationApi', () => {
         expect(hasBooleanIssueCreated(response.body)).toBe(false);
       }
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(3);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(4);
     });
 
     it('recovers an ambiguous action after recreating the server context', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
       const issueUrl = 'https://github.com/acme-labs/portal/issues/82';
       const createdIssue: Issue = {
         ...mock<Issue>(),
@@ -14330,6 +14396,7 @@ describe('consoleOperationApi', () => {
     });
 
     it('lists an ambiguous creation by the requested title and authenticated creator', async () => {
+      issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
       issueRepository.createNewIssue.mockRejectedValueOnce(
         new Error('response lost'),
       );
@@ -14339,7 +14406,7 @@ describe('consoleOperationApi', () => {
 
       expect(response.statusCode).toBe(200);
       expect(issueRepository.searchIssue).not.toHaveBeenCalled();
-      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(12);
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledTimes(13);
       expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
         expect.objectContaining({
           creator: 'authenticated-user',
