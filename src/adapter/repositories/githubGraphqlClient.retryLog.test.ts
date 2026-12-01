@@ -3,7 +3,10 @@ import {
   postGithubGraphqlJson,
 } from './githubGraphqlClient';
 
-const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>();
+const fetchMock = jest.fn<
+  Promise<Response>,
+  [RequestInfo | URL, RequestInit?]
+>();
 
 const QUERY = 'query ConsoleItems { viewer { login } }';
 const MUTATION =
@@ -16,14 +19,54 @@ const cases: ReadonlyArray<{
   operationName: string;
   status: number;
 }> = [
-  { operation: 'query', query: QUERY, operationName: 'ConsoleItems', status: 500 },
-  { operation: 'query', query: QUERY, operationName: 'ConsoleItems', status: 502 },
-  { operation: 'query', query: QUERY, operationName: 'ConsoleItems', status: 503 },
-  { operation: 'query', query: QUERY, operationName: 'ConsoleItems', status: 504 },
-  { operation: 'mutation', query: MUTATION, operationName: 'UpdateItemStatus', status: 500 },
-  { operation: 'mutation', query: MUTATION, operationName: 'UpdateItemStatus', status: 502 },
-  { operation: 'mutation', query: MUTATION, operationName: 'UpdateItemStatus', status: 503 },
-  { operation: 'mutation', query: MUTATION, operationName: 'UpdateItemStatus', status: 504 },
+  {
+    operation: 'query',
+    query: QUERY,
+    operationName: 'ConsoleItems',
+    status: 500,
+  },
+  {
+    operation: 'query',
+    query: QUERY,
+    operationName: 'ConsoleItems',
+    status: 502,
+  },
+  {
+    operation: 'query',
+    query: QUERY,
+    operationName: 'ConsoleItems',
+    status: 503,
+  },
+  {
+    operation: 'query',
+    query: QUERY,
+    operationName: 'ConsoleItems',
+    status: 504,
+  },
+  {
+    operation: 'mutation',
+    query: MUTATION,
+    operationName: 'UpdateItemStatus',
+    status: 500,
+  },
+  {
+    operation: 'mutation',
+    query: MUTATION,
+    operationName: 'UpdateItemStatus',
+    status: 502,
+  },
+  {
+    operation: 'mutation',
+    query: MUTATION,
+    operationName: 'UpdateItemStatus',
+    status: 503,
+  },
+  {
+    operation: 'mutation',
+    query: MUTATION,
+    operationName: 'UpdateItemStatus',
+    status: 504,
+  },
 ];
 
 // The attempt number is the 1-based number of the attempt that received the
