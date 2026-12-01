@@ -5,6 +5,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  announceServerReachable,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
 } from '../lib/consoleApi';
@@ -24,6 +25,7 @@ import type {
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
 
 const inFlightActionIds = new Set<string>();
+const inFlightDeliveries = new Map<string, Promise<unknown>>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';
 const LEGACY_OFFLINE_STORAGE_KEY = 'console-offline-action-queue';
@@ -466,7 +468,6 @@ const deliverAttachmentTask = async (
 };
 
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
-const GATEWAY_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
 
 const readResponsePayload = async (response: Response): Promise<unknown> => {
   if (typeof response.text === 'function') {
@@ -488,18 +489,21 @@ const deliverConsoleActionRequest = async (
   keepalive: boolean,
   signal: AbortSignal,
 ): Promise<unknown> => {
-  const response = await fetch(action.apiPath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
-    signal,
-    ...(keepalive ? { keepalive: true } : {}),
-  });
-  if (GATEWAY_UNAVAILABLE_STATUSES.includes(response.status)) {
+  let response: Response;
+  try {
+    response = await fetch(action.apiPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
+      signal,
+      ...(keepalive ? { keepalive: true } : {}),
+    });
+  } catch (cause: unknown) {
     throw new ConsoleNetworkError(
-      `Console server unavailable: HTTP ${response.status}`,
+      cause instanceof Error ? cause.message : String(cause),
     );
   }
+  announceServerReachable();
   const payload: unknown = await readResponsePayload(response);
   if (!response.ok) {
     const reason =
@@ -540,33 +544,44 @@ export const deliverConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
 ): Promise<unknown> => {
-  if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
-    await deliverAttachmentTask(action);
-    return undefined;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, SUBMIT_REQUEST_TIMEOUT_MS);
-  let payload: unknown;
-  try {
-    payload = await deliverConsoleActionRequest(
-      action,
-      keepalive,
-      controller.signal,
-    );
-  } catch (cause: unknown) {
-    if (controller.signal.aborted) {
-      throw new ConsoleNetworkError(
-        `Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`,
-      );
+  const existingDelivery = inFlightDeliveries.get(action.id);
+  if (existingDelivery !== undefined) return existingDelivery;
+  const delivery = (async (): Promise<unknown> => {
+    if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
+      await deliverAttachmentTask(action);
+      return undefined;
     }
-    throw cause;
-  } finally {
-    clearTimeout(timer);
-  }
-  overlayCloseSuccessRecord(action.requestBody, payload);
-  return payload;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SUBMIT_REQUEST_TIMEOUT_MS);
+    let payload: unknown;
+    try {
+      payload = await deliverConsoleActionRequest(
+        action,
+        keepalive,
+        controller.signal,
+      );
+    } catch (cause: unknown) {
+      if (controller.signal.aborted) {
+        throw new ConsoleNetworkError(
+          `Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`,
+        );
+      }
+      throw cause;
+    } finally {
+      clearTimeout(timer);
+    }
+    overlayCloseSuccessRecord(action.requestBody, payload);
+    return payload;
+  })();
+  inFlightDeliveries.set(action.id, delivery);
+  delivery.then(undefined, () => undefined).finally(() => {
+    if (inFlightDeliveries.get(action.id) === delivery) {
+      inFlightDeliveries.delete(action.id);
+    }
+  });
+  return delivery;
 };
 
 export const deliverPersistedConsoleAction = async (

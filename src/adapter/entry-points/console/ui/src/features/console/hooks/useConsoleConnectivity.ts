@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { recordClientDiagnostic } from '../lib/clientDiagnostics';
 import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
@@ -91,6 +92,7 @@ export const useConsoleConnectivity = (options: {
   );
 
   const markOnline = useCallback((): void => {
+    const wasOffline = !isOnlineRef.current;
     failedChecksRef.current = 0;
     isOnlineRef.current = true;
     clearTimer();
@@ -100,13 +102,25 @@ export const useConsoleConnectivity = (options: {
     writeLastOnlineAt(onlineAt);
     setLastOnlineAt(onlineAt);
     setNextCheckAt(null);
+    if (wasOffline) {
+      recordClientDiagnostic({
+        type: 'connectivity_changed',
+        to: 'online',
+        reason: 'server responded',
+      });
+    }
   }, [clearTimer]);
 
-  const reportOffline = useCallback((): void => {
+  const reportOffline = useCallback((cause?: unknown): void => {
     if (!isOnlineRef.current) return;
     isOnlineRef.current = false;
     setIsOnline(false);
     failedChecksRef.current = 1;
+    recordClientDiagnostic({
+      type: 'connectivity_changed',
+      to: 'offline',
+      reason: cause instanceof Error ? cause.message : 'probe failed',
+    });
     scheduleCheck(connectivityCheckDelayMs(0));
   }, [scheduleCheck]);
 
@@ -122,6 +136,13 @@ export const useConsoleConnectivity = (options: {
         setLastProbeError(
           cause instanceof Error ? cause.message : String(cause),
         );
+        if (isOnlineRef.current) {
+          recordClientDiagnostic({
+            type: 'connectivity_changed',
+            to: 'offline',
+            reason: cause instanceof Error ? cause.message : 'probe failed',
+          });
+        }
         failedChecksRef.current += 1;
         isOnlineRef.current = false;
         setIsOnline(false);
@@ -148,6 +169,21 @@ export const useConsoleConnectivity = (options: {
       );
     };
   }, [markOnline]);
+
+  useEffect(() => {
+    const checkOnResume = (): void => {
+      if (!isOnlineRef.current) void checkRef.current();
+    };
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') checkOnResume();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', checkOnResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', checkOnResume);
+    };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;

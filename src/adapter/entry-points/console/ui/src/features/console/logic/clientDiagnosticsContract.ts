@@ -6,6 +6,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'submit_marked_failed',
   'mount_snapshot',
   'queue_load_failed',
+  'connectivity_changed',
 ] as const;
 export type ClientDiagnosticType =
   (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
@@ -52,6 +53,7 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'presentInQueue',
   'source',
   'reason',
+  'to',
   'errorName',
   'errorMessage',
   'actionIds',

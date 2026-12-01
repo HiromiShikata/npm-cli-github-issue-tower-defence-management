@@ -224,7 +224,7 @@ describe('consoleActionDelivery persisted flush', () => {
     await flushPersistedConsoleActions({ keepalive: true });
     expect(keepaliveFlags).toEqual([true, true]);
   });
-  it('treats a gateway unavailable response as a network failure and keeps the action pending', async () => {
+  it('stores the real server error for a gateway unavailable response', async () => {
     persistConsoleAction(makeAction('a'));
     global.fetch = jest.fn(async () => ({
       ok: false,
@@ -232,13 +232,13 @@ describe('consoleActionDelivery persisted flush', () => {
       json: async () => ({ error: 'upstream down' }),
     })) as unknown as typeof fetch;
 
-    expect(await flushPersistedConsoleActions()).toBe('offline');
+    expect(await flushPersistedConsoleActions()).not.toBe('offline');
     expect(
       loadPersistedConsoleActions().map((action) => ({
         id: action.id,
         failedReason: action.failedReason,
       })),
-    ).toEqual([{ id: 'a', failedReason: undefined }]);
+    ).toEqual([{ id: 'a', failedReason: 'upstream down' }]);
   });
 
   it('treats a request without a response within the timeout as a network failure and keeps the action pending', async () => {
