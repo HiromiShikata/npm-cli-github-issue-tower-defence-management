@@ -153,6 +153,18 @@ describe('formatCodexTokenRowLine', () => {
       expected: '⚪cx 99 6d12h34  2 - 3m',
     },
     {
+      name: 'caps a utilization that rounds up to 100 at 99 at 99.5 before rounding',
+      window: observedWindow({ usedPercent: 99.5 }),
+      runningCodexWorkerCount: 2,
+      expected: '🟡cx 99 6d12h34  2 - 3m',
+    },
+    {
+      name: 'caps a utilization that rounds up to 100 at 99 at 99.6 before rounding',
+      window: observedWindow({ usedPercent: 99.6 }),
+      runningCodexWorkerCount: 2,
+      expected: '🟡cx 99 6d12h34  2 - 3m',
+    },
+    {
       name: 'renders the black dot, utilization 99 and an unknown reset when the limit is reached without a known reset time',
       window: observedWindow({ usedPercent: 100, resetsAtEpochSeconds: null }),
       runningCodexWorkerCount: 2,
