@@ -29,23 +29,23 @@
   },
   "overrides": {
     "@jest/reporters": {
-      "glob": "14.0.2"
+      "glob": "14.0.6"
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.1"
     },
     "handlebars": "4.7.10",
     "jest-config": {
-      "glob": "14.0.2"
+      "glob": "14.0.6"
     },
     "jest-runtime": {
-      "glob": "14.0.2"
+      "glob": "14.0.6"
     },
     "js-yaml": {
       "argparse": "2.0.1"
     },
     "test-exclude": {
-      "glob": "14.0.2",
+      "glob": "14.0.6",
       "minimatch": "11.0.1"
     }
   }

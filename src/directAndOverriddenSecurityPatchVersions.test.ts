@@ -211,11 +211,20 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     );
   });
 
-  it('resolves scripts/typescript glob consumers at or above their patched version threshold in package-lock.json', () => {
+  it('resolves every scripts/typescript glob copy outside rimraf at or above its patched version threshold in package-lock.json', () => {
     const packages = readScriptsPackageLockPackages();
-    const resolvedVersion = readResolvedVersion(packages, 'node_modules/glob');
+    const globKeys = Object.keys(packages).filter(
+      (key) =>
+        /(^|\/)node_modules\/glob$/.test(key) &&
+        !key.startsWith('node_modules/rimraf/'),
+    );
 
-    expect(isVersionAtLeast(resolvedVersion, '14.0.6')).toBe(true);
+    expect(globKeys.length).toBeGreaterThan(0);
+    globKeys.forEach((lockfileKey) => {
+      const resolvedVersion = readResolvedVersion(packages, lockfileKey);
+
+      expect(isVersionAtLeast(resolvedVersion, '14.0.6')).toBe(true);
+    });
   });
 
   it('resolves the scripts/typescript rimraf glob dependency below version 8', () => {
