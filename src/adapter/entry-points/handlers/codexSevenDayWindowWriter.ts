@@ -124,7 +124,15 @@ const readPersistedObservedWindows = (
     );
     return [];
   }
-  const parsed: unknown = JSON.parse(content);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch (error) {
+    logError(
+      `Failed to parse persisted Codex rate limits at ${filePath}: ${String(error)}`,
+    );
+    return [];
+  }
   if (!isRecord(parsed) || !Array.isArray(parsed.windows)) {
     return [];
   }
@@ -146,22 +154,17 @@ const resolveWindowStatus = (
   label: string,
   result: CodexRolloutRateLimitReadResult,
   persisted: CodexSevenDayWindowStatus | undefined,
-  nowEpochSeconds: number,
 ): CodexSevenDayWindowStatus => {
   if (result.observation !== null) {
     return toWindowStatus(label, result);
   }
+  if (persisted !== undefined) {
+    return persisted;
+  }
   if (result.usageLimitReached === true) {
-    if (
-      persisted !== undefined &&
-      persisted.resetsAtEpochSeconds !== null &&
-      persisted.resetsAtEpochSeconds > nowEpochSeconds
-    ) {
-      return persisted;
-    }
     return atLimitWindow(label);
   }
-  return persisted ?? toWindowStatus(label, result);
+  return toWindowStatus(label, result);
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -197,7 +200,6 @@ export const writeCodexSevenDayWindowStatus = (
     filePath,
     params.logError,
   );
-  const nowEpochSeconds = Math.floor(params.now.getTime() / 1000);
   const windows = resolveCodexHomeReferences({
     codexHomeCandidates: params.codexHomeCandidates,
     codexHomeEnv: params.codexHomeEnv,
@@ -214,12 +216,7 @@ export const writeCodexSevenDayWindowStatus = (
     const persisted = persistedWindows.find(
       (window) => window.codexHome === reference.label,
     );
-    return resolveWindowStatus(
-      reference.label,
-      result,
-      persisted,
-      nowEpochSeconds,
-    );
+    return resolveWindowStatus(reference.label, result, persisted);
   });
   const file: CodexSevenDayWindowFile = {
     capturedAt: params.now.toISOString(),
