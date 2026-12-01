@@ -593,7 +593,7 @@ const formatCodexUtilization = (
     return formatUtilization(0);
   }
   return padStart(
-    String(Math.min(roundHalfToEven(window.usedPercent), 100)),
+    String(Math.min(roundHalfToEven(window.usedPercent), 99)),
     TOKEN_UTILIZATION_WIDTH,
   );
 };
