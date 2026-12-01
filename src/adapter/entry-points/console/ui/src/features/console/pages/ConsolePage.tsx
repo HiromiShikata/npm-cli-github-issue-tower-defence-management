@@ -1436,7 +1436,10 @@ export const ConsolePage = () => {
   const handleToggleHideArchived = useCallback((): void => {
     setHideArchived((prev) => {
       const next = !prev;
-      localStorage.setItem(CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY, String(next));
+      localStorage.setItem(
+        CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
+        String(next),
+      );
       return next;
     });
   }, []);

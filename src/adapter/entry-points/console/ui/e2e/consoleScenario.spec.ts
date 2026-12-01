@@ -2032,7 +2032,11 @@ test('phone viewport keeps the Hide archived, Hide triggered and Hide empty swit
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
 
-    const toggleLabels = ['Hide archived', 'Hide triggered', 'Hide empty'] as const;
+    const toggleLabels = [
+      'Hide archived',
+      'Hide triggered',
+      'Hide empty',
+    ] as const;
 
     for (const label of toggleLabels) {
       const toggleSwitch = page.getByRole('switch', {

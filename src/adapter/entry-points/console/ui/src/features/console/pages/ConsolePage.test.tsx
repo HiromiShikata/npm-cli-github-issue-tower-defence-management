@@ -6428,10 +6428,9 @@ describe('ConsolePage auto-advance tab', () => {
     expect(
       await findByText('regular / workflow improvement'),
     ).toBeInTheDocument();
-    expect(await findByRole('switch', { name: 'Hide archived' })).toHaveAttribute(
-      'aria-checked',
-      'false',
-    );
+    expect(
+      await findByRole('switch', { name: 'Hide archived' }),
+    ).toHaveAttribute('aria-checked', 'false');
   });
 
   it('writes false to console-story-hide-archived in localStorage when the Hide archived switch is clicked', async () => {
@@ -6480,7 +6479,9 @@ describe('ConsolePage auto-advance tab', () => {
     }) as unknown as typeof fetch;
 
     const { findByRole } = render(<ConsolePage />);
-    const archivedSwitch = await findByRole('switch', { name: 'Hide archived' });
+    const archivedSwitch = await findByRole('switch', {
+      name: 'Hide archived',
+    });
     fireEvent.click(archivedSwitch);
     expect(localStorage.getItem('console-story-hide-archived')).toBe('false');
   });
@@ -15748,7 +15749,10 @@ describe('ConsolePage story task row story pulldown', () => {
       ],
     },
   ])('$name', async ({ hideArchivedStoredValue, expectedOptionNames }) => {
-    localStorage.setItem('console-story-hide-archived', hideArchivedStoredValue);
+    localStorage.setItem(
+      'console-story-hide-archived',
+      hideArchivedStoredValue,
+    );
     installFetchWithPayload(
       storiesPayloadWithArchivedStory(),
       respondWithSucceeded,
@@ -15759,7 +15763,10 @@ describe('ConsolePage story task row story pulldown', () => {
     const archivedSwitch = await view.findByRole('switch', {
       name: 'Hide archived',
     });
-    expect(archivedSwitch).toHaveAttribute('aria-checked', hideArchivedStoredValue);
+    expect(archivedSwitch).toHaveAttribute(
+      'aria-checked',
+      hideArchivedStoredValue,
+    );
 
     await expandStoryGroup(view.container, alphaStoryName);
     const select = storySelectIn(
