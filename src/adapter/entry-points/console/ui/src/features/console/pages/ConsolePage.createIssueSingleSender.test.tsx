@@ -48,7 +48,10 @@ describe('createIssueWithAttachments with one action id from two senders', () =>
         });
       }
       return Promise.resolve(
-        jsonResponse(200, { ok: true, issueUrl: 'https://github.com/a/b/issues/2' }),
+        jsonResponse(200, {
+          ok: true,
+          issueUrl: 'https://github.com/a/b/issues/2',
+        }),
       );
     }) as unknown as typeof fetch;
 
@@ -64,7 +67,12 @@ describe('createIssueWithAttachments with one action id from two senders', () =>
     const replayProgress = createEmptyAttachmentSubmissionProgress();
     replayProgress.actionId = 'same-action-double-send';
 
-    const live = createIssueWithAttachments('acme', 'a/b', params, liveProgress);
+    const live = createIssueWithAttachments(
+      'acme',
+      'a/b',
+      params,
+      liveProgress,
+    );
     await settleTicks();
     const replay = createIssueWithAttachments(
       'acme',
@@ -79,7 +87,10 @@ describe('createIssueWithAttachments with one action id from two senders', () =>
       throw new Error('the first create request was not sent');
     }
     (answerFirstCreate as (value: unknown) => void)(
-      jsonResponse(200, { ok: true, issueUrl: 'https://github.com/a/b/issues/2' }),
+      jsonResponse(200, {
+        ok: true,
+        issueUrl: 'https://github.com/a/b/issues/2',
+      }),
     );
     await Promise.all([live, replay]);
 
