@@ -1,3 +1,10 @@
+# [2.228.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.7...v2.228.0) (2026-12-01)
+
+
+### Features
+
+* **console:** replace Archived switch with Hide archived ([#3869](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3869)) ([ca3eeca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ca3eecad0290a8fa525173c1832ba374c9642ccb))
+
 ## [2.227.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.6...v2.227.7) (2026-12-01)
 
 
