@@ -81,18 +81,22 @@ export class ProjectRequiredFieldCreateUseCase {
       ...o,
     }));
     let addedCount = 0;
+    let previousRequiredIndex = -1;
     for (const required of requiredOptions) {
       const existingIndex = mergedOptions.findIndex((o) =>
         this.optionNameSatisfies(o.name, required.name),
       );
       if (existingIndex >= 0) {
+        previousRequiredIndex = existingIndex;
         continue;
       }
       const insertIndex = this.findStoryOptionInsertIndexByColorOrder(
         mergedOptions,
         required.color,
+        previousRequiredIndex + 1,
       );
       mergedOptions.splice(insertIndex, 0, { ...required, id: null });
+      previousRequiredIndex = insertIndex;
       addedCount += 1;
     }
     return { mergedOptions, addedCount, removedCount };
@@ -101,10 +105,12 @@ export class ProjectRequiredFieldCreateUseCase {
   private findStoryOptionInsertIndexByColorOrder = (
     mergedOptions: OptionToSubmit[],
     missingColor: FieldOption['color'],
+    preferredInsertIndex: number,
   ): number => {
     return findInsertIndexByColorOrder(
       mergedOptions.map((option) => option.color),
       missingColor,
+      preferredInsertIndex,
     );
   };
 

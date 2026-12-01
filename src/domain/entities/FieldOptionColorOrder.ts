@@ -24,35 +24,39 @@ export const sortFieldOptionsByColor = <
       fieldOptionColorRank(left.color) - fieldOptionColorRank(right.color),
   );
 
+const countColorOrderInversions = (
+  existingColors: FieldOption['color'][],
+  missingColorRank: number,
+  insertIndex: number,
+): number =>
+  existingColors.reduce(
+    (count, existingColor, existingIndex) =>
+      count +
+      (existingIndex < insertIndex &&
+      fieldOptionColorRank(existingColor) > missingColorRank
+        ? 1
+        : 0) +
+      (existingIndex >= insertIndex &&
+      fieldOptionColorRank(existingColor) < missingColorRank
+        ? 1
+        : 0),
+    0,
+  );
+
 export const findInsertIndexByColorOrder = (
   existingColors: FieldOption['color'][],
   missingColor: FieldOption['color'],
+  preferredInsertIndex: number,
 ): number => {
   const missingColorRank = fieldOptionColorRank(missingColor);
-  let bestInsertIndex = 0;
-  let bestInversionCount = Number.POSITIVE_INFINITY;
-  for (
-    let insertIndex = 0;
-    insertIndex <= existingColors.length;
-    insertIndex += 1
-  ) {
-    const inversionCount = existingColors.reduce(
-      (count, existingColor, existingIndex) =>
-        count +
-        (existingIndex < insertIndex &&
-        fieldOptionColorRank(existingColor) > missingColorRank
-          ? 1
-          : 0) +
-        (existingIndex >= insertIndex &&
-        fieldOptionColorRank(existingColor) < missingColorRank
-          ? 1
-          : 0),
-      0,
-    );
-    if (inversionCount <= bestInversionCount) {
-      bestInsertIndex = insertIndex;
-      bestInversionCount = inversionCount;
-    }
+  const inversionCounts = Array.from(
+    { length: existingColors.length + 1 },
+    (_, insertIndex) =>
+      countColorOrderInversions(existingColors, missingColorRank, insertIndex),
+  );
+  const minimumInversionCount = Math.min(...inversionCounts);
+  if (inversionCounts[preferredInsertIndex] === minimumInversionCount) {
+    return preferredInsertIndex;
   }
-  return bestInsertIndex;
+  return inversionCounts.lastIndexOf(minimumInversionCount);
 };
