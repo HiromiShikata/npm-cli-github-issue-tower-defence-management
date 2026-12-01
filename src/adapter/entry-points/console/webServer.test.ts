@@ -368,7 +368,7 @@ describe('previous console access token web server behavior', () => {
   const previousToken = 'previous-console-token';
   const previousAccessToken: PreviousConsoleAccessToken = {
     token: previousToken,
-    expiresAt: new Date('2026-12-01T00:00:00.000Z'),
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
   };
 
   const requestFor = (url: string, headers: Record<string, string> = {}) => {
