@@ -1,3 +1,11 @@
+## [2.229.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.0...v2.229.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **codex:** keep last valid observation and show usage limit in the dashboard row ([#3874](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3874)) ([b00437a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b00437a06197d27e88e8a173e4e32bc9268ac15e))
+* **console:** keep project timer start across page reloads ([#3875](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3875)) ([bfcff50](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bfcff50921b2981f17fcc7d14f67045231792408))
+
 # [2.229.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.228.0...v2.229.0) (2026-12-01)
 
 
