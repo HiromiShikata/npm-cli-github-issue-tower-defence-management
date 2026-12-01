@@ -1,12 +1,13 @@
-import { act, renderHook } from '@testing-library/react';
-import { recordClientDiagnostic } from '../lib/clientDiagnostics';
-import { useConsoleConnectivity } from './useConsoleConnectivity';
-
-const mockRecordClientDiagnostic = recordClientDiagnostic as jest.Mock;
-
-jest.mock('../lib/clientDiagnostics', () => ({
-  recordClientDiagnostic: jest.fn(),
+// The modules are loaded after the registry is reset and the diagnostics mock is
+// registered. A static import would load clientDiagnostics first (the shared
+// jest setup already loads it), so the hook would keep the real module.
+jest.resetModules();
+const mockRecordClientDiagnostic: jest.Mock = jest.fn();
+jest.doMock('../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: mockRecordClientDiagnostic,
 }));
+const { act, renderHook } = require('@testing-library/react');
+const { useConsoleConnectivity } = require('./useConsoleConnectivity');
 
 describe('useConsoleConnectivity resume behavior', () => {
   beforeEach(() => {
