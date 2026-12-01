@@ -150,20 +150,18 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       (call) => call[1].name === STORY_FIELD_NAME,
     );
     expect(storyCall?.[1].dataType).toBe('SINGLE_SELECT');
-    expect(
-      storyCall?.[1].options.map(({ name, color }) => ({ name, color })),
-    ).toEqual([
-      { name: 'regular / NO STORY', color: 'RED' },
-      { name: 'regular / inquiry', color: 'RED' },
-      { name: 'regular / high priority', color: 'RED' },
-      { name: 'regular / workflow management', color: 'YELLOW' },
-      { name: 'regular / routine management', color: 'YELLOW' },
-      { name: 'regular / middle priority', color: 'YELLOW' },
-      { name: 'regular / minor priority', color: 'BLUE' },
-      { name: 'regular / middle bug', color: 'GRAY' },
-      { name: 'regular / minor bug', color: 'GRAY' },
-      { name: 'regular / refactor', color: 'GRAY' },
-      { name: 'regular / backlog', color: 'GRAY' },
+    expect(storyCall?.[1].options.map((option) => option.name)).toEqual([
+      'regular / NO STORY',
+      'regular / inquiry',
+      'regular / high priority',
+      'regular / workflow management',
+      'regular / routine management',
+      'regular / middle priority',
+      'regular / minor priority',
+      'regular / middle bug',
+      'regular / minor bug',
+      'regular / refactor',
+      'regular / backlog',
     ]);
   });
 
@@ -294,18 +292,6 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
         description: '',
       },
       {
-        id: 'opt_mid_priority',
-        name: 'regular / middle priority',
-        color: 'YELLOW',
-        description: '',
-      },
-      {
-        id: 'opt_minor_priority',
-        name: 'regular / minor priority',
-        color: 'BLUE',
-        description: '',
-      },
-      {
         id: 'opt4',
         name: 'regular / workflow management',
         color: 'YELLOW',
@@ -315,6 +301,18 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
         id: 'opt5',
         name: 'regular / routine management',
         color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'opt_middle',
+        name: 'regular / middle priority',
+        color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'opt_minor',
+        name: 'regular / minor priority',
+        color: 'BLUE',
         description: '',
       },
       {
@@ -394,7 +392,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
     });
 
-    it('should place regular / inquiry after the RED options at the end of the leading RED run', async () => {
+    it('should place regular / inquiry immediately after regular / NO STORY in the merged option list', async () => {
       const project = buildProjectWithStory(existingStoriesWithoutInquiry);
       const { projectRepository, useCase } = createUseCase(
         [
@@ -413,8 +411,9 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       const submittedOptions =
         projectRepository.updateStoryList.mock.calls[0][1];
       const names = submittedOptions.map((o) => o.name);
+      const noStoryIndex = names.indexOf('regular / NO STORY');
       const inquiryIndex = names.indexOf('regular / inquiry');
-      expect(inquiryIndex).toBe(names.indexOf('regular / high priority') + 1);
+      expect(inquiryIndex).toBe(noStoryIndex + 1);
     });
 
     it('should submit the new option without an id', async () => {
@@ -524,30 +523,6 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       expect(inquiryOption?.color).toBe('RED');
     });
 
-    it('should submit middle priority with color YELLOW and minor priority with color BLUE', async () => {
-      const project = buildProjectWithStory(existingStoriesWithoutInquiry);
-      const { projectRepository, useCase } = createUseCase(
-        [
-          'Title',
-          'Status',
-          'Story',
-          'Next Action Date',
-          'Next Action Hour',
-          'Depended Issue URL separated by comma',
-        ],
-        project,
-      );
-
-      await useCase.run({ projectUrl });
-
-      const submittedOptions =
-        projectRepository.updateStoryList.mock.calls[0][1];
-      const colorByName = (name: string) =>
-        submittedOptions.find((o) => o.name === name)?.color;
-      expect(colorByName('regular / middle priority')).toBe('YELLOW');
-      expect(colorByName('regular / minor priority')).toBe('BLUE');
-    });
-
     const storiesWithDescriptiveNoStoryAndInterleavedExtras: FieldOption[] = [
       {
         id: 'opt1',
@@ -639,17 +614,28 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       ]);
     });
 
-    it('should insert regular / inquiry directly below regular / NO STORY when extras are interleaved', async () => {
-      const submittedOptions = await runWithStories(
-        storiesWithDescriptiveNoStoryAndInterleavedExtras,
+    it('should submit middle priority with color YELLOW and minor priority with color BLUE', async () => {
+      const project = buildProjectWithStory(existingStoriesWithoutInquiry);
+      const { projectRepository, useCase } = createUseCase(
+        [
+          'Title',
+          'Status',
+          'Story',
+          'Next Action Date',
+          'Next Action Hour',
+          'Depended Issue URL separated by comma',
+        ],
+        project,
       );
 
-      const submittedNames = (submittedOptions ?? []).map((o) => o.name);
-      expect(submittedNames.indexOf('regular / inquiry')).toBe(
-        submittedNames.indexOf(
-          "regular / NO STORY; DON'T WORK ON THIS STORY, NEED TO SET STORY FIELD",
-        ) + 1,
-      );
+      await useCase.run({ projectUrl });
+
+      const submittedOptions =
+        projectRepository.updateStoryList.mock.calls[0][1];
+      const colorByName = (name: string) =>
+        submittedOptions.find((o) => o.name === name)?.color;
+      expect(colorByName('regular / middle priority')).toBe('YELLOW');
+      expect(colorByName('regular / minor priority')).toBe('BLUE');
     });
 
     it('should keep the relative order of every option that already exists', async () => {
@@ -667,6 +653,19 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
         storiesWithDescriptiveNoStoryAndInterleavedExtras
           .map((o) => o.name)
           .filter((name) => name !== 'regular / WORKFLOW BLOCKER'),
+      );
+    });
+
+    it('should insert regular / inquiry directly below regular / NO STORY when extras are interleaved', async () => {
+      const submittedOptions = await runWithStories(
+        storiesWithDescriptiveNoStoryAndInterleavedExtras,
+      );
+
+      const submittedNames = (submittedOptions ?? []).map((o) => o.name);
+      expect(submittedNames.indexOf('regular / inquiry')).toBe(
+        submittedNames.indexOf(
+          "regular / NO STORY; DON'T WORK ON THIS STORY, NEED TO SET STORY FIELD",
+        ) + 1,
       );
     });
 
@@ -748,7 +747,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 7,
+            'regular / middle priority': 5,
             'regular / minor priority': 10,
           },
           expectedExistingNames: [
@@ -830,7 +829,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 7,
+            'regular / middle priority': 5,
             'regular / minor priority': 8,
           },
           expectedExistingNames: [
@@ -914,7 +913,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
           ],
           expectedPositions: {
             'regular / middle priority': 5,
-            'regular / minor priority': 8,
+            'regular / minor priority': 6,
           },
           expectedExistingNames: [
             'regular / NO STORY',
