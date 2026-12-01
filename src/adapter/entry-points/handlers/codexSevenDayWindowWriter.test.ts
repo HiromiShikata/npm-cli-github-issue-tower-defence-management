@@ -335,20 +335,17 @@ describe('writeCodexSevenDayWindowStatus', () => {
       }),
     },
     {
-      name: 'shows the usage limit again with an unknown reset when the persisted reset has passed',
+      name: 'keeps a persisted observation whose reset has passed, rendered as 0',
       persisted: persistedObservedWindow({
         usedPercent: 40,
         resetsAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
         capturedAt: '2026-11-11T01:00:00.000Z',
       }),
-      expected: {
-        codexHome: '.codex-a',
-        state: 'observed',
-        usedPercent: 100,
-        resetsAtEpochSeconds: null,
-        capturedAt: null,
-        errorMessage: null,
-      },
+      expected: persistedObservedWindow({
+        usedPercent: 40,
+        resetsAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        capturedAt: '2026-11-11T01:00:00.000Z',
+      }),
     },
   ])(
     '$name when the newest rollout reports usage_limit_exceeded and no observation exists',
@@ -379,6 +376,38 @@ describe('writeCodexSevenDayWindowStatus', () => {
       });
     },
   );
+
+  it('logs an unreadable persisted file and rewrites it from the current read', () => {
+    const directory = path.join(dashboardDataDir, 'codex-seven-day-window');
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'acme.json'), '{"windows":[');
+    const logged: string[] = [];
+    writeCodexSevenDayWindowStatus({
+      dashboardDataDir,
+      pjcode: 'acme',
+      codexHomeCandidates: ['.codex-a'],
+      codexHomeEnv: undefined,
+      homeDirectory: '/home/u',
+      now: NOW,
+      repository: stubRepository({}),
+      logError: (message) => logged.push(message),
+    });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('persisted Codex rate limits');
+    expect(readWritten()).toEqual({
+      capturedAt: '2026-11-18T02:20:00.000Z',
+      windows: [
+        {
+          codexHome: '.codex-a',
+          state: 'no-data',
+          usedPercent: null,
+          resetsAtEpochSeconds: null,
+          capturedAt: null,
+          errorMessage: null,
+        },
+      ],
+    });
+  });
 
   it('does not read or write anything when the dashboard data directory is not configured', () => {
     const repository = stubRepository({});
