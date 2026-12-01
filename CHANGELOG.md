@@ -1,3 +1,10 @@
+## [2.227.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.6...v2.227.7) (2026-12-01)
+
+
+### Bug Fixes
+
+* **console-ui-e2e:** unroute page requests before stopping the test harness ([#3867](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3867)) ([9f5f947](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9f5f94715ddf3c8873252d997c9e21d796ec4f44))
+
 ## [2.227.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.5...v2.227.6) (2026-12-01)
 
 
