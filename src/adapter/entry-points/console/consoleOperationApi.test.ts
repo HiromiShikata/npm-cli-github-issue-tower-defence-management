@@ -6280,9 +6280,9 @@ describe('consoleOperationApi', () => {
       expect({
         statusCode: response.statusCode,
         isSuccess: !(isRecord(response.body) && response.body.ok === false),
-        carriesExistingIssue: JSON.stringify(response.body).includes(
-          existingIssueUrl,
-        ),
+        carriesExistingIssue:
+          isRecord(response.body) &&
+          response.body.issueUrl === existingIssueUrl,
         createCalls: issueRepository.createNewIssue.mock.calls.length,
       }).toEqual({
         statusCode: 200,
