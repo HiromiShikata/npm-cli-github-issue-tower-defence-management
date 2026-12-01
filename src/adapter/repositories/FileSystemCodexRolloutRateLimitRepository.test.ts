@@ -268,6 +268,37 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
     expect(result.errorMessages).toEqual([]);
   });
 
+  it('reports the reset time parsed from the usage-limit message', () => {
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-limit-with-reset.jsonl'),
+      [
+        JSON.stringify({
+          timestamp: '2026-12-01T10:00:01.000Z',
+          type: 'event_msg',
+          payload: {
+            type: 'task_complete',
+            error: {
+              message:
+                'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 2nd, 2026 12:23 PM.',
+              codex_error_info: 'usage_limit_exceeded',
+            },
+          },
+        }),
+      ],
+      1795200000,
+    );
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result).toEqual({
+      observation: null,
+      errorMessages: [],
+      usageLimitReached: true,
+      usageLimitResetsAtEpochSeconds: Date.UTC(2026, 11, 2, 12, 23) / 1000,
+    });
+  });
+
   it.each([
     {
       name: 'flags the usage limit when the newest rollout ends with usage_limit_exceeded and no observation exists',
