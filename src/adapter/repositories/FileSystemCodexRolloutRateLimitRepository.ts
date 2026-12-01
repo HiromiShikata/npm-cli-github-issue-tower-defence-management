@@ -15,7 +15,7 @@ export type FileSystemCodexRolloutRateLimitRepositoryOptions = {
 };
 
 const DEFAULT_OPTIONS: FileSystemCodexRolloutRateLimitRepositoryOptions = {
-  maxFilesToRead: 20,
+  maxFilesToRead: 200,
   tailBytes: 1024 * 1024,
 };
 

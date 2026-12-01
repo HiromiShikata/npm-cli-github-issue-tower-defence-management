@@ -139,4 +139,120 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
     expect(result.observation).toBeNull();
     expect(result.errorMessages).toHaveLength(1);
   });
+
+  it('returns the older seven-day observation when the newest rollouts have no seven-day window', () => {
+    const noWindowLine = (timestamp: string): string =>
+      JSON.stringify({
+        timestamp,
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: null,
+          rate_limits: {
+            limit_id: 'premium',
+            limit_name: null,
+            primary: null,
+            secondary: null,
+            credits: {
+              has_credits: false,
+              unlimited: false,
+              balance: '0E-10',
+            },
+          },
+        },
+      });
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-at-limit-older-valid.jsonl'),
+      [sevenDayLine('2026-11-29T10:00:00.000Z', 100)],
+      1795000000,
+    );
+    for (let index = 0; index < 40; index += 1) {
+      writeRollout(
+        path.join(codexHome, 'sessions', `rollout-at-limit-${index}.jsonl`),
+        [
+          noWindowLine('2026-12-01T10:00:00.000Z'),
+          JSON.stringify({
+            timestamp: '2026-12-01T10:00:01.000Z',
+            type: 'event_msg',
+            payload: { type: 'task_complete', error: { message: 'limit' } },
+          }),
+        ],
+        1795100000 + index,
+      );
+    }
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result).toEqual({
+      observation: {
+        capturedAt: '2026-11-29T10:00:00.000Z',
+        usedPercent: 100,
+        resetsAtEpochSeconds: 1795004568,
+      },
+      errorMessages: [],
+    });
+  });
+
+  it.each([
+    {
+      name: 'does not read beyond maxFilesToRead',
+      maxFilesToRead: 3,
+      expectedUsedPercent: null,
+    },
+    {
+      name: 'reads exactly maxFilesToRead files',
+      maxFilesToRead: 4,
+      expectedUsedPercent: 100,
+    },
+  ])(
+    '$name when the newer rollouts have no seven-day window',
+    ({ maxFilesToRead, expectedUsedPercent }) => {
+      for (let index = 0; index < 3; index += 1) {
+        writeRollout(
+          path.join(codexHome, 'sessions', `rollout-newer-${index}.jsonl`),
+          [
+            JSON.stringify({
+              timestamp: '2026-12-01T10:00:00.000Z',
+              type: 'event_msg',
+              payload: {
+                type: 'token_count',
+                rate_limits: { primary: null, secondary: null },
+              },
+            }),
+          ],
+          1795200000 + index,
+        );
+      }
+      writeRollout(
+        path.join(codexHome, 'sessions', 'rollout-older-valid.jsonl'),
+        [sevenDayLine('2026-11-29T10:00:00.000Z', 100)],
+        1795000000,
+      );
+      const result = new FileSystemCodexRolloutRateLimitRepository({
+        maxFilesToRead,
+      }).readLatestSevenDayRateLimit(codexHome);
+      expect(result.observation?.usedPercent ?? null).toBe(expectedUsedPercent);
+      expect(result.errorMessages).toEqual([]);
+    },
+  );
+
+  it('stops at the first valid observation and does not read older rollouts', () => {
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-older-corrupt.jsonl'),
+      ['{"payload":{"rate_limits":{"primary":'],
+      1795000000,
+    );
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-newest-valid.jsonl'),
+      [sevenDayLine('2026-11-30T10:00:00.000Z', 40)],
+      1795100000,
+    );
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result.observation?.usedPercent).toBe(40);
+    expect(result.errorMessages).toEqual([]);
+  });
 });
