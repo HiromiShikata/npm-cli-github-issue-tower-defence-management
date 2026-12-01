@@ -26,6 +26,7 @@ import {
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   setAttachmentTaskDeliverer,
+  subscribeConsoleActionDelivered,
   updatePersistedRequestBody,
 } from '../hooks/consoleActionDelivery';
 import {
@@ -1047,6 +1048,27 @@ export const ConsolePage = () => {
     unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
+  const dialogSubmitFailureRef = useRef(dialogSubmitFailure);
+  dialogSubmitFailureRef.current = dialogSubmitFailure;
+  const fleetDialogSubmitFailureRef = useRef(fleetDialogSubmitFailure);
+  fleetDialogSubmitFailureRef.current = fleetDialogSubmitFailure;
+  // A create whose request was lost is settled by any delivery path (a re-send or
+  // the server's already-created answer). Its failure is then no longer open, so
+  // the dialog closes and its draft, which the failure state held, is cleared.
+  useEffect(
+    () =>
+      subscribeConsoleActionDelivered((action) => {
+        if (dialogSubmitFailureRef.current?.progress.actionId === action.id) {
+          setDialogSubmitFailure(null);
+          setIsDialogOpen(false);
+        }
+        if (fleetDialogSubmitFailureRef.current?.progress.actionId === action.id) {
+          setFleetDialogSubmitFailure(null);
+          setIsFleetTaskCreateDialogOpen(false);
+        }
+      }),
+    [],
+  );
   const [storyListSubmitFailure, setStoryListSubmitFailure] = useState<{
     params: IssueCreateParams;
     progress: AttachmentSubmissionProgress;

@@ -700,6 +700,29 @@ const deliverUntilAnsweredOrOffline = async (
   }
 };
 
+type ConsoleActionDeliveredListener = (
+  action: ConsoleOfflineQueuedAction,
+) => void;
+
+const consoleActionDeliveredListeners = new Set<ConsoleActionDeliveredListener>();
+
+// Tells the page that a queued action was delivered by any path (a re-send, or the
+// server's already-created answer), so the page settles the dialog it was showing.
+export const subscribeConsoleActionDelivered = (
+  listener: ConsoleActionDeliveredListener,
+): (() => void) => {
+  consoleActionDeliveredListeners.add(listener);
+  return () => {
+    consoleActionDeliveredListeners.delete(listener);
+  };
+};
+
+const notifyConsoleActionDelivered = (action: ConsoleOfflineQueuedAction): void => {
+  for (const listener of consoleActionDeliveredListeners) {
+    listener(action);
+  }
+};
+
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
@@ -727,6 +750,7 @@ const persistedSubmitQueue =
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
       await deliverUntilAnsweredOrOffline(action);
+      notifyConsoleActionDelivered(action);
     },
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
