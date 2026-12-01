@@ -348,12 +348,12 @@ export type ConsoleStoryListProps = {
   stories: ConsoleStoryEntry[];
   isLoading: boolean;
   error: string | null;
-  showArchived: boolean;
+  hideArchived: boolean;
   showDone: boolean;
   onCreateIssue: (storyName: string, title: string) => Promise<void>;
   onAddStory: (storyName: string) => Promise<void>;
   onSelectColor: (storyOptionId: string, newColor: ConsoleColor) => void;
-  onToggleArchived: () => void;
+  onToggleHideArchived: () => void;
   hideTriggered: boolean;
   hideEmptyStories: boolean;
   onToggleHideTriggered: () => void;
@@ -399,12 +399,12 @@ export const ConsoleStoryList = ({
   stories,
   isLoading,
   error,
-  showArchived,
+  hideArchived,
   showDone,
   onCreateIssue,
   onAddStory,
   onSelectColor,
-  onToggleArchived,
+  onToggleHideArchived,
   hideTriggered,
   hideEmptyStories,
   onToggleHideTriggered,
@@ -569,7 +569,7 @@ export const ConsoleStoryList = ({
     ? 'Clear the status filter to reorder stories'
     : undefined;
   const archiveVisibleStories = stories.filter(
-    (entry) => showArchived || entry.color !== 'GRAY',
+    (entry) => !hideArchived || entry.color !== 'GRAY',
   );
   const visibleStories = buildConsoleStoryRenderEntries({
     stories: archiveVisibleStories,
@@ -644,9 +644,9 @@ export const ConsoleStoryList = ({
         }}
       >
         <StoryVisibilityToggle
-          label="Archived"
-          checked={showArchived}
-          onChange={onToggleArchived}
+          label="Hide archived"
+          checked={hideArchived}
+          onChange={onToggleHideArchived}
         />
         <StoryVisibilityToggle
           label="Hide triggered"

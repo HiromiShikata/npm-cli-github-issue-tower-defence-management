@@ -103,6 +103,10 @@ import {
 } from '../logic/commentDraftStorage';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
+  CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
+  readConsoleStoryHideArchivedPreference,
+} from '../logic/consoleStoryHideArchivedPreference';
+import {
   type ConsoleStoryPendingMove,
   consoleStoryEntriesWithPendingMoves,
   consoleStorySetAtMsRead,
@@ -1425,14 +1429,14 @@ export const ConsolePage = () => {
 
   const detailScreenRef = useConsoleSwipeNavigation(handleSwipe);
 
-  const [showArchived, setShowArchived] = useState(
-    () => localStorage.getItem('console-story-show-archived') === 'true',
+  const [hideArchived, setHideArchived] = useState(() =>
+    readConsoleStoryHideArchivedPreference(localStorage),
   );
 
-  const handleToggleArchived = useCallback((): void => {
-    setShowArchived((prev) => {
+  const handleToggleHideArchived = useCallback((): void => {
+    setHideArchived((prev) => {
       const next = !prev;
-      localStorage.setItem('console-story-show-archived', String(next));
+      localStorage.setItem(CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY, String(next));
       return next;
     });
   }, []);
@@ -2664,12 +2668,12 @@ export const ConsolePage = () => {
             stories={storyEntriesWithClosedOverlay}
             isLoading={isActiveTabLoading}
             error={error}
-            showArchived={showArchived}
+            hideArchived={hideArchived}
             showDone={showDone}
             onCreateIssue={handleCreateIssue}
             onAddStory={handleStoryAdd}
             onSelectColor={handleSelectColor}
-            onToggleArchived={handleToggleArchived}
+            onToggleHideArchived={handleToggleHideArchived}
             hideTriggered={hideTriggered}
             hideEmptyStories={hideEmptyStories}
             onToggleHideTriggered={handleToggleHideTriggered}

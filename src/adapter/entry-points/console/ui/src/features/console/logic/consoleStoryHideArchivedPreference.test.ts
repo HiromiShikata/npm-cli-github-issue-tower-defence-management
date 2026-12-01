@@ -4,9 +4,8 @@ import {
   readConsoleStoryHideArchivedPreference,
 } from './consoleStoryHideArchivedPreference';
 
-const createStorage = (values: Record<string, string>) => ({
-  getItem: (key: string): string | null =>
-    Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null,
+const createStorage = (values: Partial<Record<string, string>>) => ({
+  getItem: (key: string): string | null => values[key] ?? null,
 });
 
 describe('readConsoleStoryHideArchivedPreference', () => {

@@ -6591,7 +6591,7 @@ describe('ConsolePage auto-advance tab', () => {
     expect(queryByRole('switch', { name: 'Done' })).toBeNull();
   });
 
-  it('renders the Archived switch and no Done switch on the Stories tab', async () => {
+  it('renders the Hide archived switch and no Done switch on the Stories tab', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     installFetch();
 

@@ -975,13 +975,13 @@ describe('ConsoleStoryList', () => {
       expect(getByText('Move to Okinawa')).toBeInTheDocument();
     });
 
-    it('renders exactly one Archived switch and no Done switch even when no story qualifies for the Archived filter', () => {
+    it('renders exactly one Hide archived switch and no Done switch even when no story qualifies for the archived filter', () => {
       const { getAllByRole, queryByRole } = render(
         <ConsoleStoryList {...defaultProps} stories={storyEntries} />,
       );
       expect(
         getAllByRole('switch').filter(
-          (toggle) => toggle.getAttribute('aria-label') === 'Archived',
+          (toggle) => toggle.getAttribute('aria-label') === 'Hide archived',
         ),
       ).toHaveLength(1);
       expect(queryByRole('switch', { name: 'Done' })).toBeNull();
@@ -998,7 +998,7 @@ describe('ConsoleStoryList', () => {
       expect(queryByRole('button', { name: 'Hide archived' })).toBeNull();
     });
 
-    it('calls onToggleHideArchived when the Archived switch is clicked', () => {
+    it('calls onToggleHideArchived when the Hide archived switch is clicked', () => {
       const onToggleHideArchived = jest.fn();
       const { getByRole } = render(
         <ConsoleStoryList

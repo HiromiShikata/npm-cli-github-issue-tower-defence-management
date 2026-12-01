@@ -533,7 +533,7 @@ describe('ConsoleStoryList task story select', () => {
     expect(select).toHaveValue('story-alpha');
   });
 
-  it('preselects the archived story of a task row and lists it as an option while the Archived switch is on', () => {
+  it('preselects the archived story of a task row and lists it as an option while the Hide archived switch is off', () => {
     const archivedTask = makeTaskItem({
       number: 7301,
       title: 'Archived task',
