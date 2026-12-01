@@ -3,6 +3,7 @@ import { useConsoleProjectTimer } from './useConsoleProjectTimer';
 
 describe('useConsoleProjectTimer', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     jest.spyOn(Date, 'now');
   });
 
@@ -88,5 +89,52 @@ describe('useConsoleProjectTimer', () => {
     rerender({ pjcode: 'beta' });
     (Date.now as jest.Mock).mockReturnValue(4 * 60 * 1000 + 30 * 1000);
     expect(result.current.isTimerExpired(5)).toBe(false);
+  });
+
+  it('keeps the original start time when the page is reloaded for the same pjcode', () => {
+    (Date.now as jest.Mock).mockReturnValue(0);
+    const first = renderHook(() => useConsoleProjectTimer('alpha'));
+    first.unmount();
+    (Date.now as jest.Mock).mockReturnValue(4 * 60 * 1000);
+    const { result } = renderHook(() => useConsoleProjectTimer('alpha'));
+
+    expect(result.current.timerStartedAtMs).toBe(0);
+    expect(result.current.isTimerExpired(5)).toBe(false);
+    (Date.now as jest.Mock).mockReturnValue(5 * 60 * 1000);
+    expect(result.current.isTimerExpired(5)).toBe(true);
+  });
+
+  it('starts fresh for the new project when the pjcode differs after a reload', () => {
+    (Date.now as jest.Mock).mockReturnValue(0);
+    renderHook(() => useConsoleProjectTimer('alpha')).unmount();
+    (Date.now as jest.Mock).mockReturnValue(4 * 60 * 1000);
+    const { result } = renderHook(() => useConsoleProjectTimer('beta'));
+
+    expect(result.current.timerStartedAtMs).toBe(4 * 60 * 1000);
+  });
+
+  it('starts fresh when returning to a project after another project was started', () => {
+    (Date.now as jest.Mock).mockReturnValue(0);
+    renderHook(() => useConsoleProjectTimer('alpha')).unmount();
+    (Date.now as jest.Mock).mockReturnValue(4 * 60 * 1000);
+    renderHook(() => useConsoleProjectTimer('beta')).unmount();
+    (Date.now as jest.Mock).mockReturnValue(6 * 60 * 1000);
+    const { result } = renderHook(() => useConsoleProjectTimer('alpha'));
+
+    expect(result.current.timerStartedAtMs).toBe(6 * 60 * 1000);
+  });
+
+  it('keeps the start time when pjcode becomes null and returns to the same project', () => {
+    (Date.now as jest.Mock).mockReturnValue(0);
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string | null }) => useConsoleProjectTimer(pjcode),
+      { initialProps: { pjcode: 'alpha' as string | null } },
+    );
+    (Date.now as jest.Mock).mockReturnValue(60 * 1000);
+    rerender({ pjcode: null });
+    (Date.now as jest.Mock).mockReturnValue(2 * 60 * 1000);
+    rerender({ pjcode: 'alpha' });
+
+    expect(result.current.timerStartedAtMs).toBe(0);
   });
 });
