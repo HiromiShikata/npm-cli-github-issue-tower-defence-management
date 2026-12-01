@@ -1,4 +1,5 @@
 import { FieldOption, Project } from '../entities/Project';
+import { findInsertIndexByColorOrder } from '../entities/FieldOptionColorOrder';
 import { normalizeProjectFieldName } from '../entities/ProjectFieldName';
 import {
   AGENT_FIELD_NAME,
@@ -80,21 +81,31 @@ export class ProjectRequiredFieldCreateUseCase {
       ...o,
     }));
     let addedCount = 0;
-    let previousRequiredIndex = -1;
     for (const required of requiredOptions) {
       const existingIndex = mergedOptions.findIndex((o) =>
         this.optionNameSatisfies(o.name, required.name),
       );
       if (existingIndex >= 0) {
-        previousRequiredIndex = existingIndex;
         continue;
       }
-      const insertIndex = previousRequiredIndex + 1;
+      const insertIndex = this.findStoryOptionInsertIndexByColorOrder(
+        mergedOptions,
+        required.color,
+      );
       mergedOptions.splice(insertIndex, 0, { ...required, id: null });
-      previousRequiredIndex = insertIndex;
       addedCount += 1;
     }
     return { mergedOptions, addedCount, removedCount };
+  };
+
+  private findStoryOptionInsertIndexByColorOrder = (
+    mergedOptions: OptionToSubmit[],
+    missingColor: FieldOption['color'],
+  ): number => {
+    return findInsertIndexByColorOrder(
+      mergedOptions.map((option) => option.color),
+      missingColor,
+    );
   };
 
   private isRetiredStoryOption = (name: string): boolean =>

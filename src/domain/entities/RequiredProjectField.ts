@@ -25,6 +25,8 @@ const REQUIRED_STORY_OPTIONS: Omit<FieldOption, 'id'>[] = [
   storyOption('regular / high priority', 'RED'),
   storyOption('regular / workflow management', 'YELLOW'),
   storyOption('regular / routine management', 'YELLOW'),
+  storyOption('regular / middle priority', 'YELLOW'),
+  storyOption('regular / minor priority', 'BLUE'),
   storyOption('regular / middle bug', 'GRAY'),
   storyOption('regular / minor bug', 'GRAY'),
   storyOption('regular / refactor', 'GRAY'),
