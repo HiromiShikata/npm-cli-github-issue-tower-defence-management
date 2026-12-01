@@ -1,3 +1,10 @@
+## [2.229.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.4...v2.229.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **security:** Daily security scan findings ([#3882](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3882)) ([fba1194](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fba119456b63efb8cf977fcc0aca2b4ea6f0e0df))
+
 ## [2.229.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.3...v2.229.4) (2026-12-01)
 
 
