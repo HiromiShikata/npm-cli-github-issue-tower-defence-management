@@ -2104,10 +2104,7 @@ export const handleCreateTaskStatus = async (
     `https://github.com/${nameWithOwner}/issues/0`,
   );
   const marker = createActionMarkerLine(actionId);
-  const waitsMs: readonly number[] = [
-    0,
-    ...CREATED_ISSUE_LISTING_DELAYS_MS,
-  ];
+  const waitsMs: readonly number[] = [0, ...CREATED_ISSUE_LISTING_DELAYS_MS];
   try {
     const creator = await issueRepository.getAuthenticatedUserLogin();
     for (const waitMs of waitsMs) {
@@ -2135,7 +2132,10 @@ export const handleCreateTaskStatus = async (
       body: { ok: false, error: 'No task was created for this action.' },
     };
   } catch (error) {
-    console.error('[handleCreateTaskStatus] task creation lookup failed:', error);
+    console.error(
+      '[handleCreateTaskStatus] task creation lookup failed:',
+      error,
+    );
     return {
       statusCode: 503,
       body: {
