@@ -90,12 +90,13 @@ export class ProjectRequiredFieldCreateUseCase {
         previousRequiredIndex = existingIndex;
         continue;
       }
-      const previousRequiredOption =
+      const previousRequiredOption: OptionToSubmit | null =
         previousRequiredIndex >= 0
           ? mergedOptions[previousRequiredIndex]
-          : undefined;
+          : null;
       const insertIndex =
-        previousRequiredOption?.color === required.color
+        previousRequiredOption !== null &&
+        previousRequiredOption.color === required.color
           ? previousRequiredIndex + 1
           : this.findStoryOptionInsertIndexByColorOrder(
               mergedOptions,
