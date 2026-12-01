@@ -75,6 +75,7 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.reason,
   },
+  to: { kind: 'string', maxLength: 16 },
   errorName: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.errorName,
