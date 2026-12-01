@@ -1,3 +1,15 @@
+# [2.229.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.228.0...v2.229.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **codex:** read older rollouts when newest files lack a seven-day window ([#3871](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3871)) ([d636179](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d636179abd59a83814b6fb41094709371373130c))
+
+
+### Features
+
+* **story:** order required story options by color and insert missing ones by color order ([#3868](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3868)) ([3b1d7c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3b1d7c064c6604b65b5e5d4846ec614cb4245291))
+
 # [2.228.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.7...v2.228.0) (2026-12-01)
 
 
