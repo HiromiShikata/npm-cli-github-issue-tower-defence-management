@@ -156,11 +156,30 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       'regular / high priority',
       'regular / workflow management',
       'regular / routine management',
+      'regular / middle priority',
+      'regular / minor priority',
       'regular / middle bug',
       'regular / minor bug',
       'regular / refactor',
       'regular / backlog',
     ]);
+  });
+
+  it('should create the middle priority option in YELLOW and the minor priority option in BLUE in the story field', async () => {
+    const { projectRepository, useCase } = createUseCase(
+      ['Title', 'Status'],
+      projectWithoutStory,
+    );
+
+    await useCase.run({ projectUrl });
+
+    const storyCall = projectRepository.createField.mock.calls.find(
+      (call) => call[1].name === STORY_FIELD_NAME,
+    );
+    const colorByName = (name: string) =>
+      storyCall?.[1].options.find((option) => option.name === name)?.color;
+    expect(colorByName('regular / middle priority')).toBe('YELLOW');
+    expect(colorByName('regular / minor priority')).toBe('BLUE');
   });
 
   it('should create the next action hour field with the hour options from 0 to 23', async () => {
@@ -282,6 +301,18 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
         id: 'opt5',
         name: 'regular / routine management',
         color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'opt_middle',
+        name: 'regular / middle priority',
+        color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'opt_minor',
+        name: 'regular / minor priority',
+        color: 'BLUE',
         description: '',
       },
       {
@@ -575,10 +606,36 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       expect(addedNames).toEqual([
         'regular / inquiry',
         'regular / high priority',
+        'regular / middle priority',
+        'regular / minor priority',
         'regular / middle bug',
         'regular / minor bug',
         'regular / refactor',
       ]);
+    });
+
+    it('should submit middle priority with color YELLOW and minor priority with color BLUE', async () => {
+      const project = buildProjectWithStory(existingStoriesWithoutInquiry);
+      const { projectRepository, useCase } = createUseCase(
+        [
+          'Title',
+          'Status',
+          'Story',
+          'Next Action Date',
+          'Next Action Hour',
+          'Depended Issue URL separated by comma',
+        ],
+        project,
+      );
+
+      await useCase.run({ projectUrl });
+
+      const submittedOptions =
+        projectRepository.updateStoryList.mock.calls[0][1];
+      const colorByName = (name: string) =>
+        submittedOptions.find((o) => o.name === name)?.color;
+      expect(colorByName('regular / middle priority')).toBe('YELLOW');
+      expect(colorByName('regular / minor priority')).toBe('BLUE');
     });
 
     it('should keep the relative order of every option that already exists', async () => {
@@ -610,6 +667,335 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
           "regular / NO STORY; DON'T WORK ON THIS STORY, NEED TO SET STORY FIELD",
         ) + 1,
       );
+    });
+
+    it('should insert missing story options by color-order inversion count', async () => {
+      const cases: Array<{
+        name: string;
+        stories: FieldOption[];
+        expectedPositions: Record<string, number>;
+        expectedExistingNames: string[];
+      }> = [
+        {
+          name: 'board with interleaved colors A',
+          stories: [
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'red-inquiry',
+              name: 'regular / inquiry',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'red-high',
+              name: 'regular / high priority',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'yellow-workflow',
+              name: 'regular / workflow management',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'yellow-routine',
+              name: 'regular / routine management',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'yellow-a',
+              name: 'story / alpha',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'yellow-b',
+              name: 'story / beta',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'blue-a',
+              name: 'story / gamma',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'blue-b',
+              name: 'story / delta',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'gray-a',
+              name: 'story / epsilon',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'gray-b',
+              name: 'story / zeta',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / middle priority': 5,
+            'regular / minor priority': 10,
+          },
+          expectedExistingNames: [
+            'regular / NO STORY',
+            'regular / inquiry',
+            'regular / high priority',
+            'regular / workflow management',
+            'regular / routine management',
+            'story / alpha',
+            'story / beta',
+            'story / gamma',
+            'story / delta',
+            'story / epsilon',
+            'story / zeta',
+          ],
+        },
+        {
+          name: 'board with interleaved colors B',
+          stories: [
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'gray-signal',
+              name: 'story / eta',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'red-inquiry',
+              name: 'regular / inquiry',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'red-high',
+              name: 'regular / high priority',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'yellow-routine',
+              name: 'regular / routine management',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'yellow-workflow',
+              name: 'regular / workflow management',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'yellow-bug',
+              name: 'regular / middle bug',
+              color: 'YELLOW',
+              description: '',
+            },
+            {
+              id: 'gray-minor-bug',
+              name: 'regular / minor bug',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'blue-refactor',
+              name: 'regular / refactor',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / middle priority': 5,
+            'regular / minor priority': 8,
+          },
+          expectedExistingNames: [
+            'regular / NO STORY',
+            'story / eta',
+            'regular / inquiry',
+            'regular / high priority',
+            'regular / routine management',
+            'regular / workflow management',
+            'regular / middle bug',
+            'regular / minor bug',
+            'regular / refactor',
+            'regular / backlog',
+          ],
+        },
+        {
+          name: 'board with only RED and GRAY options',
+          stories: [
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: { 'regular / middle priority': 5 },
+          expectedExistingNames: ['regular / NO STORY', 'regular / backlog'],
+        },
+        {
+          name: 'board with only GRAY options',
+          stories: [
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: { 'regular / NO STORY': 0 },
+          expectedExistingNames: ['regular / backlog'],
+        },
+        {
+          name: 'board with existing options out of color order',
+          stories: [
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'blue-project',
+              name: 'acme / project',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'red-high',
+              name: 'regular / high priority',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'yellow-workflow',
+              name: 'regular / workflow management',
+              color: 'YELLOW',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / middle priority': 7,
+            'regular / minor priority': 8,
+          },
+          expectedExistingNames: [
+            'regular / NO STORY',
+            'acme / project',
+            'regular / high priority',
+            'regular / backlog',
+            'regular / workflow management',
+          ],
+        },
+        {
+          name: 'board with the NO STORY option after a GRAY option',
+          stories: [
+            {
+              id: 'gray-backlog',
+              name: 'regular / backlog',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / inquiry': 2,
+            'regular / high priority': 3,
+            'regular / workflow management': 4,
+          },
+          expectedExistingNames: ['regular / backlog', 'regular / NO STORY'],
+        },
+        {
+          name: 'board with the NO STORY option between GRAY options',
+          stories: [
+            {
+              id: 'gray-minor-bug',
+              name: 'regular / minor bug',
+              color: 'GRAY',
+              description: '',
+            },
+            {
+              id: 'red-no-story',
+              name: 'regular / NO STORY',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'gray-refactor',
+              name: 'regular / refactor',
+              color: 'GRAY',
+              description: '',
+            },
+          ],
+          expectedPositions: {
+            'regular / inquiry': 2,
+            'regular / high priority': 3,
+            'regular / workflow management': 4,
+            'regular / minor priority': 7,
+          },
+          expectedExistingNames: [
+            'regular / minor bug',
+            'regular / NO STORY',
+            'regular / refactor',
+          ],
+        },
+      ];
+
+      for (const testCase of cases) {
+        const submittedOptions = await runWithStories(testCase.stories);
+        const submittedNames = (submittedOptions ?? []).map((o) => o.name);
+        for (const [optionName, expectedIndex] of Object.entries(
+          testCase.expectedPositions,
+        )) {
+          expect(submittedNames.indexOf(optionName)).toBe(expectedIndex);
+        }
+        expect(
+          submittedNames.filter((optionName) =>
+            testCase.expectedExistingNames.includes(optionName),
+          ),
+        ).toEqual(testCase.expectedExistingNames);
+      }
     });
 
     describe('retired story option "regular / WORKFLOW BLOCKER"', () => {
