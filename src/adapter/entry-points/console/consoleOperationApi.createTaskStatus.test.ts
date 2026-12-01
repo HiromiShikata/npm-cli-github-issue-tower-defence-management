@@ -1,0 +1,162 @@
+import { mock } from 'jest-mock-extended';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import {
+  type ConsoleOperationContext,
+  handleCreateTaskStatus,
+} from './consoleOperationApi';
+
+const ACTION_ID = 'create-status-action-1';
+const ISSUE_URL = 'https://github.com/acme-labs/portal/issues/42';
+const MARKER = `<!-- tdpm-create-action-id: ${ACTION_ID} -->`;
+
+describe('handleCreateTaskStatus', () => {
+  let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+  let context: ConsoleOperationContext;
+
+  const statusBody = (overrides: Record<string, unknown> = {}) => ({
+    actionId: ACTION_ID,
+    nameWithOwner: 'acme-labs/portal',
+    title: 'New task title',
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    issueRepository = mock<IssueRepository>();
+    issueRepository.getAuthenticatedUserLogin.mockResolvedValue('alice');
+    context = {
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => true,
+      isRepositoryConfigured: () => true,
+      consoleDataOutputDir: null,
+      issueAttachmentRepository: null,
+      resolveProjectRepository: null,
+      invalidateProject: null,
+      updateProjectCacheEntry: null,
+      patchItemIntoQueuedTab: null,
+      resolveWorkflowProjectBinding: null,
+      workflowRepositoryNameWithOwner: null,
+    };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const run = async (body: Record<string, unknown>) => {
+    const pending = handleCreateTaskStatus(context, body);
+    await jest.runAllTimersAsync();
+    return pending;
+  };
+
+  it('answers with the marked issue the server already created for the action id', async () => {
+    issueRepository.listIssuesCreatedSince.mockResolvedValue([
+      {
+        url: ISSUE_URL,
+        title: 'New task title',
+        number: '42',
+        body: `Task body\n\n${MARKER}`,
+        state: 'open',
+      },
+    ]);
+
+    const response = await run(statusBody());
+
+    expect(response).toEqual({
+      statusCode: 200,
+      body: { ok: true, url: ISSUE_URL },
+    });
+    expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith({
+      owner: 'acme-labs',
+      repositoryName: 'portal',
+      creator: 'alice',
+      title: 'New task title',
+      actionId: ACTION_ID,
+    });
+  });
+
+  it('ignores issues whose body does not carry the action id marker', async () => {
+    issueRepository.listIssuesCreatedSince.mockResolvedValue([
+      {
+        url: ISSUE_URL,
+        title: 'New task title',
+        number: '42',
+        body: 'Task body with no marker',
+        state: 'open',
+      },
+    ]);
+
+    const response = await run(statusBody());
+
+    expect(response).toEqual({
+      statusCode: 200,
+      body: { ok: false, error: 'No task was created for this action.' },
+    });
+  });
+
+  it('answers not created only after the whole listing window finds nothing', async () => {
+    issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+
+    const response = await run(statusBody());
+
+    expect({
+      response,
+      listingCalls: issueRepository.listIssuesCreatedSince.mock.calls.length,
+    }).toEqual({
+      response: {
+        statusCode: 200,
+        body: { ok: false, error: 'No task was created for this action.' },
+      },
+      listingCalls: 6,
+    });
+  });
+
+  it('answers 503 and does not claim the task was absent when GitHub cannot be reached', async () => {
+    issueRepository.listIssuesCreatedSince.mockRejectedValue(
+      new Error('network unreachable'),
+    );
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await run(statusBody());
+
+    errorLog.mockRestore();
+    expect(response).toEqual({
+      statusCode: 503,
+      body: {
+        ok: false,
+        error: 'GitHub could not be reached to confirm the task creation.',
+      },
+    });
+  });
+
+  it.each([
+    ['actionId', { actionId: undefined }, 'actionId is required'],
+    ['title', { title: undefined }, 'title is required'],
+    [
+      'nameWithOwner',
+      { nameWithOwner: undefined },
+      'nameWithOwner is required',
+    ],
+    [
+      'owner/repo format',
+      { nameWithOwner: 'no-slash' },
+      'nameWithOwner must be in owner/repo format',
+    ],
+  ])(
+    'rejects a request without a valid %s with 400 before any lookup',
+    async (_label, override, message) => {
+      const response = await run(statusBody(override));
+
+      expect({
+        statusCode: response.statusCode,
+        body: response.body,
+        listingCalls: issueRepository.listIssuesCreatedSince.mock.calls.length,
+      }).toEqual({
+        statusCode: 400,
+        body: { error: message },
+        listingCalls: 0,
+      });
+    },
+  );
+});
