@@ -274,9 +274,6 @@ export const useConsoleActionQueue = (
     null,
   );
   const networkRetryFailuresRef = useRef(0);
-  // Re-sends the pending work after a network failure the probe answered. Only one
-  // retry is scheduled at a time, and the wait grows with each failure so a request
-  // that keeps failing is not re-sent in a tight loop.
   const scheduleNetworkRetry = useCallback((): void => {
     if (networkRetryTimerRef.current !== null) return;
     const delayMs = networkRetryDelayMs(networkRetryFailuresRef.current);
@@ -287,8 +284,6 @@ export const useConsoleActionQueue = (
       replayRef.current();
     }, delayMs);
   }, []);
-  // Reports a network failure: the probe decides whether the console is offline, and
-  // a reachable console gets its pending work re-sent later.
   const reportNetworkFailure = useCallback((): void => {
     void connectivity.reportNetworkFailure().then((reachable) => {
       if (reachable) scheduleNetworkRetry();

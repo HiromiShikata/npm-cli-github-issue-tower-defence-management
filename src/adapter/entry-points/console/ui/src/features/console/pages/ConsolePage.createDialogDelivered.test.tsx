@@ -1,12 +1,3 @@
-// Acceptance criterion 4 encoded here (derived from the bug report, not from the code):
-// when the create action is resolved as delivered by any path (direct response, queue
-// re-send, or the server's "already created" answer for its action id), the create
-// dialog closes and its draft (title, body, attachments) is cleared, so the same draft
-// cannot be submitted a second time.
-// The modules are loaded after the registry is reset and the diagnostics stub is
-// registered. The shared jest setup already loads consoleActionDelivery, which loads
-// the real clientDiagnostics module (it would send XHR requests to the console
-// server); a static import would keep that real module in the page.
 import type { ConsolePage as ConsolePageComponent } from './ConsolePage';
 
 jest.resetModules();
@@ -24,7 +15,6 @@ const TASK_FILE_NAME = 'attachment.png';
 const FIVE_SECONDS_MS = 5_000;
 const WINDOW_MS = 4 * 60 * 1000;
 
-// Client diagnostics would send XHR requests to the console server; no test touches the network.
 jest.doMock('../lib/clientDiagnostics', () => ({
   flushClientDiagnostics: jest.fn(() => Promise.resolve()),
   recordClientDiagnostic: jest.fn(),
@@ -37,8 +27,6 @@ jest.doMock('../lib/navigation', () => ({
   navigateReplaceState: jest.fn(),
 }));
 
-// The real AttachmentFilesMissingError class is kept so consoleActionDelivery's
-// instanceof check still matches. filesVanished makes the stored files disappear.
 jest.doMock('../lib/attachmentBlobStore', () => {
   const actual = jest.requireActual('../lib/attachmentBlobStore');
   const stored = new Map<string, File[]>();
@@ -101,8 +89,6 @@ const listPayload = (tab: string) => ({
   tab,
 });
 
-// Routes the console's requests. createAnswer(sendNumber) answers each create send;
-// statusAnswer answers the "was the task already created for this action id" check.
 const installConsoleFetch = (options: {
   createAnswer: (sendNumber: number) => Promise<unknown>;
   statusAnswer: () => Promise<unknown>;
@@ -185,7 +171,6 @@ const TABLE: Array<{
   withAttachment: boolean;
   createAnswer: (sendNumber: number) => Promise<unknown>;
   statusAnswer: () => Promise<unknown>;
-  // Which delivery path must have run, so a harness fault is not mistaken for a pass.
   pathRan: (run: { createSends: number; statusChecks: number }) => boolean;
 }> = [
   {

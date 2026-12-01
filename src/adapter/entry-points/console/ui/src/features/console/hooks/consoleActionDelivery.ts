@@ -706,8 +706,6 @@ type ConsoleActionDeliveredListener = (
 
 const consoleActionDeliveredListeners = new Set<ConsoleActionDeliveredListener>();
 
-// Tells the page that a queued action was delivered by any path (a re-send, or the
-// server's already-created answer), so the page settles the dialog it was showing.
 export const subscribeConsoleActionDelivered = (
   listener: ConsoleActionDeliveredListener,
 ): (() => void) => {

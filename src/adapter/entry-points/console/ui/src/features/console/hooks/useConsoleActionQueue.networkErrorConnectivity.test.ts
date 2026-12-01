@@ -1,23 +1,9 @@
-// The modules are loaded after the registry is reset and the diagnostics mock is
-// registered. The shared jest setup already loads consoleActionDelivery, which loads
-// the real clientDiagnostics module; a static import would keep that real module in
-// the hook, so the recorded connectivity_changed events would never reach the mock.
 import { setImmediate as realSetImmediate } from 'node:timers';
 import type {
   ConsoleActionQueue,
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
 
-// Acceptance criteria encoded here (derived from the bug report, not from the code):
-// 1. A console request that fails with a network error (fetch TypeError) while the
-//    connectivity probe gets an HTTP response does not mark the console offline; the
-//    action stays pending and is delivered later with the same actionId.
-// 2. When the probe also fails with a network error, the console is marked offline and
-//    the connectivity_changed reason names the probe's actual error, never the literal
-//    'probe failed' while no probe ran.
-// 3. A submit that keeps failing with a network error while the probe answers is not
-//    re-sent in a tight loop: at most 3 sends within 60 s of fake time after the first
-//    failure, and it is never moved to failed for that reason.
 
 jest.resetModules();
 
@@ -88,8 +74,6 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 type SubmitSend = { actionId: unknown; sentAt: number };
 
-// Installs the network stub. The connectivity probe answers HTTP 200 or fails with a
-// network TypeError. Each submit send is answered by submitAnswer(sendNumber).
 const installFetch = (options: {
   probeAnswers: boolean;
   submitAnswer: (sendNumber: number) => Promise<unknown>;
@@ -156,8 +140,6 @@ const offlineReasonsRecorded = (): unknown[] =>
     )
     .map((event: { reason?: unknown }) => event.reason);
 
-// Enqueues the triage submit the way the console does: its own commit sends the
-// request, and the offline payload is persisted with the same actionId.
 const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
   act(() => {
     queue().enqueue({
@@ -181,9 +163,7 @@ const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
 
 type Trigger = {
   name: string;
-  // Persisted submits held before the hook mounts, so the mount-time flush sends them.
   seedPersistedBeforeMount: boolean;
-  // Whether this trigger starts a submit that must be delivered with its actionId.
   deliversSubmit: boolean;
   start: (
     queue: () => ConsoleActionQueue,

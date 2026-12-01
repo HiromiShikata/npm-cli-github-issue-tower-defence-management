@@ -128,11 +128,6 @@ export const useConsoleConnectivity = (options: {
     [scheduleCheck],
   );
 
-  // A request failed with a network error. Nothing is known about the console until
-  // the probe runs, so the probe decides: only a probe that gets no answer marks the
-  // console offline, with the probe's own error as the reason. Resolves true when the
-  // probe answered (the console is reachable; the caller re-sends later), false when
-  // the console was marked offline.
   const reportNetworkFailure = useCallback(async (): Promise<boolean> => {
     try {
       await probeRef.current();
