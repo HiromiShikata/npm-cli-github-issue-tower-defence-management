@@ -89,15 +89,14 @@ const persistedObservedWindowOf = (
   ) {
     return null;
   }
-  const resetsAtEpochSeconds =
-    typeof value.resetsAtEpochSeconds === 'number'
-      ? value.resetsAtEpochSeconds
-      : null;
+  if (typeof value.resetsAtEpochSeconds !== 'number') {
+    return null;
+  }
   return {
     codexHome: value.codexHome,
     state: 'observed',
     usedPercent: value.usedPercent,
-    resetsAtEpochSeconds,
+    resetsAtEpochSeconds: value.resetsAtEpochSeconds,
     capturedAt: typeof value.capturedAt === 'string' ? value.capturedAt : null,
     errorMessage: null,
   };
