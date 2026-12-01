@@ -32,6 +32,9 @@ export const ALLOWED_ATTACHMENT_EXTENSIONS = [
   '.mp4',
 ] as const;
 
+export const UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME =
+  'GH_UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT';
+export const UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE = '1';
 export const UPLOAD_FILE_BASE_NAME = 'attachment';
 export const UPLOAD_COMMAND_DEADLINE_MS = 300000;
 export const ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS =
@@ -111,6 +114,8 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           {
             env: {
               GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
+              [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+                UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
             },
           },
         );
@@ -133,6 +138,8 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         {
           env: {
             GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
+            [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+              UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
           },
           timeout: ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS,
           killSignal: 'SIGTERM',

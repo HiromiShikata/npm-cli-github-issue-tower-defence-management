@@ -102,7 +102,10 @@ describe('LocalCommandIssueAttachmentRepository', () => {
     });
 
     expect(received).toHaveLength(1);
-    expect(received[0].options?.env).toEqual({ GH_TOKEN: 'acme-token' });
+    expect(received[0].options?.env).toEqual({
+      GH_TOKEN: 'acme-token',
+      GH_UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT: '1',
+    });
   });
 
   it('should upload the written file and return the markdown the command printed', async () => {
@@ -140,6 +143,36 @@ describe('LocalCommandIssueAttachmentRepository', () => {
     expect(received[0].args[0].endsWith('/attachment.png')).toBe(true);
     expect(received[0].args[1]).toBe('https://github.com/owner/repo/issues/1');
     expect(await readdir(root)).toEqual([]);
+  });
+
+  it('should run the batch upload command with the github token and the skip-recorded-rate-limit-wait flag in its env', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'attachment-test-root-'));
+    let receivedOptions: LocalCommandRunnerOptions | undefined;
+    const runner: LocalCommandRunner = {
+      runCommand: async (_program, _args, options) => {
+        receivedOptions = options;
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      spawnInteractive: jest.fn(),
+    };
+    const repository = new LocalCommandIssueAttachmentRepository(
+      runner,
+      resolveGithubToken,
+      root,
+    );
+
+    await repository.uploadAttachment({
+      issueOrPullRequestUrl: 'https://github.com/owner/repo/issues/1',
+      files: [
+        { fileName: 'first.png', content: new Uint8Array([1]) },
+        { fileName: 'second.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(receivedOptions?.env).toEqual({
+      GH_TOKEN: 'default-token',
+      GH_UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT: '1',
+    });
   });
 
   it('should give a batch upload a server backstop after the command deadline', async () => {
