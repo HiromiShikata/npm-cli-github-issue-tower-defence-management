@@ -2686,7 +2686,6 @@ describe('useConsoleActionQueue waiting submits', () => {
     });
     await passUndoWindow();
 
-    probeReachable = true;
     await act(async () => {
       window.dispatchEvent(new Event('online'));
     });

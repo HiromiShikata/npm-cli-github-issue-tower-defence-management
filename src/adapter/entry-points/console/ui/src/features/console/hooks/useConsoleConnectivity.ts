@@ -47,7 +47,8 @@ export type ConsoleConnectivity = {
   lastOnlineAt: string | null;
   nextCheckAt: string | null;
   lastProbeError: string | null;
-  reportOffline: () => void;
+  reportOffline: (cause?: unknown) => void;
+  reportNetworkFailure: () => Promise<boolean>;
   reportOnline: () => void;
   checkNow: () => void;
 };
@@ -127,6 +128,26 @@ export const useConsoleConnectivity = (options: {
     [scheduleCheck],
   );
 
+  const reportNetworkFailure = useCallback(async (): Promise<boolean> => {
+    try {
+      await probeRef.current();
+    } catch (cause: unknown) {
+      if (mountedRef.current) {
+        setLastProbeError(
+          cause instanceof Error ? cause.message : String(cause),
+        );
+        reportOffline(cause);
+      }
+      return false;
+    }
+    if (!mountedRef.current) return false;
+    if (!isOnlineRef.current) {
+      markOnline();
+      onOnlineRef.current();
+    }
+    return true;
+  }, [markOnline, reportOffline]);
+
   useEffect(() => {
     probeRef.current = probeOnline;
     onOnlineRef.current = options.onOnline;
@@ -205,6 +226,7 @@ export const useConsoleConnectivity = (options: {
     nextCheckAt,
     lastProbeError,
     reportOffline,
+    reportNetworkFailure,
     reportOnline: markOnline,
     checkNow: () => {
       void checkRef.current();

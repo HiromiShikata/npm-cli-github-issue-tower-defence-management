@@ -700,6 +700,30 @@ const deliverUntilAnsweredOrOffline = async (
   }
 };
 
+type ConsoleActionDeliveredListener = (
+  action: ConsoleOfflineQueuedAction,
+) => void;
+
+const consoleActionDeliveredListeners =
+  new Set<ConsoleActionDeliveredListener>();
+
+export const subscribeConsoleActionDelivered = (
+  listener: ConsoleActionDeliveredListener,
+): (() => void) => {
+  consoleActionDeliveredListeners.add(listener);
+  return () => {
+    consoleActionDeliveredListeners.delete(listener);
+  };
+};
+
+const notifyConsoleActionDelivered = (
+  action: ConsoleOfflineQueuedAction,
+): void => {
+  for (const listener of consoleActionDeliveredListeners) {
+    listener(action);
+  }
+};
+
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
@@ -727,6 +751,7 @@ const persistedSubmitQueue =
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
       await deliverUntilAnsweredOrOffline(action);
+      notifyConsoleActionDelivered(action);
     },
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
