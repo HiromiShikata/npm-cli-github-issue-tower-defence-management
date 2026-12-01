@@ -115,12 +115,12 @@ const buildProps = ({
   stories: buildStories(),
   isLoading: false,
   error: null,
-  showArchived: false,
+  hideArchived: true,
   showDone: false,
   onCreateIssue: () => Promise.resolve(),
   onAddStory: () => Promise.resolve(),
   onSelectColor: () => undefined,
-  onToggleArchived: () => undefined,
+  onToggleHideArchived: () => undefined,
   hideTriggered: false,
   hideEmptyStories: false,
   onToggleHideTriggered: () => undefined,
@@ -212,7 +212,7 @@ const createDeferred = (): { promise: Promise<void>; resolve: () => void } => {
 
 describe('ConsoleStoryList task story select', () => {
   it('lists every story of the stories prop in order behind a placeholder option', () => {
-    const { container } = renderStoryList({ showArchived: true });
+    const { container } = renderStoryList({ hideArchived: false });
     expandStory(container, 'Story Alpha');
 
     const options = within(
@@ -325,7 +325,7 @@ describe('ConsoleStoryList task story select', () => {
       const onSetTaskStory = jest.fn(() => Promise.resolve());
       const { container, unmount } = renderStoryList({
         onSetTaskStory,
-        showArchived: true,
+        hideArchived: false,
       });
       expandStory(container, testCase.fromStoryName);
 
@@ -500,8 +500,8 @@ describe('ConsoleStoryList task story select', () => {
 
   it.each([
     {
-      name: 'omits the archived story when the Archived switch is off',
-      showArchived: false,
+      name: 'omits the archived story when the Hide archived switch is on',
+      hideArchived: true,
       expectedOptionNames: [
         '— story —',
         'Story Alpha',
@@ -510,8 +510,8 @@ describe('ConsoleStoryList task story select', () => {
       ],
     },
     {
-      name: 'lists the archived story when the Archived switch is on',
-      showArchived: true,
+      name: 'lists the archived story when the Hide archived switch is off',
+      hideArchived: false,
       expectedOptionNames: [
         '— story —',
         'Story Alpha',
@@ -520,8 +520,8 @@ describe('ConsoleStoryList task story select', () => {
         'Story Archived',
       ],
     },
-  ])('$name', ({ showArchived, expectedOptionNames }) => {
-    const { container } = renderStoryList({ showArchived });
+  ])('$name', ({ hideArchived, expectedOptionNames }) => {
+    const { container } = renderStoryList({ hideArchived });
     expandStory(container, 'Story Alpha');
 
     const select = storySelectIn(taskRowTitled(container, 'Alpha task one'));
@@ -533,7 +533,7 @@ describe('ConsoleStoryList task story select', () => {
     expect(select).toHaveValue('story-alpha');
   });
 
-  it('preselects the archived story of a task row and lists it as an option while the Archived switch is on', () => {
+  it('preselects the archived story of a task row and lists it as an option while the Hide archived switch is off', () => {
     const archivedTask = makeTaskItem({
       number: 7301,
       title: 'Archived task',
@@ -547,7 +547,7 @@ describe('ConsoleStoryList task story select', () => {
         ? { ...story, openItemCount: 1, items: [archivedTask] }
         : story,
     );
-    const { container } = renderStoryList({ stories, showArchived: true });
+    const { container } = renderStoryList({ stories, hideArchived: false });
     expandStory(container, 'Story Archived');
 
     const select = storySelectIn(taskRowTitled(container, 'Archived task'));

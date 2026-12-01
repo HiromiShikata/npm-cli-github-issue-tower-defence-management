@@ -88,14 +88,14 @@ const baseProps: ConsoleStoryListProps = {
   stories,
   isLoading: false,
   error: null,
-  showArchived: false,
+  hideArchived: true,
   showDone: false,
   hideTriggered: false,
   hideEmptyStories: false,
   onCreateIssue: () => Promise.resolve(),
   onAddStory: () => Promise.resolve(),
   onSelectColor: () => undefined,
-  onToggleArchived: () => undefined,
+  onToggleHideArchived: () => undefined,
   onToggleHideTriggered: () => undefined,
   onToggleHideEmptyStories: () => undefined,
   onReorderStory: () => Promise.resolve(),
@@ -153,14 +153,14 @@ const renderWithExpanded = (
 };
 
 describe('ConsoleStoryList hide toggles', () => {
-  it('renders Hide triggered and Hide empty after Archived, both off by default, and renders no Done switch', () => {
+  it('renders Hide archived, Hide triggered and Hide empty, with Hide archived on and the other two off by default, and renders no Done switch', () => {
     const { getAllByRole, getByRole, queryByRole } = render(
       <ConsoleStoryList {...baseProps} />,
     );
     const labels = getAllByRole('switch').map((toggle) =>
       toggle.getAttribute('aria-label'),
     );
-    expect(labels).toEqual(['Archived', 'Hide triggered', 'Hide empty']);
+    expect(labels).toEqual(['Hide archived', 'Hide triggered', 'Hide empty']);
     expect(queryByRole('switch', { name: 'Done' })).toBeNull();
     expect(getByRole('switch', { name: 'Hide triggered' })).toHaveAttribute(
       'aria-checked',

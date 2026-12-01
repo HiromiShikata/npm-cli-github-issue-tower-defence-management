@@ -157,12 +157,12 @@ const meta: Meta<typeof ConsoleStoryList> = {
   title: 'Console/ConsoleStoryList',
   component: ConsoleStoryList,
   args: {
-    showArchived: false,
+    hideArchived: true,
     showDone: false,
     onCreateIssue: () => Promise.resolve(),
     onAddStory: () => Promise.resolve(),
     onSelectColor: () => undefined,
-    onToggleArchived: () => undefined,
+    onToggleHideArchived: () => undefined,
     hideTriggered: false,
     hideEmptyStories: false,
     onToggleHideTriggered: () => undefined,
@@ -247,7 +247,7 @@ export const VisibilityControlsBothHidden: Story = {
     stories: storiesWithArchivedAndDone,
     isLoading: false,
     error: null,
-    showArchived: false,
+    hideArchived: true,
     showDone: false,
   },
 };
@@ -257,7 +257,7 @@ export const VisibilityControlsArchivedShown: Story = {
     stories: storiesWithArchivedAndDone,
     isLoading: false,
     error: null,
-    showArchived: true,
+    hideArchived: false,
     showDone: false,
   },
 };
@@ -267,7 +267,7 @@ export const VisibilityControlsDoneShown: Story = {
     stories: storiesWithArchivedAndDone,
     isLoading: false,
     error: null,
-    showArchived: false,
+    hideArchived: true,
     showDone: true,
   },
 };
@@ -277,7 +277,7 @@ export const VisibilityControlsBothShown: Story = {
     stories: storiesWithArchivedAndDone,
     isLoading: false,
     error: null,
-    showArchived: true,
+    hideArchived: false,
     showDone: true,
   },
 };
@@ -319,7 +319,7 @@ export const VisibilityControlsDoneHiddenWithAwaitingWorkspaceOnlyStory: Story =
       ],
       isLoading: false,
       error: null,
-      showArchived: false,
+      hideArchived: true,
       showDone: false,
     },
   };
@@ -427,7 +427,7 @@ export const TasksExpandedWithDoneRowsHidden: Story = {
     ],
     isLoading: false,
     error: null,
-    showArchived: false,
+    hideArchived: true,
     showDone: false,
   },
   play: async ({ canvasElement }) => {
@@ -656,7 +656,7 @@ const hideToggleBaseArgs = {
   stories: hideToggleStories,
   isLoading: false,
   error: null,
-  showArchived: false,
+  hideArchived: true,
   showDone: false,
 };
 
