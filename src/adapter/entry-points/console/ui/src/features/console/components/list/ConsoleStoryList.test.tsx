@@ -264,12 +264,12 @@ const defaultProps = {
   stories: storyEntries,
   isLoading: false,
   error: null,
-  showArchived: false,
+  hideArchived: true,
   showDone: false,
   onCreateIssue: () => Promise.resolve(),
   onAddStory: () => Promise.resolve(),
   onSelectColor: () => undefined,
-  onToggleArchived: () => undefined,
+  onToggleHideArchived: () => undefined,
   hideTriggered: false,
   hideEmptyStories: false,
   onToggleHideTriggered: () => undefined,
@@ -900,24 +900,24 @@ describe('ConsoleStoryList', () => {
   });
 
   describe('archived and done visibility controls', () => {
-    it('hides gray stories when showArchived is false', () => {
+    it('hides gray stories when hideArchived is true', () => {
       const { queryByText } = render(
         <ConsoleStoryList
           {...defaultProps}
           stories={entriesWithGray}
-          showArchived={false}
+          hideArchived={true}
         />,
       );
       expect(queryByText('Archived Story')).toBeNull();
       expect(queryByText('TDPM Console port')).toBeInTheDocument();
     });
 
-    it('shows gray stories when showArchived is true without hiding stories already visible', () => {
+    it('shows gray stories when hideArchived is false without hiding stories already visible', () => {
       const { getByText } = render(
         <ConsoleStoryList
           {...defaultProps}
           stories={entriesWithGray}
-          showArchived={true}
+          hideArchived={false}
         />,
       );
       expect(getByText('Archived Story')).toBeInTheDocument();
@@ -936,13 +936,13 @@ describe('ConsoleStoryList', () => {
       expect(getByText('Completed Story')).toBeInTheDocument();
     });
 
-    it('shows a story whose tasks are all at Status Done when showDone is true, independently of showArchived', () => {
+    it('shows a story whose tasks are all at Status Done when showDone is true, independently of hideArchived', () => {
       const { getByText } = render(
         <ConsoleStoryList
           {...defaultProps}
           stories={[...storyEntries, allDoneStoryEntry]}
           showDone={true}
-          showArchived={false}
+          hideArchived={true}
         />,
       );
       expect(getByText('Completed Story')).toBeInTheDocument();
@@ -998,16 +998,16 @@ describe('ConsoleStoryList', () => {
       expect(queryByRole('button', { name: 'Hide archived' })).toBeNull();
     });
 
-    it('calls onToggleArchived when the Archived switch is clicked', () => {
-      const onToggleArchived = jest.fn();
+    it('calls onToggleHideArchived when the Archived switch is clicked', () => {
+      const onToggleHideArchived = jest.fn();
       const { getByRole } = render(
         <ConsoleStoryList
           {...defaultProps}
-          onToggleArchived={onToggleArchived}
+          onToggleHideArchived={onToggleHideArchived}
         />,
       );
-      fireEvent.click(getByRole('switch', { name: 'Archived' }));
-      expect(onToggleArchived).toHaveBeenCalledTimes(1);
+      fireEvent.click(getByRole('switch', { name: 'Hide archived' }));
+      expect(onToggleHideArchived).toHaveBeenCalledTimes(1);
     });
 
     it('renders no Done toggle, because Done visibility is controlled only by the Status filter', () => {
@@ -1017,12 +1017,12 @@ describe('ConsoleStoryList', () => {
       expect(queryByRole('switch', { name: 'Done' })).toBeNull();
     });
 
-    it('shows No active stories when all stories are gray and showArchived is false', () => {
+    it('shows No active stories when all stories are gray and hideArchived is true', () => {
       const { getByText } = render(
         <ConsoleStoryList
           {...defaultProps}
           stories={[grayStoryEntry]}
-          showArchived={false}
+          hideArchived={true}
         />,
       );
       expect(getByText('No active stories')).toBeInTheDocument();
@@ -1199,24 +1199,24 @@ describe('ConsoleStoryList', () => {
       expect(mismatches).toEqual([]);
     });
 
-    it('lists a gray story only when showArchived is true, whatever showDone is', () => {
+    it('lists a gray story only when hideArchived is false, whatever showDone is', () => {
       const archivedCases: Array<{
-        showArchived: boolean;
+        hideArchived: boolean;
         showDone: boolean;
         expectedVisible: boolean;
       }> = [
-        { showArchived: false, showDone: false, expectedVisible: false },
-        { showArchived: false, showDone: true, expectedVisible: false },
-        { showArchived: true, showDone: false, expectedVisible: true },
-        { showArchived: true, showDone: true, expectedVisible: true },
+        { hideArchived: true, showDone: false, expectedVisible: false },
+        { hideArchived: true, showDone: true, expectedVisible: false },
+        { hideArchived: false, showDone: false, expectedVisible: true },
+        { hideArchived: false, showDone: true, expectedVisible: true },
       ];
       const mismatches: string[] = [];
-      archivedCases.forEach(({ showArchived, showDone, expectedVisible }) => {
+      archivedCases.forEach(({ hideArchived, showDone, expectedVisible }) => {
         const { getByText, queryByText, unmount } = render(
           <ConsoleStoryList
             {...defaultProps}
             stories={[...storyEntries, grayDoneStoryEntry]}
-            showArchived={showArchived}
+            hideArchived={hideArchived}
             showDone={showDone}
           />,
         );
@@ -1224,7 +1224,7 @@ describe('ConsoleStoryList', () => {
         const isVisible = queryByText('Archived Done Story') !== null;
         if (isVisible !== expectedVisible) {
           mismatches.push(
-            `showArchived=${showArchived} showDone=${showDone}: visible=${isVisible}`,
+            `hideArchived=${hideArchived} showDone=${showDone}: visible=${isVisible}`,
           );
         }
         unmount();

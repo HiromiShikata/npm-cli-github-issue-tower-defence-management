@@ -377,7 +377,7 @@ test('renders the stories tab with non-gray stories, their open item counts, and
   ).toHaveCount(0);
 });
 
-test('shows and hides gray stories with the Archived toggle switch on the stories tab', async ({
+test('shows and hides gray stories with the Hide archived toggle switch on the stories tab', async ({
   page,
 }) => {
   await page.goto(harness.appRootUrl);
@@ -385,9 +385,9 @@ test('shows and hides gray stories with the Archived toggle switch on the storie
   await tabByLabel(page, 'Stories').click();
   await expect(activeTabLabel(page)).toHaveText('Stories');
 
-  const archivedSwitch = page.getByRole('switch', { name: 'Archived' });
+  const archivedSwitch = page.getByRole('switch', { name: 'Hide archived' });
   await expect(archivedSwitch).toBeVisible();
-  await expect(archivedSwitch).not.toBeChecked();
+  await expect(archivedSwitch).toBeChecked();
 
   await expect(
     page.locator('.console-story-list-row', {
@@ -397,7 +397,7 @@ test('shows and hides gray stories with the Archived toggle switch on the storie
 
   await archivedSwitch.click();
 
-  await expect(archivedSwitch).toBeChecked();
+  await expect(archivedSwitch).not.toBeChecked();
   await expect(
     page.locator('.console-story-list-row', {
       hasText: 'regular / workflow improvement',
@@ -406,7 +406,7 @@ test('shows and hides gray stories with the Archived toggle switch on the storie
 
   await archivedSwitch.click();
 
-  await expect(archivedSwitch).not.toBeChecked();
+  await expect(archivedSwitch).toBeChecked();
   await expect(
     page.locator('.console-story-list-row', {
       hasText: 'regular / workflow improvement',
@@ -1293,7 +1293,7 @@ test('story tab task row pulldown moves the task to the chosen story group and f
     await page.goto(storyHarness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
-    await page.getByRole('switch', { name: 'Archived' }).click();
+    await page.getByRole('switch', { name: 'Hide archived' }).click();
 
     const taskTitle =
       'Auto-advance to the next non-empty console tab when one empties';
@@ -2017,7 +2017,7 @@ test('phone viewport keeps each story tab task row inside the screen width with 
   }
 });
 
-test('phone viewport keeps the Archived, Hide triggered and Hide empty switches and their labels inside the screen width', async ({
+test('phone viewport keeps the Hide archived, Hide triggered and Hide empty switches and their labels inside the screen width', async ({
   browser,
 }) => {
   const phoneWidth = 412;
@@ -2032,7 +2032,7 @@ test('phone viewport keeps the Archived, Hide triggered and Hide empty switches 
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
 
-    const toggleLabels = ['Archived', 'Hide triggered', 'Hide empty'] as const;
+    const toggleLabels = ['Hide archived', 'Hide triggered', 'Hide empty'] as const;
 
     for (const label of toggleLabels) {
       const toggleSwitch = page.getByRole('switch', {
@@ -2068,7 +2068,7 @@ test('story tab task row shows the title on its own line, then trigger fields, a
     await page.goto(rowHarness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
-    await page.getByRole('switch', { name: 'Archived' }).click();
+    await page.getByRole('switch', { name: 'Hide archived' }).click();
 
     const taskTitle =
       'Auto-advance to the next non-empty console tab when one empties';
