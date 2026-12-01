@@ -90,11 +90,18 @@ export class ProjectRequiredFieldCreateUseCase {
         previousRequiredIndex = existingIndex;
         continue;
       }
-      const insertIndex = this.findStoryOptionInsertIndexByColorOrder(
-        mergedOptions,
-        required.color,
-        previousRequiredIndex + 1,
-      );
+      const previousRequiredOption =
+        previousRequiredIndex >= 0
+          ? mergedOptions[previousRequiredIndex]
+          : undefined;
+      const insertIndex =
+        previousRequiredOption?.color === required.color
+          ? previousRequiredIndex + 1
+          : this.findStoryOptionInsertIndexByColorOrder(
+              mergedOptions,
+              required.color,
+              previousRequiredIndex + 1,
+            );
       mergedOptions.splice(insertIndex, 0, { ...required, id: null });
       previousRequiredIndex = insertIndex;
       addedCount += 1;
