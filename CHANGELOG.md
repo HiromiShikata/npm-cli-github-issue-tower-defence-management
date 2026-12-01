@@ -1,3 +1,10 @@
+## [2.227.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.4...v2.227.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **console:** build story-write tab lists from the scheduled issue cache ([#3864](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3864)) ([9a96eb5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9a96eb57dd3ad75e6b5bb5dbb52ac9c412148d4b))
+
 ## [2.227.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.3...v2.227.4) (2026-11-30)
 
 
