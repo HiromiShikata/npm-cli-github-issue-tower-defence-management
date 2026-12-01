@@ -174,7 +174,9 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
 
     expect(response.statusCode).toBe(200);
     expect(issueRepository.readCachedIssues).toHaveBeenCalledWith('project-id');
-    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id');
+    expect(issueRepository.getAllIssues).toHaveBeenCalledWith('project-id', {
+      refresh: true,
+    });
     const written: unknown = JSON.parse(
       fs.readFileSync(
         path.join(dataDir, 'acme', 'stories', 'list.json'),

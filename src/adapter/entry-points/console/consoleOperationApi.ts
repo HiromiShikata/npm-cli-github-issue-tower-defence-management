@@ -2889,7 +2889,9 @@ const readIssuesForConsoleLists = async (
       return { issues: cached.issues, issuesFetchedAt: cached.lastFetchedAt };
     }
   }
-  const { issues } = await issueRepository.getAllIssues(projectId);
+  const { issues } = await issueRepository.getAllIssues(projectId, {
+    refresh: true,
+  });
   return {
     issues,
     issuesFetchedAt: issueRepository.getLastIssuesFetchedAt(projectId),
