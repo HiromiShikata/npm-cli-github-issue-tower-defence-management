@@ -1027,6 +1027,41 @@ test('project timer bar shows remaining time when active and Move to next projec
   }
 });
 
+test('in timer mode, reloading the page keeps the header countdown running from its original start', async ({
+  page,
+}) => {
+  const timerSettings = JSON.stringify({
+    timerMode: true,
+    projectMinutes: {
+      [CONSOLE_E2E_PJCODE]: 30,
+    },
+  });
+  await page.addInitScript((settings) => {
+    localStorage.setItem('tdpm-timer-settings', settings);
+  }, timerSettings);
+  const readHeaderSeconds = async (): Promise<number> => {
+    const text = await page
+      .locator('.console-timer-settings-button-time')
+      .textContent();
+    const match = /^(\d{2}):(\d{2})$/.exec(text ?? '');
+    expect(match).not.toBeNull();
+    return Number(match?.[1]) * 60 + Number(match?.[2]);
+  };
+
+  await page.goto(
+    `${harness.baseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`,
+  );
+  await expect
+    .poll(readHeaderSeconds, { timeout: 30_000 })
+    .toBeLessThanOrEqual(30 * 60 - 3);
+
+  const secondsBeforeReload = await readHeaderSeconds();
+  await page.reload();
+  const secondsAfterReload = await readHeaderSeconds();
+
+  expect(secondsAfterReload).toBeLessThanOrEqual(secondsBeforeReload);
+});
+
 test('rare actions toggle is in the bottom row left pair alongside the dangerous actions toggle and expands the depended issue URL input', async ({
   page,
 }) => {
