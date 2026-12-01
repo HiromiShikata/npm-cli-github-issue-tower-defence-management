@@ -135,6 +135,10 @@ export const codexUsageLimitMessageResetEpochSeconds = (
   if (hour12Value < 1 || hour12Value > 12) {
     return null;
   }
+  const minuteValue = Number(minute);
+  if (minuteValue > 59) {
+    return null;
+  }
   const hour24 = (hour12Value % 12) + (meridiem === 'PM' ? 12 : 0);
   const epochMilliseconds = Date.UTC(
     Number(year),

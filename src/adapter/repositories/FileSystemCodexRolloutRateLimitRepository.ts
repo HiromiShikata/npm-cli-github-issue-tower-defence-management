@@ -76,9 +76,9 @@ export class FileSystemCodexRolloutRateLimitRepository implements CodexRolloutRa
       return { observation: null, errorMessages };
     }
     try {
-      const limitLine = this.readTailLines(newest.filePath).find(
-        isCodexUsageLimitExceededLine,
-      );
+      const limitLine = this.readTailLines(newest.filePath)
+        .reverse()
+        .find(isCodexUsageLimitExceededLine);
       if (limitLine === undefined) {
         return { observation: null, errorMessages };
       }
