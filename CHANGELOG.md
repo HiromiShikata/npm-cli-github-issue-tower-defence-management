@@ -1,3 +1,10 @@
+## [2.229.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.2...v2.229.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard:** cap Codex utilization at 99 at the limit ([#3878](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3878)) ([64aaf23](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/64aaf2305a5678f21cb32f1f7d85610e611ff66c))
+
 ## [2.229.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.1...v2.229.2) (2026-12-01)
 
 
