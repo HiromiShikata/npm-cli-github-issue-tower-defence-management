@@ -299,6 +299,11 @@ describe('codexUsageLimitMessageResetEpochSeconds', () => {
       expected: null,
     },
     {
+      name: 'returns null for a minute outside 0 to 59',
+      message: messageAt('Dec 2nd, 2026 12:60 PM'),
+      expected: null,
+    },
+    {
       name: 'returns null for an hour outside 1 to 12',
       message: messageAt('Dec 2nd, 2026 13:23 PM'),
       expected: null,
