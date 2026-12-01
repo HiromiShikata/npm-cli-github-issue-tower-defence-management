@@ -6245,6 +6245,53 @@ describe('consoleOperationApi', () => {
       );
     });
 
+    it('answers a resend of an actionId whose issue the server already created with that issue and creates no second issue', async () => {
+      const existingIssueUrl = 'https://github.com/acme-labs/portal/issues/42';
+      const actionId = 'create-issue-already-created-1';
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        {
+          url: existingIssueUrl,
+          title: 'New task title',
+          number: '42',
+          body: `Task body\n\n<!-- tdpm-create-action-id: ${actionId} -->`,
+        },
+      ]);
+      issueRepository.get.mockResolvedValue({
+        ...mock<Issue>(),
+        url: existingIssueUrl,
+        itemId: 'PVTI_existing',
+      });
+
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+          actionId,
+        },
+      );
+      await response.backgroundTask;
+
+      expect({
+        statusCode: response.statusCode,
+        isSuccess: (response.body as { ok?: unknown }).ok !== false,
+        carriesExistingIssue: JSON.stringify(response.body).includes(
+          existingIssueUrl,
+        ),
+        createCalls: issueRepository.createNewIssue.mock.calls.length,
+      }).toEqual({
+        statusCode: 200,
+        isSuccess: true,
+        carriesExistingIssue: true,
+        createCalls: 0,
+      });
+    });
+
     it('uses the fresh story fieldId when the cached fieldId is stale', async () => {
       const cachedProject: Project = {
         ...projectWithStory(),

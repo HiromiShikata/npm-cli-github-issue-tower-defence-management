@@ -1,10 +1,14 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
 import { flushClientDiagnostics } from '../lib/clientDiagnostics';
-import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import {
+  ConsoleOperationRejectedError,
+  CREATE_ISSUE_OPERATION_PATH,
+} from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
+  flushPersistedConsoleActions,
   persistConsoleActionAndWait,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
@@ -914,6 +918,122 @@ describe('useConsoleActionQueue', () => {
     });
     expect(attempted).toEqual(['/api/earlier', '/api/review']);
     expect(commit.mock.calls.length).toBe(0);
+  });
+
+  it('sends a create action exactly once when its page commit and the queue flush both run, in either order', async () => {
+    const cases: {
+      order: 'commit-then-flush' | 'flush-then-commit' | 'flush-while-commit-in-flight';
+      steps: ('window' | 'flush' | 'release')[];
+    }[] = [
+      { order: 'commit-then-flush', steps: ['window', 'flush'] },
+      { order: 'flush-then-commit', steps: ['flush', 'window'] },
+      {
+        order: 'flush-while-commit-in-flight',
+        steps: ['window', 'flush', 'release'],
+      },
+    ];
+    const results: { order: string; sendsForAction: number }[] = [];
+
+    for (const testCase of cases) {
+      localStorage.clear();
+      const actionId = `create-page-${testCase.order}`;
+      const sent: string[] = [];
+      global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { actionId: string };
+        sent.push(`${url}:${body.actionId}`);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '{}',
+          json: async () => ({}),
+        };
+      }) as unknown as typeof fetch;
+      let releaseCommit: () => void = () => undefined;
+      const commitGate = new Promise<void>((resolve) => {
+        releaseCommit = resolve;
+      });
+      const commitWithActionId = jest.fn(
+        async (_sentStepCount: number, id: string) => {
+          await fetch(CREATE_ISSUE_OPERATION_PATH, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              pjcode: 'acme',
+              nameWithOwner: 'o/r',
+              title: 'New task',
+              storyName: '',
+              actionId: id,
+            }),
+          });
+          if (testCase.order === 'flush-while-commit-in-flight') {
+            await commitGate;
+          }
+        },
+      );
+      const { result, unmount } = renderHook(() => useConsoleActionQueue());
+
+      act(() => {
+        result.current.enqueue(
+          makeAction({
+            commitWithActionId,
+            offline: [
+              {
+                ...offlinePayload,
+                apiPath: CREATE_ISSUE_OPERATION_PATH,
+                requestBody: {
+                  pjcode: 'acme',
+                  nameWithOwner: 'o/r',
+                  title: 'New task',
+                  storyName: '',
+                  actionId,
+                },
+              },
+            ],
+          }),
+        );
+      });
+
+      const commitWindow = async () => {
+        await act(async () => {
+          jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 1000);
+        });
+        await act(async () => {
+          await flushMicrotasks();
+        });
+      };
+      const flush = async () => {
+        await act(async () => {
+          await flushPersistedConsoleActions();
+          await flushMicrotasks();
+        });
+      };
+
+      for (const step of testCase.steps) {
+        if (step === 'window') await commitWindow();
+        if (step === 'flush') await flush();
+        if (step === 'release') {
+          await act(async () => {
+            releaseCommit();
+            await flushMicrotasks();
+          });
+        }
+      }
+
+      results.push({
+        order: testCase.order,
+        sendsForAction: sent.filter(
+          (entry) => entry === `${CREATE_ISSUE_OPERATION_PATH}:${actionId}`,
+        ).length,
+      });
+      unmount();
+    }
+
+    expect(results).toEqual(
+      cases.map((testCase) => ({
+        order: testCase.order,
+        sendsForAction: 1,
+      })),
+    );
   });
 
   it('sends a pending action once when hidden twice and does not resend it after the grace timer', async () => {

@@ -9,6 +9,7 @@ import {
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import {
   deliverPersistedConsoleAction,
+  flushPersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
@@ -8900,6 +8901,52 @@ describe('ConsolePage task creation action queue', () => {
         ([url]: [string]) => url === '/api/createissue',
       );
       expect(createIssueCalls.length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends a page-submitted create once when the queue flush runs while that create is in flight', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = installFetchWithBlockingCreate();
+      const { getByRole, getByLabelText } = render(<ConsolePage />);
+
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
+
+      fireEvent.click(getByRole('button', { name: 'Create new task' }));
+
+      await waitFor(() => {
+        expect(
+          getByRole('dialog', { name: 'Create new task' }),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.change(getByLabelText('Title'), {
+        target: { value: 'My new task' },
+      });
+      fireEvent.click(getByRole('button', { name: 'Create' }));
+      await act(async () => {
+        await settlePersistence();
+      });
+
+      act(() => {
+        jest.advanceTimersByTime(6000);
+      });
+      await act(async () => {
+        await settlePersistence();
+      });
+      await act(async () => {
+        await flushPersistedConsoleActions();
+        await settlePersistence();
+      });
+
+      const createIssueCalls = fetchMock.mock.calls.filter(
+        ([url]: [string]) => url === '/api/createissue',
+      );
+      expect(createIssueCalls.length).toBe(1);
     } finally {
       jest.useRealTimers();
     }

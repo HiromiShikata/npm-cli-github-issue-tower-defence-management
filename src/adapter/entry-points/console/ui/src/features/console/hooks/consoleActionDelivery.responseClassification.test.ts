@@ -12,6 +12,7 @@ import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
+  CREATE_ISSUE_OPERATION_PATH,
 } from '../lib/consoleApi';
 import {
   deliverConsoleAction,
@@ -89,6 +90,48 @@ describe('deliverConsoleAction response classification', () => {
     expect(error).toBeInstanceOf(ConsoleOperationRejectedError);
     expect(error).not.toBeInstanceOf(ConsoleNetworkError);
     expect((error as Error).message).toBe('upstream busy');
+  });
+
+  it('never classifies a create-issue request that got an HTTP error response as a network error', async () => {
+    const cases: { status: number; error: string }[] = [
+      { status: 400, error: 'title is required' },
+      { status: 404, error: 'project not found' },
+      { status: 500, error: 'GitHub unavailable' },
+      { status: 502, error: 'GitHub rate limit exceeded' },
+      { status: 503, error: 'upstream busy' },
+    ];
+    const outcomes: {
+      status: number;
+      isNetworkError: boolean;
+      message: string;
+    }[] = [];
+
+    for (const [index, testCase] of cases.entries()) {
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(
+          responseWithJson(testCase.status, { error: testCase.error }),
+        ) as unknown as typeof fetch;
+
+      const error = await deliverConsoleAction({
+        ...makeAction(`create-issue-${index}`),
+        apiPath: CREATE_ISSUE_OPERATION_PATH,
+      }).catch((cause: unknown) => cause);
+
+      outcomes.push({
+        status: testCase.status,
+        isNetworkError: error instanceof ConsoleNetworkError,
+        message: (error as Error).message,
+      });
+    }
+
+    expect(outcomes).toEqual(
+      cases.map((testCase) => ({
+        status: testCase.status,
+        isNetworkError: false,
+        message: testCase.error,
+      })),
+    );
   });
 
   it('announces that the server is reachable after a successful submit', async () => {
