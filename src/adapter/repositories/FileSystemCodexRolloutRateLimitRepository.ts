@@ -5,6 +5,7 @@ import {
   CodexRolloutRateLimitRepository,
 } from '../../domain/usecases/adapter-interfaces/CodexRolloutRateLimitRepository';
 import {
+  codexUsageLimitResetOfLine,
   findLatestCodexSevenDayRateLimit,
   isCodexUsageLimitExceededLine,
 } from '../../domain/usecases/dashboard/CodexSevenDayWindowUseCase';
@@ -75,12 +76,18 @@ export class FileSystemCodexRolloutRateLimitRepository implements CodexRolloutRa
       return { observation: null, errorMessages };
     }
     try {
-      const usageLimitReached = this.readTailLines(newest.filePath).some(
+      const limitLine = this.readTailLines(newest.filePath).find(
         isCodexUsageLimitExceededLine,
       );
-      return usageLimitReached
-        ? { observation: null, errorMessages, usageLimitReached: true }
-        : { observation: null, errorMessages };
+      if (limitLine === undefined) {
+        return { observation: null, errorMessages };
+      }
+      return {
+        observation: null,
+        errorMessages,
+        usageLimitReached: true,
+        usageLimitResetsAtEpochSeconds: codexUsageLimitResetOfLine(limitLine),
+      };
     } catch (error) {
       errorMessages.push(`${newest.filePath}: ${errorMessageOf(error)}`);
       return { observation: null, errorMessages };

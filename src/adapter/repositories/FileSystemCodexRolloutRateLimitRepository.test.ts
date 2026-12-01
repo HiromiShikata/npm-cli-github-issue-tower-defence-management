@@ -308,6 +308,7 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
         observation: null,
         errorMessages: [],
         usageLimitReached: true,
+        usageLimitResetsAtEpochSeconds: null,
       },
     },
     {

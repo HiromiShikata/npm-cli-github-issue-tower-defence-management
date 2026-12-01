@@ -140,11 +140,14 @@ const readPersistedObservedWindows = (
     .filter((window): window is CodexSevenDayWindowStatus => window !== null);
 };
 
-const atLimitWindow = (label: string): CodexSevenDayWindowStatus => ({
+const atLimitWindow = (
+  label: string,
+  resetsAtEpochSeconds: number | null,
+): CodexSevenDayWindowStatus => ({
   codexHome: label,
   state: 'observed',
   usedPercent: 100,
-  resetsAtEpochSeconds: null,
+  resetsAtEpochSeconds,
   capturedAt: null,
   errorMessage: null,
 });
@@ -161,7 +164,7 @@ const resolveWindowStatus = (
     return persisted;
   }
   if (result.usageLimitReached === true) {
-    return atLimitWindow(label);
+    return atLimitWindow(label, result.usageLimitResetsAtEpochSeconds ?? null);
   }
   return toWindowStatus(label, result);
 };
