@@ -4,7 +4,10 @@ import {
   CodexRolloutRateLimitReadResult,
   CodexRolloutRateLimitRepository,
 } from '../../domain/usecases/adapter-interfaces/CodexRolloutRateLimitRepository';
-import { findLatestCodexSevenDayRateLimit } from '../../domain/usecases/dashboard/CodexSevenDayWindowUseCase';
+import {
+  findLatestCodexSevenDayRateLimit,
+  isCodexUsageLimitExceededLine,
+} from '../../domain/usecases/dashboard/CodexSevenDayWindowUseCase';
 
 const ROLLOUT_DIRECTORY_NAMES = ['sessions', 'sessions-archive'];
 const ROLLOUT_FILE_SUFFIX = '.jsonl';
@@ -67,7 +70,21 @@ export class FileSystemCodexRolloutRateLimitRepository implements CodexRolloutRa
         errorMessages.push(`${file.filePath}: ${errorMessageOf(error)}`);
       }
     }
-    return { observation: null, errorMessages };
+    const newest = files[0];
+    if (newest === undefined) {
+      return { observation: null, errorMessages };
+    }
+    try {
+      const usageLimitReached = this.readTailLines(newest.filePath).some(
+        isCodexUsageLimitExceededLine,
+      );
+      return usageLimitReached
+        ? { observation: null, errorMessages, usageLimitReached: true }
+        : { observation: null, errorMessages };
+    } catch (error) {
+      errorMessages.push(`${newest.filePath}: ${errorMessageOf(error)}`);
+      return { observation: null, errorMessages };
+    }
   };
 
   private listRolloutFilesNewestFirst = (

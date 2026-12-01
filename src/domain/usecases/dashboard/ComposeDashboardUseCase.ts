@@ -592,7 +592,10 @@ const formatCodexUtilization = (
   if (isCodexWindowResetPassed(window, nowEpochSeconds)) {
     return formatUtilization(0);
   }
-  return formatUtilization(roundHalfToEven(window.usedPercent));
+  return padStart(
+    String(Math.min(roundHalfToEven(window.usedPercent), 100)),
+    TOKEN_UTILIZATION_WIDTH,
+  );
 };
 
 const formatCodexReset = (

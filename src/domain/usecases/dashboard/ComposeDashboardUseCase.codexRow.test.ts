@@ -141,10 +141,16 @@ describe('formatCodexTokenRowLine', () => {
       expected: '🟡cx 75 6d12h34  2 - 3m',
     },
     {
-      name: 'renders the black dot and caps utilization at 99 at the window limit',
+      name: 'renders the black dot and utilization 100 at the window limit',
       window: observedWindow({ usedPercent: 100 }),
       runningCodexWorkerCount: 2,
-      expected: '⚪cx 99 6d12h34  2 - 3m',
+      expected: '⚪cx 100 6d12h34  2 - 3m',
+    },
+    {
+      name: 'renders the black dot, utilization 100 and an unknown reset when the limit is reached without a known reset time',
+      window: observedWindow({ usedPercent: 100, resetsAtEpochSeconds: null }),
+      runningCodexWorkerCount: 2,
+      expected: `⚪cx 100 ${'?'.padEnd(7)}  2 - 3m`,
     },
     {
       name: 'names a non-default home with the last two characters of its path',
