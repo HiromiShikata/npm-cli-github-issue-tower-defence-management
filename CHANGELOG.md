@@ -1,3 +1,10 @@
+## [2.229.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.1...v2.229.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **console:** show Offline only when unreachable and create a task once ([#3876](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3876)) ([346b8d5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/346b8d540524f1fb3b62620152fa8ceab493e868))
+
 ## [2.229.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.0...v2.229.1) (2026-12-01)
 
 
