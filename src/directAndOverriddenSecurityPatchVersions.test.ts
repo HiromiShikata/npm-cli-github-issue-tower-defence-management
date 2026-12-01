@@ -157,7 +157,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     {
       packageName: 'glob',
       lockfileKey: 'node_modules/glob',
-      requiredMinimumVersion: '14.0.2',
+      requiredMinimumVersion: '14.0.6',
     },
     {
       packageName: 'dompurify',
@@ -211,11 +211,20 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     );
   });
 
-  it('resolves scripts/typescript glob consumers at or above their patched version threshold in package-lock.json', () => {
+  it('resolves every scripts/typescript glob copy outside rimraf at or above its patched version threshold in package-lock.json', () => {
     const packages = readScriptsPackageLockPackages();
-    const resolvedVersion = readResolvedVersion(packages, 'node_modules/glob');
+    const globKeys = Object.keys(packages).filter(
+      (key) =>
+        /(^|\/)node_modules\/glob$/.test(key) &&
+        !key.startsWith('node_modules/rimraf/'),
+    );
 
-    expect(isVersionAtLeast(resolvedVersion, '14.0.2')).toBe(true);
+    expect(globKeys.length).toBeGreaterThan(0);
+    globKeys.forEach((lockfileKey) => {
+      const resolvedVersion = readResolvedVersion(packages, lockfileKey);
+
+      expect(isVersionAtLeast(resolvedVersion, '14.0.6')).toBe(true);
+    });
   });
 
   it('resolves the scripts/typescript rimraf glob dependency below version 8', () => {
@@ -278,7 +287,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
   it('pins glob to at or above its patched version threshold via a package.json override', () => {
     const overriddenVersion = readPackageJsonOverrideVersion('glob');
 
-    expect(isVersionAtLeast(overriddenVersion, '14.0.2')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '14.0.6')).toBe(true);
   });
 
   it('pins scripts/typescript glob consumers to at or above their patched version threshold via nested package.json overrides', () => {
@@ -295,7 +304,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
         'glob',
       );
 
-      expect(isVersionAtLeast(overriddenVersion, '14.0.2')).toBe(true);
+      expect(isVersionAtLeast(overriddenVersion, '14.0.6')).toBe(true);
     });
   });
 
