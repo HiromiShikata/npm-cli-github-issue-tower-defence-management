@@ -1,3 +1,10 @@
+## [2.227.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.5...v2.227.6) (2026-12-01)
+
+
+### Bug Fixes
+
+* **console-attachment:** pass skip-recorded-rate-limit-wait flag to upload command ([#3865](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3865)) ([db10679](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/db1067957622a33e7577250182a0d0d47748b143)), closes [upload-file-to-#issue](https://github.com/upload-file-to-/issues/issue)
+
 ## [2.227.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.227.4...v2.227.5) (2026-12-01)
 
 
