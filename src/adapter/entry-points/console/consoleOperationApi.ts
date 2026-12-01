@@ -2056,6 +2056,96 @@ const oldestIssueOf = <T extends { url: string }>(
     null,
   );
 
+// Answers whether the task creation of an actionId already produced an issue on
+// GitHub, so a client whose create answer was lost can settle the entry without
+// sending the creation again. An in-flight creation is pending, not absent.
+export const handleCreateTaskStatus = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const { actionId, nameWithOwner, title } = body;
+  if (!isNonEmptyString(actionId)) {
+    return badRequest('actionId is required');
+  }
+  if (!isNonEmptyString(title)) {
+    return badRequest('title is required');
+  }
+  if (!isNonEmptyString(nameWithOwner)) {
+    return badRequest('nameWithOwner is required');
+  }
+  const slashIndex = nameWithOwner.indexOf('/');
+  if (slashIndex <= 0 || slashIndex === nameWithOwner.length - 1) {
+    return badRequest('nameWithOwner must be in owner/repo format');
+  }
+  const org = nameWithOwner.slice(0, slashIndex);
+  const repo = nameWithOwner.slice(slashIndex + 1);
+  const repositoryFailure = rejectWhenRepositoryIsNotConfigured(
+    context,
+    org,
+    repo,
+  );
+  if (repositoryFailure !== null) {
+    return repositoryFailure;
+  }
+  if (pendingActionResults.has(actionId)) {
+    return {
+      statusCode: 503,
+      body: {
+        ok: false,
+        error: 'The task creation is still in progress on the server.',
+      },
+    };
+  }
+  const effectiveTitle =
+    title.length > GITHUB_ISSUE_TITLE_MAX_CHARS
+      ? title.slice(0, GITHUB_ISSUE_TITLE_MAX_CHARS)
+      : title;
+  const issueRepository = context.resolveIssueRepository(
+    `https://github.com/${nameWithOwner}/issues/0`,
+  );
+  const marker = createActionMarkerLine(actionId);
+  const waitsMs: readonly number[] = [
+    0,
+    ...CREATED_ISSUE_LISTING_DELAYS_MS,
+  ];
+  try {
+    const creator = await issueRepository.getAuthenticatedUserLogin();
+    for (const waitMs of waitsMs) {
+      if (waitMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+      }
+      const matches = await issueRepository.listIssuesCreatedSince({
+        owner: org,
+        repositoryName: repo,
+        creator,
+        title: effectiveTitle,
+        actionId,
+      });
+      const created = oldestIssueOf(
+        (matches ?? [])
+          .filter((match) => match.body.includes(marker))
+          .map((match) => ({ url: match.url })),
+      );
+      if (created !== null) {
+        return { statusCode: 200, body: { ok: true, url: created.url } };
+      }
+    }
+    return {
+      statusCode: 200,
+      body: { ok: false, error: 'No task was created for this action.' },
+    };
+  } catch (error) {
+    console.error('[handleCreateTaskStatus] task creation lookup failed:', error);
+    return {
+      statusCode: 503,
+      body: {
+        ok: false,
+        error: 'GitHub could not be reached to confirm the task creation.',
+      },
+    };
+  }
+};
+
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -2472,6 +2562,18 @@ const handleCreateIssueImpl = async (
           authenticatedUser,
           pendingIntent.recreated,
         );
+      }
+      if (actionId !== null) {
+        const existing = await listMarkedIssuesOnce(authenticatedUser);
+        if (existing.kind === 'unavailable') {
+          return {
+            error: listingUnavailableMessage,
+            listingUnavailable: true,
+            issueCreated: false,
+          };
+        }
+        const alreadyCreated = oldestIssueOf(existing.issues);
+        if (alreadyCreated !== null) return alreadyCreated.url;
       }
       const intentError = persistCreationIntent(
         createdFrom,

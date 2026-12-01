@@ -7169,6 +7169,7 @@ describe('duplicate sweep production wiring across a process restart', () => {
       new Error('response lost'),
     );
     issueRepository.listIssuesCreatedSince
+      .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error('network unreachable'))
       .mockResolvedValue([
         {
