@@ -8724,6 +8724,8 @@ describe('ConsolePage task creation action queue', () => {
     defaultNameWithOwner: 'o/r',
   });
 
+  const blockedCreateReleases: Array<() => void> = [];
+
   const installFetchWithBlockingCreate = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -8744,7 +8746,17 @@ describe('ConsolePage task creation action queue', () => {
         };
       }
       if (url === '/api/createissue') {
-        return new Promise<never>(() => {});
+        // Held until the test ends: releaseBlockedCreates settles it, so a
+        // later test's flush of the shared persisted queue is not stuck behind it.
+        return new Promise<unknown>((resolve) => {
+          blockedCreateReleases.push(() =>
+            resolve({
+              ok: false,
+              status: 400,
+              json: async () => ({ ok: false, error: 'released at test end' }),
+            }),
+          );
+        });
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
     });
@@ -8791,6 +8803,10 @@ describe('ConsolePage task creation action queue', () => {
   beforeEach(() => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+  });
+
+  afterEach(() => {
+    for (const release of blockedCreateReleases.splice(0)) release();
   });
 
   it('closes the create-task dialog immediately when Create is pressed, before postConsoleCreateIssue resolves', async () => {
