@@ -2,6 +2,7 @@ import {
   CODEX_SEVEN_DAY_WINDOW_MINUTES,
   findLatestCodexSevenDayRateLimit,
   isCodexSevenDayWindowReset,
+  codexUsageLimitMessageResetEpochSeconds,
   isCodexUsageLimitExceededLine,
   parseCodexRateLimitLine,
 } from './CodexSevenDayWindowUseCase';
@@ -238,5 +239,77 @@ describe('isCodexUsageLimitExceededLine', () => {
   ];
   it.each(cases)('$name', ({ line, expected }) => {
     expect(isCodexUsageLimitExceededLine(line)).toBe(expected);
+  });
+});
+
+describe('codexUsageLimitMessageResetEpochSeconds', () => {
+  const messageAt = (text: string): string =>
+    `You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${text}.`;
+  const utcSeconds = (
+    year: number,
+    monthIndex: number,
+    day: number,
+    hour: number,
+    minute: number,
+  ): number => Date.UTC(year, monthIndex, day, hour, minute) / 1000;
+  const cases: { name: string; message: string; expected: number | null }[] = [
+    {
+      name: 'parses the reset time printed by Codex (2nd, PM)',
+      message: messageAt('Dec 2nd, 2026 12:23 PM'),
+      expected: utcSeconds(2026, 11, 2, 12, 23),
+    },
+    {
+      name: 'parses the 1st ordinal suffix',
+      message: messageAt('Dec 1st, 2026 1:00 AM'),
+      expected: utcSeconds(2026, 11, 1, 1, 0),
+    },
+    {
+      name: 'parses the 3rd ordinal suffix',
+      message: messageAt('Jan 3rd, 2027 9:05 AM'),
+      expected: utcSeconds(2027, 0, 3, 9, 5),
+    },
+    {
+      name: 'parses the 11th and 12th ordinal suffixes as teens',
+      message: messageAt('Dec 11th, 2026 11:59 PM'),
+      expected: utcSeconds(2026, 11, 11, 23, 59),
+    },
+    {
+      name: 'parses 12 AM as midnight',
+      message: messageAt('Dec 12th, 2026 12:00 AM'),
+      expected: utcSeconds(2026, 11, 12, 0, 0),
+    },
+    {
+      name: 'parses 12 PM as noon',
+      message: messageAt('Dec 12th, 2026 12:00 PM'),
+      expected: utcSeconds(2026, 11, 12, 12, 0),
+    },
+    {
+      name: 'parses 21st and 22nd ordinal suffixes',
+      message: messageAt('Dec 22nd, 2026 3:30 PM'),
+      expected: utcSeconds(2026, 11, 22, 15, 30),
+    },
+    {
+      name: 'returns null when the message has no reset time',
+      message: 'You’ve hit your usage limit.',
+      expected: null,
+    },
+    {
+      name: 'returns null for a day that does not exist in the month',
+      message: messageAt('Feb 30th, 2027 12:00 PM'),
+      expected: null,
+    },
+    {
+      name: 'returns null for a minute outside 0 to 59',
+      message: messageAt('Dec 2nd, 2026 12:60 PM'),
+      expected: null,
+    },
+    {
+      name: 'returns null for an hour outside 1 to 12',
+      message: messageAt('Dec 2nd, 2026 13:23 PM'),
+      expected: null,
+    },
+  ];
+  it.each(cases)('$name', ({ message, expected }) => {
+    expect(codexUsageLimitMessageResetEpochSeconds(message)).toBe(expected);
   });
 });

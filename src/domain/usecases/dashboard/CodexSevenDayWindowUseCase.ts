@@ -103,3 +103,65 @@ export const isCodexUsageLimitExceededLine = (line: string): boolean => {
     error.codex_error_info === CODEX_USAGE_LIMIT_EXCEEDED_CODE
   );
 };
+
+const CODEX_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const CODEX_RESET_TIME_PATTERN =
+  /try again at (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:st|nd|rd|th), (\d{4}) (\d{1,2}):(\d{2}) (AM|PM)/;
+
+export const codexUsageLimitMessageResetEpochSeconds = (
+  message: string,
+): number | null => {
+  const match = CODEX_RESET_TIME_PATTERN.exec(message);
+  if (match === null) {
+    return null;
+  }
+  const [, monthName, day, year, hour12, minute, meridiem] = match;
+  const monthIndex = CODEX_MONTH_NAMES.indexOf(monthName ?? '');
+  const hour12Value = Number(hour12);
+  if (hour12Value < 1 || hour12Value > 12) {
+    return null;
+  }
+  const minuteValue = Number(minute);
+  if (minuteValue > 59) {
+    return null;
+  }
+  const hour24 = (hour12Value % 12) + (meridiem === 'PM' ? 12 : 0);
+  const epochMilliseconds = Date.UTC(
+    Number(year),
+    monthIndex,
+    Number(day),
+    hour24,
+    Number(minute),
+  );
+  const date = new Date(epochMilliseconds);
+  if (date.getUTCDate() !== Number(day)) {
+    return null;
+  }
+  return epochMilliseconds / 1000;
+};
+
+export const codexUsageLimitResetOfLine = (line: string): number | null => {
+  const parsed: unknown = JSON.parse(line);
+  if (!isRecord(parsed) || !isRecord(parsed.payload)) {
+    return null;
+  }
+  const error = parsed.payload.error;
+  if (!isRecord(error) || typeof error.message !== 'string') {
+    return null;
+  }
+  return codexUsageLimitMessageResetEpochSeconds(error.message);
+};

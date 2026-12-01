@@ -377,6 +377,41 @@ describe('writeCodexSevenDayWindowStatus', () => {
     },
   );
 
+  it('shows the usage limit with the reset time reported by Codex', () => {
+    const resetEpochSeconds = NOW_EPOCH_SECONDS + 86400;
+    const repository = stubRepository({
+      '/home/u/.codex-a': {
+        observation: null,
+        errorMessages: [],
+        usageLimitReached: true,
+        usageLimitResetsAtEpochSeconds: resetEpochSeconds,
+      },
+    });
+    writeCodexSevenDayWindowStatus({
+      dashboardDataDir,
+      pjcode: 'acme',
+      codexHomeCandidates: ['.codex-a'],
+      codexHomeEnv: undefined,
+      homeDirectory: '/home/u',
+      now: NOW,
+      repository,
+      logError: () => undefined,
+    });
+    expect(readWritten()).toEqual({
+      capturedAt: '2026-11-18T02:20:00.000Z',
+      windows: [
+        {
+          codexHome: '.codex-a',
+          state: 'observed',
+          usedPercent: 100,
+          resetsAtEpochSeconds: resetEpochSeconds,
+          capturedAt: null,
+          errorMessage: null,
+        },
+      ],
+    });
+  });
+
   it('does not carry an earlier at-limit placeholder forward once no limit is reported', () => {
     writePersistedWindowFile([
       persistedObservedWindow({

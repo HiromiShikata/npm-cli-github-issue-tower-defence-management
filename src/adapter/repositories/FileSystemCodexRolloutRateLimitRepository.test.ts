@@ -268,6 +268,64 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
     expect(result.errorMessages).toEqual([]);
   });
 
+  it('reports the reset time of the latest usage-limit line in the newest rollout', () => {
+    const limitLine = (resetText: string): string =>
+      JSON.stringify({
+        timestamp: '2026-12-01T10:00:01.000Z',
+        type: 'event_msg',
+        payload: {
+          type: 'task_complete',
+          error: {
+            message: `You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${resetText}.`,
+            codex_error_info: 'usage_limit_exceeded',
+          },
+        },
+      });
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-two-limits.jsonl'),
+      [limitLine('Dec 1st, 2026 9:00 PM'), limitLine('Dec 2nd, 2026 12:23 PM')],
+      1795200000,
+    );
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result.usageLimitResetsAtEpochSeconds).toBe(
+      Date.UTC(2026, 11, 2, 12, 23) / 1000,
+    );
+  });
+
+  it('reports the reset time parsed from the usage-limit message', () => {
+    writeRollout(
+      path.join(codexHome, 'sessions', 'rollout-limit-with-reset.jsonl'),
+      [
+        JSON.stringify({
+          timestamp: '2026-12-01T10:00:01.000Z',
+          type: 'event_msg',
+          payload: {
+            type: 'task_complete',
+            error: {
+              message:
+                'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 2nd, 2026 12:23 PM.',
+              codex_error_info: 'usage_limit_exceeded',
+            },
+          },
+        }),
+      ],
+      1795200000,
+    );
+    const result =
+      new FileSystemCodexRolloutRateLimitRepository().readLatestSevenDayRateLimit(
+        codexHome,
+      );
+    expect(result).toEqual({
+      observation: null,
+      errorMessages: [],
+      usageLimitReached: true,
+      usageLimitResetsAtEpochSeconds: Date.UTC(2026, 11, 2, 12, 23) / 1000,
+    });
+  });
+
   it.each([
     {
       name: 'flags the usage limit when the newest rollout ends with usage_limit_exceeded and no observation exists',
@@ -277,6 +335,7 @@ describe('FileSystemCodexRolloutRateLimitRepository', () => {
         observation: null,
         errorMessages: [],
         usageLimitReached: true,
+        usageLimitResetsAtEpochSeconds: null,
       },
     },
     {
