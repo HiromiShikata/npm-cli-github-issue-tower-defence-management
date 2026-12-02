@@ -45,6 +45,7 @@ type Scenario = {
   readonly expectedExitStatus: number;
   readonly expectedWarning: boolean;
   readonly expectedSourceFileContent: string | null;
+  readonly osReleaseContent?: string;
 };
 
 const scenarios: ReadonlyArray<Scenario> = [
@@ -88,6 +89,17 @@ const scenarios: ReadonlyArray<Scenario> = [
     expectedWarning: true,
     expectedSourceFileContent: expectedAmd64Sources,
   },
+  {
+    description:
+      'os-release without VERSION_CODENAME: exits non-zero with an error and writes no source file',
+    ubuntuArchiveVisibleInitially: false,
+    repairMakesUbuntuArchiveVisible: true,
+    architecture: 'amd64',
+    osReleaseContent: 'ID=ubuntu\n',
+    expectedExitStatus: 1,
+    expectedWarning: true,
+    expectedSourceFileContent: null,
+  },
 ];
 
 const writeStub = (stubDirectory: string, name: string, body: string): void => {
@@ -115,7 +127,10 @@ const createFixture = (scenario: Scenario): Fixture => {
   fs.mkdirSync(sourcesDirectory);
 
   const osReleaseFile = path.join(root, 'os-release');
-  fs.writeFileSync(osReleaseFile, 'ID=ubuntu\nVERSION_CODENAME=noble\n');
+  fs.writeFileSync(
+    osReleaseFile,
+    scenario.osReleaseContent ?? 'ID=ubuntu\nVERSION_CODENAME=noble\n',
+  );
 
   writeStub(stubDirectory, 'sudo', 'exec "$@"');
   writeStub(
@@ -180,6 +195,9 @@ describe('ensureUbuntuAptArchiveSource.sh', () => {
     const combinedOutput = `${result.stdout}${result.stderr}`;
     expect(combinedOutput.includes('::warning::')).toBe(
       scenario.expectedWarning,
+    );
+    expect(combinedOutput.includes('::error::')).toBe(
+      scenario.expectedExitStatus !== 0,
     );
 
     const writtenFiles = fs.readdirSync(sourcesDirectory);
