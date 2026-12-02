@@ -9,6 +9,25 @@ import {
 const token = process.env.GH_TOKEN;
 const describeWhenCredentials = token ? describe : describe.skip;
 
+const CONCURRENT_WRITER_OPTION_DESCRIPTION = 'created by graphql unit test';
+
+const excludeConcurrentWriterOptions = (
+  project: Project | null,
+): Project | null => {
+  if (project === null || project.story === null) {
+    return project;
+  }
+  return {
+    ...project,
+    story: {
+      ...project.story,
+      stories: project.story.stories.filter(
+        (option) => option.description !== CONCURRENT_WRITER_OPTION_DESCRIPTION,
+      ),
+    },
+  };
+};
+
 const expectEveryFieldOptionIsWellFormedRegardlessOfLiveContent = (
   options: FieldOption[],
 ): void => {
@@ -136,7 +155,7 @@ describeWhenCredentials('GraphqlProjectRepository', () => {
         id: null,
         name: `test-story-graphql-${uniqueSuffix}`,
         color: 'BLUE',
-        description: 'created by graphql unit test',
+        description: CONCURRENT_WRITER_OPTION_DESCRIPTION,
       };
       const inputList: Parameters<typeof repository.updateStoryList>['1'] = [
         ...existingStories,
@@ -224,8 +243,12 @@ describeWhenCredentials('GraphqlProjectRepository', () => {
     });
 
     it('should return the same project from the REST read as from the GraphQL cold start read', async () => {
-      const fromGraphql = await repository.getProject(projectId);
-      const fromRest = await repository.getProject(projectId);
+      const fromGraphql = excludeConcurrentWriterOptions(
+        await repository.getProject(projectId),
+      );
+      const fromRest = excludeConcurrentWriterOptions(
+        await repository.getProject(projectId),
+      );
 
       expect(fromRest).toEqual(fromGraphql);
     }, 60000);
@@ -296,4 +319,80 @@ describe('computeCleanupStoryListAfterSelfAddition (local pure-function contract
       expect(result).toEqual(expected);
     },
   );
+});
+
+describe('excludeConcurrentWriterOptions (normalizer that removes story options written by the concurrent live-project writer before the REST and GraphQL reads are compared)', () => {
+  const storyFieldOf = (stories: FieldOption[]): Project['story'] => ({
+    fieldId: 'PVTSSF_lAHOAGJHa84AFhgFzg1oBms',
+    databaseId: 224921195,
+    name: 'Story',
+    stories,
+    workflowManagementStory: { id: '696ccdef', name: 'Workflow Management' },
+  });
+  const projectWithStory = (story: Project['story']): Project => ({
+    id: 'PVT_kwHOAGJHa84AFhgF',
+    url: 'https://github.com/users/HiromiShikata/projects/49',
+    databaseId: 1447941,
+    name: 'V2 project on owner for testing',
+    completionDate50PercentConfidence: null,
+    dependedIssueUrlSeparatedByComma: null,
+    nextActionDate: null,
+    nextActionHour: null,
+    remainingEstimationMinutes: null,
+    status: {
+      fieldId: 'PVTSSF_lAHOAGJHa84AFhgFzgDLt0c',
+      name: 'Status',
+      statuses: [],
+    },
+    story,
+    agent: null,
+  });
+  const storyOption = (id: string, name: string): FieldOption => ({
+    id,
+    name,
+    color: 'GRAY',
+    description: '',
+  });
+  const writerOption = (id: string): FieldOption => ({
+    id,
+    name: `test-story-graphql-${id}`,
+    color: 'BLUE',
+    description: CONCURRENT_WRITER_OPTION_DESCRIPTION,
+  });
+  const keptOptions = [
+    storyOption('af410dae', 'story1'),
+    storyOption('4fa21881', 'test'),
+  ];
+
+  test.each([
+    {
+      name: 'removes the concurrent writer option and keeps every other option in order',
+      stories: [keptOptions[0], writerOption('w1'), keptOptions[1]],
+      expected: keptOptions,
+    },
+    {
+      name: 'returns the same options when no concurrent writer option is present',
+      stories: keptOptions,
+      expected: keptOptions,
+    },
+    {
+      name: 'removes several concurrent writer options at once',
+      stories: [writerOption('w1'), writerOption('w2')],
+      expected: [],
+    },
+  ])('$name', ({ stories, expected }) => {
+    const result = excludeConcurrentWriterOptions(
+      projectWithStory(storyFieldOf(stories)),
+    );
+    expect(result).toEqual(projectWithStory(storyFieldOf(expected)));
+  });
+
+  test('returns a project whose story is null unchanged', () => {
+    const project = projectWithStory(null);
+    expect(excludeConcurrentWriterOptions(project)).toEqual(project);
+  });
+
+  test('returns null unchanged', () => {
+    expect(excludeConcurrentWriterOptions(null)).toBeNull();
+  });
 });
