@@ -47,6 +47,9 @@ jobs:
       - name: Verify served console UI bundle matches source
         run: node scripts/verifyConsoleUiDist.mjs
 
+      - name: Ensure Ubuntu apt archive source (console UI E2E)
+        run: bash scripts/ensureUbuntuAptArchiveSource.sh
+
       - name: Install Playwright browsers (console UI E2E)
         run: npx playwright install --with-deps chromium
 
