@@ -47,13 +47,6 @@ jobs:
       - name: Verify served console UI bundle matches source
         run: node scripts/verifyConsoleUiDist.mjs
 
-      - name: TEMPORARY proof - remove runner Ubuntu apt source
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list
-          sudo rm -f /etc/apt/apt-mirrors.txt
-          ls -l /etc/apt/sources.list.d /etc/apt/ | cat
-          apt-cache policy | grep -c 'o=Ubuntu,' || true
-
       - name: Ensure Ubuntu apt archive source (console UI E2E)
         run: bash scripts/ensureUbuntuAptArchiveSource.sh
 
