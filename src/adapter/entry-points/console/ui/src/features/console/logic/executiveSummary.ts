@@ -49,7 +49,10 @@ const ownerAnswerText = (
   if (headingIndex === -1) return null;
   let answerEndIndex = endIndex;
   for (let index = headingIndex + 1; index < endIndex; index++) {
-    if (NEXT_SECTION_HEADING.test(lines[index])) {
+    if (
+      NEXT_SECTION_HEADING.test(lines[index]) ||
+      SUMMARY_KIND_LINE.test(lines[index])
+    ) {
       answerEndIndex = index;
       break;
     }
@@ -67,30 +70,40 @@ const joinAnswerAndSummary = (
   return `${answer}\n\n${summary}`;
 };
 
+const findTopLevelKindIndex = (lines: string[], fromIndex: number): number => {
+  let inFence = false;
+  for (let index = fromIndex + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.trimStart().startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence && SUMMARY_KIND_LINE.test(line)) return index;
+  }
+  return -1;
+};
+
 const extractHeadinglessExecutiveSummary = (body: string): string | null => {
   const lines = body.split(/\r?\n/);
   const fromIndex = firstNonBlankLineIndex(lines, 0);
   if (fromIndex === -1 || !FROM_LINE.test(lines[fromIndex])) {
     return null;
   }
-  const firstContentIndex = firstNonBlankLineIndex(lines, fromIndex + 1);
-  if (
-    firstContentIndex === -1 ||
-    (!SUMMARY_KIND_LINE.test(lines[firstContentIndex]) &&
-      !NEXT_SECTION_HEADING.test(lines[firstContentIndex]))
-  ) {
-    return null;
-  }
-  const kindIndex = lines.findIndex(
-    (line, index) => index > fromIndex && SUMMARY_KIND_LINE.test(line),
-  );
+  const kindIndex = findTopLevelKindIndex(lines, fromIndex);
   if (kindIndex === -1) {
     return null;
   }
-  return joinAnswerAndSummary(
-    ownerAnswerText(lines, fromIndex, kindIndex),
-    summaryListBlockFrom(lines, kindIndex),
-  );
+  const answer = ownerAnswerText(lines, fromIndex, kindIndex);
+  if (answer === null) {
+    const firstContentIndex = firstNonBlankLineIndex(lines, fromIndex + 1);
+    if (
+      firstContentIndex !== kindIndex &&
+      !NEXT_SECTION_HEADING.test(lines[firstContentIndex])
+    ) {
+      return null;
+    }
+  }
+  return joinAnswerAndSummary(answer, summaryListBlockFrom(lines, kindIndex));
 };
 
 const extractHeadingExecutiveSummary = (

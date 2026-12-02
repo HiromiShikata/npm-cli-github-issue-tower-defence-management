@@ -359,6 +359,60 @@ describe('extractLastCommentDisplayText with an owner answer section', () => {
       ]),
       expected: joinLines(SUMMARY_LIST_LINES),
     },
+    {
+      name: 'a plain paragraph before the answer section does not hide the answer',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        'Some paragraph first.',
+        '',
+        '## オーナーの質問への回答',
+        'Answer text.',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+      ]),
+      expected: joinLines([
+        '## オーナーの質問への回答',
+        'Answer text.',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+      ]),
+    },
+    {
+      name: 'a 種別 line before the executive summary heading ends the answer section',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## オーナーの質問への回答',
+        'Answer text.',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+        '## エグゼクティブサマリ / Executive Summary',
+        '種別: 完了報告',
+        '- ゴール: sample goal 2',
+      ]),
+      expected: joinLines([
+        '## オーナーの質問への回答',
+        'Answer text.',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal 2',
+      ]),
+    },
+    {
+      name: 'a 種別 line inside a fenced code block is not the summary start',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## Loaded skills',
+        '```',
+        '種別: sample inside fence',
+        '```',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+      ]),
+      expected: joinLines(['種別: 完了報告', '- ゴール: sample goal']),
+    },
   ])('$name', ({ body, expected }) => {
     expect(extractLastCommentDisplayText([makeComment(body)])).toBe(expected);
     expect(extractExecutiveSummary(body)).not.toBeNull();
