@@ -1,3 +1,10 @@
+## [2.229.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.6...v2.229.7) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ci:** add Ubuntu archive apt source when the runner lacks it ([#3887](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3887)) ([5ff4aa6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ff4aa6299fad3fc21cfe6f28424bcf38faea2f4))
+
 ## [2.229.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.5...v2.229.6) (2026-12-02)
 
 
