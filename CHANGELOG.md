@@ -1,3 +1,10 @@
+## [2.229.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.5...v2.229.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **graphql-project-repository:** exclude concurrent writer options from REST vs GraphQL equality test ([#3886](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3886)) ([1623df4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1623df40a632a7aec151f0b4c244a16d0fab0056))
+
 ## [2.229.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.4...v2.229.5) (2026-12-01)
 
 
