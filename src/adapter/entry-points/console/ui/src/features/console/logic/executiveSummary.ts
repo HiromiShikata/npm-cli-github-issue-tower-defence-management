@@ -34,6 +34,9 @@ const firstNonBlankLineIndex = (lines: string[], fromIndex: number): number => {
   return -1;
 };
 
+const isFenceDelimiter = (line: string): boolean =>
+  line.trimStart().startsWith('```');
+
 const ownerAnswerText = (
   lines: string[],
   fromIndex: number,
@@ -48,10 +51,16 @@ const ownerAnswerText = (
   }
   if (headingIndex === -1) return null;
   let answerEndIndex = endIndex;
+  let inFence = false;
   for (let index = headingIndex + 1; index < endIndex; index++) {
+    const line = lines[index];
+    if (isFenceDelimiter(line)) {
+      inFence = !inFence;
+      continue;
+    }
     if (
-      NEXT_SECTION_HEADING.test(lines[index]) ||
-      SUMMARY_KIND_LINE.test(lines[index])
+      !inFence &&
+      (NEXT_SECTION_HEADING.test(line) || SUMMARY_KIND_LINE.test(line))
     ) {
       answerEndIndex = index;
       break;
@@ -74,7 +83,7 @@ const findTopLevelKindIndex = (lines: string[], fromIndex: number): number => {
   let inFence = false;
   for (let index = fromIndex + 1; index < lines.length; index++) {
     const line = lines[index];
-    if (line.trimStart().startsWith('```')) {
+    if (isFenceDelimiter(line)) {
       inFence = !inFence;
       continue;
     }

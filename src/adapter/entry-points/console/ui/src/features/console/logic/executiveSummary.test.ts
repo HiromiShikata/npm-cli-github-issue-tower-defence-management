@@ -400,6 +400,32 @@ describe('extractLastCommentDisplayText with an owner answer section', () => {
       ]),
     },
     {
+      name: 'fenced lines inside the answer section do not end it',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## オーナーの質問への回答',
+        '```',
+        '## sample heading in fence',
+        '種別: sample in fence',
+        '```',
+        'Answer after the fence.',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+      ]),
+      expected: joinLines([
+        '## オーナーの質問への回答',
+        '```',
+        '## sample heading in fence',
+        '種別: sample in fence',
+        '```',
+        'Answer after the fence.',
+        '',
+        '種別: 完了報告',
+        '- ゴール: sample goal',
+      ]),
+    },
+    {
       name: 'a 種別 line inside a fenced code block is not the summary start',
       body: joinLines([
         'From: :robot: sample-agent (sample-model)',
