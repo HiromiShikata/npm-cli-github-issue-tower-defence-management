@@ -44,6 +44,38 @@ const headinglessAgentReportExecutiveSummaries = Object.fromEntries(
   prsItems.map((item) => [item.projectItemId, headinglessAgentReportSummary]),
 );
 
+const ownerAnswerAgentReportBody = [
+  'From: :robot: sample-agent (sample-model)',
+  '',
+  '## オーナーの質問への回答',
+  '',
+  '- サンプルの質問への回答です。',
+  '  - 補足の箇条書きです。',
+  '',
+  '種別: 調査報告',
+  '',
+  '- ゴール: サンプルのゴール',
+  '- 結論: サンプルの結論',
+  '- 残作業:',
+  '  - なし',
+  '',
+  'Report time: 2026-11-29T00:00:00Z',
+  '',
+  '## Loaded skills',
+  'sample-skill',
+].join('\n');
+const ownerAnswerAgentReportSummary = extractLastCommentDisplayText([
+  {
+    id: 1,
+    author: 'bot',
+    body: ownerAnswerAgentReportBody,
+    createdAt: '2026-11-29T00:00:00.000Z',
+  },
+]);
+const ownerAnswerAgentReportExecutiveSummaries = Object.fromEntries(
+  prsItems.map((item) => [item.projectItemId, ownerAnswerAgentReportSummary]),
+);
+
 const meta: Meta<typeof ConsoleItemList> = {
   title: 'Console/ConsoleItemList',
   component: ConsoleItemList,
@@ -160,6 +192,20 @@ export const PrsTabWithHeadinglessAgentReport: Story = {
     error: null,
     onSelectItem: () => {},
     executiveSummaries: headinglessAgentReportExecutiveSummaries,
+    onOkAndAwaitingWorkspace: () => {},
+  },
+};
+
+export const PrsTabWithOwnerAnswerAgentReport: Story = {
+  args: {
+    rows: prsRows,
+    storyColors: consoleStoryColorsFixture,
+    statusOptions: consoleStatusOptionsFixture,
+    activeItemId: null,
+    isLoading: false,
+    error: null,
+    onSelectItem: () => {},
+    executiveSummaries: ownerAnswerAgentReportExecutiveSummaries,
     onOkAndAwaitingWorkspace: () => {},
   },
 };

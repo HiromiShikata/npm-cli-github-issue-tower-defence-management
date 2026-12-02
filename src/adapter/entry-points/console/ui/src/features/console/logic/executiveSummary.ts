@@ -9,6 +9,7 @@ const EXECUTIVE_SUMMARY_HEADING =
 const FROM_LINE = /^From:\s+:robot:/m;
 const NEXT_SECTION_HEADING = /^##\s/m;
 const SUMMARY_KIND_LINE = /^(?:種別|Kind):/;
+const OWNER_ANSWER_HEADING = /^##\s+オーナーの質問への回答\s*$/;
 
 const isBlankLine = (line: string): boolean => line.trim() === '';
 
@@ -33,17 +34,63 @@ const firstNonBlankLineIndex = (lines: string[], fromIndex: number): number => {
   return -1;
 };
 
+const ownerAnswerText = (
+  lines: string[],
+  fromIndex: number,
+  endIndex: number,
+): string | null => {
+  let headingIndex = -1;
+  for (let index = fromIndex + 1; index < endIndex; index++) {
+    if (OWNER_ANSWER_HEADING.test(lines[index])) {
+      headingIndex = index;
+      break;
+    }
+  }
+  if (headingIndex === -1) return null;
+  let answerEndIndex = endIndex;
+  for (let index = headingIndex + 1; index < endIndex; index++) {
+    if (NEXT_SECTION_HEADING.test(lines[index])) {
+      answerEndIndex = index;
+      break;
+    }
+  }
+  const text = lines.slice(headingIndex, answerEndIndex).join('\n').trim();
+  return text.length > 0 ? text : null;
+};
+
+const joinAnswerAndSummary = (
+  answer: string | null,
+  summary: string | null,
+): string | null => {
+  if (answer === null) return summary;
+  if (summary === null) return answer;
+  return `${answer}\n\n${summary}`;
+};
+
 const extractHeadinglessExecutiveSummary = (body: string): string | null => {
   const lines = body.split(/\r?\n/);
   const fromIndex = firstNonBlankLineIndex(lines, 0);
   if (fromIndex === -1 || !FROM_LINE.test(lines[fromIndex])) {
     return null;
   }
-  const kindIndex = firstNonBlankLineIndex(lines, fromIndex + 1);
-  if (kindIndex === -1 || !SUMMARY_KIND_LINE.test(lines[kindIndex])) {
+  const firstContentIndex = firstNonBlankLineIndex(lines, fromIndex + 1);
+  if (
+    firstContentIndex === -1 ||
+    (!SUMMARY_KIND_LINE.test(lines[firstContentIndex]) &&
+      !NEXT_SECTION_HEADING.test(lines[firstContentIndex]))
+  ) {
     return null;
   }
-  return summaryListBlockFrom(lines, kindIndex);
+  const kindIndex = lines.findIndex(
+    (line, index) => index > fromIndex && SUMMARY_KIND_LINE.test(line),
+  );
+  if (kindIndex === -1) {
+    return null;
+  }
+  return joinAnswerAndSummary(
+    ownerAnswerText(lines, fromIndex, kindIndex),
+    summaryListBlockFrom(lines, kindIndex),
+  );
 };
 
 const extractHeadingExecutiveSummary = (
@@ -76,10 +123,19 @@ export const extractExecutiveSummary = (body: string): string | null => {
   if (headingMatch === null) {
     return extractHeadinglessExecutiveSummary(body);
   }
-  return extractHeadingExecutiveSummary(
-    body,
-    headingMatch[0].length,
-    headingMatch.index,
+  const prefixLines = body.slice(0, headingMatch.index).split(/\r?\n/);
+  const prefixFromIndex = firstNonBlankLineIndex(prefixLines, 0);
+  const answer =
+    prefixFromIndex !== -1 && FROM_LINE.test(prefixLines[prefixFromIndex])
+      ? ownerAnswerText(prefixLines, prefixFromIndex, prefixLines.length)
+      : null;
+  return joinAnswerAndSummary(
+    answer,
+    extractHeadingExecutiveSummary(
+      body,
+      headingMatch[0].length,
+      headingMatch.index,
+    ),
   );
 };
 

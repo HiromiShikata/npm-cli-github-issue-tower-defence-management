@@ -258,7 +258,13 @@ const SUMMARY_LIST_LINES = [
   '  - なし',
 ];
 
-const REPORT_TAIL_LINES = ['', 'Report time: 2026-01-01T00:00:00Z', '', '## 詳細', 'other detail'];
+const REPORT_TAIL_LINES = [
+  '',
+  'Report time: 2026-01-01T00:00:00Z',
+  '',
+  '## 詳細',
+  'other detail',
+];
 
 const joinLines = (lines: string[]): string => lines.join('\n');
 
