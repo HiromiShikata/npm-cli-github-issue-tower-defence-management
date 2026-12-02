@@ -232,3 +232,152 @@ describe('extractExecutiveSummary for headingless comments and summary list bloc
     expect(extractExecutiveSummary(body)).toBe(expected);
   });
 });
+
+const ANSWER_SECTION_LINES = [
+  '## オーナーの質問への回答',
+  '',
+  '- Answer line one.',
+  '  - sub bullet',
+  '- Answer line two',
+  '',
+  '| column | value |',
+  '|---|---|',
+  '| a | b |',
+  '',
+  '### Sub heading',
+  'See https://example.com/sample',
+  '',
+];
+
+const SUMMARY_LIST_LINES = [
+  '種別: 調査報告',
+  '',
+  '- ゴール: sample goal',
+  '- 結論: sample conclusion',
+  '- 残作業:',
+  '  - なし',
+];
+
+const REPORT_TAIL_LINES = ['', 'Report time: 2026-01-01T00:00:00Z', '', '## 詳細', 'other detail'];
+
+const joinLines = (lines: string[]): string => lines.join('\n');
+
+describe('extractLastCommentDisplayText with an owner answer section', () => {
+  it.each([
+    {
+      name: 'answer section before 種別 line shows the answer and the summary list only',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '',
+        ...ANSWER_SECTION_LINES,
+        ...SUMMARY_LIST_LINES,
+        ...REPORT_TAIL_LINES,
+      ]),
+      expected: joinLines([
+        ...ANSWER_SECTION_LINES.slice(0, -1),
+        '',
+        ...SUMMARY_LIST_LINES,
+      ]),
+    },
+    {
+      name: 'answer section before a 種別 line in English form (Kind:)',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## オーナーの質問への回答',
+        'Answer in one line.',
+        '',
+        'Kind: Investigation report',
+        '',
+        '- Goal: sample goal',
+        'Report time: 2026-01-01T00:00:00Z',
+      ]),
+      expected: joinLines([
+        '## オーナーの質問への回答',
+        'Answer in one line.',
+        '',
+        'Kind: Investigation report',
+        '',
+        '- Goal: sample goal',
+      ]),
+    },
+    {
+      name: 'summary under the executive summary heading after the answer section',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '',
+        ...ANSWER_SECTION_LINES,
+        '## エグゼクティブサマリ / Executive Summary',
+        '種別: 進捗報告',
+        '- ゴール: sample goal',
+        '- 残作業:',
+        '## 詳細',
+        'other detail',
+      ]),
+      expected: joinLines([
+        ...ANSWER_SECTION_LINES.slice(0, -1),
+        '',
+        '種別: 進捗報告',
+        '- ゴール: sample goal',
+        '- 残作業:',
+      ]),
+    },
+    {
+      name: 'other sections between From and 種別 are not shown, the answer is shown',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## Loaded skills',
+        'sample-skill',
+        '',
+        '## 判断材料',
+        'material lines',
+        '',
+        ...ANSWER_SECTION_LINES,
+        ...SUMMARY_LIST_LINES,
+        ...REPORT_TAIL_LINES,
+      ]),
+      expected: joinLines([
+        ...ANSWER_SECTION_LINES.slice(0, -1),
+        '',
+        ...SUMMARY_LIST_LINES,
+      ]),
+    },
+    {
+      name: 'other sections between From and 種別 without an answer section show only the summary list',
+      body: joinLines([
+        'From: :robot: sample-agent (sample-model)',
+        '## Loaded skills',
+        'sample-skill',
+        '',
+        ...SUMMARY_LIST_LINES,
+        ...REPORT_TAIL_LINES,
+      ]),
+      expected: joinLines(SUMMARY_LIST_LINES),
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(extractLastCommentDisplayText([makeComment(body)])).toBe(expected);
+    expect(extractExecutiveSummary(body)).not.toBeNull();
+  });
+
+  it('never includes the From line when an answer section is present', () => {
+    const body = joinLines([
+      'From: :robot: sample-agent (sample-model)',
+      ...ANSWER_SECTION_LINES,
+      ...SUMMARY_LIST_LINES,
+    ]);
+    expect(extractLastCommentDisplayText([makeComment(body)])).not.toContain(
+      'From:',
+    );
+  });
+
+  it('keeps the whole body when an answer section has no 種別 line', () => {
+    const body = joinLines([
+      'From: :robot: sample-agent (sample-model)',
+      ...ANSWER_SECTION_LINES,
+      'Report time: 2026-01-01T00:00:00Z',
+    ]);
+    expect(extractExecutiveSummary(body)).toBeNull();
+    expect(extractLastCommentDisplayText([makeComment(body)])).toBe(
+      body.trim(),
+    );
+  });
+});
