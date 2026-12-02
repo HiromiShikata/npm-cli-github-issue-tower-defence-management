@@ -9,6 +9,25 @@ import {
 const token = process.env.GH_TOKEN;
 const describeWhenCredentials = token ? describe : describe.skip;
 
+const CONCURRENT_WRITER_OPTION_DESCRIPTION = 'created by graphql unit test';
+
+const excludeConcurrentWriterOptions = (
+  project: Project | null,
+): Project | null => {
+  if (project === null || project.story === null) {
+    return project;
+  }
+  return {
+    ...project,
+    story: {
+      ...project.story,
+      stories: project.story.stories.filter(
+        (option) => option.description !== CONCURRENT_WRITER_OPTION_DESCRIPTION,
+      ),
+    },
+  };
+};
+
 const expectEveryFieldOptionIsWellFormedRegardlessOfLiveContent = (
   options: FieldOption[],
 ): void => {
@@ -136,7 +155,7 @@ describeWhenCredentials('GraphqlProjectRepository', () => {
         id: null,
         name: `test-story-graphql-${uniqueSuffix}`,
         color: 'BLUE',
-        description: 'created by graphql unit test',
+        description: CONCURRENT_WRITER_OPTION_DESCRIPTION,
       };
       const inputList: Parameters<typeof repository.updateStoryList>['1'] = [
         ...existingStories,
@@ -224,8 +243,12 @@ describeWhenCredentials('GraphqlProjectRepository', () => {
     });
 
     it('should return the same project from the REST read as from the GraphQL cold start read', async () => {
-      const fromGraphql = await repository.getProject(projectId);
-      const fromRest = await repository.getProject(projectId);
+      const fromGraphql = excludeConcurrentWriterOptions(
+        await repository.getProject(projectId),
+      );
+      const fromRest = excludeConcurrentWriterOptions(
+        await repository.getProject(projectId),
+      );
 
       expect(fromRest).toEqual(fromGraphql);
     }, 60000);
@@ -336,7 +359,10 @@ describe('excludeConcurrentWriterOptions (normalizer that removes story options 
     color: 'BLUE',
     description: CONCURRENT_WRITER_OPTION_DESCRIPTION,
   });
-  const keptOptions = [storyOption('af410dae', 'story1'), storyOption('4fa21881', 'test')];
+  const keptOptions = [
+    storyOption('af410dae', 'story1'),
+    storyOption('4fa21881', 'test'),
+  ];
 
   test.each([
     {
