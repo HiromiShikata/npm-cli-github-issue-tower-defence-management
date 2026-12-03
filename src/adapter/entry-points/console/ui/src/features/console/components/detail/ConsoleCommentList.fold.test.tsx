@@ -1,5 +1,8 @@
 import { fireEvent, render } from '@testing-library/react';
-import { clearAllCommentExpandedStates } from '../../logic/commentExpandedStorage';
+import {
+  clearAllCommentExpandedStates,
+  saveCommentExpandedKeys,
+} from '../../logic/commentExpandedStorage';
 import type { ConsoleComment } from '../../logic/types';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
@@ -315,6 +318,31 @@ describe('ConsoleCommentList revealed comment cards', () => {
       />,
     );
     expect(renderedMarkers(container)).toEqual(revealedBefore);
+    expect(expandedMarkers(container)).toEqual([12]);
+  });
+  it('collapses a revealed card even when the item already stores its expanded key', () => {
+    clearAllCommentExpandedStates();
+    const persistenceKey = 'https://github.com/example/repo/issues/2';
+    const [hiddenComment] = buildComments(12).slice(7, 8);
+    saveCommentExpandedKeys(
+      persistenceKey,
+      new Set([
+        `${hiddenComment.author}:${hiddenComment.createdAt}:${hiddenComment.body}`,
+      ]),
+    );
+    const { container, getByRole } = render(
+      <ConsoleCommentList
+        comments={buildComments(12)}
+        isLoading={false}
+        error={null}
+        now={now}
+        oldestCount={2}
+        latestCount={2}
+        persistenceKey={persistenceKey}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    expect(renderedMarkers(container)).toEqual([1, 2, 8, 9, 10, 11, 12]);
     expect(expandedMarkers(container)).toEqual([12]);
   });
 });
