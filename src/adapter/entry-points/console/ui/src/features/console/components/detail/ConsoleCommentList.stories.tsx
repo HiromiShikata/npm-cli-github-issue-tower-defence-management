@@ -79,13 +79,25 @@ export const WithImageComment: Story = {
   },
 };
 
+const manyCommentSummaries = [
+  'Reproduced the timeout on the staging board after the cache change.',
+  'Reverted the batch size to 50 because the nightly sync hit the rate limit.',
+  'The review found two rows that were skipped when the status was empty.',
+  'Added a retry for the connection reset seen in the last deploy log.',
+  'Confirmed the fix on the review environment with the saved filter set.',
+  'Moved the release note into the changelog section before merging.',
+];
+
 const buildManyComments = (count: number) =>
-  Array.from({ length: count }, (_, index) => ({
-    id: index + 1,
-    author: index % 2 === 0 ? 'HiromiShikata' : 'agent',
-    body: `Comment ${index + 1} first line\nComment ${index + 1} detail`,
-    createdAt: new Date(Date.UTC(2026, 5, 1, index)).toISOString(),
-  }));
+  Array.from({ length: count }, (_, index) => {
+    const summary = manyCommentSummaries[index % manyCommentSummaries.length];
+    return {
+      id: index + 1,
+      author: index % 2 === 0 ? 'HiromiShikata' : 'agent',
+      body: `${summary}\n\nSee the linked workflow run for the full log.`,
+      createdAt: new Date(Date.UTC(2026, 5, 1, index)).toISOString(),
+    };
+  });
 
 export const FoldedWithOldestAndLatest: Story = {
   args: {

@@ -245,44 +245,52 @@ export const ConsoleTimerSettingsModalDialog = ({
                 />
               </div>
               <div className="console-timer-settings-section">
-                <span className="console-timer-settings-label">Comments</span>
+                <span className="console-timer-settings-section-heading">
+                  Comments
+                </span>
                 <div className="console-timer-settings-row">
-                  <label className="console-timer-settings-comment-count">
-                    <span className="console-timer-settings-comment-label">
-                      Oldest
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      aria-label="Oldest"
-                      value={commentOldestCount}
-                      onChange={(e) =>
-                        onChangeCommentOldestCount(
-                          Math.max(0, parseInt(e.target.value, 10) || 0),
-                        )
-                      }
-                      className="console-timer-settings-minutes-input"
-                    />
+                  <label
+                    htmlFor="console-comment-oldest-count"
+                    className="console-timer-settings-label"
+                  >
+                    Oldest
                   </label>
-                  <label className="console-timer-settings-comment-count">
-                    <span className="console-timer-settings-comment-label">
-                      Latest
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      aria-label="Latest"
-                      value={commentLatestCount}
-                      onChange={(e) =>
-                        onChangeCommentLatestCount(
-                          Math.max(0, parseInt(e.target.value, 10) || 0),
-                        )
-                      }
-                      className="console-timer-settings-minutes-input"
-                    />
+                  <input
+                    id="console-comment-oldest-count"
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label="Oldest"
+                    value={commentOldestCount}
+                    onChange={(e) =>
+                      onChangeCommentOldestCount(
+                        Math.max(0, parseInt(e.target.value, 10) || 0),
+                      )
+                    }
+                    className="console-timer-settings-minutes-input console-timer-settings-comment-input"
+                  />
+                </div>
+                <div className="console-timer-settings-row">
+                  <label
+                    htmlFor="console-comment-latest-count"
+                    className="console-timer-settings-label"
+                  >
+                    Latest
                   </label>
+                  <input
+                    id="console-comment-latest-count"
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label="Latest"
+                    value={commentLatestCount}
+                    onChange={(e) =>
+                      onChangeCommentLatestCount(
+                        Math.max(0, parseInt(e.target.value, 10) || 0),
+                      )
+                    }
+                    className="console-timer-settings-minutes-input console-timer-settings-comment-input"
+                  />
                 </div>
               </div>
               <div className="console-timer-settings-actions">
