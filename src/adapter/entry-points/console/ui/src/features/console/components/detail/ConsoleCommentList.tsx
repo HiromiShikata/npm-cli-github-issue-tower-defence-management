@@ -34,6 +34,18 @@ const extractFirstLine = (body: string): string =>
 const buildCommentKey = (comment: ConsoleComment): string =>
   `${comment.author}:${comment.createdAt}:${comment.body}`;
 
+const COMMENT_REVEAL_STEP = 3;
+
+const getCommentKeysToReveal = (
+  comments: ConsoleComment[],
+  expandedKeys: Set<string>,
+): string[] =>
+  [...comments]
+    .reverse()
+    .map(buildCommentKey)
+    .filter((key) => !expandedKeys.has(key))
+    .slice(0, COMMENT_REVEAL_STEP);
+
 type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -120,7 +132,6 @@ export const ConsoleCommentList = ({
   onCreateIssueFromComment,
   onCommentCheckboxToggle,
 }: ConsoleCommentListProps) => {
-  const [showAll, setShowAll] = useState<boolean>(false);
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
@@ -172,22 +183,26 @@ export const ConsoleCommentList = ({
     return <p className="console-comment-empty">No comments.</p>;
   }
 
-  const isSummaryMode = !showAll && comments.length > 1;
+  const isSummaryMode = comments.length > 1;
+  const commentKeysToReveal = getCommentKeysToReveal(comments, expandedKeys);
 
   return (
     <div className="console-comment-list">
-      {isSummaryMode && (
+      {isSummaryMode && commentKeysToReveal.length > 0 && (
         <button
           type="button"
           className="console-comment-show-all"
           onClick={() => {
-            setShowAll(true);
-            setExpandedKeys(
-              (prev) => new Set([...prev, ...comments.map(buildCommentKey)]),
-            );
+            setExpandedKeys((prev) => {
+              const next = new Set(prev);
+              getCommentKeysToReveal(comments, prev).forEach((key) => {
+                next.add(key);
+              });
+              return next;
+            });
           }}
         >
-          Show all {comments.length}
+          {`Show ${commentKeysToReveal.length} more`}
         </button>
       )}
       {comments.map((comment) => {

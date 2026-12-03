@@ -3,6 +3,31 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 
 const now = Date.parse('2026-06-19T12:00:00.000Z');
 
+const buildComments = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    author: `c${index + 1}`,
+    body: `Comment ${index + 1}`,
+    createdAt: `2026-06-${String(index + 1).padStart(2, '0')}T10:00:00.000Z`,
+  }));
+
+const getCommentArticle = (container: HTMLElement, author: string) =>
+  Array.from(container.querySelectorAll<HTMLElement>('.console-comment')).find(
+    (article) =>
+      article.querySelector('.console-comment-author')?.textContent === author,
+  );
+
+const getExpandedAuthors = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll<HTMLElement>('.console-comment'))
+    .filter((article) =>
+      article.querySelector('.console-comment-body-expanded'),
+    )
+    .map(
+      (article) =>
+        article.querySelector('.console-comment-author')?.textContent,
+    )
+    .filter((author): author is string => author !== undefined);
+
 describe('ConsoleCommentList', () => {
   it('auto-expands the latest comment on initial render', () => {
     const comment = {
@@ -75,14 +100,14 @@ describe('ConsoleCommentList', () => {
     expect(
       latestArticle.querySelector('.console-comment-body-preview'),
     ).toBeNull();
-    fireEvent.click(getByText('Show all 2'));
+    fireEvent.click(getByText('Show 1 more'));
     const articlesAfterShowAll = container.querySelectorAll('.console-comment');
     expect(
       articlesAfterShowAll[0].querySelector('.console-comment-body-expanded'),
     ).not.toBeNull();
   });
 
-  it('expands all comments when Show all is clicked', () => {
+  it('expands the remaining comment when Show 1 more is clicked', () => {
     const firstComment = {
       id: 1,
       author: 'reviewer',
@@ -107,11 +132,95 @@ describe('ConsoleCommentList', () => {
     expect(
       articles[0].querySelector('.console-comment-body-expanded'),
     ).toBeNull();
-    fireEvent.click(getByText('Show all 2'));
+    fireEvent.click(getByText('Show 1 more'));
     const articlesAfter = container.querySelectorAll('.console-comment');
     expect(
       articlesAfter[0].querySelector('.console-comment-body-expanded'),
     ).not.toBeNull();
+    expect(container.querySelector('.console-comment-show-all')).toBeNull();
+  });
+
+  it('shows and expands the closest collapsed comments incrementally', () => {
+    const cases = [
+      {
+        count: 2,
+        labels: ['Show 1 more'],
+        expandedAuthors: [['c1', 'c2']],
+      },
+      {
+        count: 5,
+        labels: ['Show 3 more', 'Show 1 more'],
+        expandedAuthors: [
+          ['c2', 'c3', 'c4', 'c5'],
+          ['c1', 'c2', 'c3', 'c4', 'c5'],
+        ],
+      },
+      {
+        count: 7,
+        labels: ['Show 3 more', 'Show 3 more'],
+        expandedAuthors: [
+          ['c4', 'c5', 'c6', 'c7'],
+          ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'],
+        ],
+      },
+      {
+        count: 10,
+        labels: ['Show 3 more', 'Show 3 more', 'Show 3 more'],
+        expandedAuthors: [
+          ['c7', 'c8', 'c9', 'c10'],
+          ['c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10'],
+          ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10'],
+        ],
+      },
+    ];
+
+    cases.forEach(({ count, labels, expandedAuthors }) => {
+      const { container, getByRole, queryByRole } = render(
+        <ConsoleCommentList
+          comments={buildComments(count)}
+          isLoading={false}
+          error={null}
+          now={now}
+        />,
+      );
+
+      labels.forEach((label, index) => {
+        expect(getByRole('button', { name: label })).toBeInTheDocument();
+        fireEvent.click(getByRole('button', { name: label }));
+        expect(getExpandedAuthors(container)).toEqual(expandedAuthors[index]);
+      });
+
+      expect(queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
+    });
+  });
+
+  it('keeps an already-expanded older comment expanded while showing more comments', () => {
+    const { container, getByRole } = render(
+      <ConsoleCommentList
+        comments={buildComments(7)}
+        isLoading={false}
+        error={null}
+        now={now}
+      />,
+    );
+    const oldestArticle = getCommentArticle(container, 'c1');
+    const oldestToggle = oldestArticle?.querySelector(
+      '.console-comment-toggle',
+    );
+    if (!oldestToggle) throw new Error('oldest comment toggle not found');
+    fireEvent.click(oldestToggle);
+
+    const showMoreButton = getByRole('button', { name: 'Show 3 more' });
+    fireEvent.click(showMoreButton);
+
+    expect(getExpandedAuthors(container)).toEqual([
+      'c1',
+      'c4',
+      'c5',
+      'c6',
+      'c7',
+    ]);
+    expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
   });
 
   it('renders each comment as a single inline line without a separate header block', () => {

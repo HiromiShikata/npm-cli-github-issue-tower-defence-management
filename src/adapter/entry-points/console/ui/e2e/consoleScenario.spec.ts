@@ -1403,7 +1403,7 @@ test('shows latest comment expanded and non-latest as preview in summary mode, e
     await expect(page.locator('.console-comment-body-expanded')).toHaveCount(1);
     await expect(page.getByText('Acknowledged.')).toBeVisible();
     await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
-    await page.getByRole('button', { name: 'Show all 2' }).click();
+    await page.getByRole('button', { name: 'Show 1 more' }).click();
     await expect(page.locator('.console-comment-body-preview')).toHaveCount(0);
     await expect(page.locator('.console-comment-body-expanded')).toHaveCount(2);
     await expect(page.getByText('First review comment.')).toBeVisible();
