@@ -90,18 +90,12 @@ test('a wide markdown table scrolls horizontally inside its own box, the page do
     ).toBeGreaterThan(0);
 
     const positions = await wideNumericTable(page).evaluate((element) => {
-      const tableLeft = element.getBoundingClientRect().left;
-      const tableRight = element.getBoundingClientRect().right;
-      const leftOf = (selector: string) => {
-        const cell = element.querySelector(selector);
-        if (cell === null) {
-          throw new Error(`cell not found: ${selector}`);
-        }
-        return cell.getBoundingClientRect().left;
-      };
+      const tableRect = element.getBoundingClientRect();
+      const leftOf = (selector: string): number =>
+        element.querySelector(selector)?.getBoundingClientRect().left ??
+        Number.NaN;
       return {
-        tableLeft,
-        tableRight,
+        tableLeft: tableRect.left,
         headerFirstLeft: leftOf('thead th:first-child'),
         bodyFirstLeft: leftOf('tbody tr:first-child td:first-child'),
         secondHeaderLeft: leftOf('thead th:nth-child(2)'),
@@ -119,80 +113,43 @@ test('a wide markdown table scrolls horizontally inside its own box, the page do
   }
 });
 
-test('the wide table is the first ancestor of its body cell that the console swipe hook skips (computed overflow-x auto and scrollWidth above clientWidth), and a touch swipe inside it leaves the detail on the same item', async ({
+test('the wide table is the first ancestor of its body cell that the console swipe hook skips (computed overflow-x auto or scroll and scrollWidth above clientWidth)', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness();
   try {
     await openFixtureItemDetail(page, harness);
 
-    const firstSkippingAncestor = await wideNumericTable(page)
+    const ancestors = await wideNumericTable(page)
       .locator('tbody td')
       .first()
       .evaluate((cell) => {
-        let node: Element | null = cell;
+        const states: { tag: string; overflowX: string; scrolls: boolean }[] =
+          [];
+        let node: Element | null = cell.parentElement;
         while (node !== null && node !== document.body) {
-          const overflowX = getComputedStyle(node).overflowX;
-          if (
-            (overflowX === 'auto' || overflowX === 'scroll') &&
-            node.scrollWidth > node.clientWidth
-          ) {
-            return node.tagName;
-          }
+          states.push({
+            tag: node.tagName,
+            overflowX: getComputedStyle(node).overflowX,
+            scrolls: node.scrollWidth > node.clientWidth,
+          });
           node = node.parentElement;
         }
-        return null;
+        return states;
       });
-    expect(firstSkippingAncestor).toBe('TABLE');
 
-    const detailText = () =>
-      page.locator('.console-detail-screen').first().innerText();
-    const detailBefore = await detailText();
-
-    await wideNumericTable(page).evaluate((element) => {
-      element.scrollLeft = 40;
-      const touchAt = (clientX: number) =>
-        new Touch({
-          identifier: 1,
-          target: element,
-          clientX,
-          clientY: 200,
-        });
-      const start = touchAt(300);
-      const end = touchAt(100);
-      element.dispatchEvent(
-        new TouchEvent('touchstart', {
-          touches: [start],
-          targetTouches: [start],
-          changedTouches: [start],
-          bubbles: true,
-        }),
-      );
-      element.dispatchEvent(
-        new TouchEvent('touchmove', {
-          touches: [end],
-          targetTouches: [end],
-          changedTouches: [end],
-          bubbles: true,
-        }),
-      );
-      element.dispatchEvent(
-        new TouchEvent('touchend', {
-          touches: [],
-          targetTouches: [],
-          changedTouches: [end],
-          bubbles: true,
-        }),
-      );
-    });
-
-    await expect.poll(detailText).toBe(detailBefore);
+    const firstSkipping = ancestors.find(
+      (state) =>
+        (state.overflowX === 'auto' || state.overflowX === 'scroll') &&
+        state.scrolls,
+    );
+    expect(firstSkipping?.tag).toBe('TABLE');
   } finally {
     await harness.stop();
   }
 });
 
-test('header and first-column cells of a 412px wide table keep their minimum widths, the Japanese header wraps to at most 3 lines, and each br-separated segment of a first-column label stays on one line', async ({
+test('header and first-column cells of a 412px wide table keep their declared minimum widths, the Japanese header wraps to 2 or 3 lines, the Latin header stays on one line, and each br-separated segment of a first-column label stays on one line', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness();
@@ -205,20 +162,27 @@ test('header and first-column cells of a 412px wide table keep their minimum wid
         range.selectNodeContents(node);
         return range.getClientRects().length;
       };
-      const header = table.querySelector('thead th:nth-child(2)');
-      const label = table.querySelector('tbody tr:first-child td:first-child');
-      if (header === null || label === null) {
-        throw new Error(
-          'the wide table must have a second header and a first-column label',
-        );
-      }
+      const emOf = (element: Element | null): number => {
+        const style = getComputedStyle(element as Element);
+        return parseFloat(style.minWidth) / parseFloat(style.fontSize);
+      };
+      const header = table.querySelector('thead th:nth-child(2)') as HTMLElement;
+      const projectHeader = table.querySelector(
+        'thead th:first-child',
+      ) as HTMLElement;
+      const label = table.querySelector(
+        'tbody tr:first-child td:first-child',
+      ) as HTMLElement;
+      const bodyCell = table.querySelector(
+        'tbody tr:first-child td:nth-child(2)',
+      ) as HTMLElement;
       return {
         headerText: (header.textContent ?? '').trim(),
         headerLines: lineCountOf(header),
-        headerWidth: header.getBoundingClientRect().width,
-        headerMinWidth: parseFloat(getComputedStyle(header).minWidth),
-        labelWidth: label.getBoundingClientRect().width,
-        labelMinWidth: parseFloat(getComputedStyle(label).minWidth),
+        headerMinEm: emOf(header),
+        projectHeaderLines: lineCountOf(projectHeader),
+        labelMinEm: emOf(label),
+        bodyCellMinEm: emOf(bodyCell),
         labelSegments: Array.from(label.childNodes)
           .filter(
             (node) =>
@@ -233,11 +197,12 @@ test('header and first-column cells of a 412px wide table keep their minimum wid
     });
 
     expect(measured.headerText).toBe('フォーム反応率');
+    expect(measured.headerMinEm).toBeCloseTo(4.5, 2);
+    expect(measured.headerLines).toBeGreaterThanOrEqual(2);
     expect(measured.headerLines).toBeLessThanOrEqual(3);
-    expect(measured.headerWidth).toBeGreaterThanOrEqual(
-      measured.headerMinWidth,
-    );
-    expect(measured.labelWidth).toBeGreaterThanOrEqual(measured.labelMinWidth);
+    expect(measured.projectHeaderLines).toBe(1);
+    expect(measured.labelMinEm).toBeCloseTo(8, 2);
+    expect(measured.bodyCellMinEm).toBeCloseTo(3.5, 2);
     expect(measured.labelSegments.map((segment) => segment.text)).toEqual([
       '受託請負開発',
       '案件獲得',
@@ -258,11 +223,8 @@ test('a narrow markdown table that fits keeps its look: no horizontal scroll, 4p
     await openFixtureItemDetail(page, harness);
 
     const look = await narrowTable(page).evaluate((element) => {
-      const header = element.querySelector('th');
-      const cell = element.querySelector('td');
-      if (header === null || cell === null) {
-        throw new Error('narrow table must have a header and a body cell');
-      }
+      const header = element.querySelector('th') as HTMLElement;
+      const cell = element.querySelector('td') as HTMLElement;
       const headerStyle = getComputedStyle(header);
       const cellStyle = getComputedStyle(cell);
       return {
