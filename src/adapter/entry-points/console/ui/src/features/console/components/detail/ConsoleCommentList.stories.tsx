@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { userEvent, within } from 'storybook/test';
 import { consoleCommentsFixture } from '../../testing/fixtures';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
@@ -110,6 +111,20 @@ export const FoldedWithOldestAndLatest: Story = {
       onSubmitProject: async () => {},
       onSubmitWorkflow: async () => {},
     },
+  },
+};
+
+export const FoldedRevealedCardsCollapsed: Story = {
+  args: {
+    comments: buildManyComments(12),
+    isLoading: false,
+    error: null,
+    oldestCount: 2,
+    latestCount: 2,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Show 3 more' }));
   },
 };
 

@@ -273,10 +273,6 @@ export const ConsoleCommentList = ({
                     ...commentsToReveal.map(buildRevealIdentity),
                   ]),
               );
-              setExpandedKeys(
-                (prev) =>
-                  new Set([...prev, ...commentsToReveal.map(buildCommentKey)]),
-              );
             }}
           >
             {`Show ${commentsToReveal.length} more`}
