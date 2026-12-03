@@ -1,3 +1,10 @@
+## [2.231.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.2...v2.231.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **console:** move comment fold settings from timer dialog to max settings ([#3894](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3894)) ([c852404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c85240486da81afa994a336ffb635515afe85f39))
+
 ## [2.231.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.1...v2.231.2) (2026-12-03)
 
 
