@@ -2847,6 +2847,7 @@ export const ConsolePage = () => {
             key={selectedItem.projectItemId}
             commentFoldSettings={commentFoldSettings.saved}
             onSubmitNetworkFailure={actionQueue.reportNetworkUnavailable}
+            consoleOnline={actionQueue.consoleOnline}
             tab={activeTab}
             item={selectedItem}
             caches={caches}

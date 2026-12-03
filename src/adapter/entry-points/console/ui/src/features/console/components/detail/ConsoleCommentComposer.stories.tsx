@@ -97,3 +97,30 @@ export const ComposerUploadInProgress: Story = {
     ]);
   },
 };
+
+export const ComposerWithHeldAttachment: Story = {
+  args: {
+    initiallyOpen: true,
+    initialDraft: 'Offline screenshot follows.',
+    onSubmitAndMoveToAwaitingWorkspace: acceptComment,
+    onUploadFile: async (files: File | File[]) => {
+      const file = Array.isArray(files) ? files[0] : files;
+      if (file === undefined) throw new Error('no file selected');
+      return JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'held',
+          markdown: `![held upload ${file.name}](held-attachment:shot-1)`,
+        },
+      ]);
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const fileInput = canvasElement.querySelector(
+      "input[type='file']",
+    ) as HTMLInputElement;
+    await userEvent.upload(fileInput, [
+      new File(['binary'], 'shot.png', { type: 'image/png' }),
+    ]);
+  },
+};

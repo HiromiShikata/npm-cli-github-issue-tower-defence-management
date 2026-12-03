@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   type ConsoleCommentRequest,
   type ConsoleDeleteAllCommentsRequest,
@@ -37,6 +38,11 @@ import type {
   ConsoleFieldOption,
   ConsoleListItem,
 } from '../logic/types';
+import {
+  discardHeldAttachments,
+  uploadConsoleAttachmentFile,
+  uploadHeldAttachmentsInText,
+} from './heldAttachments';
 import { ConsoleActionPartiallySentError } from './useConsoleActionQueue';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
@@ -667,11 +673,16 @@ export const useConsoleOperations = (
       if (pjcode === null) {
         throw missingPjcodeError();
       }
+      const attached = await uploadHeldAttachmentsInText({
+        text: body,
+        store: attachmentBlobStore,
+        uploadFile: uploadConsoleAttachmentFile(pjcode, item.url),
+      });
       const result = await postConsoleComment(
         commentRequestBuild(
           pjcode,
           item,
-          body,
+          attached.text,
           actionId,
           openedToActionMs,
           actionRecord,
@@ -684,13 +695,14 @@ export const useConsoleOperations = (
             : '';
         throw new Error(`${result.error}.${resetInfo}`);
       }
+      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
       invalidateItemContent(item);
       return result.comment;
     },
     [pjcode, invalidateItemContent],
   );
 
-  const addCommentAndMoveToAwaitingWorkspace = useCallback(
+  const addCommentAndMoveToAwaitingWorkspaceWithText = useCallback(
     async (
       item: ConsoleListItem,
       body: string,
@@ -781,6 +793,40 @@ export const useConsoleOperations = (
       awaitingWorkspaceStatusMoveAfterCommentPosted,
       onAfterMoveToAwaitingWorkspace,
     ],
+  );
+
+  const addCommentAndMoveToAwaitingWorkspace = useCallback(
+    async (
+      item: ConsoleListItem,
+      body: string,
+      option: ConsoleFieldOption,
+      actionId?: string,
+      openedToActionMs?: number,
+      actionRecord?: ConsoleActionRecord,
+    ) => {
+      if (pjcode === null) {
+        throw new ConsoleOperationRejectedError(
+          missingPjcodeError().message,
+          false,
+        );
+      }
+      const attached = await uploadHeldAttachmentsInText({
+        text: body,
+        store: attachmentBlobStore,
+        uploadFile: uploadConsoleAttachmentFile(pjcode, item.url),
+      });
+      const comment = await addCommentAndMoveToAwaitingWorkspaceWithText(
+        item,
+        attached.text,
+        option,
+        actionId,
+        openedToActionMs,
+        actionRecord,
+      );
+      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
+      return comment;
+    },
+    [pjcode, addCommentAndMoveToAwaitingWorkspaceWithText],
   );
 
   const uploadAttachment = useCallback(

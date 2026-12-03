@@ -15,6 +15,7 @@ import {
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
+import { uploadOrHoldAttachments } from '../hooks/heldAttachments';
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
@@ -22,7 +23,6 @@ import {
   type ConsoleUncommittedOutcome,
   consoleActionStepsRun,
   isHeldOfflineCommitFailure,
-  isNetworkError,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
@@ -33,14 +33,17 @@ import {
   type ConsoleOperationsApi,
   commentRequestBuild,
   deleteAllCommentsRequestBuild,
+  generateActionId,
   INTMUX_OPERATION_PATH,
   REVIEW_OPERATION_PATH,
   reviewRequest,
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   COMMENT_OPERATION_PATH,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
+  isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
@@ -320,6 +323,7 @@ export type ConsoleItemDetailContainerProps = {
   initialCommentDraft?: string;
   onCommentDraftChange?: (draft: string) => void;
   onUploadFile?: (files: File | File[]) => Promise<string>;
+  consoleOnline?: boolean;
   onCommentDraftRestored?: (projectItemId: string) => void;
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
@@ -373,6 +377,7 @@ export const ConsoleItemDetailContainer = ({
   initialCommentDraft,
   onCommentDraftChange,
   onUploadFile,
+  consoleOnline = true,
   onCommentDraftRestored,
   commentDraftRevision,
   onQueueAction,
@@ -1293,7 +1298,16 @@ export const ConsoleItemDetailContainer = ({
             addCommentAndMoveToAwaitingWorkspace
           }
           onUploadFile={
-            onUploadFile ?? ((file) => operations.uploadAttachment(item, file))
+            onUploadFile ??
+            ((files) =>
+              uploadOrHoldAttachments({
+                files,
+                online: consoleOnline,
+                uploadFiles: (selected) =>
+                  operations.uploadAttachment(item, selected),
+                store: attachmentBlobStore,
+                createId: generateActionId,
+              }))
           }
           onOpenChange={setIsCommentComposerOpen}
         />

@@ -229,7 +229,7 @@ export const ConsoleCommentComposer = ({
       ]);
       let results: {
         fileName: string;
-        status: 'uploaded' | 'failed';
+        status: 'uploaded' | 'held' | 'failed';
         markdown?: string;
         error?: string;
       }[];
@@ -248,7 +248,7 @@ export const ConsoleCommentComposer = ({
         const result = results[index];
         saveCursorPosition();
         if (
-          result?.status === 'uploaded' &&
+          (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
           const nextDraft = replacePlaceholderWithMarkdown(

@@ -1,10 +1,11 @@
 import { ConsoleNetworkError } from '../lib/consoleApi';
 import {
-  type HeldAttachmentStore,
   discardHeldAttachments,
+  type HeldAttachmentStore,
   heldAttachmentIdsIn,
   heldAttachmentMarkdown,
   holdAttachmentFiles,
+  requestBodyHasHeldAttachments,
   uploadHeldAttachmentsInRequestBody,
   uploadHeldAttachmentsInText,
   uploadOrHoldAttachments,
@@ -278,5 +279,19 @@ describe('discardHeldAttachments', () => {
       failure,
     );
     warn.mockRestore();
+  });
+});
+
+describe('requestBodyHasHeldAttachments', () => {
+  it.each([
+    [{ pjcode: 'pj', body: 'plain text' }, false],
+    [{ pjcode: 'pj', body: '![uploading a.png]()' }, false],
+    [{ pjcode: 'pj', openedToActionMs: 12 }, false],
+    [
+      { pjcode: 'pj', commentBody: '![held upload a.png](held-attachment:h-1)' },
+      true,
+    ],
+  ])('detects held placeholders in %j', (requestBody, expected) => {
+    expect(requestBodyHasHeldAttachments(requestBody)).toBe(expected);
   });
 });

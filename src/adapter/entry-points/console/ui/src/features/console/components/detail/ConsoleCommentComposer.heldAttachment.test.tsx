@@ -35,11 +35,13 @@ describe('ConsoleCommentComposer held attachment', () => {
       target: { files: [file] },
     });
 
+    const textarea = getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement;
     await waitFor(() => {
-      expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-        '![held upload first.png](held-attachment:h-1)\n',
+      expect(textarea.value).toContain(
+        '![held upload first.png](held-attachment:h-1)',
       );
     });
+    expect(textarea.value).not.toContain('![uploading');
     expect(queryByText(/Failed|failed/)).toBeNull();
 
     fireEvent.click(getByText('Comment'));

@@ -142,6 +142,9 @@ export class ConsoleNetworkError extends Error {
   }
 }
 
+export const isNetworkError = (error: unknown): boolean =>
+  error instanceof TypeError || error instanceof ConsoleNetworkError;
+
 export const fetchResponseOrNetworkError = async (
   url: string,
 ): Promise<Response> => {
