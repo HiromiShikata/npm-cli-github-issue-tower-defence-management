@@ -50,7 +50,7 @@ describe('ConsoleMarkdownContent', () => {
   });
 
   it('renders a loading frame for a markdown image and removes it after load', async () => {
-    const imageSource = 'https://example.com/diagram.png';
+    const imageSource = 'data:image/png;base64,iVBORw0KGgo=';
     const { container, findByTestId } = render(
       <ConsoleMarkdownContent body={`![diagram](${imageSource})`} />,
     );
