@@ -78,7 +78,7 @@ describe('ConsoleCommentList', () => {
     expect(container.querySelector('.console-comment-show-all')).toBeNull();
   });
 
-  it('reveals the hidden middle comment and expands only its body when Show 1 more is clicked', () => {
+  it('reveals the hidden middle comment as a collapsed card when Show 1 more is clicked', () => {
     const comments = Array.from({ length: 5 }, (_, index) => ({
       id: index + 1,
       author: 'reviewer',
@@ -106,10 +106,51 @@ describe('ConsoleCommentList', () => {
     ).toBeNull();
     expect(
       articlesAfter[2].querySelector('.console-comment-body-expanded'),
+    ).toBeNull();
+    expect(
+      container.querySelectorAll('.console-comment-body-expanded'),
+    ).toHaveLength(1);
+  });
+
+  it('expands and collapses a single non-latest comment card from its header', () => {
+    const comments = [
+      {
+        id: 1,
+        author: 'reviewer',
+        body: 'First line\nFirst detail',
+        createdAt: '2026-06-17T08:00:00.000Z',
+      },
+      {
+        id: 2,
+        author: 'HiromiShikata',
+        body: 'Latest line\nLatest detail',
+        createdAt: '2026-06-17T10:00:00.000Z',
+      },
+    ];
+    const { container } = render(
+      <ConsoleCommentList
+        comments={comments}
+        isLoading={false}
+        error={null}
+        now={now}
+      />,
+    );
+    const firstArticle = container.querySelectorAll('.console-comment')[0];
+    const firstHeader = firstArticle.querySelector('.console-comment-toggle');
+    if (!firstHeader) throw new Error('toggle button not found');
+    expect(firstArticle.querySelector('.console-comment-body-expanded')).toBeNull();
+    fireEvent.click(firstHeader);
+    expect(
+      firstArticle.querySelector('.console-comment-body-expanded'),
     ).not.toBeNull();
     expect(
       container.querySelectorAll('.console-comment-body-expanded'),
     ).toHaveLength(2);
+    fireEvent.click(firstHeader);
+    expect(firstArticle.querySelector('.console-comment-body-expanded')).toBeNull();
+    expect(
+      container.querySelectorAll('.console-comment-body-expanded'),
+    ).toHaveLength(1);
   });
 
   it('renders each comment as a single inline line without a separate header block', () => {

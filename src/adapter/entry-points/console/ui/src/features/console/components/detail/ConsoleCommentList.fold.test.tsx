@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
+import { clearAllCommentExpandedStates } from '../../logic/commentExpandedStorage';
 import type { ConsoleComment } from '../../logic/types';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
@@ -158,11 +159,7 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       oldest: 2,
       latest: 2,
       labels: ['Show 3 more', 'Show 3 more', 'Show 2 more'],
-      expectedExpandedAfterEachPress: [
-        [8, 9, 10, 12],
-        [5, 6, 7, 8, 9, 10, 12],
-        [3, 4, 5, 6, 7, 8, 9, 10, 12],
-      ],
+      expectedExpandedAfterEachPress: [[12], [12], [12]],
       expectedMarkersAfterEachPress: [
         [1, 2, 8, 9, 10, 11, 12],
         [1, 2, 5, 6, 7, 8, 9, 10, 11, 12],
@@ -174,7 +171,7 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       oldest: 2,
       latest: 2,
       labels: ['Show 2 more'],
-      expectedExpandedAfterEachPress: [[3, 4, 6]],
+      expectedExpandedAfterEachPress: [[6]],
       expectedMarkersAfterEachPress: [[1, 2, 3, 4, 5, 6]],
     },
   ])(
@@ -265,5 +262,55 @@ describe('ConsoleCommentList oldest and latest folding', () => {
     fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
     expect(expandedMarkers(container)).toEqual([1, 5, 6, 7, 9]);
     expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
+  });
+});
+
+describe('ConsoleCommentList revealed comment cards', () => {
+  it('keeps the cards revealed by Show 3 more collapsed, leaving only the latest card expanded', () => {
+    const { container, getByRole } = renderList(12, 2, 2);
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    expect(renderedMarkers(container)).toEqual([1, 2, 8, 9, 10, 11, 12]);
+    expect(expandedMarkers(container)).toEqual([12]);
+  });
+
+  it('expands only the revealed card whose header is clicked and collapses it on a second click', () => {
+    const { container, getByRole } = renderList(12, 2, 2);
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    const revealedArticle = Array.from(
+      container.querySelectorAll('.console-comment'),
+    ).find((article) => /marker-8\b/.test(article.textContent ?? ''));
+    const header = revealedArticle?.querySelector('.console-comment-toggle');
+    if (!header) throw new Error('revealed card header not found');
+    fireEvent.click(header);
+    expect(expandedMarkers(container)).toEqual([8, 12]);
+    fireEvent.click(header);
+    expect(expandedMarkers(container)).toEqual([12]);
+  });
+
+  it('keeps the revealed cards visible after the expanded-state clearing paths run and the list refetches', () => {
+    const comments = buildComments(12);
+    const listProps = {
+      error: null,
+      now,
+      persistenceKey: 'https://github.com/example/repo/issues/1',
+    };
+    const { container, getByRole, rerender } = render(
+      <ConsoleCommentList
+        comments={comments}
+        isLoading={false}
+        {...listProps}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    const revealedBefore = renderedMarkers(container);
+    clearAllCommentExpandedStates();
+    rerender(
+      <ConsoleCommentList comments={comments} isLoading {...listProps} />,
+    );
+    rerender(
+      <ConsoleCommentList comments={comments} isLoading={false} {...listProps} />,
+    );
+    expect(renderedMarkers(container)).toEqual(revealedBefore);
+    expect(expandedMarkers(container)).toEqual([12]);
   });
 });
