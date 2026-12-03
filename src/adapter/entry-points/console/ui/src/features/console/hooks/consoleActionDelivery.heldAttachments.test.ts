@@ -84,7 +84,12 @@ describe('deliverConsoleAction with held attachments', () => {
         const body: unknown = JSON.parse(String(init?.body ?? 'null'));
         calls.push({ url: String(url), body });
         if (String(url) === '/api/upload') {
-          return jsonResponse(200, { markdown: UPLOADED_MARKDOWN });
+          return jsonResponse(200, {
+          ok: true,
+          results: [
+            { fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN },
+          ],
+        });
         }
         return jsonResponse(200, { ok: true, posted: true });
       },
@@ -160,5 +165,14 @@ describe('deliverConsoleAction with held attachments', () => {
     await expect(
       attachmentBlobStore.loadAttachments('held-1', 1),
     ).rejects.toThrow();
+  });
+
+  it('keeps the held files of a comment whose send is undone, because its draft is restored', async () => {
+    const action = makeCommentAction('a6', HELD_BODY);
+    await persistConsoleActionAndWait(action, 'direct_comment');
+
+    removePersistedConsoleAction(action.id, 'undone');
+
+    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).resolves.toHaveLength(1);
   });
 });

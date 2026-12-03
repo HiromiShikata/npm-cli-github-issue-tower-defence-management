@@ -65,7 +65,12 @@ describe('useConsoleOperations addComment with held attachments', () => {
           body: JSON.parse(String(init?.body ?? 'null')),
         });
         return String(url) === '/api/upload'
-          ? jsonResponse({ markdown: UPLOADED_MARKDOWN })
+          ? jsonResponse({
+            ok: true,
+            results: [
+              { fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN },
+            ],
+          })
           : jsonResponse(postedComment);
       },
     ) as unknown as typeof fetch;

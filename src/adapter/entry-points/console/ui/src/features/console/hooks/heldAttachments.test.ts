@@ -221,6 +221,24 @@ describe('uploadHeldAttachmentsInText', () => {
     );
   });
 
+  it('does not replace across a neighbouring placeholder on the same line', async () => {
+    const store = createFakeStore();
+    const first = new File(['1'], 'a.png', { type: 'image/png' });
+    const second = new File(['2'], 'b.png', { type: 'image/png' });
+    store.stored.set('h-1', [first]);
+    store.stored.set('h-2', [second]);
+    const placeholderOne = heldAttachmentMarkdown('a.png', 'h-1');
+    const placeholderTwo = heldAttachmentMarkdown('b.png', 'h-2');
+    const result = await uploadHeldAttachmentsInText({
+      text: `${placeholderOne} and ${placeholderTwo} and ${placeholderOne}`,
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+    expect(result.text).toBe(
+      `${uploadedMarkdown(first)} and ${uploadedMarkdown(second)} and ${uploadedMarkdown(first)}`,
+    );
+  });
+
   it('keeps the held files when an upload fails', async () => {
     const store = createFakeStore();
     const file = new File(['1'], 'first.png', { type: 'image/png' });
