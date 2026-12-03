@@ -138,7 +138,9 @@ describe('ConsoleCommentList', () => {
     const firstArticle = container.querySelectorAll('.console-comment')[0];
     const firstHeader = firstArticle.querySelector('.console-comment-toggle');
     if (!firstHeader) throw new Error('toggle button not found');
-    expect(firstArticle.querySelector('.console-comment-body-expanded')).toBeNull();
+    expect(
+      firstArticle.querySelector('.console-comment-body-expanded'),
+    ).toBeNull();
     fireEvent.click(firstHeader);
     expect(
       firstArticle.querySelector('.console-comment-body-expanded'),
@@ -147,7 +149,9 @@ describe('ConsoleCommentList', () => {
       container.querySelectorAll('.console-comment-body-expanded'),
     ).toHaveLength(2);
     fireEvent.click(firstHeader);
-    expect(firstArticle.querySelector('.console-comment-body-expanded')).toBeNull();
+    expect(
+      firstArticle.querySelector('.console-comment-body-expanded'),
+    ).toBeNull();
     expect(
       container.querySelectorAll('.console-comment-body-expanded'),
     ).toHaveLength(1);

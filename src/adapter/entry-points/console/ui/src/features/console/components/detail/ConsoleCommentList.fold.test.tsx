@@ -308,7 +308,11 @@ describe('ConsoleCommentList revealed comment cards', () => {
       <ConsoleCommentList comments={comments} isLoading {...listProps} />,
     );
     rerender(
-      <ConsoleCommentList comments={comments} isLoading={false} {...listProps} />,
+      <ConsoleCommentList
+        comments={comments}
+        isLoading={false}
+        {...listProps}
+      />,
     );
     expect(renderedMarkers(container)).toEqual(revealedBefore);
     expect(expandedMarkers(container)).toEqual([12]);
