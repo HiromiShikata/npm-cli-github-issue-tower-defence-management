@@ -12,6 +12,10 @@ const baseProps = {
   onClose: jest.fn(),
   showExecutiveSummaryAndActionButtonOnAwaitingOwnerList: true,
   onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList: jest.fn(),
+  commentOldestCount: 2,
+  commentLatestCount: 2,
+  onChangeCommentOldestCount: jest.fn(),
+  onChangeCommentLatestCount: jest.fn(),
 };
 
 describe('ConsoleProjectSettingsModalScreen', () => {
@@ -299,5 +303,89 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         name: 'Show executive summary & action button on Awaiting Owner list (all projects)',
       }),
     ).toBeDisabled();
+  });
+});
+
+describe('ConsoleProjectSettingsModalScreen comment fold inputs', () => {
+  it('shows the saved Oldest and Latest counts under the Comments heading', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen
+        {...baseProps}
+        commentOldestCount={3}
+        commentLatestCount={4}
+      />,
+    );
+    expect(screen.getByText('Comments')).toBeInTheDocument();
+    expect((screen.getByLabelText('Oldest') as HTMLInputElement).value).toBe(
+      '3',
+    );
+    expect((screen.getByLabelText('Latest') as HTMLInputElement).value).toBe(
+      '4',
+    );
+  });
+
+  it.each([
+    {
+      label: 'Oldest',
+      input: '5',
+      expected: 5,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '-1',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Latest',
+      input: '0',
+      expected: 0,
+      handler: 'onChangeCommentLatestCount',
+    },
+    {
+      label: 'Latest',
+      input: '7',
+      expected: 7,
+      handler: 'onChangeCommentLatestCount',
+    },
+  ])(
+    'reports $label=$input as $expected through $handler',
+    ({ label, input, expected, handler }) => {
+      const onChange = jest.fn();
+      render(
+        <ConsoleProjectSettingsModalScreen
+          {...baseProps}
+          onChangeCommentOldestCount={
+            handler === 'onChangeCommentOldestCount' ? onChange : jest.fn()
+          }
+          onChangeCommentLatestCount={
+            handler === 'onChangeCommentLatestCount' ? onChange : jest.fn()
+          }
+        />,
+      );
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: input },
+      });
+      expect(onChange).toHaveBeenCalledWith(expected);
+    },
+  );
+
+  it('disables the comment inputs while saving', () => {
+    render(<ConsoleProjectSettingsModalScreen {...baseProps} isSaving={true} />);
+    expect(screen.getByLabelText('Oldest')).toBeDisabled();
+    expect(screen.getByLabelText('Latest')).toBeDisabled();
+  });
+
+  it('does not render the comment fold inputs while isLoading is true', () => {
+    render(<ConsoleProjectSettingsModalScreen {...baseProps} isLoading={true} />);
+    expect(screen.queryByLabelText('Oldest')).toBeNull();
+    expect(screen.queryByLabelText('Latest')).toBeNull();
   });
 });

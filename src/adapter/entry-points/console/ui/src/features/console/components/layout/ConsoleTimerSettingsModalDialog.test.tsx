@@ -15,10 +15,6 @@ const baseProps = {
   onOpen: jest.fn(),
   onToggleTimerMode: jest.fn(),
   onChangeMinutes: jest.fn(),
-  commentOldestCount: 2,
-  commentLatestCount: 2,
-  onChangeCommentOldestCount: jest.fn(),
-  onChangeCommentLatestCount: jest.fn(),
   onSave: jest.fn(),
   onClose: jest.fn(),
 };
@@ -43,7 +39,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     const { getByRole, queryByRole } = render(
       <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={false} />,
     );
-    expect(getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Timer' })).toBeInTheDocument();
     expect(queryByRole('dialog')).toBeNull();
   });
 
@@ -51,7 +47,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     const { getByRole } = render(
       <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={true} />,
     );
-    expect(getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Timer' })).toBeInTheDocument();
   });
 
   it('calls onOpen when the timer button is clicked', () => {
@@ -63,7 +59,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
         onOpen={onOpen}
       />,
     );
-    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByRole('button', { name: 'Timer' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -72,7 +68,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
       <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={true} />,
     );
     expect(getByRole('dialog')).toBeInTheDocument();
-    expect(getByRole('dialog')).toHaveAttribute('aria-label', 'Settings');
+    expect(getByRole('dialog')).toHaveAttribute('aria-label', 'Timer');
   });
 
   it('adds active class to the button when isTimerActive is true', () => {
@@ -83,7 +79,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
         isTimerActive={true}
       />,
     );
-    expect(getByRole('button', { name: 'Settings' })).toHaveClass(
+    expect(getByRole('button', { name: 'Timer' })).toHaveClass(
       'console-timer-settings-button--active',
     );
   });
@@ -96,7 +92,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
         isTimerActive={false}
       />,
     );
-    expect(getByRole('button', { name: 'Settings' })).not.toHaveClass(
+    expect(getByRole('button', { name: 'Timer' })).not.toHaveClass(
       'console-timer-settings-button--active',
     );
   });
@@ -450,7 +446,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
       <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={false} />,
     );
 
-    const settingsButton = getByRole('button', { name: 'Settings' });
+    const settingsButton = getByRole('button', { name: 'Timer' });
     jest.spyOn(settingsButton, 'getBoundingClientRect').mockReturnValue({
       right: buttonRight,
       bottom: 40,
@@ -488,7 +484,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
           timerHeaderView={view}
         />,
       );
-      const button = getByRole('button', { name: 'Settings' });
+      const button = getByRole('button', { name: 'Timer' });
       expect(button).toHaveAttribute('data-tone', view.tone);
       expect(button).toHaveTextContent(view.timeText);
       expect(button).toHaveTextContent(view.nextText);
@@ -568,7 +564,7 @@ describe('ConsoleTimerSettingsModalDialog', () => {
             }
           />,
         );
-        const button = getByRole('button', { name: 'Settings' });
+        const button = getByRole('button', { name: 'Timer' });
         const pill = container.querySelector<HTMLElement>(
           '.console-timer-settings-button-pill',
         );
@@ -606,8 +602,8 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     const { getByRole } = render(
       <ConsoleTimerSettingsModalDialog {...baseProps} timerHeaderView={null} />,
     );
-    expect(getByRole('button', { name: 'Settings' })).toHaveTextContent('⏱');
-    expect(getByRole('button', { name: 'Settings' }).textContent).toBe('⏱');
+    expect(getByRole('button', { name: 'Timer' })).toHaveTextContent('⏱');
+    expect(getByRole('button', { name: 'Timer' }).textContent).toBe('⏱');
   });
 
   it('calls onOpen when the timer button with a view is clicked', () => {
@@ -624,75 +620,18 @@ describe('ConsoleTimerSettingsModalDialog', () => {
         timerHeaderView={view}
       />,
     );
-    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByRole('button', { name: 'Timer' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('ConsoleTimerSettingsModalDialog comment fold inputs', () => {
-  it('shows the saved Oldest and Latest counts under the Comments section', () => {
-    const { getByLabelText, getByText } = render(
-      <ConsoleTimerSettingsModalDialog
-        {...baseProps}
-        isOpen={true}
-        commentOldestCount={3}
-        commentLatestCount={4}
-      />,
+  it('does not render the comment fold inputs, which belong to Max settings', () => {
+    const { queryByLabelText, queryByText } = render(
+      <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={true} />,
     );
-    expect(getByText('Comments')).toBeInTheDocument();
-    expect(getByLabelText('Oldest')).toHaveValue(3);
-    expect(getByLabelText('Latest')).toHaveValue(4);
+    expect(queryByText('Comments')).toBeNull();
+    expect(queryByLabelText('Oldest')).toBeNull();
+    expect(queryByLabelText('Latest')).toBeNull();
   });
-
-  it.each([
-    {
-      label: 'Oldest',
-      input: '5',
-      expected: 5,
-      handler: 'onChangeCommentOldestCount',
-    },
-    {
-      label: 'Oldest',
-      input: '-1',
-      expected: 0,
-      handler: 'onChangeCommentOldestCount',
-    },
-    {
-      label: 'Oldest',
-      input: '',
-      expected: 0,
-      handler: 'onChangeCommentOldestCount',
-    },
-    {
-      label: 'Latest',
-      input: '0',
-      expected: 0,
-      handler: 'onChangeCommentLatestCount',
-    },
-    {
-      label: 'Latest',
-      input: '7',
-      expected: 7,
-      handler: 'onChangeCommentLatestCount',
-    },
-  ])(
-    'reports $label=$input as $expected through $handler',
-    ({ label, input, expected, handler }) => {
-      const onChange = jest.fn();
-      const { getByLabelText } = render(
-        <ConsoleTimerSettingsModalDialog
-          {...baseProps}
-          isOpen={true}
-          onChangeCommentOldestCount={
-            handler === 'onChangeCommentOldestCount' ? onChange : jest.fn()
-          }
-          onChangeCommentLatestCount={
-            handler === 'onChangeCommentLatestCount' ? onChange : jest.fn()
-          }
-        />,
-      );
-      fireEvent.change(getByLabelText(label), { target: { value: input } });
-      expect(onChange).toHaveBeenCalledWith(expected);
-    },
-  );
 });
