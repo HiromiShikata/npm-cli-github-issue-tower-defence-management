@@ -1,3 +1,10 @@
+# [2.231.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.230.0...v2.231.0) (2026-12-03)
+
+
+### Features
+
+* **console:** hold comment attachments while offline ([#3892](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3892)) ([e61f291](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e61f2916f6ad4c57cff930bee30b43f21f13de0b))
+
 # [2.230.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.9...v2.230.0) (2026-12-03)
 
 
