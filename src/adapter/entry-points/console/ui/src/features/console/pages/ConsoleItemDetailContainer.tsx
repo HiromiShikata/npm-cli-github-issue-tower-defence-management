@@ -53,6 +53,7 @@ import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
 } from '../logic/commentDraftStorage';
+import type { CommentFoldSettings } from '../logic/commentFoldSettings';
 import type { ConsoleActionRecord } from '../logic/consoleActionRecord';
 import {
   type ConsoleActionTiming,
@@ -326,6 +327,7 @@ export type ConsoleItemDetailContainerProps = {
   onDeleteStory?: ((deleteChildTasks: boolean) => Promise<void>) | null;
   storyNameForDeletion?: string | null;
   storyEntries?: ConsoleStoryEntry[];
+  commentFoldSettings?: CommentFoldSettings;
   onCreateIssueFromComment?: {
     onSubmitProject: (params: IssueCreateParams) => Promise<void>;
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
@@ -379,6 +381,7 @@ export const ConsoleItemDetailContainer = ({
   storyNameForDeletion,
   storyEntries,
   onCreateIssueFromComment,
+  commentFoldSettings,
 }: ConsoleItemDetailContainerProps) => {
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
@@ -1270,6 +1273,7 @@ export const ConsoleItemDetailContainer = ({
       onTitleRename={issueRename}
       onBodyCheckboxToggle={toggleBodyCheckbox}
       onCommentCheckboxToggle={toggleCommentCheckbox}
+      commentFoldSettings={commentFoldSettings}
       storyEntries={storyEntries}
       agentOptions={agentOptions}
       onCreateIssueFromComment={onCreateIssueFromComment}

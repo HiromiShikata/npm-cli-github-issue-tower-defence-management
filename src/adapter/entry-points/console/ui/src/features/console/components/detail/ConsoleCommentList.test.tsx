@@ -75,29 +75,19 @@ describe('ConsoleCommentList', () => {
     expect(
       latestArticle.querySelector('.console-comment-body-preview'),
     ).toBeNull();
-    fireEvent.click(getByText('Show all 2'));
-    const articlesAfterShowAll = container.querySelectorAll('.console-comment');
-    expect(
-      articlesAfterShowAll[0].querySelector('.console-comment-body-expanded'),
-    ).not.toBeNull();
+    expect(queryByText('Show all 2')).toBeNull();
   });
 
   it('expands all comments when Show all is clicked', () => {
-    const firstComment = {
-      id: 1,
+    const comments = Array.from({ length: 5 }, (_, index) => ({
+      id: index + 1,
       author: 'reviewer',
-      body: 'First line summary\nFirst detail body',
-      createdAt: '2026-06-17T08:00:00.000Z',
-    };
-    const latestComment = {
-      id: 1,
-      author: 'HiromiShikata',
-      body: 'Latest comment body',
-      createdAt: '2026-06-17T10:00:00.000Z',
-    };
+      body: `Comment ${index + 1} summary\nComment ${index + 1} detail`,
+      createdAt: `2026-06-17T0${index}:00:00.000Z`,
+    }));
     const { getByText, container } = render(
       <ConsoleCommentList
-        comments={[firstComment, latestComment]}
+        comments={comments}
         isLoading={false}
         error={null}
         now={now}
@@ -107,7 +97,7 @@ describe('ConsoleCommentList', () => {
     expect(
       articles[0].querySelector('.console-comment-body-expanded'),
     ).toBeNull();
-    fireEvent.click(getByText('Show all 2'));
+    fireEvent.click(getByText('Show all 5'));
     const articlesAfter = container.querySelectorAll('.console-comment');
     expect(
       articlesAfter[0].querySelector('.console-comment-body-expanded'),

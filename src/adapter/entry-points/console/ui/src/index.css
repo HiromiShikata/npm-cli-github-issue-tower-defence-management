@@ -499,6 +499,20 @@ body {
   font-size: 0.75rem;
 }
 
+.console-timer-settings-section {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.console-timer-settings-comment-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+}
+
 .console-timer-settings-actions {
   margin-top: 16px;
   display: flex;
@@ -1660,6 +1674,12 @@ body {
 .console-comment-show-all:hover {
   border-color: #484f58;
   background-color: #262c34;
+}
+
+.console-comment-fold {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0;
 }
 
 .console-comment--expandable {

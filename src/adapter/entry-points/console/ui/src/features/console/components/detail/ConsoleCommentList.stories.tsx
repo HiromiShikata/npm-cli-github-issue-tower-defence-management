@@ -78,3 +78,41 @@ export const WithImageComment: Story = {
       `/api/img?url=${encodeURIComponent(src)}`,
   },
 };
+
+const buildManyComments = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    author: index % 2 === 0 ? 'HiromiShikata' : 'agent',
+    body: `Comment ${index + 1} first line\nComment ${index + 1} detail`,
+    createdAt: new Date(Date.UTC(2026, 5, 1, index)).toISOString(),
+  }));
+
+export const FoldedWithOldestAndLatest: Story = {
+  args: {
+    comments: buildManyComments(12),
+    isLoading: false,
+    error: null,
+    oldestCount: 2,
+    latestCount: 2,
+  },
+};
+
+export const FoldedWithOneOldestAndThreeLatest: Story = {
+  args: {
+    comments: buildManyComments(8),
+    isLoading: false,
+    error: null,
+    oldestCount: 1,
+    latestCount: 3,
+  },
+};
+
+export const NotFoldedWhenCountFitsWindow: Story = {
+  args: {
+    comments: buildManyComments(4),
+    isLoading: false,
+    error: null,
+    oldestCount: 2,
+    latestCount: 2,
+  },
+};

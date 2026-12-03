@@ -15,6 +15,10 @@ const baseProps = {
   onOpen: jest.fn(),
   onToggleTimerMode: jest.fn(),
   onChangeMinutes: jest.fn(),
+  commentOldestCount: 2,
+  commentLatestCount: 2,
+  onChangeCommentOldestCount: jest.fn(),
+  onChangeCommentLatestCount: jest.fn(),
   onSave: jest.fn(),
   onClose: jest.fn(),
 };
@@ -623,4 +627,47 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     fireEvent.click(getByRole('button', { name: 'Settings' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('ConsoleTimerSettingsModalDialog comment fold inputs', () => {
+  it('shows the saved Oldest and Latest counts under the Comments section', () => {
+    const { getByLabelText, getByText } = render(
+      <ConsoleTimerSettingsModalDialog
+        {...baseProps}
+        isOpen={true}
+        commentOldestCount={3}
+        commentLatestCount={4}
+      />,
+    );
+    expect(getByText('Comments')).toBeInTheDocument();
+    expect(getByLabelText('Oldest')).toHaveValue(3);
+    expect(getByLabelText('Latest')).toHaveValue(4);
+  });
+
+  it.each([
+    { label: 'Oldest', input: '5', expected: 5, handler: 'onChangeCommentOldestCount' },
+    { label: 'Oldest', input: '-1', expected: 0, handler: 'onChangeCommentOldestCount' },
+    { label: 'Oldest', input: '', expected: 0, handler: 'onChangeCommentOldestCount' },
+    { label: 'Latest', input: '0', expected: 0, handler: 'onChangeCommentLatestCount' },
+    { label: 'Latest', input: '7', expected: 7, handler: 'onChangeCommentLatestCount' },
+  ])(
+    'reports $label=$input as $expected through $handler',
+    ({ label, input, expected, handler }) => {
+      const onChange = jest.fn();
+      const { getByLabelText } = render(
+        <ConsoleTimerSettingsModalDialog
+          {...baseProps}
+          isOpen={true}
+          onChangeCommentOldestCount={
+            handler === 'onChangeCommentOldestCount' ? onChange : jest.fn()
+          }
+          onChangeCommentLatestCount={
+            handler === 'onChangeCommentLatestCount' ? onChange : jest.fn()
+          }
+        />,
+      );
+      fireEvent.change(getByLabelText(label), { target: { value: input } });
+      expect(onChange).toHaveBeenCalledWith(expected);
+    },
+  );
 });
