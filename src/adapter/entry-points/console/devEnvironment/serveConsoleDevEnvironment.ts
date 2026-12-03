@@ -103,8 +103,10 @@ export function waitForConsoleDevShutdown(): Promise<void> {
   });
 }
 
+const OS_ASSIGNED_PORT = 0;
+
 export async function runServeConsoleDevCommand(
-  options: { port: string },
+  options: { port?: string },
   dependencies?: {
     makeDataDir: () => string;
     waitForShutdown: () => Promise<void>;
@@ -112,7 +114,10 @@ export async function runServeConsoleDevCommand(
     exit: (code: number) => void;
   },
 ): Promise<void> {
-  const port = resolveConsoleDevPort(options.port);
+  const port =
+    options.port === undefined
+      ? OS_ASSIGNED_PORT
+      : resolveConsoleDevPort(options.port);
   await runConsoleDevEnvironment(
     {
       port,

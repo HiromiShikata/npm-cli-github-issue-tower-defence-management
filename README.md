@@ -942,8 +942,10 @@ github-issue-tower-defence-management serveConsoleDev
 The command accepts these options:
 
 ```
---port <number>      default 9981; 9980 is rejected
+--port <number>      optional; when omitted, the OS assigns a free port and the startup line prints its URL. 9980 is rejected
 ```
+
+Omitting `--port` lets several development environments run at the same time from different worktrees without colliding on a fixed port.
 
 The data directory is always a new temporary directory.
 

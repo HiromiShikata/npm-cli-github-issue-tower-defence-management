@@ -195,6 +195,58 @@ describe('served console development environment', () => {
     expect(makeDataDir).not.toHaveBeenCalled();
   });
 
+  test('starts concurrent development environments without a port option on distinct ports', async () => {
+    const instanceCount = 2;
+    let runningCount = 0;
+    let markAllRunning: () => void = () => undefined;
+    const allRunning = new Promise<void>((resolve) => {
+      markAllRunning = resolve;
+    });
+    const startedUrls: string[] = [];
+    const statusCodes: number[] = [];
+
+    const runInstance = async (): Promise<void> => {
+      const loggedLines: string[] = [];
+      await runServeConsoleDevCommand(
+        {},
+        {
+          makeDataDir: () => createTemporaryDirectory(),
+          waitForShutdown: async () => {
+            runningCount += 1;
+            if (runningCount === instanceCount) {
+              markAllRunning();
+            }
+            await allRunning;
+            const startupLine = loggedLines.find((line) =>
+              line.startsWith('Console development environment: '),
+            );
+            if (startupLine === undefined) {
+              throw new Error('console development URL was not logged');
+            }
+            const url = startupLine.replace(
+              'Console development environment: ',
+              '',
+            );
+            startedUrls.push(url);
+            const response = await requestWithNodeHttp(url);
+            statusCodes.push(response.status);
+          },
+          log: (line: string) => loggedLines.push(line),
+          exit: jest.fn<(code: number) => void>(),
+        },
+      );
+    };
+
+    await Promise.all(
+      Array.from({ length: instanceCount }, () => runInstance()),
+    );
+
+    const ports = startedUrls.map((url) => new URL(url).port);
+    expect(new Set(ports).size).toBe(instanceCount);
+    expect(ports.every((port) => Number(port) > 0)).toBe(true);
+    expect(statusCodes).toEqual([302, 302]);
+  });
+
   test('runs the serve console development command through shutdown', async () => {
     const dataDirectory = createTemporaryDirectory();
     const port = await createFreePort();

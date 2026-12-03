@@ -1681,8 +1681,11 @@ addServeWebOptions(program.command('serveConsole'))
 
 program
   .command('serveConsoleDev')
-  .option('--port <number>', 'Port for the console development server', '9981')
-  .action((options: { port: string }) => runServeConsoleDevCommand(options));
+  .option(
+    '--port <number>',
+    'Port for the console development server; when omitted, the OS assigns a free port that is printed at startup',
+  )
+  .action((options: { port?: string }) => runServeConsoleDevCommand(options));
 
 program
   .command('selectOauthToken')
