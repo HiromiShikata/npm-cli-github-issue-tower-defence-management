@@ -38,6 +38,8 @@ const extractFirstLine = (body: string): string =>
 const buildCommentKey = (comment: ConsoleComment): string =>
   `${comment.author}:${comment.createdAt}:${comment.body}`;
 
+const COMMENT_REVEAL_STEP = 3;
+
 type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -128,7 +130,7 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
 }: ConsoleCommentListProps) => {
-  const [showAll, setShowAll] = useState<boolean>(false);
+  const [revealedKeys, setRevealedKeys] = useState<Set<string>>(() => new Set());
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
@@ -180,12 +182,25 @@ export const ConsoleCommentList = ({
     return <p className="console-comment-empty">No comments.</p>;
   }
 
-  const isSummaryMode = !showAll && comments.length > 1;
-  const isFolded = !showAll && comments.length > oldestCount + latestCount;
+  const isSummaryMode = comments.length > 1;
+  const isFolded = comments.length > oldestCount + latestCount;
   const oldestComments = isFolded ? comments.slice(0, oldestCount) : comments;
+  const middleComments = isFolded
+    ? comments.slice(oldestCount, comments.length - latestCount)
+    : [];
   const latestComments = isFolded
     ? comments.slice(comments.length - latestCount)
     : [];
+  const hiddenComments = middleComments.filter(
+    (comment) => !revealedKeys.has(buildCommentKey(comment)),
+  );
+  const revealedMiddleComments = middleComments.filter((comment) =>
+    revealedKeys.has(buildCommentKey(comment)),
+  );
+  const commentsToReveal = hiddenComments.slice(
+    Math.max(0, hiddenComments.length - COMMENT_REVEAL_STEP),
+  );
+  const revealKeys = commentsToReveal.map(buildCommentKey);
 
   const renderComment = (comment: ConsoleComment) => {
     const key = buildCommentKey(comment);
@@ -240,22 +255,21 @@ export const ConsoleCommentList = ({
   return (
     <div className="console-comment-list">
       {oldestComments.map(renderComment)}
-      {isFolded && (
+      {hiddenComments.length > 0 && (
         <div className="console-comment-fold">
           <button
             type="button"
             className="console-comment-show-all"
             onClick={() => {
-              setShowAll(true);
-              setExpandedKeys(
-                (prev) => new Set([...prev, ...comments.map(buildCommentKey)]),
-              );
+              setRevealedKeys((prev) => new Set([...prev, ...revealKeys]));
+              setExpandedKeys((prev) => new Set([...prev, ...revealKeys]));
             }}
           >
-            Show all {comments.length}
+            {`Show ${revealKeys.length} more`}
           </button>
         </div>
       )}
+      {revealedMiddleComments.map(renderComment)}
       {latestComments.map(renderComment)}
       {pendingComment !== null && onCreateIssueFromComment !== undefined && (
         <IssueCreateModalDialog

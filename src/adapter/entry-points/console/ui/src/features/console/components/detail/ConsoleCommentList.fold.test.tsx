@@ -102,7 +102,7 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       expect(button !== null).toBe(expectButton);
       if (expectButton) {
         expect(
-          queryByRole('button', { name: `Show all ${count}` }),
+          queryByRole('button', { name: `Show ${Math.min(3, count - oldest - latest)} more` }),
         ).not.toBeNull();
       }
     },
@@ -140,15 +140,69 @@ describe('ConsoleCommentList oldest and latest folding', () => {
     ).not.toBeNull();
   });
 
-  it('reveals every comment in order when Show all is clicked', () => {
-    const { container, getByRole } = renderList(6, 2, 2);
-    fireEvent.click(getByRole('button', { name: 'Show all 6' }));
-    expect(renderedMarkers(container)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(container.querySelector('.console-comment-show-all')).toBeNull();
-    expect(
-      container.querySelectorAll('.console-comment-body-expanded').length,
-    ).toBe(6);
-  });
+  it.each([
+    {
+      count: 12,
+      oldest: 2,
+      latest: 2,
+      labels: ['Show 3 more', 'Show 3 more', 'Show 2 more'],
+      expectedExpandedAfterEachPress: [
+        [8, 9, 10, 12],
+        [5, 6, 7, 8, 9, 10, 12],
+        [3, 4, 5, 6, 7, 8, 9, 10, 12],
+      ],
+      expectedMarkersAfterEachPress: [
+        [1, 2, 8, 9, 10, 11, 12],
+        [1, 2, 5, 6, 7, 8, 9, 10, 11, 12],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      ],
+    },
+    {
+      count: 6,
+      oldest: 2,
+      latest: 2,
+      labels: ['Show 2 more'],
+      expectedExpandedAfterEachPress: [[3, 4, 6]],
+      expectedMarkersAfterEachPress: [[1, 2, 3, 4, 5, 6]],
+    },
+  ])(
+    'with $count comments and oldest=$oldest latest=$latest reveals the middle three at a time from the newest',
+    ({
+      count,
+      oldest,
+      latest,
+      labels,
+      expectedExpandedAfterEachPress,
+      expectedMarkersAfterEachPress,
+    }) => {
+      const { container, getByRole, queryByRole } = renderList(
+        count,
+        oldest,
+        latest,
+      );
+      labels.forEach((label, pressIndex) => {
+        fireEvent.click(getByRole('button', { name: label }));
+        expect(renderedMarkers(container)).toEqual(
+          expectedMarkersAfterEachPress[pressIndex],
+        );
+        const expandedMarkers = Array.from(
+          container.querySelectorAll('.console-comment'),
+        )
+          .filter((article) =>
+            article.querySelector('.console-comment-body-expanded'),
+          )
+          .map((article) => {
+            const match = /marker-(\d+)/.exec(article.textContent ?? '');
+            return match ? Number(match[1]) : -1;
+          });
+        expect(expandedMarkers).toEqual(
+          expectedExpandedAfterEachPress[pressIndex],
+        );
+      });
+      expect(queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
+      expect(container.querySelector('.console-comment-fold')).toBeNull();
+    },
+  );
 
   it('expands an individual rendered comment in the folded list without revealing the middle', () => {
     const { container } = renderList(6, 2, 2);

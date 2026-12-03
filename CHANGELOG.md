@@ -1,3 +1,10 @@
+## [2.229.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.8...v2.229.9) (2026-12-03)
+
+
+### Bug Fixes
+
+* **console:** reveal comments three at a time instead of expanding all ([#3891](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3891)) ([7c91e8f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c91e8f1cc107969b6f35ff31c12ca8dcfd9c8cc))
+
 ## [2.229.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.7...v2.229.8) (2026-12-02)
 
 

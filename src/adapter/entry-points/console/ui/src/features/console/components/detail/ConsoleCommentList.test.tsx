@@ -75,17 +75,17 @@ describe('ConsoleCommentList', () => {
     expect(
       latestArticle.querySelector('.console-comment-body-preview'),
     ).toBeNull();
-    expect(queryByText('Show all 2')).toBeNull();
+    expect(container.querySelector('.console-comment-show-all')).toBeNull();
   });
 
-  it('expands all comments when Show all is clicked', () => {
+  it('reveals the hidden middle comment and expands only its body when Show 1 more is clicked', () => {
     const comments = Array.from({ length: 5 }, (_, index) => ({
       id: index + 1,
       author: 'reviewer',
       body: `Comment ${index + 1} summary\nComment ${index + 1} detail`,
       createdAt: `2026-06-17T0${index}:00:00.000Z`,
     }));
-    const { getByText, container } = render(
+    const { getByText, queryByText, container } = render(
       <ConsoleCommentList
         comments={comments}
         isLoading={false}
@@ -93,15 +93,23 @@ describe('ConsoleCommentList', () => {
         now={now}
       />,
     );
-    const articles = container.querySelectorAll('.console-comment');
-    expect(
-      articles[0].querySelector('.console-comment-body-expanded'),
-    ).toBeNull();
-    fireEvent.click(getByText('Show all 5'));
+    const expandedBefore = container.querySelectorAll(
+      '.console-comment-body-expanded',
+    );
+    expect(expandedBefore).toHaveLength(1);
+    fireEvent.click(getByText('Show 1 more'));
+    expect(queryByText('Show 1 more')).toBeNull();
     const articlesAfter = container.querySelectorAll('.console-comment');
+    expect(articlesAfter).toHaveLength(5);
     expect(
       articlesAfter[0].querySelector('.console-comment-body-expanded'),
+    ).toBeNull();
+    expect(
+      articlesAfter[2].querySelector('.console-comment-body-expanded'),
     ).not.toBeNull();
+    expect(
+      container.querySelectorAll('.console-comment-body-expanded'),
+    ).toHaveLength(2);
   });
 
   it('renders each comment as a single inline line without a separate header block', () => {

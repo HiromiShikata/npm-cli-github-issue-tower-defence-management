@@ -1370,7 +1370,7 @@ test('story tab task row pulldown moves the task to the chosen story group and f
   }
 });
 
-test('shows oldest and latest comments with the middle folded, expands all after show-all', async ({
+test('shows oldest and latest comments with the middle folded, reveals three more per press', async ({
   page,
 }) => {
   const multiCommentHarness = await startConsoleE2eHarness({
@@ -1422,12 +1422,12 @@ test('shows oldest and latest comments with the middle folded, expands all after
     await expect(page.getByText('Acknowledged.')).toBeVisible();
     await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
     await expect(page.getByText('Middle comment two.')).not.toBeVisible();
-    await page.getByRole('button', { name: 'Show all 5' }).click();
-    await expect(page.locator('.console-comment-body-preview')).toHaveCount(0);
-    await expect(page.locator('.console-comment-body-expanded')).toHaveCount(5);
+    await page.getByRole('button', { name: 'Show 1 more' }).click();
+    await expect(page.locator('.console-comment-show-all')).toHaveCount(0);
+    await expect(page.locator('.console-comment-body-preview')).toHaveCount(3);
+    await expect(page.locator('.console-comment-body-expanded')).toHaveCount(2);
     await expect(page.getByText('Middle comment two.')).toBeVisible();
-    await expect(page.getByText('First review comment.')).toBeVisible();
-    await expect(page.getByText('Second paragraph detail.')).toBeVisible();
+    await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
     await expect(page.getByText('Acknowledged.')).toBeVisible();
   } finally {
     await multiCommentHarness.stop();
