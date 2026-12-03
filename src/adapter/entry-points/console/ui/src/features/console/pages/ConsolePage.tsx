@@ -2578,8 +2578,12 @@ export const ConsolePage = () => {
               onChangeMinutes={changeDraftMinutes}
               commentOldestCount={commentFoldSettings.draft.oldestCount}
               commentLatestCount={commentFoldSettings.draft.latestCount}
-              onChangeCommentOldestCount={commentFoldSettings.changeDraftOldestCount}
-              onChangeCommentLatestCount={commentFoldSettings.changeDraftLatestCount}
+              onChangeCommentOldestCount={
+                commentFoldSettings.changeDraftOldestCount
+              }
+              onChangeCommentLatestCount={
+                commentFoldSettings.changeDraftLatestCount
+              }
               onSave={() => {
                 commentFoldSettings.saveDraft();
                 saveSettings();

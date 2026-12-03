@@ -46,10 +46,14 @@ export const readCommentFoldSettings = (): CommentFoldSettings => {
   if (typeof localStorage === 'undefined') {
     return defaultCommentFoldSettings();
   }
-  return parseCommentFoldSettings(localStorage.getItem(COMMENT_FOLD_SETTINGS_KEY));
+  return parseCommentFoldSettings(
+    localStorage.getItem(COMMENT_FOLD_SETTINGS_KEY),
+  );
 };
 
-export const writeCommentFoldSettings = (settings: CommentFoldSettings): void => {
+export const writeCommentFoldSettings = (
+  settings: CommentFoldSettings,
+): void => {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(COMMENT_FOLD_SETTINGS_KEY, JSON.stringify(settings));
   }

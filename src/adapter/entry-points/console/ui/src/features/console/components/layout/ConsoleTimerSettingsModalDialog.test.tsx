@@ -645,11 +645,36 @@ describe('ConsoleTimerSettingsModalDialog comment fold inputs', () => {
   });
 
   it.each([
-    { label: 'Oldest', input: '5', expected: 5, handler: 'onChangeCommentOldestCount' },
-    { label: 'Oldest', input: '-1', expected: 0, handler: 'onChangeCommentOldestCount' },
-    { label: 'Oldest', input: '', expected: 0, handler: 'onChangeCommentOldestCount' },
-    { label: 'Latest', input: '0', expected: 0, handler: 'onChangeCommentLatestCount' },
-    { label: 'Latest', input: '7', expected: 7, handler: 'onChangeCommentLatestCount' },
+    {
+      label: 'Oldest',
+      input: '5',
+      expected: 5,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '-1',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Latest',
+      input: '0',
+      expected: 0,
+      handler: 'onChangeCommentLatestCount',
+    },
+    {
+      label: 'Latest',
+      input: '7',
+      expected: 7,
+      handler: 'onChangeCommentLatestCount',
+    },
   ])(
     'reports $label=$input as $expected through $handler',
     ({ label, input, expected, handler }) => {
