@@ -1,0 +1,149 @@
+import 'fake-indexeddb/auto';
+
+if (typeof globalThis.structuredClone === 'undefined') {
+  Object.defineProperty(globalThis, 'structuredClone', {
+    value: <T>(value: T): T => value,
+    configurable: true,
+  });
+}
+
+if (typeof File.prototype.arrayBuffer !== 'function') {
+  Object.defineProperty(File.prototype, 'arrayBuffer', {
+    value(this: Blob): Promise<ArrayBuffer> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    },
+    configurable: true,
+  });
+}
+
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
+import { deliverConsoleAction } from './consoleActionDelivery';
+import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+
+const ITEM_URL = 'https://github.com/owner/repo/issues/1';
+const HELD_BODY = '![held upload shot.png](held-attachment:held-1)';
+const UPLOADED_MARKDOWN =
+  '![shot.png](https://github.com/user-attachments/assets/9f0b1c3d)';
+
+const makeCommentAction = (
+  id: string,
+  body: string,
+): ConsoleOfflineQueuedAction => ({
+  id,
+  actionId: id,
+  message: `message-${id}`,
+  color: 'green',
+  enqueuedAt: 1,
+  itemUrl: ITEM_URL,
+  projectItemId: 'item-1',
+  itemNumber: 1,
+  repo: 'repo',
+  nameWithOwner: 'owner/repo',
+  isPr: false,
+  apiPath: COMMENT_OPERATION_PATH,
+  requestBody: { pjcode: 'pj', url: ITEM_URL, body, actionId: id },
+});
+
+const jsonResponse = (status: number, payload: unknown): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(payload),
+    json: async () => payload,
+  }) as Response;
+
+describe('deliverConsoleAction with held attachments', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(async () => {
+    originalFetch = global.fetch;
+    await attachmentBlobStore.putAttachments('held-1', [
+      new File(['png'], 'shot.png', { type: 'image/png' }),
+    ]);
+  });
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await attachmentBlobStore.deleteAttachments('held-1');
+  });
+
+  it('uploads the held file, posts the comment with its URL, then discards the stored file', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    global.fetch = jest.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        const body: unknown = JSON.parse(String(init?.body ?? 'null'));
+        calls.push({ url: String(url), body });
+        if (String(url) === '/api/upload') {
+          return jsonResponse(200, { markdown: UPLOADED_MARKDOWN });
+        }
+        return jsonResponse(200, { ok: true, posted: true });
+      },
+    ) as unknown as typeof fetch;
+
+    await deliverConsoleAction(makeCommentAction('a1', `note\n${HELD_BODY}`));
+
+    expect(calls.map((call) => call.url)).toEqual([
+      '/api/upload',
+      COMMENT_OPERATION_PATH,
+    ]);
+    expect(calls[0]?.body).toMatchObject({
+      pjcode: 'pj',
+      url: ITEM_URL,
+      fileName: 'shot.png',
+    });
+    expect(calls[1]?.body).toMatchObject({
+      body: `note\n${UPLOADED_MARKDOWN}`,
+    });
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).rejects.toThrow();
+  });
+
+  it('keeps the held file and posts nothing when the upload fails', async () => {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      return jsonResponse(500, { error: 'upload rejected by server' });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      deliverConsoleAction(makeCommentAction('a2', HELD_BODY)),
+    ).rejects.toThrow();
+
+    expect(calls).toEqual(['/api/upload']);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('keeps the held file when the connection drops during the upload', async () => {
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    await expect(
+      deliverConsoleAction(makeCommentAction('a3', HELD_BODY)),
+    ).rejects.toBeInstanceOf(TypeError);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('does not contact the upload API for a comment without held placeholders', async () => {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      return jsonResponse(200, { ok: true, posted: true });
+    }) as unknown as typeof fetch;
+
+    await deliverConsoleAction(makeCommentAction('a4', 'plain text'));
+
+    expect(calls).toEqual([COMMENT_OPERATION_PATH]);
+  });
+});
