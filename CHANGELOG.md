@@ -1,3 +1,10 @@
+# [2.232.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.4...v2.232.0) (2026-12-03)
+
+
+### Features
+
+* **console:** show loading and failed frames for markdown images ([#3897](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3897)) ([fcc7ada](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fcc7adac311cbcafa2922725b113a29e5565d683))
+
 ## [2.231.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.3...v2.231.4) (2026-12-03)
 
 
