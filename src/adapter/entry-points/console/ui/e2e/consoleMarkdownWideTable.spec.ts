@@ -166,7 +166,9 @@ test('header and first-column cells of a 412px wide table keep their declared mi
         const style = getComputedStyle(element as Element);
         return parseFloat(style.minWidth) / parseFloat(style.fontSize);
       };
-      const header = table.querySelector('thead th:nth-child(2)') as HTMLElement;
+      const header = table.querySelector(
+        'thead th:nth-child(2)',
+      ) as HTMLElement;
       const projectHeader = table.querySelector(
         'thead th:first-child',
       ) as HTMLElement;
