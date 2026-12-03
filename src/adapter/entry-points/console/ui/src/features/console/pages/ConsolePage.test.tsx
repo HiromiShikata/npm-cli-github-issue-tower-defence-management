@@ -5883,6 +5883,22 @@ describe('ConsolePage auto-advance tab', () => {
     expect(parsed).toMatchObject({ timerMode: true });
   });
 
+  it('pins the current behaviour: Save and Close on the timer dialog writes the comment fold counts to localStorage', async () => {
+    localStorage.clear();
+    const { getByText, getByRole, getByLabelText } = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.change(getByLabelText('Oldest'), { target: { value: '5' } });
+    fireEvent.click(getByText('Save and Close'));
+    const stored = localStorage.getItem('tdpm-comment-fold-settings');
+    expect(JSON.parse(stored as string)).toEqual({
+      oldestCount: 5,
+      latestCount: 2,
+    });
+  });
+
   it('redirects to the first project with minutes > 0 when timer mode is on and pjcode is null', async () => {
     localStorage.setItem(
       'tdpm-timer-settings',
