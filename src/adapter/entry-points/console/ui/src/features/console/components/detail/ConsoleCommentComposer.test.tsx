@@ -119,6 +119,68 @@ describe('ConsoleCommentComposer', () => {
     expect(onDraftChange).toHaveBeenCalledWith('');
   });
 
+  it.each([
+    {
+      name: 'trailing newlines left by an attachment insertion',
+      draft:
+        'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)\n',
+      submittedBody:
+        'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)',
+    },
+    {
+      name: 'leading and trailing whitespace',
+      draft: '\n  text  \n',
+      submittedBody: 'text',
+    },
+    {
+      name: 'trailing newlines, held offline',
+      draft: 'text\n\n\n![name.png](held-attachment:h-1)\n',
+      submittedBody: 'text\n\n\n![name.png](held-attachment:h-1)',
+      held: true,
+    },
+  ])(
+    'clears the draft after a submission when it differs only by surrounding whitespace: $name',
+    async ({ draft, submittedBody, held }) => {
+      const onSubmit = jest.fn(async (body: string) =>
+        held === true ? ('held_offline' as const) : stubSubmit(body),
+      );
+      const { getByPlaceholderText, getByText } = render(
+        <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
+      );
+      const textarea = getByPlaceholderText('Leave a comment…');
+      fireEvent.change(textarea, { target: { value: draft } });
+      fireEvent.click(getByText('Comment'));
+      await waitFor(() => {
+        expect(textarea).toHaveValue('');
+      });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith(submittedBody);
+    },
+  );
+
+  it('keeps a draft edited with new text while a submission with trailing newlines is pending', async () => {
+    let resolveSubmission: (comment: ConsoleComment) => void = () => undefined;
+    const onSubmit = jest.fn(
+      () =>
+        new Promise<ConsoleComment>((resolve) => {
+          resolveSubmission = resolve;
+        }),
+    );
+    const { getByPlaceholderText, getByText } = render(
+      <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
+    );
+    const textarea = getByPlaceholderText('Leave a comment…');
+    fireEvent.change(textarea, { target: { value: 'text\n' } });
+    fireEvent.click(getByText('Comment'));
+    fireEvent.change(textarea, { target: { value: 'text\nmore' } });
+
+    await act(async () => {
+      resolveSubmission(await stubSubmit('text'));
+    });
+
+    expect(textarea).toHaveValue('text\nmore');
+  });
+
   it('offers the opening control and hides the form when it starts closed', () => {
     const { queryByPlaceholderText, getByText } = render(
       <ConsoleCommentComposer initiallyOpen={false} onSubmit={stubSubmit} />,
