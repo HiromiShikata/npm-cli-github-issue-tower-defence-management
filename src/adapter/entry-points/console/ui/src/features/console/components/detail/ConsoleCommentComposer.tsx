@@ -174,15 +174,15 @@ export const ConsoleCommentComposer = ({
     pendingSubmittedBodyRef.current = body;
     lastSubmittedBodyRef.current = body;
     try {
-      if (
+      const outcome =
         action === 'move' &&
         onSubmitAndMoveToAwaitingWorkspace !== undefined
-      ) {
-        await onSubmitAndMoveToAwaitingWorkspace(body);
-      } else {
-        await onSubmit(body);
-      }
-      if (draftRef.current === body) {
+          ? await onSubmitAndMoveToAwaitingWorkspace(body)
+          : await onSubmit(body);
+      const draftUnchanged =
+        draftRef.current === body ||
+        (outcome === 'held_offline' && draftRef.current.trim() === body);
+      if (draftUnchanged) {
         draftRef.current = '';
         setDraft('');
       } else {

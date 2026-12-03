@@ -29,6 +29,7 @@ import {
   subscribeConsoleActionDelivered,
   updatePersistedRequestBody,
 } from '../hooks/consoleActionDelivery';
+import { uploadOrHoldAttachments } from '../hooks/heldAttachments';
 import {
   type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
@@ -910,7 +911,13 @@ export const ConsolePage = () => {
       saveCommentDrafts(commentDrafts.current);
       let rawResult: string;
       try {
-        rawResult = await operations.uploadAttachment(item, files);
+        rawResult = await uploadOrHoldAttachments({
+          files,
+          online: actionQueue.consoleOnline,
+          uploadFiles: (selected) => operations.uploadAttachment(item, selected),
+          store: attachmentBlobStore,
+          createId: generateActionId,
+        });
       } catch (error) {
         let draft = commentDrafts.current.get(item.projectItemId) ?? '';
         for (const file of selectedFiles) {
@@ -935,14 +942,14 @@ export const ConsolePage = () => {
             const result = results[index] as
               | { status?: string; markdown?: string; error?: string }
               | undefined;
-            if (result?.status !== 'uploaded') {
+            if (result?.status !== 'uploaded' && result?.status !== 'held') {
               actionQueue.showError(
                 `Upload failed: ${file.name}`,
                 result?.error ?? 'failed to upload file',
               );
             }
             draft =
-              result?.status === 'uploaded' &&
+              (result?.status === 'uploaded' || result?.status === 'held') &&
               typeof result.markdown === 'string'
                 ? replacePlaceholderWithMarkdown(
                     draft,
@@ -969,7 +976,7 @@ export const ConsolePage = () => {
       }
       return rawResult;
     },
-    [actionQueue.showError, operations, persistCommentDrafts],
+    [actionQueue.consoleOnline, actionQueue.showError, operations, persistCommentDrafts],
   );
   const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
     null,
@@ -2847,7 +2854,6 @@ export const ConsolePage = () => {
             key={selectedItem.projectItemId}
             commentFoldSettings={commentFoldSettings.saved}
             onSubmitNetworkFailure={actionQueue.reportNetworkUnavailable}
-            consoleOnline={actionQueue.consoleOnline}
             tab={activeTab}
             item={selectedItem}
             caches={caches}
