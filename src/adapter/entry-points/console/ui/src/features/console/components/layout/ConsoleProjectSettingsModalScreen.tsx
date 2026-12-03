@@ -37,13 +37,15 @@ export const ConsoleProjectSettingsModalScreen = ({
   onSave,
   onClose,
 }: ConsoleProjectSettingsModalScreenProps) => {
-  const isSaveDisabled =
-    isSaving ||
-    pjcodes.every((pjcode) => {
-      const v = inputValues[pjcode] ?? '';
-      const parsed = parseInt(v, 10);
-      return v === '' || Number.isNaN(parsed) || parsed < 0 || parsed > 999;
-    });
+  const hasInvalidProjectValue = pjcodes.some((pjcode) => {
+    const v = inputValues[pjcode] ?? '';
+    if (v === '') {
+      return false;
+    }
+    const parsed = parseInt(v, 10);
+    return Number.isNaN(parsed) || parsed < 0 || parsed > 999;
+  });
+  const isSaveDisabled = isSaving || hasInvalidProjectValue;
 
   return (
     <div

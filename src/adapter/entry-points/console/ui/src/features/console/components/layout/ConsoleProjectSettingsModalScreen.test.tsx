@@ -68,11 +68,21 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('disables Save when all values are empty', () => {
+  it('keeps Save enabled when all project values are empty, so the comment counts can still be saved', () => {
     render(
       <ConsoleProjectSettingsModalScreen
         {...baseProps}
         inputValues={{ acme: '', beta: '' }}
+      />,
+    );
+    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
+  });
+
+  it('disables Save when a project value is negative even if another project is valid', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen
+        {...baseProps}
+        inputValues={{ acme: '-1', beta: '3' }}
       />,
     );
     expect(screen.getByLabelText('Save max settings')).toBeDisabled();
