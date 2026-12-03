@@ -238,6 +238,25 @@ describe('ConsoleCommentList oldest and latest folding', () => {
     expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
   });
 
+  it('reveals comments independently when several share the placeholder id 0', () => {
+    const comments = buildComments(9).map((comment) =>
+      comment.id === 4 || comment.id === 6 ? { ...comment, id: 0 } : comment,
+    );
+    const { container, getByRole } = render(
+      <ConsoleCommentList
+        comments={comments}
+        isLoading={false}
+        error={null}
+        now={now}
+        oldestCount={2}
+        latestCount={2}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    expect(renderedMarkers(container)).toEqual([1, 2, 5, 6, 7, 8, 9]);
+    expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
+  });
+
   it('keeps an already-expanded oldest comment expanded while revealing more comments', () => {
     const { container, getByRole } = renderList(9, 2, 2);
     fireEvent.click(

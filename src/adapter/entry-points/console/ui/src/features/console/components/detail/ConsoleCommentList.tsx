@@ -38,6 +38,10 @@ const extractFirstLine = (body: string): string =>
 const buildCommentKey = (comment: ConsoleComment): string =>
   `${comment.author}:${comment.createdAt}:${comment.body}`;
 
+// The body changes when a checkbox is toggled, so the reveal identity leaves it out.
+const buildRevealIdentity = (comment: ConsoleComment): string =>
+  `${comment.id}:${comment.author}:${comment.createdAt}`;
+
 const COMMENT_REVEAL_STEP = 3;
 
 type ConsoleCommentBodyExpandedProps = {
@@ -130,7 +134,9 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
 }: ConsoleCommentListProps) => {
-  const [revealedIds, setRevealedIds] = useState<Set<number>>(() => new Set());
+  const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
@@ -192,10 +198,10 @@ export const ConsoleCommentList = ({
     ? comments.slice(comments.length - latestCount)
     : [];
   const hiddenComments = middleComments.filter(
-    (comment) => !revealedIds.has(comment.id),
+    (comment) => !revealedIdentities.has(buildRevealIdentity(comment)),
   );
   const revealedMiddleComments = middleComments.filter((comment) =>
-    revealedIds.has(comment.id),
+    revealedIdentities.has(buildRevealIdentity(comment)),
   );
   const commentsToReveal = hiddenComments.slice(
     Math.max(0, hiddenComments.length - COMMENT_REVEAL_STEP),
@@ -260,11 +266,11 @@ export const ConsoleCommentList = ({
             type="button"
             className="console-comment-show-all"
             onClick={() => {
-              setRevealedIds(
+              setRevealedIdentities(
                 (prev) =>
                   new Set([
                     ...prev,
-                    ...commentsToReveal.map((comment) => comment.id),
+                    ...commentsToReveal.map(buildRevealIdentity),
                   ]),
               );
               setExpandedKeys(
