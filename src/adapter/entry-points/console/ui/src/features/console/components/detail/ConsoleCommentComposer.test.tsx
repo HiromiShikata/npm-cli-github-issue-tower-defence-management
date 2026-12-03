@@ -119,6 +119,35 @@ describe('ConsoleCommentComposer', () => {
     expect(onDraftChange).toHaveBeenCalledWith('');
   });
 
+  it.each([
+    {
+      name: 'trailing newlines left by an attachment insertion',
+      draft: 'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)\n',
+      submittedBody: 'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)',
+    },
+    {
+      name: 'leading and trailing whitespace',
+      draft: '\n  text  \n',
+      submittedBody: 'text',
+    },
+  ])(
+    'clears the draft after an online submission when it differs only by surrounding whitespace: $name',
+    async ({ draft, submittedBody }) => {
+      const onSubmit = jest.fn(stubSubmit);
+      const { getByPlaceholderText, getByText } = render(
+        <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
+      );
+      const textarea = getByPlaceholderText('Leave a comment…');
+      fireEvent.change(textarea, { target: { value: draft } });
+      fireEvent.click(getByText('Comment'));
+      await waitFor(() => {
+        expect(textarea).toHaveValue('');
+      });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith(submittedBody);
+    },
+  );
+
   it('offers the opening control and hides the form when it starts closed', () => {
     const { queryByPlaceholderText, getByText } = render(
       <ConsoleCommentComposer initiallyOpen={false} onSubmit={stubSubmit} />,
