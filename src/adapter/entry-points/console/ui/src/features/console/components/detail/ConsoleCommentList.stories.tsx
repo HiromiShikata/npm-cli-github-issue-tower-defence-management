@@ -106,6 +106,10 @@ export const FoldedWithOldestAndLatest: Story = {
     error: null,
     oldestCount: 2,
     latestCount: 2,
+    onCreateIssueFromComment: {
+      onSubmitProject: async () => {},
+      onSubmitWorkflow: async () => {},
+    },
   },
 };
 
