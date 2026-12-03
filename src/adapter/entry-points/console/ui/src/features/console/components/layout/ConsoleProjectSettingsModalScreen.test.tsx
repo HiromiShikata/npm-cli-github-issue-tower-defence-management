@@ -91,9 +91,9 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     },
   );
 
-  it('disables Save when no project is listed', () => {
+  it('keeps Save enabled when no project is listed, so the comment counts can still be saved', () => {
     render(<ConsoleProjectSettingsModalScreen {...baseProps} pjcodes={[]} />);
-    expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
   });
 
   it('disables Save when a project value is negative even if another project is valid', () => {

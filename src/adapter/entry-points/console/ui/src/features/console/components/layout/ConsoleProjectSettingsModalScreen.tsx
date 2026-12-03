@@ -42,8 +42,7 @@ export const ConsoleProjectSettingsModalScreen = ({
   const hasInvalidProjectValue = pjcodes.some(
     (pjcode) => !isValidMaxValue(inputValues[pjcode] ?? ''),
   );
-  const isSaveDisabled =
-    isSaving || pjcodes.length === 0 || hasInvalidProjectValue;
+  const isSaveDisabled = isSaving || hasInvalidProjectValue;
 
   return (
     <div
