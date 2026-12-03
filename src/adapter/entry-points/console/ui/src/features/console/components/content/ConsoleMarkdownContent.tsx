@@ -118,17 +118,6 @@ type ImageMount = {
 };
 
 const collectImageMounts = (container: HTMLElement): ImageMount[] => {
-  const blockedImageLinks = container.querySelectorAll<HTMLAnchorElement>(
-    'a[href*=".png"], a[href*=".jpg"], a[href*=".jpeg"], a[href*=".gif"], a[href*=".webp"], a[href*=".svg"]',
-  );
-  blockedImageLinks.forEach((link) => {
-    if (link.textContent !== null && link.textContent !== link.href) {
-      const image = document.createElement('img');
-      image.src = link.href;
-      image.alt = link.textContent;
-      link.replaceWith(image);
-    }
-  });
   const imageElements = container.querySelectorAll<HTMLImageElement>('img');
   const mounts: ImageMount[] = [];
   imageElements.forEach((imageElement, index) => {
