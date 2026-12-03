@@ -3174,6 +3174,10 @@ body {
   border-color: #c85050;
 }
 
+.console-markdown-image-host {
+  display: contents;
+}
+
 .console-markdown-image-spinner {
   width: 40px;
   height: 40px;
