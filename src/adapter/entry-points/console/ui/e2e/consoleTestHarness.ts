@@ -134,9 +134,9 @@ export const CONSOLE_E2E_INLINE_COMMENT_PR_URL = `https://github.com/${REPO_NAME
 export const CONSOLE_E2E_REFERENCE_LINK_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/845`;
 
 const CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES: string[] = [
-  '| Project | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M10 | M11 | M12 |',
+  '| Project | フォーム反応率 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M10 | M11 | M12 |',
   '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-  '| Alpha | 181 | 2,023 | 44.0% | 1,667 | 3.0% | 12 | 7 | 250 | 1,109 | 64 | 9.5% | 388 |',
+  '| 受託請負開発<br>案件獲得 | 181 | 2,023 | 44.0% | 1,667 | 3.0% | 12 | 7 | 250 | 1,109 | 64 | 9.5% | 388 |',
   '| Beta | 96 | 1,540 | 12.5% | 2,310 | 0.8% | 41 | 19 | 73 | 905 | 27 | 4.1% | 512 |',
 ];
 

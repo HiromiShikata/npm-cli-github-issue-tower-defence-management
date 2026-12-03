@@ -87,6 +87,9 @@ test('a wide markdown table scrolls horizontally inside its own box, the page do
     await wideNumericTable(page).evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
     });
+    expect(
+      await wideNumericTable(page).evaluate((element) => element.scrollLeft),
+    ).toBeGreaterThan(0);
 
     const positions = await wideNumericTable(page).evaluate((element) => {
       const tableLeft = element.getBoundingClientRect().left;
@@ -103,10 +106,10 @@ test('a wide markdown table scrolls horizontally inside its own box, the page do
         tableRight,
         headerFirstLeft: leftOf('thead th:first-child'),
         bodyFirstLeft: leftOf('tbody tr:first-child td:first-child'),
-        bodyLastLeft: leftOf('tbody tr:first-child td:last-child'),
+        secondHeaderLeft: leftOf('thead th:nth-child(2)'),
       };
     });
-    expect(positions.bodyLastLeft).toBeGreaterThan(positions.tableRight);
+    expect(positions.secondHeaderLeft).toBeLessThan(positions.tableLeft);
     expect(
       Math.abs(positions.headerFirstLeft - positions.tableLeft),
     ).toBeLessThanOrEqual(2);
@@ -186,6 +189,64 @@ test('the wide table is the first ancestor of its body cell that the console swi
     });
 
     await expect.poll(detailText).toBe(detailBefore);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('header and first-column cells of a 412px wide table keep their minimum widths, the Japanese header wraps to at most 3 lines, and each br-separated segment of a first-column label stays on one line', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await openFixtureItemDetail(page, harness);
+
+    const measured = await wideNumericTable(page).evaluate((table) => {
+      const lineCountOf = (node: Node): number => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+      };
+      const header = table.querySelector('thead th:nth-child(2)');
+      const label = table.querySelector('tbody tr:first-child td:first-child');
+      if (header === null || label === null) {
+        throw new Error('the wide table must have a second header and a first-column label');
+      }
+      return {
+        headerText: (header.textContent ?? '').trim(),
+        headerLines: lineCountOf(header),
+        headerWidth: header.getBoundingClientRect().width,
+        headerMinWidth: parseFloat(getComputedStyle(header).minWidth),
+        labelWidth: label.getBoundingClientRect().width,
+        labelMinWidth: parseFloat(getComputedStyle(label).minWidth),
+        labelSegments: Array.from(label.childNodes)
+          .filter(
+            (node) =>
+              node.nodeType === Node.TEXT_NODE &&
+              (node.textContent ?? '').trim() !== '',
+          )
+          .map((node) => ({
+            text: (node.textContent ?? '').trim(),
+            lineCount: lineCountOf(node),
+          })),
+      };
+    });
+
+    expect(measured.headerText).toBe('フォーム反応率');
+    expect(measured.headerLines).toBeLessThanOrEqual(3);
+    expect(measured.headerWidth).toBeGreaterThanOrEqual(
+      measured.headerMinWidth,
+    );
+    expect(measured.labelWidth).toBeGreaterThanOrEqual(
+      measured.labelMinWidth,
+    );
+    expect(measured.labelSegments.map((segment) => segment.text)).toEqual([
+      '受託請負開発',
+      '案件獲得',
+    ]);
+    expect(
+      measured.labelSegments.filter((segment) => segment.lineCount !== 1),
+    ).toEqual([]);
   } finally {
     await harness.stop();
   }
