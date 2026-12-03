@@ -3155,6 +3155,59 @@ body {
   line-height: 1.5;
 }
 
+.console-markdown-image-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  box-sizing: border-box;
+  border: 2px solid #5a626e;
+  border-radius: 8px;
+  background: #1e2228;
+  color: #c0c5ca;
+  text-decoration: none;
+}
+
+.console-markdown-image-frame--failed {
+  border-color: #c85050;
+}
+
+.console-markdown-image-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #464c56;
+  border-top-color: #4493f8;
+  border-radius: 50%;
+  animation: console-markdown-image-spin 1s linear infinite;
+}
+
+@keyframes console-markdown-image-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.console-markdown-image-warning-icon {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: #c85050;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.console-markdown-image-label {
+  margin-top: 8px;
+}
+
+.console-markdown-image-alt {
+  margin-top: 4px;
+  color: #8b949e;
+}
+
 .console-markdown-empty {
   color: #8b949e;
   font-size: 0.875rem;
