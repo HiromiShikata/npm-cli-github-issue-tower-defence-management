@@ -102,13 +102,24 @@ export const uploadHeldAttachmentsInText = async (options: {
     );
     text = text.replace(
       new RegExp(
-        `!\\[held upload [^\\]\\n]*\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
+        `!\\[held upload .*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
+        'g',
       ),
       () => markdown,
     );
   }
   return { text, heldIds };
 };
+
+export const heldAttachmentIdsInRequestBody = (
+  requestBody: Record<string, unknown>,
+): string[] => [
+  ...new Set(
+    Object.values(requestBody).flatMap((value) =>
+      typeof value === 'string' ? heldAttachmentIdsIn(value) : [],
+    ),
+  ),
+];
 
 export const requestBodyHasHeldAttachments = (
   requestBody: Record<string, unknown>,

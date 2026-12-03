@@ -216,7 +216,9 @@ describe('uploadHeldAttachmentsInText', () => {
       store,
       uploadFile: async (target) => uploadedMarkdown(target),
     });
-    expect(result.text).toBe(`${uploadedMarkdown(file)}\n${uploadedMarkdown(file)}`);
+    expect(result.text).toBe(
+      `${uploadedMarkdown(file)}\n${uploadedMarkdown(file)}`,
+    );
   });
 
   it('keeps the held files when an upload fails', async () => {

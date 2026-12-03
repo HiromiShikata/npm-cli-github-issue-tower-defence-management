@@ -23,6 +23,7 @@ import {
 } from '../logic/persistentSubmitQueue';
 import {
   discardHeldAttachments,
+  heldAttachmentIdsInRequestBody,
   requestBodyHasHeldAttachments,
   uploadConsoleAttachmentFile,
   uploadHeldAttachmentsInRequestBody,
@@ -450,6 +451,12 @@ export const removePersistedConsoleAction = (
   attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
     console.warn('Failed to delete the stored attachments of a submit:', cause);
   });
+  if (removed !== undefined) {
+    void discardHeldAttachments(
+      heldAttachmentIdsInRequestBody(removed.requestBody),
+      attachmentBlobStore,
+    );
+  }
 };
 
 export const CREATE_TASK_WITH_ATTACHMENTS_PATH =

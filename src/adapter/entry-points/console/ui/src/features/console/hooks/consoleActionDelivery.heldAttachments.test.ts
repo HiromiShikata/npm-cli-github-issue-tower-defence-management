@@ -23,7 +23,11 @@ if (typeof File.prototype.arrayBuffer !== 'function') {
 
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
-import { deliverConsoleAction } from './consoleActionDelivery';
+import {
+  deliverConsoleAction,
+  persistConsoleActionAndWait,
+  removePersistedConsoleAction,
+} from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
 const ITEM_URL = 'https://github.com/owner/repo/issues/1';
@@ -145,5 +149,16 @@ describe('deliverConsoleAction with held attachments', () => {
     await deliverConsoleAction(makeCommentAction('a4', 'plain text'));
 
     expect(calls).toEqual([COMMENT_OPERATION_PATH]);
+  });
+
+  it('deletes the held files of a comment that is discarded from the queue', async () => {
+    const action = makeCommentAction('a5', HELD_BODY);
+    await persistConsoleActionAndWait(action, 'direct_comment');
+
+    removePersistedConsoleAction(action.id, 'discarded');
+
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).rejects.toThrow();
   });
 });
