@@ -78,6 +78,24 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     expect(screen.getByLabelText('Save max settings')).toBeEnabled();
   });
 
+  it.each([{ value: '1e3' }, { value: '1.5' }, { value: '-1' }])(
+    'disables Save when a project value is $value, which is not a plain integer from 0 to 999',
+    ({ value }) => {
+      render(
+        <ConsoleProjectSettingsModalScreen
+          {...baseProps}
+          inputValues={{ acme: value, beta: '3' }}
+        />,
+      );
+      expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    },
+  );
+
+  it('disables Save when no project is listed', () => {
+    render(<ConsoleProjectSettingsModalScreen {...baseProps} pjcodes={[]} />);
+    expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+  });
+
   it('disables Save when a project value is negative even if another project is valid', () => {
     render(
       <ConsoleProjectSettingsModalScreen
