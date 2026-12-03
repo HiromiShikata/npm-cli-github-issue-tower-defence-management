@@ -130,9 +130,7 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
 }: ConsoleCommentListProps) => {
-  const [revealedKeys, setRevealedKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [revealedIds, setRevealedIds] = useState<Set<number>>(() => new Set());
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
@@ -194,15 +192,14 @@ export const ConsoleCommentList = ({
     ? comments.slice(comments.length - latestCount)
     : [];
   const hiddenComments = middleComments.filter(
-    (comment) => !revealedKeys.has(buildCommentKey(comment)),
+    (comment) => !revealedIds.has(comment.id),
   );
   const revealedMiddleComments = middleComments.filter((comment) =>
-    revealedKeys.has(buildCommentKey(comment)),
+    revealedIds.has(comment.id),
   );
   const commentsToReveal = hiddenComments.slice(
     Math.max(0, hiddenComments.length - COMMENT_REVEAL_STEP),
   );
-  const revealKeys = commentsToReveal.map(buildCommentKey);
 
   const renderComment = (comment: ConsoleComment) => {
     const key = buildCommentKey(comment);
@@ -263,11 +260,20 @@ export const ConsoleCommentList = ({
             type="button"
             className="console-comment-show-all"
             onClick={() => {
-              setRevealedKeys((prev) => new Set([...prev, ...revealKeys]));
-              setExpandedKeys((prev) => new Set([...prev, ...revealKeys]));
+              setRevealedIds(
+                (prev) =>
+                  new Set([
+                    ...prev,
+                    ...commentsToReveal.map((comment) => comment.id),
+                  ]),
+              );
+              setExpandedKeys(
+                (prev) =>
+                  new Set([...prev, ...commentsToReveal.map(buildCommentKey)]),
+              );
             }}
           >
-            {`Show ${revealKeys.length} more`}
+            {`Show ${commentsToReveal.length} more`}
           </button>
         </div>
       )}

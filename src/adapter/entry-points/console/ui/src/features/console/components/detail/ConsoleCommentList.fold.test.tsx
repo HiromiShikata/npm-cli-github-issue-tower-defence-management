@@ -215,6 +215,29 @@ describe('ConsoleCommentList oldest and latest folding', () => {
     expect(container.querySelector('.console-comment-show-all')).not.toBeNull();
   });
 
+  it('keeps a revealed middle comment visible when its body changes on rerender', () => {
+    const { container, getByRole, rerender } = renderList(9, 2, 2);
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    expect(renderedMarkers(container)).toEqual([1, 2, 5, 6, 7, 8, 9]);
+    const edited = buildComments(9).map((comment) =>
+      comment.id === 6
+        ? { ...comment, body: 'marker-6\nchecked item' }
+        : comment,
+    );
+    rerender(
+      <ConsoleCommentList
+        comments={edited}
+        isLoading={false}
+        error={null}
+        now={now}
+        oldestCount={2}
+        latestCount={2}
+      />,
+    );
+    expect(renderedMarkers(container)).toEqual([1, 2, 5, 6, 7, 8, 9]);
+    expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
+  });
+
   it('keeps an already-expanded oldest comment expanded while revealing more comments', () => {
     const { container, getByRole } = renderList(9, 2, 2);
     fireEvent.click(
