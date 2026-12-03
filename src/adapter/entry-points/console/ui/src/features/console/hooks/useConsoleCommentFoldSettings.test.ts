@@ -38,7 +38,10 @@ describe('useConsoleCommentFoldSettings', () => {
     });
     expect(
       JSON.parse(localStorage.getItem(COMMENT_FOLD_SETTINGS_KEY) as string),
-    ).toEqual({ oldestCount: 6, latestCount: DEFAULT_COMMENT_FOLD_LATEST_COUNT });
+    ).toEqual({
+      oldestCount: 6,
+      latestCount: DEFAULT_COMMENT_FOLD_LATEST_COUNT,
+    });
     expect(result.current.saved).toEqual({
       oldestCount: 6,
       latestCount: DEFAULT_COMMENT_FOLD_LATEST_COUNT,
@@ -59,7 +62,8 @@ describe('useConsoleCommentFoldSettings', () => {
 
   it('discards an unsaved draft when Max settings is closed and reopened', () => {
     const { result, rerender } = renderHook(
-      ({ isOpen }: { isOpen: boolean }) => useConsoleCommentFoldSettings(isOpen),
+      ({ isOpen }: { isOpen: boolean }) =>
+        useConsoleCommentFoldSettings(isOpen),
       { initialProps: { isOpen: true } },
     );
     act(() => {

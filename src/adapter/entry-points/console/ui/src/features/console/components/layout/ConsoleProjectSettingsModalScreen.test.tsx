@@ -378,13 +378,17 @@ describe('ConsoleProjectSettingsModalScreen comment fold inputs', () => {
   );
 
   it('disables the comment inputs while saving', () => {
-    render(<ConsoleProjectSettingsModalScreen {...baseProps} isSaving={true} />);
+    render(
+      <ConsoleProjectSettingsModalScreen {...baseProps} isSaving={true} />,
+    );
     expect(screen.getByLabelText('Oldest')).toBeDisabled();
     expect(screen.getByLabelText('Latest')).toBeDisabled();
   });
 
   it('does not render the comment fold inputs while isLoading is true', () => {
-    render(<ConsoleProjectSettingsModalScreen {...baseProps} isLoading={true} />);
+    render(
+      <ConsoleProjectSettingsModalScreen {...baseProps} isLoading={true} />,
+    );
     expect(screen.queryByLabelText('Oldest')).toBeNull();
     expect(screen.queryByLabelText('Latest')).toBeNull();
   });

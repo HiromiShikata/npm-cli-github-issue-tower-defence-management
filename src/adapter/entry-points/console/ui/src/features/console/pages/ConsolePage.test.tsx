@@ -4709,7 +4709,9 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
 
     it('does not render the comment fold inputs in the timer dialog', async () => {
-      const { getByText, getByRole, queryByLabelText } = render(<ConsolePage />);
+      const { getByText, getByRole, queryByLabelText } = render(
+        <ConsolePage />,
+      );
       await waitFor(() => {
         expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
       });
