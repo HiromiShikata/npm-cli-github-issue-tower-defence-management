@@ -38,6 +38,7 @@ import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomat
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
+import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
 import {
@@ -698,6 +699,7 @@ export const ConsolePage = () => {
     toggleDraftTimerMode,
     changeDraftMinutes,
   } = useConsoleTimerSettings();
+  const commentFoldSettings = useConsoleCommentFoldSettings();
   const {
     pjcodes,
     projectUrls,
@@ -2568,10 +2570,24 @@ export const ConsolePage = () => {
               isLoadingPjcodes={isLoadingPjcodes}
               projectListError={projectListError}
               onRetryProjects={refetchProjectList}
-              onOpen={handleOpenSettings}
+              onOpen={() => {
+                commentFoldSettings.openDraft();
+                handleOpenSettings();
+              }}
               onToggleTimerMode={toggleDraftTimerMode}
               onChangeMinutes={changeDraftMinutes}
-              onSave={saveSettings}
+              commentOldestCount={commentFoldSettings.draft.oldestCount}
+              commentLatestCount={commentFoldSettings.draft.latestCount}
+              onChangeCommentOldestCount={
+                commentFoldSettings.changeDraftOldestCount
+              }
+              onChangeCommentLatestCount={
+                commentFoldSettings.changeDraftLatestCount
+              }
+              onSave={() => {
+                commentFoldSettings.saveDraft();
+                saveSettings();
+              }}
               onClose={closeSettings}
               timerHeaderView={timerHeaderView}
             />
@@ -2829,6 +2845,7 @@ export const ConsolePage = () => {
         <div className="console-detail-screen" ref={detailScreenRef}>
           <ConsoleItemDetailContainer
             key={selectedItem.projectItemId}
+            commentFoldSettings={commentFoldSettings.saved}
             onSubmitNetworkFailure={actionQueue.reportNetworkUnavailable}
             tab={activeTab}
             item={selectedItem}

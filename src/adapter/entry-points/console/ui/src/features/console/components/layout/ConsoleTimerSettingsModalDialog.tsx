@@ -16,6 +16,10 @@ export type ConsoleTimerSettingsModalDialogProps = {
   onOpen: () => void;
   onToggleTimerMode: (enabled: boolean) => void;
   onChangeMinutes: (pjcode: string, minutes: number) => void;
+  commentOldestCount: number;
+  commentLatestCount: number;
+  onChangeCommentOldestCount: (count: number) => void;
+  onChangeCommentLatestCount: (count: number) => void;
   onSave: () => void;
   onClose: () => void;
   timerHeaderView?: ConsoleTimerHeaderView | null;
@@ -33,6 +37,10 @@ export const ConsoleTimerSettingsModalDialog = ({
   onOpen,
   onToggleTimerMode,
   onChangeMinutes,
+  commentOldestCount,
+  commentLatestCount,
+  onChangeCommentOldestCount,
+  onChangeCommentLatestCount,
   onSave,
   onClose,
   timerHeaderView,
@@ -235,6 +243,55 @@ export const ConsoleTimerSettingsModalDialog = ({
                   ariaLabel="Timer Mode"
                   onChange={onToggleTimerMode}
                 />
+              </div>
+              <div className="console-timer-settings-section">
+                <span className="console-timer-settings-section-heading">
+                  Comments
+                </span>
+                <div className="console-timer-settings-row">
+                  <label
+                    htmlFor="console-comment-oldest-count"
+                    className="console-timer-settings-label"
+                  >
+                    Oldest
+                  </label>
+                  <input
+                    id="console-comment-oldest-count"
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label="Oldest"
+                    value={commentOldestCount}
+                    onChange={(e) =>
+                      onChangeCommentOldestCount(
+                        Math.max(0, parseInt(e.target.value, 10) || 0),
+                      )
+                    }
+                    className="console-timer-settings-minutes-input console-timer-settings-comment-input"
+                  />
+                </div>
+                <div className="console-timer-settings-row">
+                  <label
+                    htmlFor="console-comment-latest-count"
+                    className="console-timer-settings-label"
+                  >
+                    Latest
+                  </label>
+                  <input
+                    id="console-comment-latest-count"
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label="Latest"
+                    value={commentLatestCount}
+                    onChange={(e) =>
+                      onChangeCommentLatestCount(
+                        Math.max(0, parseInt(e.target.value, 10) || 0),
+                      )
+                    }
+                    className="console-timer-settings-minutes-input console-timer-settings-comment-input"
+                  />
+                </div>
               </div>
               <div className="console-timer-settings-actions">
                 <button

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
+import type { CommentFoldSettings } from '../../logic/commentFoldSettings';
 import {
   parseGitHubReferenceUrl,
   parseNameWithOwner,
@@ -86,6 +87,7 @@ export type ConsoleItemDetailProps = {
     comment: ConsoleComment,
     checkboxIndex: number,
   ) => void;
+  commentFoldSettings?: CommentFoldSettings;
   storyEntries?: ConsoleStoryEntry[];
   agentOptions?: ConsoleFieldOption[];
   onCreateIssueFromComment?: {
@@ -127,6 +129,7 @@ export const ConsoleItemDetail = ({
   onTitleRename,
   onBodyCheckboxToggle,
   onCommentCheckboxToggle,
+  commentFoldSettings,
   storyEntries,
   agentOptions,
   onCreateIssueFromComment,
@@ -430,6 +433,8 @@ export const ConsoleItemDetail = ({
             agentOptions={agentOptions}
             onCreateIssueFromComment={onCreateIssueFromComment}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
+            oldestCount={commentFoldSettings?.oldestCount}
+            latestCount={commentFoldSettings?.latestCount}
           />
         </ConsolePanel>
 

@@ -1370,7 +1370,7 @@ test('story tab task row pulldown moves the task to the chosen story group and f
   }
 });
 
-test('shows latest comment expanded and non-latest as preview in summary mode, expands all after show-all', async ({
+test('shows oldest and latest comments with the middle folded, reveals three more per press', async ({
   page,
 }) => {
   const multiCommentHarness = await startConsoleE2eHarness({
@@ -1383,6 +1383,24 @@ test('shows latest comment expanded and non-latest as preview in summary mode, e
       },
       {
         id: 2,
+        author: 'agent',
+        body: 'Middle comment one.',
+        createdAt: new Date('2026-06-17T07:00:00.000Z'),
+      },
+      {
+        id: 3,
+        author: 'agent',
+        body: 'Middle comment two.',
+        createdAt: new Date('2026-06-17T08:00:00.000Z'),
+      },
+      {
+        id: 4,
+        author: 'reviewer',
+        body: 'Second last comment.',
+        createdAt: new Date('2026-06-17T08:30:00.000Z'),
+      },
+      {
+        id: 5,
         author: 'HiromiShikata',
         body: 'Acknowledged.',
         createdAt: new Date('2026-06-17T09:00:00.000Z'),
@@ -1396,18 +1414,20 @@ test('shows latest comment expanded and non-latest as preview in summary mode, e
       page,
       'Resolve the shared GitHub token rate-limit exhaustion blocker',
     ).click();
-    await expect(page.locator('.console-comment-body-preview')).toHaveCount(1);
+    await expect(page.locator('.console-comment-body-preview')).toHaveCount(3);
     await expect(
       page.locator('.console-comment-body-preview').first(),
     ).toContainText('First review comment.');
     await expect(page.locator('.console-comment-body-expanded')).toHaveCount(1);
     await expect(page.getByText('Acknowledged.')).toBeVisible();
     await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
+    await expect(page.getByText('Middle comment two.')).not.toBeVisible();
     await page.getByRole('button', { name: 'Show 1 more' }).click();
-    await expect(page.locator('.console-comment-body-preview')).toHaveCount(0);
+    await expect(page.locator('.console-comment-show-all')).toHaveCount(0);
+    await expect(page.locator('.console-comment-body-preview')).toHaveCount(3);
     await expect(page.locator('.console-comment-body-expanded')).toHaveCount(2);
-    await expect(page.getByText('First review comment.')).toBeVisible();
-    await expect(page.getByText('Second paragraph detail.')).toBeVisible();
+    await expect(page.getByText('Middle comment two.')).toBeVisible();
+    await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
     await expect(page.getByText('Acknowledged.')).toBeVisible();
   } finally {
     await multiCommentHarness.stop();

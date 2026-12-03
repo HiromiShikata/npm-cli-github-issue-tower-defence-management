@@ -6,6 +6,10 @@ import {
   loadCommentExpandedKeys,
   saveCommentExpandedKeys,
 } from '../../logic/commentExpandedStorage';
+import {
+  DEFAULT_COMMENT_FOLD_LATEST_COUNT,
+  DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
+} from '../../logic/commentFoldSettings';
 import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
   ConsoleComment,
@@ -34,17 +38,11 @@ const extractFirstLine = (body: string): string =>
 const buildCommentKey = (comment: ConsoleComment): string =>
   `${comment.author}:${comment.createdAt}:${comment.body}`;
 
-const COMMENT_REVEAL_STEP = 3;
+// The body changes when a checkbox is toggled, so the reveal identity leaves it out.
+const buildRevealIdentity = (comment: ConsoleComment): string =>
+  `${comment.id}:${comment.author}:${comment.createdAt}`;
 
-const getCommentKeysToReveal = (
-  comments: ConsoleComment[],
-  expandedKeys: Set<string>,
-): string[] =>
-  [...comments]
-    .reverse()
-    .map(buildCommentKey)
-    .filter((key) => !expandedKeys.has(key))
-    .slice(0, COMMENT_REVEAL_STEP);
+const COMMENT_REVEAL_STEP = 3;
 
 type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
@@ -114,6 +112,8 @@ export type ConsoleCommentListProps = {
     comment: ConsoleComment,
     checkboxIndex: number,
   ) => void;
+  oldestCount?: number;
+  latestCount?: number;
 };
 
 export const ConsoleCommentList = ({
@@ -131,7 +131,12 @@ export const ConsoleCommentList = ({
   agentOptions,
   onCreateIssueFromComment,
   onCommentCheckboxToggle,
+  oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
+  latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
 }: ConsoleCommentListProps) => {
+  const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
@@ -184,76 +189,102 @@ export const ConsoleCommentList = ({
   }
 
   const isSummaryMode = comments.length > 1;
-  const commentKeysToReveal = getCommentKeysToReveal(comments, expandedKeys);
+  const isFolded = comments.length > oldestCount + latestCount;
+  const oldestComments = isFolded ? comments.slice(0, oldestCount) : comments;
+  const middleComments = isFolded
+    ? comments.slice(oldestCount, comments.length - latestCount)
+    : [];
+  const latestComments = isFolded
+    ? comments.slice(comments.length - latestCount)
+    : [];
+  const hiddenComments = middleComments.filter(
+    (comment) => !revealedIdentities.has(buildRevealIdentity(comment)),
+  );
+  const revealedMiddleComments = middleComments.filter((comment) =>
+    revealedIdentities.has(buildRevealIdentity(comment)),
+  );
+  const commentsToReveal = hiddenComments.slice(
+    Math.max(0, hiddenComments.length - COMMENT_REVEAL_STEP),
+  );
+
+  const renderComment = (comment: ConsoleComment) => {
+    const key = buildCommentKey(comment);
+    const isExpanded = expandedKeys.has(key);
+    return (
+      <article
+        key={key}
+        className={`console-comment${isExpanded ? ' is-expanded' : isSummaryMode ? ' console-comment--expandable' : ''}`}
+      >
+        <button
+          type="button"
+          className="console-comment-toggle"
+          onClick={() => toggleExpanded(key)}
+          aria-expanded={isExpanded}
+        >
+          <span className="console-comment-author">{comment.author}</span>
+          <span className="console-comment-time">
+            {formatRelativeTime(comment.createdAt, now)}
+          </span>
+          {!isExpanded && (
+            <span className="console-comment-body-preview">
+              {extractFirstLine(comment.body)}
+            </span>
+          )}
+        </button>
+        {onCreateIssueFromComment !== undefined && (
+          <button
+            type="button"
+            className="console-comment-create-workflow-issue"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPendingComment(comment);
+            }}
+            title="Create workflow improvement issue from this comment"
+          >
+            +
+          </button>
+        )}
+        {isExpanded && (
+          <ConsoleCommentBodyExpanded
+            comment={comment}
+            buildImageProxyUrl={buildImageProxyUrl}
+            renderReferenceLink={renderReferenceLink}
+            repoContext={repoContext}
+            onCommentCheckboxToggle={onCommentCheckboxToggle}
+          />
+        )}
+      </article>
+    );
+  };
 
   return (
     <div className="console-comment-list">
-      {isSummaryMode && commentKeysToReveal.length > 0 && (
-        <button
-          type="button"
-          className="console-comment-show-all"
-          onClick={() => {
-            setExpandedKeys((prev) => {
-              const next = new Set(prev);
-              getCommentKeysToReveal(comments, prev).forEach((key) => {
-                next.add(key);
-              });
-              return next;
-            });
-          }}
-        >
-          {`Show ${commentKeysToReveal.length} more`}
-        </button>
-      )}
-      {comments.map((comment) => {
-        const key = buildCommentKey(comment);
-        const isExpanded = expandedKeys.has(key);
-        return (
-          <article
-            key={key}
-            className={`console-comment${isExpanded ? ' is-expanded' : isSummaryMode ? ' console-comment--expandable' : ''}`}
+      {oldestComments.map(renderComment)}
+      {hiddenComments.length > 0 && (
+        <div className="console-comment-fold">
+          <button
+            type="button"
+            className="console-comment-show-all"
+            onClick={() => {
+              setRevealedIdentities(
+                (prev) =>
+                  new Set([
+                    ...prev,
+                    ...commentsToReveal.map(buildRevealIdentity),
+                  ]),
+              );
+              setExpandedKeys(
+                (prev) =>
+                  new Set([...prev, ...commentsToReveal.map(buildCommentKey)]),
+              );
+            }}
           >
-            <button
-              type="button"
-              className="console-comment-toggle"
-              onClick={() => toggleExpanded(key)}
-              aria-expanded={isExpanded}
-            >
-              <span className="console-comment-author">{comment.author}</span>
-              <span className="console-comment-time">
-                {formatRelativeTime(comment.createdAt, now)}
-              </span>
-              {!isExpanded && (
-                <span className="console-comment-body-preview">
-                  {extractFirstLine(comment.body)}
-                </span>
-              )}
-            </button>
-            {onCreateIssueFromComment !== undefined && (
-              <button
-                type="button"
-                className="console-comment-create-workflow-issue"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPendingComment(comment);
-                }}
-                title="Create workflow improvement issue from this comment"
-              >
-                +
-              </button>
-            )}
-            {isExpanded && (
-              <ConsoleCommentBodyExpanded
-                comment={comment}
-                buildImageProxyUrl={buildImageProxyUrl}
-                renderReferenceLink={renderReferenceLink}
-                repoContext={repoContext}
-                onCommentCheckboxToggle={onCommentCheckboxToggle}
-              />
-            )}
-          </article>
-        );
-      })}
+            {`Show ${commentsToReveal.length} more`}
+          </button>
+        </div>
+      )}
+      {revealedMiddleComments.map(renderComment)}
+      {latestComments.map(renderComment)}
       {pendingComment !== null && onCreateIssueFromComment !== undefined && (
         <IssueCreateModalDialog
           storyEntries={storyEntries ?? []}
