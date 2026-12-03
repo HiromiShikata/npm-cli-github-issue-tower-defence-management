@@ -107,8 +107,6 @@ const makeCommentAction = (
 
 const storedIds: string[] = [];
 
-// Holds one file exactly as the offline composer path does, and returns the
-// held markdown that the composer puts in the draft.
 const holdOffline = async (heldId: string, file: File): Promise<string> => {
   storedIds.push(heldId);
   const results = JSON.parse(
@@ -257,9 +255,7 @@ describe('held comment attachments stay held when delivery fails (criteria 2 err
 
 describe('an image attached offline is posted as uploaded markdown (criteria 3)', () => {
   it('posts the uploaded image markdown, never a placeholder, when the connection returns before submit', async () => {
-    // Offline: the composer holds the file and puts the held markdown in the draft.
     const heldMarkdown = await holdOffline('offline-held-1', shotFile());
-    // The composer submits the trimmed draft; the connection has returned.
     const submittedBody = `${heldMarkdown}\n`.trim();
     const requests = installNetwork(async (body) => uploadSucceeds(body));
 
