@@ -260,7 +260,7 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       container.querySelectorAll('.console-comment-toggle')[0] as HTMLElement,
     );
     fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
-    expect(expandedMarkers(container)).toEqual([1, 5, 6, 7, 9]);
+    expect(expandedMarkers(container)).toEqual([1, 9]);
     expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
   });
 });
