@@ -1,3 +1,10 @@
+## [2.232.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.232.0...v2.232.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **console:** keep comments revealed by Show N more collapsed ([#3899](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3899)) ([4582ad3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4582ad3eb6f782b02bbc120686c14f9f079a46ee))
+
 # [2.232.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.4...v2.232.0) (2026-12-03)
 
 
