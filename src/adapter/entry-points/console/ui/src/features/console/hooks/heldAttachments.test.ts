@@ -44,12 +44,9 @@ describe('heldAttachmentMarkdown', () => {
       'b2-c3',
       '![held upload Screenshot 1.png](held-attachment:b2-c3)',
     ],
-  ])(
-    'builds the held placeholder for %s',
-    (fileName, heldId, expected) => {
-      expect(heldAttachmentMarkdown(fileName, heldId)).toBe(expected);
-    },
-  );
+  ])('builds the held placeholder for %s', (fileName, heldId, expected) => {
+    expect(heldAttachmentMarkdown(fileName, heldId)).toBe(expected);
+  });
 });
 
 describe('heldAttachmentIdsIn', () => {
@@ -236,7 +233,9 @@ describe('uploadHeldAttachmentsInRequestBody', () => {
     const store = createFakeStore();
     const file = new File(['1'], 'a.png', { type: 'image/png' });
     store.stored.set('h-1', [file]);
-    const uploadFile = jest.fn(async (target: File) => uploadedMarkdown(target));
+    const uploadFile = jest.fn(async (target: File) =>
+      uploadedMarkdown(target),
+    );
     const result = await uploadHeldAttachmentsInRequestBody({
       requestBody: {
         pjcode: 'pj',
@@ -273,7 +272,9 @@ describe('discardHeldAttachments', () => {
       throw failure;
     });
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(discardHeldAttachments(['h-1'], store)).resolves.toBeUndefined();
+    await expect(
+      discardHeldAttachments(['h-1'], store),
+    ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(
       'Failed to delete a held attachment after posting:',
       failure,
@@ -288,7 +289,10 @@ describe('requestBodyHasHeldAttachments', () => {
     [{ pjcode: 'pj', body: '![uploading a.png]()' }, false],
     [{ pjcode: 'pj', openedToActionMs: 12 }, false],
     [
-      { pjcode: 'pj', commentBody: '![held upload a.png](held-attachment:h-1)' },
+      {
+        pjcode: 'pj',
+        commentBody: '![held upload a.png](held-attachment:h-1)',
+      },
       true,
     ],
   ])('detects held placeholders in %j', (requestBody, expected) => {

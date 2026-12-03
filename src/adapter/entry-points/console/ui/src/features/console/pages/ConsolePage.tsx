@@ -914,7 +914,8 @@ export const ConsolePage = () => {
         rawResult = await uploadOrHoldAttachments({
           files,
           online: actionQueue.consoleOnline,
-          uploadFiles: (selected) => operations.uploadAttachment(item, selected),
+          uploadFiles: (selected) =>
+            operations.uploadAttachment(item, selected),
           store: attachmentBlobStore,
           createId: generateActionId,
         });
@@ -976,7 +977,12 @@ export const ConsolePage = () => {
       }
       return rawResult;
     },
-    [actionQueue.consoleOnline, actionQueue.showError, operations, persistCommentDrafts],
+    [
+      actionQueue.consoleOnline,
+      actionQueue.showError,
+      operations,
+      persistCommentDrafts,
+    ],
   );
   const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
     null,

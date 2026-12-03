@@ -97,7 +97,9 @@ export const uploadHeldAttachmentsInText = async (options: {
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }
-    const markdown = attachmentMarkdownFromResult(await options.uploadFile(file));
+    const markdown = attachmentMarkdownFromResult(
+      await options.uploadFile(file),
+    );
     text = text.replace(
       new RegExp(
         `!\\[held upload [^\\]\\n]*\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
@@ -145,7 +147,10 @@ export const discardHeldAttachments = async (
   await Promise.all(
     heldIds.map((heldId) =>
       store.deleteAttachments(heldId).catch((cause: unknown) => {
-        console.warn('Failed to delete a held attachment after posting:', cause);
+        console.warn(
+          'Failed to delete a held attachment after posting:',
+          cause,
+        );
       }),
     ),
   );

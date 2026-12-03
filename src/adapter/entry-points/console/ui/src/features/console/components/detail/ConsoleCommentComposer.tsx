@@ -175,8 +175,7 @@ export const ConsoleCommentComposer = ({
     lastSubmittedBodyRef.current = body;
     try {
       const outcome =
-        action === 'move' &&
-        onSubmitAndMoveToAwaitingWorkspace !== undefined
+        action === 'move' && onSubmitAndMoveToAwaitingWorkspace !== undefined
           ? await onSubmitAndMoveToAwaitingWorkspace(body)
           : await onSubmit(body);
       const draftUnchanged =
