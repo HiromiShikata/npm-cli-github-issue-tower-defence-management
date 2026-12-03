@@ -102,7 +102,9 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       expect(button !== null).toBe(expectButton);
       if (expectButton) {
         expect(
-          queryByRole('button', { name: `Show ${Math.min(3, count - oldest - latest)} more` }),
+          queryByRole('button', {
+            name: `Show ${Math.min(3, count - oldest - latest)} more`,
+          }),
         ).not.toBeNull();
       }
     },

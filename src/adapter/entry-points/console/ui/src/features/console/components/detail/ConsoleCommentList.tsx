@@ -130,7 +130,9 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
 }: ConsoleCommentListProps) => {
-  const [revealedKeys, setRevealedKeys] = useState<Set<string>>(() => new Set());
+  const [revealedKeys, setRevealedKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
