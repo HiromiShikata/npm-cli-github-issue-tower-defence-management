@@ -34,6 +34,14 @@ const renderedMarkers = (container: HTMLElement): number[] =>
     return match ? Number(match[1]) : -1;
   });
 
+const expandedMarkers = (container: HTMLElement): number[] =>
+  Array.from(container.querySelectorAll('.console-comment'))
+    .filter((article) => article.querySelector('.console-comment-body-expanded'))
+    .map((article) => {
+      const match = /marker-(\d+)/.exec(article.textContent ?? '');
+      return match ? Number(match[1]) : -1;
+    });
+
 describe('ConsoleCommentList oldest and latest folding', () => {
   it.each([
     {
@@ -187,17 +195,7 @@ describe('ConsoleCommentList oldest and latest folding', () => {
         expect(renderedMarkers(container)).toEqual(
           expectedMarkersAfterEachPress[pressIndex],
         );
-        const expandedMarkers = Array.from(
-          container.querySelectorAll('.console-comment'),
-        )
-          .filter((article) =>
-            article.querySelector('.console-comment-body-expanded'),
-          )
-          .map((article) => {
-            const match = /marker-(\d+)/.exec(article.textContent ?? '');
-            return match ? Number(match[1]) : -1;
-          });
-        expect(expandedMarkers).toEqual(
+        expect(expandedMarkers(container)).toEqual(
           expectedExpandedAfterEachPress[pressIndex],
         );
       });
@@ -213,5 +211,15 @@ describe('ConsoleCommentList oldest and latest folding', () => {
     );
     expect(renderedMarkers(container)).toEqual([1, 2, 5, 6]);
     expect(container.querySelector('.console-comment-show-all')).not.toBeNull();
+  });
+
+  it('keeps an already-expanded oldest comment expanded while revealing more comments', () => {
+    const { container, getByRole } = renderList(9, 2, 2);
+    fireEvent.click(
+      container.querySelectorAll('.console-comment-toggle')[0] as HTMLElement,
+    );
+    fireEvent.click(getByRole('button', { name: 'Show 3 more' }));
+    expect(expandedMarkers(container)).toEqual([1, 5, 6, 7, 9]);
+    expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
   });
 });
