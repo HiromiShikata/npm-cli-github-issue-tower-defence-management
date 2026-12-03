@@ -122,8 +122,10 @@ describe('ConsoleCommentComposer', () => {
   it.each([
     {
       name: 'trailing newlines left by an attachment insertion',
-      draft: 'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)\n',
-      submittedBody: 'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)',
+      draft:
+        'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)\n',
+      submittedBody:
+        'text\n\n\n![name.png](https://github.com/user-attachments/assets/1)',
     },
     {
       name: 'leading and trailing whitespace',
