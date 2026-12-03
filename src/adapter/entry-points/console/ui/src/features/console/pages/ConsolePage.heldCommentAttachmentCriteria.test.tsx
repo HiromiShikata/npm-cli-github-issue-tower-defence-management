@@ -12,13 +12,14 @@ jest.mock('../lib/navigation', () => ({
   navigateReplaceState: jest.fn(),
 }));
 
-const HELD_PATTERN = /!\[held upload shot\.png\]\(held-attachment:([A-Za-z0-9-]+)\)/;
+const HELD_PATTERN =
+  /!\[held upload shot\.png\]\(held-attachment:([A-Za-z0-9-]+)\)/;
 
-const SHOT_BYTES = new TextEncoder().encode("shot-bytes");
+const SHOT_BYTES = new TextEncoder().encode('shot-bytes');
 
 const shotFile = (): File => {
-  const file = new File(["shot-bytes"], "shot.png", { type: "image/png" });
-  Object.defineProperty(file, "arrayBuffer", {
+  const file = new File(['shot-bytes'], 'shot.png', { type: 'image/png' });
+  Object.defineProperty(file, 'arrayBuffer', {
     configurable: true,
     value: async (): Promise<ArrayBuffer> => SHOT_BYTES.slice().buffer,
   });
@@ -100,7 +101,7 @@ describe('ConsolePage offline comment attachment (criteria 1, page level)', () =
   beforeEach(() => {
     originalFetch = global.fetch;
     localStorage.clear();
-    window.history.replaceState({}, "", "/projects/acme/prs?k=token");
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
   });
 
   afterEach(() => {
@@ -192,8 +193,7 @@ describe('ConsolePage offline comment attachment (criteria 1, page level)', () =
       expect(
         queuedBodies.some(
           (body) =>
-            body.includes('more') &&
-            body.includes(`held-attachment:${heldId}`),
+            body.includes('more') && body.includes(`held-attachment:${heldId}`),
         ),
       ).toBe(true);
     });
