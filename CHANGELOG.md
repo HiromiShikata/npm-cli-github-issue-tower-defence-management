@@ -1,3 +1,10 @@
+## [2.231.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.0...v2.231.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **console:** let serveConsoleDev pick a free port when --port is omitted ([#3893](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3893)) ([30ee28d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/30ee28da6fc416f9457255f7d4498e82dd57a5b5))
+
 # [2.231.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.230.0...v2.231.0) (2026-12-03)
 
 
