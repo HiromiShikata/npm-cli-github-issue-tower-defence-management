@@ -42,8 +42,6 @@ const buildCommentKey = (comment: ConsoleComment): string =>
 const buildRevealIdentity = (comment: ConsoleComment): string =>
   `${comment.id}:${comment.author}:${comment.createdAt}`;
 
-const COMMENT_REVEAL_STEP = 3;
-
 type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -203,9 +201,6 @@ export const ConsoleCommentList = ({
   const revealedMiddleComments = middleComments.filter((comment) =>
     revealedIdentities.has(buildRevealIdentity(comment)),
   );
-  const commentsToReveal = hiddenComments.slice(
-    Math.max(0, hiddenComments.length - COMMENT_REVEAL_STEP),
-  );
 
   const renderComment = (comment: ConsoleComment) => {
     const key = buildCommentKey(comment);
@@ -270,19 +265,19 @@ export const ConsoleCommentList = ({
                 (prev) =>
                   new Set([
                     ...prev,
-                    ...commentsToReveal.map(buildRevealIdentity),
+                    ...hiddenComments.map(buildRevealIdentity),
                   ]),
               );
               setExpandedKeys((prev) => {
                 const next = new Set(prev);
-                for (const comment of commentsToReveal) {
+                for (const comment of hiddenComments) {
                   next.delete(buildCommentKey(comment));
                 }
                 return next;
               });
             }}
           >
-            {`Show ${commentsToReveal.length} more`}
+            {`Show all ${comments.length} comments`}
           </button>
         </div>
       )}

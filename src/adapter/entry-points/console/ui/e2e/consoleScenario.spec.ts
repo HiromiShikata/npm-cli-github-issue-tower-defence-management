@@ -1422,7 +1422,7 @@ test('shows oldest and latest comments with the middle folded, reveals three mor
     await expect(page.getByText('Acknowledged.')).toBeVisible();
     await expect(page.getByText('Second paragraph detail.')).not.toBeVisible();
     await expect(page.getByText('Middle comment two.')).not.toBeVisible();
-    await page.getByRole('button', { name: 'Show 1 more' }).click();
+    await page.getByRole('button', { name: 'Show all 5 comments' }).click();
     await expect(page.locator('.console-comment-show-all')).toHaveCount(0);
     await expect(page.locator('.console-comment-body-preview')).toHaveCount(4);
     await expect(page.locator('.console-comment-body-expanded')).toHaveCount(1);

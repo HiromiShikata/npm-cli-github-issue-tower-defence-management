@@ -78,7 +78,7 @@ describe('ConsoleCommentList', () => {
     expect(container.querySelector('.console-comment-show-all')).toBeNull();
   });
 
-  it('reveals the hidden middle comment as a collapsed card when Show 1 more is clicked', () => {
+  it('reveals the hidden middle comment as a collapsed card when Show all 5 comments is clicked', () => {
     const comments = Array.from({ length: 5 }, (_, index) => ({
       id: index + 1,
       author: 'reviewer',
@@ -97,8 +97,8 @@ describe('ConsoleCommentList', () => {
       '.console-comment-body-expanded',
     );
     expect(expandedBefore).toHaveLength(1);
-    fireEvent.click(getByText('Show 1 more'));
-    expect(queryByText('Show 1 more')).toBeNull();
+    fireEvent.click(getByText('Show all 5 comments'));
+    expect(queryByText('Show all 5 comments')).toBeNull();
     const articlesAfter = container.querySelectorAll('.console-comment');
     expect(articlesAfter).toHaveLength(5);
     expect(
