@@ -1664,14 +1664,14 @@ test('Create new task dialog is scrollable in landscape orientation', async ({
   expect(body.scrollHeight).toBe(body.clientHeight);
 });
 
-test('Settings dialog minutes input is not clipped at desktop viewport width', async ({
+test('Timer dialog minutes input is not clipped at desktop viewport width', async ({
   page,
 }) => {
   await page.goto(harness.appUrl);
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Timer', exact: true }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const dialog = page.getByRole('dialog', { name: 'Timer' });
   await expect(dialog).toBeVisible();
 
   const minutesInput = dialog.locator(`#timer-minutes-${CONSOLE_E2E_PJCODE}`);

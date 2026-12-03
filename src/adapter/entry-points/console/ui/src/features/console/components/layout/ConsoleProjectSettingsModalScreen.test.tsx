@@ -12,6 +12,10 @@ const baseProps = {
   onClose: jest.fn(),
   showExecutiveSummaryAndActionButtonOnAwaitingOwnerList: true,
   onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList: jest.fn(),
+  commentOldestCount: 2,
+  commentLatestCount: 2,
+  onChangeCommentOldestCount: jest.fn(),
+  onChangeCommentLatestCount: jest.fn(),
 };
 
 describe('ConsoleProjectSettingsModalScreen', () => {
@@ -64,11 +68,39 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('disables Save when all values are empty', () => {
+  it('keeps Save enabled when all project values are empty, so the comment counts can still be saved', () => {
     render(
       <ConsoleProjectSettingsModalScreen
         {...baseProps}
         inputValues={{ acme: '', beta: '' }}
+      />,
+    );
+    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
+  });
+
+  it.each([{ value: '1e3' }, { value: '1.5' }, { value: '-1' }])(
+    'disables Save when a project value is $value, which is not a plain integer from 0 to 999',
+    ({ value }) => {
+      render(
+        <ConsoleProjectSettingsModalScreen
+          {...baseProps}
+          inputValues={{ acme: value, beta: '3' }}
+        />,
+      );
+      expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    },
+  );
+
+  it('keeps Save enabled when no project is listed, so the comment counts can still be saved', () => {
+    render(<ConsoleProjectSettingsModalScreen {...baseProps} pjcodes={[]} />);
+    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
+  });
+
+  it('disables Save when a project value is negative even if another project is valid', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen
+        {...baseProps}
+        inputValues={{ acme: '-1', beta: '3' }}
       />,
     );
     expect(screen.getByLabelText('Save max settings')).toBeDisabled();
@@ -299,5 +331,93 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         name: 'Show executive summary & action button on Awaiting Owner list (all projects)',
       }),
     ).toBeDisabled();
+  });
+});
+
+describe('ConsoleProjectSettingsModalScreen comment fold inputs', () => {
+  it('shows the saved Oldest and Latest counts under the Comments heading', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen
+        {...baseProps}
+        commentOldestCount={3}
+        commentLatestCount={4}
+      />,
+    );
+    expect(screen.getByText('Comments')).toBeInTheDocument();
+    expect((screen.getByLabelText('Oldest') as HTMLInputElement).value).toBe(
+      '3',
+    );
+    expect((screen.getByLabelText('Latest') as HTMLInputElement).value).toBe(
+      '4',
+    );
+  });
+
+  it.each([
+    {
+      label: 'Oldest',
+      input: '5',
+      expected: 5,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '-1',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Oldest',
+      input: '',
+      expected: 0,
+      handler: 'onChangeCommentOldestCount',
+    },
+    {
+      label: 'Latest',
+      input: '0',
+      expected: 0,
+      handler: 'onChangeCommentLatestCount',
+    },
+    {
+      label: 'Latest',
+      input: '7',
+      expected: 7,
+      handler: 'onChangeCommentLatestCount',
+    },
+  ])(
+    'reports $label=$input as $expected through $handler',
+    ({ label, input, expected, handler }) => {
+      const onChange = jest.fn();
+      render(
+        <ConsoleProjectSettingsModalScreen
+          {...baseProps}
+          onChangeCommentOldestCount={
+            handler === 'onChangeCommentOldestCount' ? onChange : jest.fn()
+          }
+          onChangeCommentLatestCount={
+            handler === 'onChangeCommentLatestCount' ? onChange : jest.fn()
+          }
+        />,
+      );
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: input },
+      });
+      expect(onChange).toHaveBeenCalledWith(expected);
+    },
+  );
+
+  it('disables the comment inputs while saving', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen {...baseProps} isSaving={true} />,
+    );
+    expect(screen.getByLabelText('Oldest')).toBeDisabled();
+    expect(screen.getByLabelText('Latest')).toBeDisabled();
+  });
+
+  it('does not render the comment fold inputs while isLoading is true', () => {
+    render(
+      <ConsoleProjectSettingsModalScreen {...baseProps} isLoading={true} />,
+    );
+    expect(screen.queryByLabelText('Oldest')).toBeNull();
+    expect(screen.queryByLabelText('Latest')).toBeNull();
   });
 });

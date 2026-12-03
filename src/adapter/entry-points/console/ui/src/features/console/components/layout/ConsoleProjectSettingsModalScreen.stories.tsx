@@ -14,6 +14,10 @@ const meta: Meta<typeof ConsoleProjectSettingsModalScreen> = {
     error: null,
     showExecutiveSummaryAndActionButtonOnAwaitingOwnerList: true,
     onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList: () => {},
+    commentOldestCount: 2,
+    commentLatestCount: 2,
+    onChangeCommentOldestCount: () => {},
+    onChangeCommentLatestCount: () => {},
     onSave: () => {},
     onClose: () => {},
   },
@@ -28,6 +32,13 @@ export const WithCurrentValues: Story = {};
 export const AwaitingOwnerListVisibilityOff: Story = {
   args: {
     showExecutiveSummaryAndActionButtonOnAwaitingOwnerList: false,
+  },
+};
+
+export const CommentFoldCustomized: Story = {
+  args: {
+    commentOldestCount: 5,
+    commentLatestCount: 7,
   },
 };
 

@@ -4648,6 +4648,78 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
       getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
     ).toHaveAttribute('aria-checked', 'false');
   });
+
+  describe('comment fold settings in Max settings', () => {
+    it('shows the saved comment fold counts when Max settings opens', async () => {
+      localStorage.setItem(
+        'tdpm-comment-fold-settings',
+        JSON.stringify({ oldestCount: 3, latestCount: 4 }),
+      );
+      const { getByText, getByRole, getByLabelText } = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      await waitFor(() => {
+        expect(getByLabelText('Oldest')).toHaveValue(3);
+      });
+      expect(getByLabelText('Latest')).toHaveValue(4);
+    });
+
+    it('saves the edited comment fold counts to localStorage when Save max settings is clicked', async () => {
+      const { getByText, getByRole, getByLabelText, queryByRole } = render(
+        <ConsolePage />,
+      );
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      const oldest = await waitFor(() => getByLabelText('Oldest'));
+      fireEvent.change(oldest, { target: { value: '5' } });
+      fireEvent.click(getByLabelText('Save max settings'));
+      await waitFor(() => {
+        expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
+      });
+      const stored = localStorage.getItem('tdpm-comment-fold-settings');
+      expect(JSON.parse(stored as string)).toEqual({
+        oldestCount: 5,
+        latestCount: 2,
+      });
+    });
+
+    it('discards unsaved comment fold edits when Max settings is closed and reopened', async () => {
+      const { getByText, getByRole, getByLabelText, queryByRole } = render(
+        <ConsolePage />,
+      );
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      const oldest = await waitFor(() => getByLabelText('Oldest'));
+      fireEvent.change(oldest, { target: { value: '9' } });
+      fireEvent.click(getByLabelText('Close max settings'));
+      await waitFor(() => {
+        expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
+      });
+      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      await waitFor(() => {
+        expect(getByLabelText('Oldest')).toHaveValue(2);
+      });
+      expect(localStorage.getItem('tdpm-comment-fold-settings')).toBeNull();
+    });
+
+    it('does not render the comment fold inputs in the timer dialog', async () => {
+      const { getByText, getByRole, queryByLabelText } = render(
+        <ConsolePage />,
+      );
+      await waitFor(() => {
+        expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+      });
+      fireEvent.click(getByRole('button', { name: 'Timer' }));
+      expect(queryByLabelText('Oldest')).toBeNull();
+      expect(queryByLabelText('Latest')).toBeNull();
+    });
+  });
 });
 
 describe('ConsolePage scroll reset', () => {
@@ -5768,7 +5840,7 @@ describe('ConsolePage auto-advance tab', () => {
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    const gearBtn = getByRole('button', { name: 'Settings' });
+    const gearBtn = getByRole('button', { name: 'Timer' });
     expect(gearBtn).toBeInTheDocument();
     expect(gearBtn.closest('nav.console-tabbar')).not.toBeNull();
   });
@@ -5779,9 +5851,9 @@ describe('ConsolePage auto-advance tab', () => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
     expect(queryByRole('dialog')).toBeNull();
-    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByRole('button', { name: 'Timer' }));
     expect(getByRole('dialog')).toBeInTheDocument();
-    expect(getByRole('dialog')).toHaveAttribute('aria-label', 'Settings');
+    expect(getByRole('dialog')).toHaveAttribute('aria-label', 'Timer');
   });
 
   it('re-fetches the project list when Settings opens after the initial load failed', async () => {
@@ -5816,7 +5888,7 @@ describe('ConsolePage auto-advance tab', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByRole('button', { name: 'Timer' }));
     expect(projectListCalls).toBe(2);
     const dialog = getByRole('dialog');
     await waitFor(() => {
@@ -5873,7 +5945,7 @@ describe('ConsolePage auto-advance tab', () => {
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    fireEvent.click(getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByRole('button', { name: 'Timer' }));
     fireEvent.click(getByLabelText('Timer Mode'));
     fireEvent.click(getByText('Save and Close'));
     expect(queryByRole('dialog')).toBeNull();
