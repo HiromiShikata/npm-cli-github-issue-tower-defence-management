@@ -1,3 +1,10 @@
+# [2.230.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.9...v2.230.0) (2026-12-03)
+
+
+### Features
+
+* **console:** fold middle comments with oldest and latest counts in settings ([#3890](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3890)) ([6ed36ca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6ed36caa6f6e4b12c824e227452487f6c082827d))
+
 ## [2.229.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.229.8...v2.229.9) (2026-12-03)
 
 
