@@ -36,7 +36,9 @@ const renderedMarkers = (container: HTMLElement): number[] =>
 
 const expandedMarkers = (container: HTMLElement): number[] =>
   Array.from(container.querySelectorAll('.console-comment'))
-    .filter((article) => article.querySelector('.console-comment-body-expanded'))
+    .filter((article) =>
+      article.querySelector('.console-comment-body-expanded'),
+    )
     .map((article) => {
       const match = /marker-(\d+)/.exec(article.textContent ?? '');
       return match ? Number(match[1]) : -1;
