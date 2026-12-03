@@ -85,11 +85,15 @@ describe('deliverConsoleAction with held attachments', () => {
         calls.push({ url: String(url), body });
         if (String(url) === '/api/upload') {
           return jsonResponse(200, {
-          ok: true,
-          results: [
-            { fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN },
-          ],
-        });
+            ok: true,
+            results: [
+              {
+                fileName: 'shot.png',
+                status: 'uploaded',
+                markdown: UPLOADED_MARKDOWN,
+              },
+            ],
+          });
         }
         return jsonResponse(200, { ok: true, posted: true });
       },
@@ -173,6 +177,8 @@ describe('deliverConsoleAction with held attachments', () => {
 
     removePersistedConsoleAction(action.id, 'undone');
 
-    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).resolves.toHaveLength(1);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
   });
 });

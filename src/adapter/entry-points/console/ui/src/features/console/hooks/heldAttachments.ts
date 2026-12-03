@@ -102,7 +102,7 @@ export const uploadHeldAttachmentsInText = async (options: {
     );
     text = text.replace(
       new RegExp(
-        `!\\[held upload .*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
+        `!\\[held upload (?:(?!\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}).)*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
         'g',
       ),
       () => markdown,

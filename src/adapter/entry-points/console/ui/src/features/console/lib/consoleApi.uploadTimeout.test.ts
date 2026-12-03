@@ -23,9 +23,8 @@ describe('postConsoleAttachment timeout', () => {
         fileName: 'a.png',
         contentBase64: 'AA==',
       });
-      const assertion = expect(upload).rejects.toBeInstanceOf(
-        ConsoleNetworkError,
-      );
+      const assertion =
+        expect(upload).rejects.toBeInstanceOf(ConsoleNetworkError);
       jest.advanceTimersByTime(ATTACHMENT_UPLOAD_BROWSER_ABORT_MS);
       await assertion;
     } finally {

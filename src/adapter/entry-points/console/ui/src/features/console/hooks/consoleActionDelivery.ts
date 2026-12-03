@@ -451,7 +451,7 @@ export const removePersistedConsoleAction = (
   attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
     console.warn('Failed to delete the stored attachments of a submit:', cause);
   });
-  if (removed !== undefined) {
+  if (removed !== undefined && reason === 'discarded') {
     void discardHeldAttachments(
       heldAttachmentIdsInRequestBody(removed.requestBody),
       attachmentBlobStore,

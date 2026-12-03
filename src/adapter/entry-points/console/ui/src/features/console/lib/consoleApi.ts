@@ -673,7 +673,7 @@ export async function postConsoleAttachment(
     return JSON.stringify(payload.results);
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new Error('upload timed out');
+      throw new ConsoleNetworkError('upload timed out');
     }
     throw error;
   } finally {
