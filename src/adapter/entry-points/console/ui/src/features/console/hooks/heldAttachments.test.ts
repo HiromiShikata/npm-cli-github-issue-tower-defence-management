@@ -194,6 +194,31 @@ describe('uploadHeldAttachmentsInText', () => {
     expect(uploadFile).toHaveBeenCalledTimes(2);
   });
 
+  it('replaces a placeholder whose file name contains brackets', async () => {
+    const store = createFakeStore();
+    const file = new File(['1'], 'shot [1].png', { type: 'image/png' });
+    store.stored.set('h-1', [file]);
+    const result = await uploadHeldAttachmentsInText({
+      text: heldAttachmentMarkdown('shot [1].png', 'h-1'),
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+    expect(result.text).toBe(uploadedMarkdown(file));
+  });
+
+  it('replaces every repeated placeholder of the same held file', async () => {
+    const store = createFakeStore();
+    const file = new File(['1'], 'shot.png', { type: 'image/png' });
+    store.stored.set('h-1', [file]);
+    const placeholder = heldAttachmentMarkdown('shot.png', 'h-1');
+    const result = await uploadHeldAttachmentsInText({
+      text: `${placeholder}\n${placeholder}`,
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+    expect(result.text).toBe(`${uploadedMarkdown(file)}\n${uploadedMarkdown(file)}`);
+  });
+
   it('keeps the held files when an upload fails', async () => {
     const store = createFakeStore();
     const file = new File(['1'], 'first.png', { type: 'image/png' });
