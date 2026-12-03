@@ -699,7 +699,6 @@ export const ConsolePage = () => {
     toggleDraftTimerMode,
     changeDraftMinutes,
   } = useConsoleTimerSettings();
-  const commentFoldSettings = useConsoleCommentFoldSettings();
   const {
     pjcodes,
     projectUrls,
@@ -742,6 +741,9 @@ export const ConsolePage = () => {
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
     useConsoleAwaitingOwnerListVisibilitySettings(projectSettings.isOpen);
+  const commentFoldSettings = useConsoleCommentFoldSettings(
+    projectSettings.isOpen,
+  );
 
   const effectiveOverlay = useMemo(
     () => computeEffectiveOverlay(overlayState.overlay, snapshots),
@@ -2503,8 +2505,13 @@ export const ConsolePage = () => {
 
   const handleSaveMaxSettings = useCallback(() => {
     awaitingOwnerListVisibilitySettings.save();
+    commentFoldSettings.save();
     void projectSettings.save();
-  }, [awaitingOwnerListVisibilitySettings, projectSettings]);
+  }, [
+    awaitingOwnerListVisibilitySettings,
+    commentFoldSettings,
+    projectSettings,
+  ]);
 
   return (
     <main className="console-app">
@@ -2543,6 +2550,14 @@ export const ConsolePage = () => {
           onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList={
             awaitingOwnerListVisibilitySettings.toggleDraft
           }
+          commentOldestCount={commentFoldSettings.draft.oldestCount}
+          commentLatestCount={commentFoldSettings.draft.latestCount}
+          onChangeCommentOldestCount={
+            commentFoldSettings.changeDraftOldestCount
+          }
+          onChangeCommentLatestCount={
+            commentFoldSettings.changeDraftLatestCount
+          }
           onSave={handleSaveMaxSettings}
           onClose={projectSettings.close}
         />
@@ -2570,24 +2585,10 @@ export const ConsolePage = () => {
               isLoadingPjcodes={isLoadingPjcodes}
               projectListError={projectListError}
               onRetryProjects={refetchProjectList}
-              onOpen={() => {
-                commentFoldSettings.openDraft();
-                handleOpenSettings();
-              }}
+              onOpen={handleOpenSettings}
               onToggleTimerMode={toggleDraftTimerMode}
               onChangeMinutes={changeDraftMinutes}
-              commentOldestCount={commentFoldSettings.draft.oldestCount}
-              commentLatestCount={commentFoldSettings.draft.latestCount}
-              onChangeCommentOldestCount={
-                commentFoldSettings.changeDraftOldestCount
-              }
-              onChangeCommentLatestCount={
-                commentFoldSettings.changeDraftLatestCount
-              }
-              onSave={() => {
-                commentFoldSettings.saveDraft();
-                saveSettings();
-              }}
+              onSave={saveSettings}
               onClose={closeSettings}
               timerHeaderView={timerHeaderView}
             />

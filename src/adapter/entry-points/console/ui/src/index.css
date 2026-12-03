@@ -515,10 +515,6 @@ body {
   text-transform: uppercase;
 }
 
-.console-timer-settings-comment-input {
-  width: 3rem;
-}
-
 .console-timer-settings-actions {
   margin-top: 16px;
   display: flex;
@@ -781,6 +777,22 @@ body {
 .console-settings-modal-row-label {
   color: #c9d1d9;
   font-size: 0.875rem;
+}
+
+.console-settings-modal-section {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid #30363d;
+}
+
+.console-settings-modal-section-heading {
+  display: block;
+  margin-bottom: 12px;
+  color: #8b949e;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .console-settings-modal-actions {

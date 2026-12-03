@@ -12,6 +12,10 @@ export type ConsoleProjectSettingsModalScreenProps = {
   onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList: (
     enabled: boolean,
   ) => void;
+  commentOldestCount: number;
+  commentLatestCount: number;
+  onChangeCommentOldestCount: (count: number) => void;
+  onChangeCommentLatestCount: (count: number) => void;
   onSave: () => void;
   onClose: () => void;
 };
@@ -26,6 +30,10 @@ export const ConsoleProjectSettingsModalScreen = ({
   nameWithOwnerByPjcode = null,
   showExecutiveSummaryAndActionButtonOnAwaitingOwnerList,
   onChangeShowExecutiveSummaryAndActionButtonOnAwaitingOwnerList,
+  commentOldestCount,
+  commentLatestCount,
+  onChangeCommentOldestCount,
+  onChangeCommentLatestCount,
   onSave,
   onClose,
 }: ConsoleProjectSettingsModalScreenProps) => {
@@ -112,6 +120,59 @@ export const ConsoleProjectSettingsModalScreen = ({
               }
               disabled={isSaving}
             />
+          </div>
+        )}
+        {!isLoading && (
+          <div className="console-settings-modal-section">
+            <span className="console-settings-modal-section-heading">
+              Comments
+            </span>
+            <div className="console-settings-modal-row">
+              <label
+                htmlFor="console-comment-oldest-count"
+                className="console-settings-modal-row-label"
+              >
+                Oldest
+              </label>
+              <input
+                id="console-comment-oldest-count"
+                type="number"
+                min={0}
+                step={1}
+                aria-label="Oldest"
+                value={commentOldestCount}
+                onChange={(e) =>
+                  onChangeCommentOldestCount(
+                    Math.max(0, parseInt(e.target.value, 10) || 0),
+                  )
+                }
+                disabled={isSaving}
+                className="console-settings-modal-input"
+              />
+            </div>
+            <div className="console-settings-modal-row">
+              <label
+                htmlFor="console-comment-latest-count"
+                className="console-settings-modal-row-label"
+              >
+                Latest
+              </label>
+              <input
+                id="console-comment-latest-count"
+                type="number"
+                min={0}
+                step={1}
+                aria-label="Latest"
+                value={commentLatestCount}
+                onChange={(e) =>
+                  onChangeCommentLatestCount(
+                    Math.max(0, parseInt(e.target.value, 10) || 0),
+                  )
+                }
+                disabled={isSaving}
+                className="console-settings-modal-input"
+              />
+            </div>
           </div>
         )}
         {error !== null && (
