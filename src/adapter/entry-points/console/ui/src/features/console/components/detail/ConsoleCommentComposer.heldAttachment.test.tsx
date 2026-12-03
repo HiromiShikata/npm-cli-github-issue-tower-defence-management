@@ -1,0 +1,53 @@
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import type { ConsoleComment } from '../../logic/types';
+import { ConsoleCommentComposer } from './ConsoleCommentComposer';
+
+const submitComment = async (body: string): Promise<ConsoleComment> => ({
+  id: 1,
+  author: 'HiromiShikata',
+  body,
+  createdAt: '2026-06-19T11:58:00.000Z',
+});
+
+describe('ConsoleCommentComposer held attachment', () => {
+  it('keeps a held attachment as a placeholder that does not block the comment', async () => {
+    const file = new File(['first'], 'first.png', { type: 'image/png' });
+    const onSubmit = jest.fn(submitComment);
+    const onUploadFile = jest.fn(
+      async (): Promise<string> =>
+        JSON.stringify([
+          {
+            fileName: 'first.png',
+            status: 'held',
+            markdown: '![held upload first.png](held-attachment:h-1)',
+          },
+        ]),
+    );
+    const { getByLabelText, getByPlaceholderText, getByText, queryByText } =
+      render(
+        <ConsoleCommentComposer
+          initiallyOpen
+          onSubmit={onSubmit}
+          onUploadFile={onUploadFile}
+        />,
+      );
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
+        '![held upload first.png](held-attachment:h-1)\n',
+      );
+    });
+    expect(queryByText(/Failed|failed/)).toBeNull();
+
+    fireEvent.click(getByText('Comment'));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        '![held upload first.png](held-attachment:h-1)',
+      );
+    });
+  });
+});
