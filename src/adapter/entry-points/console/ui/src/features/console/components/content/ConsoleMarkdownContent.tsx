@@ -14,6 +14,7 @@ import { countMarkdownCheckboxes } from '../../lib/markdownCheckboxToggle';
 import { parseGitHubReferenceUrl } from '../../logic/references';
 import { ConsoleInlineCodeCopy } from '../shared/ConsoleInlineCodeCopy';
 import { ConsoleCopyCodeButton } from './ConsoleCopyCodeButton';
+import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 import { ConsoleMermaidDiagram } from './ConsoleMermaidDiagram';
 
 export type ConsoleReferenceLinkRenderer = (
@@ -109,6 +110,27 @@ const collectCodeBlockMounts = (container: HTMLElement): CodeBlockMount[] => {
   return mounts;
 };
 
+type ImageMount = {
+  key: string;
+  host: HTMLElement;
+  src: string;
+  alt: string;
+};
+
+const collectImageMounts = (container: HTMLElement): ImageMount[] => {
+  const imageElements = container.querySelectorAll<HTMLImageElement>('img');
+  const mounts: ImageMount[] = [];
+  imageElements.forEach((imageElement, index) => {
+    const src = imageElement.getAttribute('src') ?? '';
+    const alt = imageElement.getAttribute('alt') ?? '';
+    const host = document.createElement('span');
+    host.className = 'console-markdown-image-host';
+    imageElement.replaceWith(host);
+    mounts.push({ key: `image:${index}:${src}`, host, src, alt });
+  });
+  return mounts;
+};
+
 type InlineCodeMount = {
   key: string;
   host: HTMLElement;
@@ -192,6 +214,7 @@ const ConsoleMarkdownHtmlBlock = ({
   const [inlineCodeMounts, setInlineCodeMounts] = useState<InlineCodeMount[]>(
     [],
   );
+  const [imageMounts, setImageMounts] = useState<ImageMount[]>([]);
 
   const latestOnCheckboxToggleRef = useRef(onCheckboxToggle);
   useEffect(() => {
@@ -205,6 +228,7 @@ const ConsoleMarkdownHtmlBlock = ({
       return;
     }
     container.innerHTML = html;
+    setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));
     setReferenceMounts(
@@ -233,6 +257,13 @@ const ConsoleMarkdownHtmlBlock = ({
       {inlineCodeMounts.map((mount) =>
         createPortal(
           <ConsoleInlineCodeCopy code={mount.code} />,
+          mount.host,
+          mount.key,
+        ),
+      )}
+      {imageMounts.map((mount) =>
+        createPortal(
+          <ConsoleMarkdownImage src={mount.src} alt={mount.alt} />,
           mount.host,
           mount.key,
         ),
