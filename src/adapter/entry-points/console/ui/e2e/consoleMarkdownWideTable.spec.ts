@@ -56,9 +56,7 @@ test('each numeric cell of a 12-column markdown table stays on one line at 412px
         }),
       );
 
-    const numericCells = cells.filter((cell) =>
-      /^[\d,.]+%?$/.test(cell.text),
-    );
+    const numericCells = cells.filter((cell) => /^[\d,.]+%?$/.test(cell.text));
     expect(numericCells).toHaveLength(24);
     expect(numericCells.filter((cell) => cell.lineCount !== 1)).toEqual([]);
   } finally {
@@ -210,7 +208,9 @@ test('header and first-column cells of a 412px wide table keep their minimum wid
       const header = table.querySelector('thead th:nth-child(2)');
       const label = table.querySelector('tbody tr:first-child td:first-child');
       if (header === null || label === null) {
-        throw new Error('the wide table must have a second header and a first-column label');
+        throw new Error(
+          'the wide table must have a second header and a first-column label',
+        );
       }
       return {
         headerText: (header.textContent ?? '').trim(),
@@ -237,9 +237,7 @@ test('header and first-column cells of a 412px wide table keep their minimum wid
     expect(measured.headerWidth).toBeGreaterThanOrEqual(
       measured.headerMinWidth,
     );
-    expect(measured.labelWidth).toBeGreaterThanOrEqual(
-      measured.labelMinWidth,
-    );
+    expect(measured.labelWidth).toBeGreaterThanOrEqual(measured.labelMinWidth);
     expect(measured.labelSegments.map((segment) => segment.text)).toEqual([
       '受託請負開発',
       '案件獲得',
