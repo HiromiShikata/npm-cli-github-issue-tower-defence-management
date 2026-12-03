@@ -1,12 +1,5 @@
 import 'fake-indexeddb/auto';
 
-if (typeof globalThis.structuredClone === 'undefined') {
-  Object.defineProperty(globalThis, 'structuredClone', {
-    value: <T>(value: T): T => value,
-    configurable: true,
-  });
-}
-
 if (typeof File.prototype.arrayBuffer !== 'function') {
   Object.defineProperty(File.prototype, 'arrayBuffer', {
     value(this: Blob): Promise<ArrayBuffer> {
@@ -122,7 +115,10 @@ const holdOffline = async (heldId: string, file: File): Promise<string> => {
 const shotFile = (name = 'shot.png'): File =>
   new File([SHOT_BYTES], name, { type: 'image/png' });
 
+const originalFetch = global.fetch;
+
 afterEach(async () => {
+  global.fetch = originalFetch;
   for (const heldId of storedIds.splice(0)) {
     await attachmentBlobStore.deleteAttachments(heldId);
   }

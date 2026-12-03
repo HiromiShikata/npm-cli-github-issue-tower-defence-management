@@ -1,12 +1,5 @@
 import 'fake-indexeddb/auto';
 
-if (typeof globalThis.structuredClone === 'undefined') {
-  Object.defineProperty(globalThis, 'structuredClone', {
-    value: <T>(value: T): T => value,
-    configurable: true,
-  });
-}
-
 if (typeof File.prototype.arrayBuffer !== 'function') {
   Object.defineProperty(File.prototype, 'arrayBuffer', {
     value(this: Blob): Promise<ArrayBuffer> {
@@ -93,6 +86,12 @@ const holdOffline = async (heldId: string): Promise<string> => {
 
 const queuedAction = (id: string): ConsoleOfflineQueuedAction | undefined =>
   loadPersistedConsoleActions().find((action) => action.id === id);
+
+const originalFetch = global.fetch;
+
+afterEach(() => {
+  global.fetch = originalFetch;
+});
 
 describe('a comment with a held image is kept in the offline queue (criteria 1)', () => {
   it('persists the comment with its held reference as an offline queue entry', async () => {
