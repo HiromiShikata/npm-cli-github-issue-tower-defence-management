@@ -1,3 +1,10 @@
+## [2.231.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.1...v2.231.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **console:** clear composer draft after submit when only whitespace differs ([#3895](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3895)) ([1b808cf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1b808cf980fe056711def8e9f26a7260df9948bc))
+
 ## [2.231.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.231.0...v2.231.1) (2026-12-03)
 
 
