@@ -137,7 +137,7 @@ describe('ConsoleCommentList', () => {
     expect(
       articlesAfter[0].querySelector('.console-comment-body-expanded'),
     ).not.toBeNull();
-    expect(container.querySelector('button')).toBeNull();
+    expect(container.querySelector('.console-comment-show-all')).toBeNull();
   });
 
   it('shows and expands the closest collapsed comments incrementally', () => {
