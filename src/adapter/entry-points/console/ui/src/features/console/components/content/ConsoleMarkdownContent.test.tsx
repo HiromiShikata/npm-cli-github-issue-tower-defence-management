@@ -34,6 +34,43 @@ describe('ConsoleMarkdownContent', () => {
     expect(container.querySelector('li')).not.toBeNull();
   });
 
+  it('renders markdown image attributes', async () => {
+    const imageSource =
+      'https://github.com/user-attachments/assets/diagram.png';
+    const imageAlt = 'diagram';
+    const { container } = render(
+      <ConsoleMarkdownContent body={`![${imageAlt}](${imageSource})`} />,
+    );
+
+    await waitFor(() => {
+      const image = container.querySelector('img');
+      expect(image?.getAttribute('src')).toBe(imageSource);
+      expect(image?.getAttribute('alt')).toBe(imageAlt);
+    });
+  });
+
+  it('renders a loading frame for a markdown image and removes it after load', async () => {
+    const imageSource = 'https://example.com/diagram.png';
+    const { container, findByTestId } = render(
+      <ConsoleMarkdownContent body={`![diagram](${imageSource})`} />,
+    );
+
+    const frame = await findByTestId('console-markdown-image-frame');
+    expect(frame).toHaveTextContent('読み込み中');
+    expect(frame).toHaveTextContent('diagram');
+    const image = container.querySelector('img');
+    expect(image).not.toBeNull();
+
+    fireEvent.load(image as HTMLImageElement);
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-testid="console-markdown-image-frame"]'),
+      ).toBeNull();
+      expect(image).not.toHaveAttribute('hidden');
+    });
+  });
+
   it('shows the empty message for a blank body', () => {
     const { getByText } = render(<ConsoleMarkdownContent body="   " />);
     expect(getByText('No description provided.')).toBeInTheDocument();
