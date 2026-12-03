@@ -248,7 +248,7 @@ export const ConsoleTimerSettingsModalDialog = ({
                 <span className="console-timer-settings-label">Comments</span>
                 <div className="console-timer-settings-row">
                   <label className="console-timer-settings-comment-count">
-                    <span className="console-timer-settings-minutes-label">
+                    <span className="console-timer-settings-comment-label">
                       Oldest
                     </span>
                     <input
@@ -266,7 +266,7 @@ export const ConsoleTimerSettingsModalDialog = ({
                     />
                   </label>
                   <label className="console-timer-settings-comment-count">
-                    <span className="console-timer-settings-minutes-label">
+                    <span className="console-timer-settings-comment-label">
                       Latest
                     </span>
                     <input
