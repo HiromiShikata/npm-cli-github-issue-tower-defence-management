@@ -7,8 +7,8 @@ import {
 } from 'react';
 import { flushClientDiagnostics } from '../lib/clientDiagnostics';
 import {
-  ConsoleNetworkError,
   ConsoleOperationRejectedError,
+  isNetworkError,
 } from '../lib/consoleApi';
 import {
   pauseConsoleItemDetailPrefetch,
@@ -140,9 +140,6 @@ const generateId = (): string => {
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 };
-
-export const isNetworkError = (error: unknown): boolean =>
-  error instanceof TypeError || error instanceof ConsoleNetworkError;
 
 const notPostedByServer = (cause: unknown): boolean =>
   cause instanceof ConsoleOperationRejectedError &&

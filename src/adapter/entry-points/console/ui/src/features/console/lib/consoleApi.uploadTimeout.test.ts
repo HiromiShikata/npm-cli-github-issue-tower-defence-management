@@ -1,0 +1,35 @@
+import {
+  ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
+  ConsoleNetworkError,
+  postConsoleAttachment,
+} from './consoleApi';
+
+describe('postConsoleAttachment timeout', () => {
+  it('reports an upload that passes the browser abort as a network failure', async () => {
+    jest.useFakeTimers();
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    ) as unknown as typeof fetch;
+    try {
+      const upload = postConsoleAttachment({
+        pjcode: 'pj',
+        url: 'https://github.com/owner/repo/issues/1',
+        fileName: 'a.png',
+        contentBase64: 'AA==',
+      });
+      const assertion =
+        expect(upload).rejects.toBeInstanceOf(ConsoleNetworkError);
+      jest.advanceTimersByTime(ATTACHMENT_UPLOAD_BROWSER_ABORT_MS);
+      await assertion;
+    } finally {
+      global.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+});

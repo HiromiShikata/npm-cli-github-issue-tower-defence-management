@@ -22,7 +22,6 @@ import {
   type ConsoleUncommittedOutcome,
   consoleActionStepsRun,
   isHeldOfflineCommitFailure,
-  isNetworkError,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
@@ -41,6 +40,7 @@ import {
 import {
   COMMENT_OPERATION_PATH,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
+  isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';

@@ -174,15 +174,14 @@ export const ConsoleCommentComposer = ({
     pendingSubmittedBodyRef.current = body;
     lastSubmittedBodyRef.current = body;
     try {
-      if (
-        action === 'move' &&
-        onSubmitAndMoveToAwaitingWorkspace !== undefined
-      ) {
-        await onSubmitAndMoveToAwaitingWorkspace(body);
-      } else {
-        await onSubmit(body);
-      }
-      if (draftRef.current === body) {
+      const outcome =
+        action === 'move' && onSubmitAndMoveToAwaitingWorkspace !== undefined
+          ? await onSubmitAndMoveToAwaitingWorkspace(body)
+          : await onSubmit(body);
+      const draftUnchanged =
+        draftRef.current === body ||
+        (outcome === 'held_offline' && draftRef.current.trim() === body);
+      if (draftUnchanged) {
         draftRef.current = '';
         setDraft('');
       } else {
@@ -229,7 +228,7 @@ export const ConsoleCommentComposer = ({
       ]);
       let results: {
         fileName: string;
-        status: 'uploaded' | 'failed';
+        status: 'uploaded' | 'held' | 'failed';
         markdown?: string;
         error?: string;
       }[];
@@ -248,7 +247,7 @@ export const ConsoleCommentComposer = ({
         const result = results[index];
         saveCursorPosition();
         if (
-          result?.status === 'uploaded' &&
+          (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
           const nextDraft = replacePlaceholderWithMarkdown(

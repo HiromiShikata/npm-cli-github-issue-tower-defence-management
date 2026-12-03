@@ -142,6 +142,9 @@ export class ConsoleNetworkError extends Error {
   }
 }
 
+export const isNetworkError = (error: unknown): boolean =>
+  error instanceof TypeError || error instanceof ConsoleNetworkError;
+
 export const fetchResponseOrNetworkError = async (
   url: string,
 ): Promise<Response> => {
@@ -670,7 +673,7 @@ export async function postConsoleAttachment(
     return JSON.stringify(payload.results);
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new Error('upload timed out');
+      throw new ConsoleNetworkError('upload timed out');
     }
     throw error;
   } finally {

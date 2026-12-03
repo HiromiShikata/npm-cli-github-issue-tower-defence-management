@@ -21,6 +21,13 @@ import {
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
+import {
+  discardHeldAttachments,
+  heldAttachmentIdsInRequestBody,
+  requestBodyHasHeldAttachments,
+  uploadConsoleAttachmentFile,
+  uploadHeldAttachmentsInRequestBody,
+} from './heldAttachments';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
@@ -444,6 +451,12 @@ export const removePersistedConsoleAction = (
   attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
     console.warn('Failed to delete the stored attachments of a submit:', cause);
   });
+  if (removed !== undefined && reason === 'discarded') {
+    void discardHeldAttachments(
+      heldAttachmentIdsInRequestBody(removed.requestBody),
+      attachmentBlobStore,
+    );
+  }
 };
 
 export const CREATE_TASK_WITH_ATTACHMENTS_PATH =
@@ -618,6 +631,18 @@ export const deliverConsoleAction = async (
       await deliverAttachmentTask(action);
       return undefined;
     }
+    const held = requestBodyHasHeldAttachments(action.requestBody)
+      ? await uploadHeldAttachmentsInRequestBody({
+          requestBody: action.requestBody,
+          store: attachmentBlobStore,
+          uploadFile: uploadConsoleAttachmentFile(
+            String(action.requestBody.pjcode),
+            action.itemUrl,
+          ),
+        })
+      : null;
+    const deliveredAction =
+      held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
@@ -625,7 +650,7 @@ export const deliverConsoleAction = async (
     let payload: unknown;
     try {
       payload = await deliverConsoleActionRequest(
-        action,
+        deliveredAction,
         keepalive,
         controller.signal,
       );
@@ -636,6 +661,9 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       clearTimeout(timer);
+    }
+    if (held !== null) {
+      await discardHeldAttachments(held.heldIds, attachmentBlobStore);
     }
     overlayCloseSuccessRecord(action.requestBody, payload);
     return payload;
