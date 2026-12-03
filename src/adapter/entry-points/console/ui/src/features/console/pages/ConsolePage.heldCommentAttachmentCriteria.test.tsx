@@ -146,37 +146,39 @@ describe('ConsolePage offline comment attachment (criteria 1, page level)', () =
     }) as unknown as typeof fetch;
 
     const rendered = render(<ConsolePage />);
+    const composerTextarea = (): HTMLTextAreaElement =>
+      rendered.getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement;
     await waitFor(() => {
       expect(
         rendered.getByText('Add serveConsole subcommand'),
       ).toBeInTheDocument();
     });
     fireEvent.click(rendered.getByText('Add serveConsole subcommand'));
-    const textarea = (await waitFor(() =>
-      rendered.getByPlaceholderText('Leave a comment…'),
-    )) as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: 'first' } });
+    await waitFor(() => {
+      expect(composerTextarea()).toBeInTheDocument();
+    });
+    fireEvent.change(composerTextarea(), { target: { value: 'first' } });
     fireEvent.click(rendered.getByText('Comment'));
     await waitFor(async () => {
       await whenPersistedWritesSettled();
       expect((await durableSubmitQueueStore.listActions()).length).toBe(1);
     });
     await waitFor(() => {
-      expect(textarea.value).toBe('');
+      expect(composerTextarea().value).toBe('');
     });
-    fireEvent.change(textarea, { target: { value: 'more' } });
+    fireEvent.change(composerTextarea(), { target: { value: 'more' } });
     fireEvent.change(rendered.getByLabelText('Attach files'), {
       target: { files: [shotFile()] },
     });
 
     await waitFor(() => {
-      expect(textarea.value).toMatch(HELD_PATTERN);
+      expect(composerTextarea().value).toMatch(HELD_PATTERN);
     });
     expect({
       uploadRequests,
-      hasUploadingPlaceholder: textarea.value.includes('![uploading'),
+      hasUploadingPlaceholder: composerTextarea().value.includes('![uploading'),
     }).toEqual({ uploadRequests: [], hasUploadingPlaceholder: false });
-    const heldId = textarea.value.match(HELD_PATTERN)?.[1] ?? '';
+    const heldId = composerTextarea().value.match(HELD_PATTERN)?.[1] ?? '';
     const [stored] = await attachmentBlobStore.loadAttachments(heldId, 1);
     expect(stored?.name).toBe('shot.png');
 
@@ -196,7 +198,7 @@ describe('ConsolePage offline comment attachment (criteria 1, page level)', () =
       ).toBe(true);
     });
     await waitFor(() => {
-      expect(textarea.value).toBe('');
+      expect(composerTextarea().value).toBe('');
     });
     expect(uploadRequests).toEqual([]);
     rendered.unmount();
