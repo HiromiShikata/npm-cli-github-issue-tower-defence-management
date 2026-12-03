@@ -1,3 +1,10 @@
+# [2.233.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.232.1...v2.233.0) (2026-12-03)
+
+
+### Features
+
+* **console:** show all hidden comments with total count ([#3900](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3900)) ([88ff1d2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/88ff1d2971d7285afc074d91252cc27dff9a16f8))
+
 ## [2.232.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.232.0...v2.232.1) (2026-12-03)
 
 
