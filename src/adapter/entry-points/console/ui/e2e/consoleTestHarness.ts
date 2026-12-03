@@ -133,6 +133,19 @@ export const CONSOLE_E2E_INLINE_COMMENT_ISSUE_URL = `https://github.com/${REPO_N
 export const CONSOLE_E2E_INLINE_COMMENT_PR_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/pull/912`;
 export const CONSOLE_E2E_REFERENCE_LINK_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/845`;
 
+const CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES: string[] = [
+  '| Project | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M10 | M11 | M12 |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  '| Alpha | 181 | 2,023 | 44.0% | 1,667 | 3.0% | 12 | 7 | 250 | 1,109 | 64 | 9.5% | 388 |',
+  '| Beta | 96 | 1,540 | 12.5% | 2,310 | 0.8% | 41 | 19 | 73 | 905 | 27 | 4.1% | 512 |',
+];
+
+const CONSOLE_E2E_NARROW_TABLE_LINES: string[] = [
+  '| Kind | Count |',
+  '| --- | --- |',
+  '| Open | 3 |',
+];
+
 const INLINE_COMMENT_PR_FILE: PullRequestFile = {
   filename: 'src/adapter/entry-points/console/ui/src/index.css',
   status: 'modified',
@@ -949,6 +962,10 @@ const createStubIssueRepository = (
         { length: 80 },
         (_, index) => `Description line ${index + 1} of the fixture body.`,
       ),
+      '',
+      ...CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES,
+      '',
+      ...CONSOLE_E2E_NARROW_TABLE_LINES,
     ].join('\n'),
   getIssueOrPullRequestComments: async (): Promise<IssueComment[]> => [
     {
