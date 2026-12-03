@@ -200,7 +200,9 @@ describe('ConsoleCommentList oldest and latest folding', () => {
       fireEvent.click(getByRole('button', { name: label }));
       expect(renderedMarkers(container)).toEqual(expectedMarkersAfterPress);
       expect(expandedMarkers(container)).toEqual(expectedExpandedAfterPress);
-      expect(queryByRole('button', { name: /^Show all \d+ comments$/ })).toBeNull();
+      expect(
+        queryByRole('button', { name: /^Show all \d+ comments$/ }),
+      ).toBeNull();
       expect(container.querySelector('.console-comment-fold')).toBeNull();
     },
   );
@@ -271,7 +273,9 @@ describe('ConsoleCommentList revealed comment cards', () => {
   it('reveals every hidden card in one press, keeping them collapsed, leaving only the latest card expanded', () => {
     const { container, getByRole } = renderList(12, 2, 2);
     fireEvent.click(getByRole('button', { name: 'Show all 12 comments' }));
-    expect(renderedMarkers(container)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(renderedMarkers(container)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
     expect(expandedMarkers(container)).toEqual([12]);
   });
 
@@ -341,7 +345,9 @@ describe('ConsoleCommentList revealed comment cards', () => {
       />,
     );
     fireEvent.click(getByRole('button', { name: 'Show all 12 comments' }));
-    expect(renderedMarkers(container)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(renderedMarkers(container)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
     expect(expandedMarkers(container)).toEqual([12]);
   });
 });
