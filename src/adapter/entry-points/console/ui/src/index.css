@@ -1389,6 +1389,10 @@ body {
 }
 
 .console-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: 0.5em 0;
 }
@@ -1397,9 +1401,26 @@ body {
 .console-markdown td {
   border: 1px solid #30363d;
   padding: 4px 8px;
+  min-width: 3.5em;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 .console-markdown th {
+  background: #161b22;
+  min-width: 4.5em;
+}
+
+.console-markdown th:first-child,
+.console-markdown td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 8em;
+  background: #0d1117;
+}
+
+.console-markdown th:first-child {
   background: #161b22;
 }
 
