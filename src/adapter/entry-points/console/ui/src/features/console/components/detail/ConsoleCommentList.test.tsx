@@ -213,7 +213,13 @@ describe('ConsoleCommentList', () => {
     const showMoreButton = getByRole('button', { name: 'Show 3 more' });
     fireEvent.click(showMoreButton);
 
-    expect(getExpandedAuthors(container)).toEqual(['c1', 'c4', 'c5', 'c6', 'c7']);
+    expect(getExpandedAuthors(container)).toEqual([
+      'c1',
+      'c4',
+      'c5',
+      'c6',
+      'c7',
+    ]);
     expect(getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
   });
 
