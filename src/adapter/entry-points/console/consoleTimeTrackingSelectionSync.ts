@@ -115,7 +115,7 @@ export const safeExternalMessage = (
   );
 };
 
-const fetchExternalSelection = (
+export const fetchExternalSelection = (
   config: ConsoleTimeTrackingSelectionConfig,
 ): Promise<ExternalSelectionFetchResult> => {
   let endpoint: URL;
