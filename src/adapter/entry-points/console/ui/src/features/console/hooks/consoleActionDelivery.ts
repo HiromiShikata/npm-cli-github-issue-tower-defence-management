@@ -11,11 +11,13 @@ import {
   announceServerReachable,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
+  CREATE_ISSUE_OPERATION_PATH,
 } from '../lib/consoleApi';
 import {
   durableSubmitQueueStore,
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
+import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
@@ -34,6 +36,8 @@ import type {
 } from './useConsoleActionQueue';
 import { probeConsoleOnline } from './useConsoleConnectivity';
 import { overlayCloseSuccessRecord } from './useConsoleOverlay';
+
+export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
@@ -509,6 +513,9 @@ const askServerWhetherTaskCreated = async (
       (payload as { ok: unknown }).ok === true &&
       typeof (payload as { url?: unknown }).url === 'string'
     ) {
+      publishConsoleCreatedTaskUrl(
+        (payload as { ok: unknown; url: string }).url,
+      );
       return true;
     }
   }
@@ -666,6 +673,15 @@ export const deliverConsoleAction = async (
       await discardHeldAttachments(held.heldIds, attachmentBlobStore);
     }
     overlayCloseSuccessRecord(action.requestBody, payload);
+    if (
+      action.apiPath === CREATE_ISSUE_OPERATION_PATH &&
+      typeof payload === 'object' &&
+      payload !== null &&
+      (payload as { ok?: unknown }).ok === true &&
+      typeof (payload as { issueUrl?: unknown }).issueUrl === 'string'
+    ) {
+      publishConsoleCreatedTaskUrl((payload as { issueUrl: string }).issueUrl);
+    }
     return payload;
   })();
   inFlightDeliveries.set(action.id, delivery);
