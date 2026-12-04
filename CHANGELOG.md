@@ -1,3 +1,10 @@
+## [2.233.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.0...v2.233.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** scope the in-page story list override to its project ([#3901](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3901)) ([75302b7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/75302b79c2365c18802c00791b2dbad7b1793c11))
+
 # [2.233.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.232.1...v2.233.0) (2026-12-03)
 
 
