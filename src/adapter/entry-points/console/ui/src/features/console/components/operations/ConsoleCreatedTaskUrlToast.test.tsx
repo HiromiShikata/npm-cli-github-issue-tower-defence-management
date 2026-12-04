@@ -15,7 +15,9 @@ describe('ConsoleCreatedTaskUrlToast', () => {
       <ConsoleCreatedTaskUrlToast url={url} onDismiss={onDismiss} />,
     );
 
-    expect(view.getByRole('status')).toHaveTextContent('Task created');
+    expect(view.getByRole('group', { name: 'Task created' })).toHaveTextContent(
+      'Task created',
+    );
     fireEvent.click(view.getByRole('button', { name: 'Copy URL' }));
     fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
 
