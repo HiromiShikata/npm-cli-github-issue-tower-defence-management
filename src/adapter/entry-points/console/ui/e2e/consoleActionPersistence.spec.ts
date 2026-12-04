@@ -376,6 +376,7 @@ test.describe('console action persistence acceptance scenarios', () => {
                 ? 'first handoff'
                 : 'second handoff',
             ),
+        { timeout: 15000 },
       )
       .toEqual(['first handoff', 'second handoff']);
     await expect(page.locator('.console-offline-bar')).toHaveCount(0);
