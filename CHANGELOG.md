@@ -1,3 +1,10 @@
+## [2.233.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.1...v2.233.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** scope a failed create-task draft to its project ([#3903](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3903)) ([696ae90](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/696ae90a8301eccf730a02786face6b68ad7336e))
+
 ## [2.233.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.0...v2.233.1) (2026-12-04)
 
 
