@@ -6568,12 +6568,14 @@ describe('consoleOperationApi', () => {
         }
 
         expect(
-          outcomes.map(({ addError, statusCode, storyUpdateCalls, addCalls }) => ({
-            addError,
-            statusCode,
-            storyUpdateCalls,
-            addCalls,
-          })),
+          outcomes.map(
+            ({ addError, statusCode, storyUpdateCalls, addCalls }) => ({
+              addError,
+              statusCode,
+              storyUpdateCalls,
+              addCalls,
+            }),
+          ),
         ).toEqual(
           cases.map((testCase) => ({
             addError: testCase.addError,
@@ -6583,9 +6585,7 @@ describe('consoleOperationApi', () => {
           })),
         );
         for (const outcome of outcomes) {
-          expect(outcome.body).toEqual(
-            expect.objectContaining({ ok: true }),
-          );
+          expect(outcome.body).toEqual(expect.objectContaining({ ok: true }));
           expect(outcome.body).not.toHaveProperty('failedStep');
         }
       });
@@ -6604,9 +6604,7 @@ describe('consoleOperationApi', () => {
         expect(response.statusCode).toBe(200);
         expect(response.body).toEqual(expect.objectContaining({ ok: true }));
         expect(response.body).not.toHaveProperty('failedStep');
-        expect(issueRepository.get.mock.calls.length).toBeGreaterThanOrEqual(
-          2,
-        );
+        expect(issueRepository.get.mock.calls.length).toBeGreaterThanOrEqual(2);
         expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
         expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
       });
@@ -6793,6 +6791,11 @@ describe('consoleOperationApi', () => {
             body: marker,
           },
         ]);
+        issueRepository.get
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null);
         issueRepository.get.mockResolvedValue(createdIssue);
         issueRepository.addIssueToProject.mockRejectedValueOnce(
           new Error('addIssueToProject failed'),
@@ -6803,6 +6806,7 @@ describe('consoleOperationApi', () => {
             updateStoryList: jest.fn(),
           })),
           consoleDataOutputDir: dataDir,
+          addIssueToProjectVerifyDelaysMs: [0, 0, 0],
         };
         const body = {
           pjcode: 'acme',
@@ -7509,11 +7513,15 @@ describe('consoleOperationApi', () => {
     it('reports a failed post-creation step as HTTP 500 with the failed step when actionId is present', async () => {
       const setupError = new Error('project field update failed');
       issueRepository.addIssueToProject.mockRejectedValue(setupError);
+      issueRepository.get.mockResolvedValue(null);
       const response = await handleCreateIssue(
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
+        {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+        },
         {
           actionId: 'action-23',
           pjcode: 'acme',
@@ -8528,11 +8536,13 @@ describe('consoleOperationApi', () => {
         issueRepository.addIssueToProject.mockRejectedValueOnce(
           new Error('board unavailable'),
         );
+        issueRepository.get.mockResolvedValue(null);
         const body = createBody('Board task', 'board-retry');
 
         const first = await runCreate(body);
         const lookupsAfterFirst =
           issueRepository.getAuthenticatedUserLogin.mock.calls.length;
+        issueRepository.get.mockResolvedValue(recoveredIssue);
         const second = await runCreate(body);
 
         expect(first.statusCode).toBe(500);
@@ -8717,11 +8727,18 @@ describe('consoleOperationApi', () => {
       };
       issueRepository.get
         .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
         .mockResolvedValue(createdIssue);
-      const operationContext = contextWithCreateIssueProjectRepository(() => ({
-        getProject: jest.fn().mockResolvedValue(projectWithStory()),
-        updateStoryList: jest.fn(),
-      }));
+      issueRepository.createNewIssue.mockResolvedValue(78);
+      const operationContext = {
+        ...contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+      };
       const body = {
         pjcode: 'acme',
         title: 'Read-back retry',
@@ -14423,9 +14440,18 @@ describe('consoleOperationApi', () => {
       issueRepository.addIssueToProject
         .mockRejectedValueOnce(new Error('project unavailable'))
         .mockResolvedValue('');
+      issueRepository.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      const retryContext = {
+        ...createContext(),
+        addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+      };
 
-      const first = await handleCreateIssue(createContext(), body);
-      const second = await handleCreateIssue(createContext(), body);
+      const first = await handleCreateIssue(retryContext, body);
+      const second = await handleCreateIssue(retryContext, body);
 
       expect(first).toEqual({
         statusCode: 500,
