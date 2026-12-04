@@ -18,7 +18,7 @@ export const ConsoleCreatedTaskUrlToast = ({
   >
     <span>Task created</span>
     <ConsoleCopyUrlButton url={url} />
-    <button type="button" onClick={onDismiss}>
+    <button type="button" onClick={onDismiss} aria-label="Dismiss created task">
       Dismiss
     </button>
   </fieldset>
