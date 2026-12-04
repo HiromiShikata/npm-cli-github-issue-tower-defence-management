@@ -6510,6 +6510,440 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
+    describe('add step verifies live project state before reporting failure', () => {
+      const createdIssue: Issue = {
+        ...mock<Issue>(),
+        url: 'https://github.com/acme-labs/portal/issues/42',
+        itemId: 'PVTI_new',
+      };
+
+      const verifyingContext = () => {
+        const base = contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        }));
+        return { ...base, addIssueToProjectVerifyDelaysMs: [0, 0, 0] };
+      };
+
+      const createBody = (actionId: string) => ({
+        pjcode: 'acme',
+        title: 'Task verified after add',
+        storyName: 'Portal redesign',
+        nameWithOwner: 'acme-labs/portal',
+        actionId,
+      });
+
+      it('reports success when the add mutation rejects but the item is live in the project, for duplicate and non-duplicate errors', async () => {
+        const cases = [
+          { addError: 'Content already exists in this project' },
+          { addError: 'boom: GraphQL unavailable' },
+        ];
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const outcomes: Array<{
+          addError: string;
+          statusCode: number;
+          body: unknown;
+          storyUpdateCalls: number;
+          addCalls: number;
+        }> = [];
+        for (const [index, testCase] of cases.entries()) {
+          issueRepository.addIssueToProject.mockClear();
+          issueRepository.updateStory.mockClear();
+          issueRepository.addIssueToProject.mockRejectedValueOnce(
+            new Error(testCase.addError),
+          );
+          const response = await handleCreateIssue(
+            verifyingContext(),
+            createBody(`action-verify-add-rejected-${index}`),
+          );
+          await response.backgroundTask;
+          outcomes.push({
+            addError: testCase.addError,
+            statusCode: response.statusCode,
+            body: response.body,
+            storyUpdateCalls: issueRepository.updateStory.mock.calls.length,
+            addCalls: issueRepository.addIssueToProject.mock.calls.length,
+          });
+        }
+
+        expect(
+          outcomes.map(
+            ({ addError, statusCode, storyUpdateCalls, addCalls }) => ({
+              addError,
+              statusCode,
+              storyUpdateCalls,
+              addCalls,
+            }),
+          ),
+        ).toEqual(
+          cases.map((testCase) => ({
+            addError: testCase.addError,
+            statusCode: 200,
+            storyUpdateCalls: 1,
+            addCalls: 1,
+          })),
+        );
+        for (const outcome of outcomes) {
+          expect(outcome.body).toEqual(expect.objectContaining({ ok: true }));
+          expect(outcome.body).not.toHaveProperty('failedStep');
+        }
+      });
+
+      it('reports success when the first read-back after a successful add returns null and a later read finds the item', async () => {
+        issueRepository.get
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          verifyingContext(),
+          createBody('action-verify-null-then-found-1'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual(expect.objectContaining({ ok: true }));
+        expect(response.body).not.toHaveProperty('failedStep');
+        expect(issueRepository.get.mock.calls.length).toBeGreaterThanOrEqual(2);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports success when the first read-back after a successful add throws and a later read finds the item', async () => {
+        issueRepository.get
+          .mockRejectedValueOnce(new Error('transient read failure'))
+          .mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          verifyingContext(),
+          createBody('action-verify-throw-then-found-1'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual(expect.objectContaining({ ok: true }));
+        expect(response.body).not.toHaveProperty('failedStep');
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      });
+
+      it('fails the add step with the real add error visible when the add mutation rejects and the item is never found, without updating the story', async () => {
+        issueRepository.addIssueToProject.mockRejectedValueOnce(
+          new Error('boom: GraphQL unavailable'),
+        );
+        issueRepository.get.mockResolvedValue(null);
+
+        const response = await handleCreateIssue(
+          verifyingContext(),
+          createBody('action-verify-add-rejected-missing-1'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(500);
+        expect(response.body).toMatchObject({
+          ok: false,
+          issueCreated: true,
+          failedStep: 'addIssueToProject',
+        });
+        expect(JSON.stringify(response.body)).toContain(
+          'boom: GraphQL unavailable',
+        );
+        expect(issueRepository.get.mock.calls.length).toBeGreaterThan(1);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).not.toHaveBeenCalled();
+      });
+
+      it('retries the read-back and fails the add step when every read returns null after a successful add, without updating the story', async () => {
+        issueRepository.get.mockResolvedValue(null);
+
+        const response = await handleCreateIssue(
+          verifyingContext(),
+          createBody('action-verify-null-always-1'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(500);
+        expect(response.body).not.toHaveProperty('ok', true);
+        expect(response.body).toMatchObject({
+          failedStep: 'addIssueToProject',
+        });
+        expect(issueRepository.get.mock.calls.length).toBeGreaterThan(1);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).not.toHaveBeenCalled();
+      });
+
+      it('returns success with the issue URL and calls the add mutation exactly once on the plain success path', async () => {
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          verifyingContext(),
+          createBody('action-verify-plain-success-1'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual(
+          expect.objectContaining({
+            ok: true,
+            issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+          }),
+        );
+        expect(response.body).not.toHaveProperty('failedStep');
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not report success when the resumed flow re-read stays empty after the add step was completed', async () => {
+        issueRepository.get.mockResolvedValue(createdIssue);
+        issueRepository.updateStory.mockRejectedValueOnce(
+          new Error('updateStory failed'),
+        );
+        const operationContext = verifyingContext();
+        const body = createBody('action-verify-resume-empty-1');
+
+        const first = await handleCreateIssue(operationContext, body);
+        await first.backgroundTask;
+        expect(first.statusCode).toBe(500);
+        expect(first.body).toMatchObject({ failedStep: 'updateStory' });
+
+        issueRepository.get.mockResolvedValue(null);
+        const second = await handleCreateIssue(operationContext, body);
+        await second.backgroundTask;
+
+        expect(second.statusCode).toBe(500);
+        expect(second.body).not.toHaveProperty('ok', true);
+        expect(second.body).toMatchObject({ failedStep: 'addIssueToProject' });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      });
+
+      it('completes the updateStory step only when the live story matches the configured story, and otherwise reports the original error', async () => {
+        const cases: Array<{
+          name: string;
+          liveRead: { story: string | null } | 'throws';
+          expectedStatusCode: number;
+        }> = [
+          {
+            name: 'live story equals the configured story',
+            liveRead: { story: 'Portal redesign' },
+            expectedStatusCode: 200,
+          },
+          {
+            name: 'live story is null',
+            liveRead: { story: null },
+            expectedStatusCode: 500,
+          },
+          {
+            name: 'live story is another story',
+            liveRead: { story: 'Move to Okinawa' },
+            expectedStatusCode: 500,
+          },
+          {
+            name: 'live read throws on every completion check',
+            liveRead: 'throws',
+            expectedStatusCode: 500,
+          },
+        ];
+        for (const [index, testCase] of cases.entries()) {
+          issueRepository.get.mockReset();
+          issueRepository.updateStory.mockReset();
+          issueRepository.updateStory.mockRejectedValueOnce(
+            new Error('story update failed'),
+          );
+          if (testCase.liveRead === 'throws') {
+            issueRepository.get
+              .mockResolvedValueOnce(createdIssue)
+              .mockRejectedValue(new Error('read failed during story check'));
+          } else {
+            issueRepository.get
+              .mockResolvedValueOnce(createdIssue)
+              .mockResolvedValue({
+                ...mock<Issue>(),
+                url: createdIssue.url,
+                itemId: 'PVTI_new',
+                story: testCase.liveRead.story,
+              });
+          }
+
+          const response = await handleCreateIssue(
+            verifyingContext(),
+            createBody(`action-verify-story-live-${index}`),
+          );
+          await response.backgroundTask;
+
+          expect({
+            name: testCase.name,
+            statusCode: response.statusCode,
+            updateStoryCalls: issueRepository.updateStory.mock.calls.length,
+          }).toEqual({
+            name: testCase.name,
+            statusCode: testCase.expectedStatusCode,
+            updateStoryCalls: 1,
+          });
+          if (testCase.expectedStatusCode === 200) {
+            expect(response.body).toEqual(
+              expect.objectContaining({ ok: true }),
+            );
+            expect(response.body).not.toHaveProperty('failedStep');
+          } else {
+            expect(response.body).toMatchObject({
+              ok: false,
+              failedStep: 'updateStory',
+              error: 'story update failed',
+            });
+          }
+        }
+      });
+
+      it('completes the setIssueAgentField step only when the live agent option matches the configured one, and otherwise reports the original error', async () => {
+        const agentField = {
+          name: 'Agent',
+          fieldId: 'agentField',
+          options: [
+            {
+              id: 'agent_opt_developer',
+              name: 'developer',
+              color: 'BLUE' as const,
+              description: '',
+            },
+          ],
+        };
+        const projectWithStoryAndAgent = (): Project => ({
+          ...projectWithStory(),
+          agent: agentField,
+        });
+        const agentVerifyingContext = () => {
+          const base = contextWithCreateIssueProjectRepository(
+            () => ({
+              getProject: jest
+                .fn()
+                .mockResolvedValue(projectWithStoryAndAgent()),
+              updateStoryList: jest.fn(),
+            }),
+            projectWithStoryAndAgent(),
+          );
+          return { ...base, addIssueToProjectVerifyDelaysMs: [0, 0, 0] };
+        };
+        const cases = [
+          {
+            liveAgentOptionId: 'agent_opt_developer',
+            expectedStatusCode: 200,
+          },
+          {
+            liveAgentOptionId: 'agent_opt_other',
+            expectedStatusCode: 500,
+          },
+        ];
+        for (const [index, testCase] of cases.entries()) {
+          issueRepository.get.mockReset();
+          issueRepository.setIssueAgentField.mockReset();
+          issueRepository.setIssueAgentField.mockRejectedValueOnce(
+            new Error('agent update failed'),
+          );
+          issueRepository.get
+            .mockResolvedValueOnce(createdIssue)
+            .mockResolvedValue({
+              ...mock<Issue>(),
+              url: createdIssue.url,
+              itemId: 'PVTI_new',
+              story: 'Portal redesign',
+              agentOptionId: testCase.liveAgentOptionId,
+            });
+
+          const response = await handleCreateIssue(agentVerifyingContext(), {
+            ...createBody(`action-verify-agent-live-${index}`),
+            agentOptionId: 'agent_opt_developer',
+          });
+          await response.backgroundTask;
+
+          expect({
+            liveAgentOptionId: testCase.liveAgentOptionId,
+            statusCode: response.statusCode,
+            setIssueAgentFieldCalls:
+              issueRepository.setIssueAgentField.mock.calls.length,
+          }).toEqual({
+            liveAgentOptionId: testCase.liveAgentOptionId,
+            statusCode: testCase.expectedStatusCode,
+            setIssueAgentFieldCalls: 1,
+          });
+          if (testCase.expectedStatusCode === 200) {
+            expect(response.body).toEqual(
+              expect.objectContaining({ ok: true }),
+            );
+            expect(response.body).not.toHaveProperty('failedStep');
+          } else {
+            expect(response.body).toMatchObject({
+              ok: false,
+              failedStep: 'setIssueAgentField',
+              error: 'agent update failed',
+            });
+          }
+        }
+      });
+
+      it('reports success when the project fields read fails once after the item is verified on the board', async () => {
+        const getProject = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new Error('project fields temporarily unavailable'),
+          )
+          .mockResolvedValue(projectWithStory());
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => ({
+              getProject,
+              updateStoryList: jest.fn(),
+            })),
+            addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+          },
+          createBody('action-verify-project-fields-read-retry'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual(expect.objectContaining({ ok: true }));
+        expect(response.body).not.toHaveProperty('failedStep');
+        expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports a failed loadProjectFields step, not addIssueToProject, when the project fields read keeps failing', async () => {
+        const getProject = jest
+          .fn()
+          .mockRejectedValue(new Error('project fields unavailable'));
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => ({
+              getProject,
+              updateStoryList: jest.fn(),
+            })),
+            addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+          },
+          createBody('action-verify-project-fields-read-exhausted'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(500);
+        expect(response.body).toMatchObject({
+          ok: false,
+          issueCreated: true,
+          failedStep: 'loadProjectFields',
+        });
+        expect(response.body).toHaveProperty(
+          'error',
+          expect.stringContaining('project fields unavailable'),
+        );
+        expect(response.body).not.toHaveProperty(
+          'failedStep',
+          'addIssueToProject',
+        );
+        expect(getProject).toHaveBeenCalledTimes(4);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not create when the creation intent cannot be written durably', async () => {
       const writeSpy = jest
         .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
@@ -6585,6 +7019,11 @@ describe('consoleOperationApi', () => {
             body: marker,
           },
         ]);
+        issueRepository.get
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null);
         issueRepository.get.mockResolvedValue(createdIssue);
         issueRepository.addIssueToProject.mockRejectedValueOnce(
           new Error('addIssueToProject failed'),
@@ -6595,6 +7034,7 @@ describe('consoleOperationApi', () => {
             updateStoryList: jest.fn(),
           })),
           consoleDataOutputDir: dataDir,
+          addIssueToProjectVerifyDelaysMs: [0, 0, 0],
         };
         const body = {
           pjcode: 'acme',
@@ -7301,11 +7741,15 @@ describe('consoleOperationApi', () => {
     it('reports a failed post-creation step as HTTP 500 with the failed step when actionId is present', async () => {
       const setupError = new Error('project field update failed');
       issueRepository.addIssueToProject.mockRejectedValue(setupError);
+      issueRepository.get.mockResolvedValue(null);
       const response = await handleCreateIssue(
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
+        {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+        },
         {
           actionId: 'action-23',
           pjcode: 'acme',
@@ -8320,11 +8764,13 @@ describe('consoleOperationApi', () => {
         issueRepository.addIssueToProject.mockRejectedValueOnce(
           new Error('board unavailable'),
         );
+        issueRepository.get.mockResolvedValue(null);
         const body = createBody('Board task', 'board-retry');
 
         const first = await runCreate(body);
         const lookupsAfterFirst =
           issueRepository.getAuthenticatedUserLogin.mock.calls.length;
+        issueRepository.get.mockResolvedValue(recoveredIssue);
         const second = await runCreate(body);
 
         expect(first.statusCode).toBe(500);
@@ -8509,11 +8955,18 @@ describe('consoleOperationApi', () => {
       };
       issueRepository.get
         .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
+        .mockRejectedValueOnce(new Error('read-back failed'))
         .mockResolvedValue(createdIssue);
-      const operationContext = contextWithCreateIssueProjectRepository(() => ({
-        getProject: jest.fn().mockResolvedValue(projectWithStory()),
-        updateStoryList: jest.fn(),
-      }));
+      issueRepository.createNewIssue.mockResolvedValue(78);
+      const operationContext = {
+        ...contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+      };
       const body = {
         pjcode: 'acme',
         title: 'Read-back retry',
@@ -14215,9 +14668,18 @@ describe('consoleOperationApi', () => {
       issueRepository.addIssueToProject
         .mockRejectedValueOnce(new Error('project unavailable'))
         .mockResolvedValue('');
+      issueRepository.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      const retryContext = {
+        ...createContext(),
+        addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+      };
 
-      const first = await handleCreateIssue(createContext(), body);
-      const second = await handleCreateIssue(createContext(), body);
+      const first = await handleCreateIssue(retryContext, body);
+      const second = await handleCreateIssue(retryContext, body);
 
       expect(first).toEqual({
         statusCode: 500,
