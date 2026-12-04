@@ -1,4 +1,10 @@
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ConsolePage } from './ConsolePage';
 
 const listSnapshotFor = (
@@ -70,7 +76,10 @@ const installFetch = (): void => {
         return {
           ok: false,
           status: 400,
-          json: async () => ({ ok: false, error: 'Acme repository rejected the task' }),
+          json: async () => ({
+            ok: false,
+            error: 'Acme repository rejected the task',
+          }),
         };
       }
       return {
@@ -131,7 +140,9 @@ describe('ConsolePage header create-task dialog failure after switching project'
       fireEvent.change(within(acmeDialog).getByLabelText('Title'), {
         target: { value: 'Shared title' },
       });
-      fireEvent.click(within(acmeDialog).getByRole('button', { name: 'Create' }));
+      fireEvent.click(
+        within(acmeDialog).getByRole('button', { name: 'Create' }),
+      );
       await act(async () => {
         await jest.advanceTimersByTimeAsync(60000);
       });
@@ -162,9 +173,7 @@ describe('ConsolePage header create-task dialog failure after switching project'
       const globexDialog = view.getByRole('dialog', {
         name: 'Create new task',
       });
-      expect(
-        within(globexDialog).queryByText(ACME_FAILURE_PATTERN),
-      ).toBeNull();
+      expect(within(globexDialog).queryByText(ACME_FAILURE_PATTERN)).toBeNull();
       fireEvent.change(within(globexDialog).getByLabelText('Title'), {
         target: { value: 'Shared title' },
       });

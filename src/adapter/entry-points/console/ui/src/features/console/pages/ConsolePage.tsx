@@ -1054,11 +1054,16 @@ export const ConsolePage = () => {
     IssueCreateDraft | undefined
   >();
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
+    pjcode: string;
     params: IssueCreateParams;
     reason: string | null;
     unresolved: boolean;
     progress: AttachmentSubmissionProgress;
   } | null>(null);
+  const visibleDialogSubmitFailure =
+    dialogSubmitFailure !== null && dialogSubmitFailure.pjcode === pjcode
+      ? dialogSubmitFailure
+      : null;
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
     params: IssueCreateParams;
     reason: string | null;
@@ -1804,13 +1809,18 @@ export const ConsolePage = () => {
       const capturedPjcode = pjcode;
       const capturedNameWithOwner = defaultNameWithOwner;
       const capturedParams = { title, storyName, agentOptionId, body, files };
-      const progress =
+      const failureOfCapturedProject =
         dialogSubmitFailure !== null &&
+        dialogSubmitFailure.pjcode === capturedPjcode
+          ? dialogSubmitFailure
+          : null;
+      const progress =
+        failureOfCapturedProject !== null &&
         !attachmentSubmissionParamsChanged(
-          dialogSubmitFailure.params,
+          failureOfCapturedProject.params,
           capturedParams,
         )
-          ? dialogSubmitFailure.progress
+          ? failureOfCapturedProject.progress
           : createEmptyAttachmentSubmissionProgress();
       const actionId = progress.actionId ?? generateActionId();
       progress.actionId = actionId;
@@ -1847,6 +1857,7 @@ export const ConsolePage = () => {
                   if (pjcodeRef.current !== capturedPjcode) return;
                   if (progress.postCreationStepsIncomplete === true) {
                     setDialogSubmitFailure({
+                      pjcode: capturedPjcode,
                       params: capturedParams,
                       reason: null,
                       unresolved: false,
@@ -1862,6 +1873,7 @@ export const ConsolePage = () => {
                   progress.onProgress?.(progress);
                   if (pjcodeRef.current === capturedPjcode) {
                     setDialogSubmitFailure({
+                      pjcode: capturedPjcode,
                       params: capturedParams,
                       reason:
                         cause instanceof Error ? cause.message : String(cause),
@@ -2655,7 +2667,7 @@ export const ConsolePage = () => {
                 </button>
                 {isDialogOpen && (
                   <IssueCreateModalDialog
-                    key={dialogSubmitFailure?.progress.actionId ?? 'new'}
+                    key={visibleDialogSubmitFailure?.progress.actionId ?? 'new'}
                     storyEntries={storyEntries}
                     agentOptions={agentOptions}
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
@@ -2680,18 +2692,21 @@ export const ConsolePage = () => {
                       );
                     }}
                     initialDraft={
-                      dialogSubmitFailure !== null
+                      visibleDialogSubmitFailure !== null
                         ? {
-                            title: dialogSubmitFailure.params.title,
-                            body: dialogSubmitFailure.params.body,
-                            storyName: dialogSubmitFailure.params.storyName,
+                            title: visibleDialogSubmitFailure.params.title,
+                            body: visibleDialogSubmitFailure.params.body,
+                            storyName:
+                              visibleDialogSubmitFailure.params.storyName,
                             agentOptionId:
-                              dialogSubmitFailure.params.agentOptionId,
-                            files: dialogSubmitFailure.params.files,
+                              visibleDialogSubmitFailure.params.agentOptionId,
+                            files: visibleDialogSubmitFailure.params.files,
                           }
                         : dialogDraft
                     }
-                    initialSubmitError={dialogSubmitFailure?.reason ?? null}
+                    initialSubmitError={
+                      visibleDialogSubmitFailure?.reason ?? null
+                    }
                     onDraftChange={setDialogDraft}
                     fleetTaskCreateUrl={fleetTaskCreateUrl}
                     newIssueUrl={newIssueUrl}
