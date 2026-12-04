@@ -2112,10 +2112,7 @@ const certificateAcquisition = async (
       cert: fs.readFileSync(paths.certificatePath),
     };
     if (httpsServer !== null) {
-      const secureContextOptions = credentialsWithHttpsTlsOptions(credentials);
-      httpsServer.setSecureContext(secureContextOptions);
-      delete secureContextOptions.ciphers;
-      delete secureContextOptions.minVersion;
+      httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
     const createdServer = https.createServer(
