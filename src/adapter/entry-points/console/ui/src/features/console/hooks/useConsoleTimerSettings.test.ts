@@ -177,14 +177,18 @@ describe('useConsoleTimerSettings', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(localStorage.getItem('tdpm-timer-settings-server-migration-complete')).toBeNull();
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBeNull();
 
       await act(async () => {
         await jest.advanceTimersByTimeAsync(15_000);
       });
 
       expect(saveConsoleTimerSettings).toHaveBeenCalledTimes(2);
-      expect(localStorage.getItem('tdpm-timer-settings-server-migration-complete')).toBe('1');
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBe('1');
       expect(consoleError).toHaveBeenCalledWith(
         'Failed to migrate console timer settings:',
         error,

@@ -1020,6 +1020,66 @@ describe('webServer integration', () => {
     }
   });
 
+  it('protects and serves timer settings through authenticated GET and POST endpoints', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: tmpDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    const settings = {
+      timerMode: true,
+      projectMinutes: { acme: 1 },
+    };
+    try {
+      const unauthorized = await request(server, 'GET', '/api/timersettings');
+      expect(unauthorized.statusCode).toBe(401);
+
+      const readBeforeSave = await request(
+        server,
+        'GET',
+        `/api/timersettings?k=${testToken}`,
+      );
+      expect(readBeforeSave.statusCode).toBe(200);
+      expect(JSON.parse(readBeforeSave.body)).toBeNull();
+
+      const saved = await request(
+        server,
+        'POST',
+        `/api/timersettings?k=${testToken}`,
+        settings,
+      );
+      expect(saved.statusCode).toBe(200);
+      expect(JSON.parse(saved.body)).toEqual(settings);
+
+      const readAfterSave = await request(
+        server,
+        'GET',
+        '/api/timersettings',
+        undefined,
+        { [CONSOLE_TOKEN_HEADER]: testToken },
+      );
+      expect(readAfterSave.statusCode).toBe(200);
+      expect(JSON.parse(readAfterSave.body)).toEqual(settings);
+
+      const wrongToken = await request(
+        server,
+        'GET',
+        '/api/timersettings?k=wrong-token',
+      );
+      expect(wrongToken.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('serves favicon.svg without a token and returns image/svg+xml', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const uiDistDir = path.join(tmpDir, 'ui-dist');
@@ -1126,6 +1186,7 @@ describe('webServer new routes integration', () => {
     method: string,
     requestPath: string,
     body?: unknown,
+    headers: Record<string, string> = {},
   ): Promise<{
     statusCode: number;
     body: string;
@@ -1147,8 +1208,9 @@ describe('webServer new routes integration', () => {
           method,
           headers:
             payload === null
-              ? {}
+              ? headers
               : {
+                  ...headers,
                   'Content-Type': 'application/json',
                   'Content-Length': Buffer.byteLength(payload),
                 },

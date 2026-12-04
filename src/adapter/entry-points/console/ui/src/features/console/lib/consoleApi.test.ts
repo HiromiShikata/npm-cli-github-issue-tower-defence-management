@@ -75,7 +75,9 @@ describe('console timer settings API', () => {
 
   it('surfaces a network error while reading timer settings', async () => {
     const networkError = new TypeError('Failed to fetch');
-    global.fetch = jest.fn().mockRejectedValue(networkError) as unknown as typeof fetch;
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(networkError) as unknown as typeof fetch;
 
     await expect(fetchConsoleTimerSettings()).rejects.toBe(networkError);
   });
