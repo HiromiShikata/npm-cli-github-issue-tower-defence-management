@@ -1,4 +1,10 @@
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ConsolePage } from './ConsolePage';
 
 const listSnapshotFor = (
@@ -149,9 +155,7 @@ describe('ConsolePage create-task dialog after switching project in one session'
         view.getByRole('dialog', { name: 'Create new task' }),
       );
       expect(within(dialog).queryByText('Acme only story')).toBeNull();
-      expect(
-        within(dialog).getByText('Globex only story'),
-      ).toBeInTheDocument();
+      expect(within(dialog).getByText('Globex only story')).toBeInTheDocument();
 
       fireEvent.change(within(dialog).getByLabelText('Title'), {
         target: { value: 'Task for the globex project' },

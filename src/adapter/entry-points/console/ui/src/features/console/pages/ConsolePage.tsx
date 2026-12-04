@@ -1186,6 +1186,7 @@ export const ConsolePage = () => {
   const fromCache = activeSnapshot?.fromCache ?? false;
 
   const [localStoryEntriesOverride, setLocalStoryEntriesOverride] = useState<{
+    pjcode: string | null;
     generatedAt: string | undefined;
     stories: ConsoleStoryEntry[];
   } | null>(null);
@@ -1663,6 +1664,7 @@ export const ConsolePage = () => {
   );
   const storyEntries =
     localStoryEntriesOverride !== null &&
+    localStoryEntriesOverride.pjcode === pjcode &&
     (storyWriteCount > 0 ||
       localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt)
       ? localStoryEntriesOverride.stories
@@ -2012,11 +2014,12 @@ export const ConsolePage = () => {
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
       setLocalStoryEntriesOverride({
+        pjcode,
         generatedAt: latestStoriesGeneratedAtRef.current,
         stories,
       });
     },
-    [],
+    [pjcode],
   );
 
   const storyEntriesFromWriteResult = useCallback(
@@ -2073,10 +2076,12 @@ export const ConsolePage = () => {
     async (write: () => Promise<unknown>): Promise<void> => {
       setLocalStoryEntriesOverride((previous) =>
         previous !== null &&
+        previous.pjcode === pjcode &&
         (storyWriteCount > 0 ||
           previous.generatedAt === latestStoriesGeneratedAtRef.current)
           ? previous
           : {
+              pjcode,
               generatedAt: latestStoriesGeneratedAtRef.current,
               stories: storyEntries,
             },
@@ -2107,6 +2112,7 @@ export const ConsolePage = () => {
     },
     [
       applyStoryListFromServer,
+      pjcode,
       showStoryEntriesAtOnce,
       storyEntries,
       storyEntriesFromWriteResult,
@@ -2338,16 +2344,19 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null && previous.generatedAt === latest.generatedAt
+          previous !== null &&
+          previous.pjcode === pjcode &&
+          previous.generatedAt === latest.generatedAt
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
+          pjcode,
           generatedAt: latest.generatedAt,
           stories: moveTaskToStory(baseEntries, item.projectItemId, option),
         };
       });
     },
-    [operations],
+    [operations, pjcode],
   );
 
   const patchStoryTaskOptimistically = useCallback(
@@ -2355,16 +2364,19 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null && previous.generatedAt === latest.generatedAt
+          previous !== null &&
+          previous.pjcode === pjcode &&
+          previous.generatedAt === latest.generatedAt
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
+          pjcode,
           generatedAt: latest.generatedAt,
           stories: patchTaskInStories(baseEntries, projectItemId, patch),
         };
       });
     },
-    [],
+    [pjcode],
   );
 
   const applyStoryTaskChange = useCallback(
