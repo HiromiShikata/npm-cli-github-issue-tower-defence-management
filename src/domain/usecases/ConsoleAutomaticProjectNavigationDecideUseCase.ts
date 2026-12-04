@@ -56,7 +56,7 @@ export type ConsoleAutomaticProjectNavigationDecideResult = {
 export const consoleAutomaticProjectNavigationDecide = (
   input: ConsoleAutomaticProjectNavigationDecideInput,
 ): ConsoleAutomaticProjectNavigationDecideResult => {
-  if (input.actionNewlyEnqueued && input.timerElapsed) {
+  if (input.actionNewlyEnqueued && input.timerElapsed && !input.dialogOpen) {
     return {
       targetPjcode: findNextPjcodeWithMinutes(
         input.pjcodes,

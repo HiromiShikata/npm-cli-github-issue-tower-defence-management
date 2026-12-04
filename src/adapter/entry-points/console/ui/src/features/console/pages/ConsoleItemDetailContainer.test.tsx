@@ -1925,6 +1925,59 @@ describe('ConsoleItemDetailContainer', () => {
     );
   });
 
+  it('passes the create-task bridge through to the comment create-workflow-issue dialog so it opens and closes the bridge', async () => {
+    const comment = {
+      id: 1,
+      author: 'HiromiShikata',
+      body: 'Please split the token validation into its own tested function.',
+      createdAt: '2026-06-17T06:12:40.000Z',
+    };
+    const bridgeCaches = buildCaches();
+    bridgeCaches.comments = new ResourceCache(async () => [comment]);
+    const openDialog = jest.fn();
+    const closeDialog = jest.fn();
+    const { container, unmount } = render(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="prs"
+        item={prItem}
+        caches={bridgeCaches}
+        operations={buildOperations()}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={jest.fn()}
+        onCreateIssueFromComment={{
+          onSubmitProject: jest.fn().mockResolvedValue(undefined),
+          onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
+        }}
+        createTaskBridge={{
+          openDialog,
+          closeDialog,
+          getSnapshot: () => null,
+          isDisplayedProject: () => true,
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(
+        container.querySelector('.console-comment-create-workflow-issue'),
+      ).not.toBeNull();
+    });
+    const btn = container.querySelector(
+      '.console-comment-create-workflow-issue',
+    );
+    if (!btn) throw new Error('button not found');
+    fireEvent.click(btn);
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(closeDialog).toHaveBeenCalled();
+  });
+
   it('includes comment body as blockquote in the dialog body when a comment create-workflow-issue button is clicked', async () => {
     const comment = {
       id: 1,

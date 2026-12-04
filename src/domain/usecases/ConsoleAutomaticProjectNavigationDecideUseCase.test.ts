@@ -1043,6 +1043,30 @@ describe('consoleAutomaticProjectNavigationDecide — no auto-switch while the t
 
   const dialogOpenTableCases: DialogOpenTableCase[] = [
     {
+      name: 'dialogOpen=true, actionNewlyEnqueued=true, timerElapsed=true -> no switch while the task-creation dialog is open, even when the timer has elapsed',
+      input: {
+        ...dialogOpenGuardBaseInput,
+        dialogOpen: true,
+        remainingCountIsZero: false,
+        explicitlySelectedPjcodeMatchesCurrent: false,
+        actionNewlyEnqueued: true,
+        timerElapsed: true,
+      },
+      expectedTargetPjcode: null,
+    },
+    {
+      name: 'dialogOpen=false, actionNewlyEnqueued=true, timerElapsed=true -> switches to beta when the timer has elapsed and no dialog is open',
+      input: {
+        ...dialogOpenGuardBaseInput,
+        dialogOpen: false,
+        remainingCountIsZero: false,
+        explicitlySelectedPjcodeMatchesCurrent: false,
+        actionNewlyEnqueued: true,
+        timerElapsed: true,
+      },
+      expectedTargetPjcode: 'beta',
+    },
+    {
       name: 'dialogOpen=false, remainingCountIsZero=false, explicitMatch=false, elapsedTimeTriggerHolds=false -> no switch',
       input: {
         ...dialogOpenGuardBaseInput,
@@ -1115,7 +1139,7 @@ describe('consoleAutomaticProjectNavigationDecide — no auto-switch while the t
       expectedTargetPjcode: null,
     },
     {
-      name: 'dialogOpen=true, remainingCountIsZero=false, explicitMatch=false, elapsedTimeTriggerHolds=true -> switches via the prior-action elapsed-time branch regardless of dialogOpen',
+      name: 'dialogOpen=true, remainingCountIsZero=false, explicitMatch=false, elapsedTimeTriggerHolds=true -> no switch while the task-creation dialog is open, even on the prior-action elapsed-time branch',
       input: {
         ...dialogOpenGuardBaseInput,
         dialogOpen: true,
@@ -1124,7 +1148,7 @@ describe('consoleAutomaticProjectNavigationDecide — no auto-switch while the t
         actionNewlyEnqueued: true,
         timerElapsed: true,
       },
-      expectedTargetPjcode: 'beta',
+      expectedTargetPjcode: null,
     },
   ];
 
