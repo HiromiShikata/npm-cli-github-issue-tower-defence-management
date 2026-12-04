@@ -6369,6 +6369,9 @@ describe('webServer HTTPS certificate handling', () => {
         cert: fs.readFileSync(
           path.join(acmeDataDirectory, 'certificates', '127.0.0.1.crt'),
         ),
+        ciphers:
+          'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256',
+        minVersion: 'TLSv1.2',
       });
       expect(runLegoCommand).toHaveBeenCalledTimes(4);
       expect(runLegoCommand).toHaveBeenNthCalledWith(

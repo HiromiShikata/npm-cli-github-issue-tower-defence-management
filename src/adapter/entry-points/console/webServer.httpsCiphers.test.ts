@@ -49,7 +49,7 @@ const createCertificate = (
     '-subj',
     '/CN=127.0.0.1',
     '-addext',
-    'subjectAltName=IP:127.0.0.1',
+    'subjectAltName=DNS:localhost,IP:127.0.0.1',
   ]);
   return {
     key: fs.readFileSync(keyPath, 'utf8'),
@@ -75,6 +75,7 @@ const writeCertificateFiles = (
 
 const connectWithTls = (
   port: number,
+  certificate: { certificate: string },
   options: tls.ConnectionOptions,
 ): Promise<tls.TLSSocket> =>
   new Promise((resolve, reject) => {
@@ -83,7 +84,7 @@ const connectWithTls = (
         host: '127.0.0.1',
         port,
         servername: 'localhost',
-        rejectUnauthorized: false,
+        ca: certificate.certificate,
         ...options,
       },
       () => resolve(socket),
@@ -93,9 +94,10 @@ const connectWithTls = (
 
 const expectTlsConnectionToFail = async (
   port: number,
+  certificate: { certificate: string },
   options: tls.ConnectionOptions,
 ): Promise<void> => {
-  await expect(connectWithTls(port, options)).rejects.toThrow();
+  await expect(connectWithTls(port, certificate, options)).rejects.toThrow();
 };
 
 const startHttpsServer = async (
@@ -129,10 +131,8 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
   ])('rejects TLS 1.2 CBC cipher %s', async (cipher) => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-tls-cbc-'));
     const acmeDataDirectory = path.join(tmpDir, 'acme');
-    writeCertificateFiles(
-      acmeDataDirectory,
-      createCertificate(tmpDir, 'server'),
-    );
+    const certificate = createCertificate(tmpDir, 'server');
+    writeCertificateFiles(acmeDataDirectory, certificate);
     const httpsPort = await reserveHttpsPort();
     const server = await startHttpsServer(
       acmeDataDirectory,
@@ -140,7 +140,7 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
       jest.fn().mockResolvedValue({ exitCode: 0, output: '' }),
     );
     try {
-      await expectTlsConnectionToFail(httpsPort, {
+      await expectTlsConnectionToFail(httpsPort, certificate, {
         minVersion: 'TLSv1.2',
         maxVersion: 'TLSv1.2',
         ciphers: cipher,
@@ -158,10 +158,8 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
         path.join(os.tmpdir(), 'console-tls-aead-'),
       );
       const acmeDataDirectory = path.join(tmpDir, 'acme');
-      writeCertificateFiles(
-        acmeDataDirectory,
-        createCertificate(tmpDir, 'server'),
-      );
+      const certificate = createCertificate(tmpDir, 'server');
+      writeCertificateFiles(acmeDataDirectory, certificate);
       const httpsPort = await reserveHttpsPort();
       const server = await startHttpsServer(
         acmeDataDirectory,
@@ -169,7 +167,7 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
         jest.fn().mockResolvedValue({ exitCode: 0, output: '' }),
       );
       try {
-        const socket = await connectWithTls(httpsPort, {
+        const socket = await connectWithTls(httpsPort, certificate, {
           minVersion: 'TLSv1.2',
           maxVersion: 'TLSv1.2',
           ciphers: cipher,
@@ -187,10 +185,8 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
   it('negotiates TLS 1.3 with its default cipher suites', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-tls-13-'));
     const acmeDataDirectory = path.join(tmpDir, 'acme');
-    writeCertificateFiles(
-      acmeDataDirectory,
-      createCertificate(tmpDir, 'server'),
-    );
+    const certificate = createCertificate(tmpDir, 'server');
+    writeCertificateFiles(acmeDataDirectory, certificate);
     const httpsPort = await reserveHttpsPort();
     const server = await startHttpsServer(
       acmeDataDirectory,
@@ -198,7 +194,9 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
       jest.fn().mockResolvedValue({ exitCode: 0, output: '' }),
     );
     try {
-      const socket = await connectWithTls(httpsPort, { minVersion: 'TLSv1.3' });
+      const socket = await connectWithTls(httpsPort, certificate, {
+        minVersion: 'TLSv1.3',
+      });
       expect(socket.getProtocol()).toBe('TLSv1.3');
       socket.destroy();
     } finally {
@@ -210,10 +208,8 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
   it('rejects TLS 1.1 clients', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-tls-11-'));
     const acmeDataDirectory = path.join(tmpDir, 'acme');
-    writeCertificateFiles(
-      acmeDataDirectory,
-      createCertificate(tmpDir, 'server'),
-    );
+    const certificate = createCertificate(tmpDir, 'server');
+    writeCertificateFiles(acmeDataDirectory, certificate);
     const httpsPort = await reserveHttpsPort();
     const server = await startHttpsServer(
       acmeDataDirectory,
@@ -221,7 +217,7 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
       jest.fn().mockResolvedValue({ exitCode: 0, output: '' }),
     );
     try {
-      await expectTlsConnectionToFail(httpsPort, {
+      await expectTlsConnectionToFail(httpsPort, certificate, {
         minVersion: 'TLSv1.1',
         maxVersion: 'TLSv1.1',
         ciphers: 'DEFAULT@SECLEVEL=0',
@@ -264,12 +260,12 @@ describe('webServer HTTPS TLS 1.2 cipher handling', () => {
       jest.advanceTimersByTime(CERTIFICATE_RENEWAL_INTERVAL_MS);
       await jest.runOnlyPendingTimersAsync();
       expect(renewalStarted).toBe(true);
-      await expectTlsConnectionToFail(httpsPort, {
+      await expectTlsConnectionToFail(httpsPort, renewedCertificate, {
         minVersion: 'TLSv1.2',
         maxVersion: 'TLSv1.2',
         ciphers: 'ECDHE-ECDSA-AES128-SHA256',
       });
-      const socket = await connectWithTls(httpsPort, {
+      const socket = await connectWithTls(httpsPort, renewedCertificate, {
         minVersion: 'TLSv1.2',
         maxVersion: 'TLSv1.2',
         ciphers: 'ECDHE-ECDSA-AES128-GCM-SHA256',
