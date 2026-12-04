@@ -19,7 +19,7 @@ import { ConsolePrsAgentFilter } from '../components/list/ConsolePrsAgentFilter'
 import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
 import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
-import { ConsoleCreatedTaskUrlToast } from '../components/operations/ConsoleCreatedTaskUrlToast';
+import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/ConsoleCreatedTaskUrlToastStack';
 import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarItem,
@@ -2663,13 +2663,10 @@ export const ConsolePage = () => {
           </button>
         </div>
       )}
-      {createdTaskUrls.map((url) => (
-        <ConsoleCreatedTaskUrlToast
-          key={url}
-          url={url}
-          onDismiss={() => dismissCreatedTaskUrl(url)}
-        />
-      ))}
+      <ConsoleCreatedTaskUrlToastStack
+        urls={createdTaskUrls}
+        onDismiss={dismissCreatedTaskUrl}
+      />
       {projectSettings.isOpen && (
         <ConsoleProjectSettingsModalScreen
           pjcodes={pjcodes}
