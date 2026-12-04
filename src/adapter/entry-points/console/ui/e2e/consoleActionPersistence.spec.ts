@@ -1,8 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  CONSOLE_E2E_SECOND_PJCODE,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
+import { writeConsoleTimerSettings } from '../../consoleProjectTimerStore';
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
@@ -53,6 +55,28 @@ const pressCommentAndAwaitingWorkspace = async (page: Page): Promise<void> => {
       exact: true,
     })
     .click();
+};
+
+const openElapsedTimerModeItem = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+): Promise<void> => {
+  const timerSettings = {
+    timerMode: true,
+    projectMinutes: { acme: 1, beta: 30 },
+  };
+  await page.addInitScript((settings) => {
+    localStorage.setItem('tdpm-timer-settings', JSON.stringify(settings));
+    sessionStorage.setItem(
+      'consoleProjectTimerStart',
+      JSON.stringify({
+        pjcode: 'acme',
+        startedAtMs: Date.now() - 61 * 60 * 1000,
+      }),
+    );
+  }, timerSettings);
+  writeConsoleTimerSettings(harness.consoleDataOutputDir, timerSettings);
+  await openFixtureItem(page, harness);
 };
 
 test.describe('console action persistence acceptance scenarios', () => {
@@ -138,6 +162,86 @@ test.describe('console action persistence acceptance scenarios', () => {
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
+        { timeout: 8000 },
+      )
+      .toBe(1);
+  });
+
+  test('manual project switch keeps the undo toast and Undo cancels without a write', async ({
+    page,
+  }) => {
+    await openFixtureItem(page, harness);
+    await pressCommentAndAwaitingWorkspace(page);
+    await page.locator('.console-tab-pjname button').click();
+    await page
+      .locator('.console-tab-pjname-option', {
+        hasText: CONSOLE_E2E_SECOND_PJCODE,
+      })
+      .click();
+
+    await expect(
+      page.locator('.console-action-toast-stack-entry'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
+        { timeout: 8000 },
+      )
+      .toBe(0);
+    await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
+    await expect(page.url()).toContain('/projects/beta/');
+  });
+
+  test('undo toast stays visible with its countdown, and Undo cancels with no write, after a timer-mode automatic project switch', async ({
+    page,
+  }) => {
+    await openElapsedTimerModeItem(page, harness);
+    await pressCommentAndAwaitingWorkspace(page);
+
+    await expect(page).toHaveURL(/\/projects\/beta\//);
+    await expect(
+      page.locator('.console-action-toast-stack-entry'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
+        { timeout: 8000 },
+      )
+      .toBe(0);
+    await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
+  });
+
+  test('action delivered exactly once only after the grace elapses, not at the moment of a timer-mode automatic project switch', async ({
+    page,
+  }) => {
+    await openElapsedTimerModeItem(page, harness);
+    await pressCommentAndAwaitingWorkspace(page);
+
+    await expect(page).toHaveURL(/\/projects\/beta\//);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
+        { timeout: 1500 },
+      )
+      .toBe(0);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
+        { timeout: 8000 },
       )
       .toBe(1);
   });
