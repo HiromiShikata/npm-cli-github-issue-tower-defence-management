@@ -684,6 +684,8 @@ describe('webServer integration', () => {
     server: http.Server,
     requestPath: string,
     headers: http.OutgoingHttpHeaders = {},
+    method = 'GET',
+    body?: unknown,
   ): Promise<{
     statusCode: number;
     body: string;
@@ -695,9 +697,23 @@ describe('webServer integration', () => {
       throw new Error('server is not listening on a TCP port');
     }
     const port = address.port;
+    const payload = body === undefined ? null : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const request = http.request(
-        { host: '127.0.0.1', port, path: requestPath, headers },
+        {
+          host: '127.0.0.1',
+          port,
+          path: requestPath,
+          method,
+          headers:
+            payload === null
+              ? headers
+              : {
+                  ...headers,
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                },
+        },
         (response) => {
           const chunks: Uint8Array[] = [];
           response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
@@ -712,6 +728,9 @@ describe('webServer integration', () => {
         },
       );
       request.on('error', reject);
+      if (payload !== null) {
+        request.write(payload);
+      }
       request.end();
     });
   };
@@ -1038,39 +1057,34 @@ describe('webServer integration', () => {
       projectMinutes: { acme: 1 },
     };
     try {
-      const unauthorized = await request(server, 'GET', '/api/timersettings');
+      const unauthorized = await requestServer(server, '/api/timersettings');
       expect(unauthorized.statusCode).toBe(401);
 
-      const readBeforeSave = await request(
+      const readBeforeSave = await requestServer(
         server,
-        'GET',
         `/api/timersettings?k=${testToken}`,
       );
       expect(readBeforeSave.statusCode).toBe(200);
       expect(JSON.parse(readBeforeSave.body)).toBeNull();
 
-      const saved = await request(
+      const saved = await requestServer(
         server,
-        'POST',
         `/api/timersettings?k=${testToken}`,
+        {},
+        'POST',
         settings,
       );
       expect(saved.statusCode).toBe(200);
       expect(JSON.parse(saved.body)).toEqual(settings);
 
-      const readAfterSave = await request(
-        server,
-        'GET',
-        '/api/timersettings',
-        undefined,
-        { [CONSOLE_TOKEN_HEADER]: testToken },
-      );
+      const readAfterSave = await requestServer(server, '/api/timersettings', {
+        [CONSOLE_TOKEN_HEADER]: testToken,
+      });
       expect(readAfterSave.statusCode).toBe(200);
       expect(JSON.parse(readAfterSave.body)).toEqual(settings);
 
-      const wrongToken = await request(
+      const wrongToken = await requestServer(
         server,
-        'GET',
         '/api/timersettings?k=wrong-token',
       );
       expect(wrongToken.statusCode).toBe(401);
