@@ -302,7 +302,6 @@ export const useConsoleActionQueue = (
       }
     };
   }, []);
-  const projectCodeRef = useRef(options.projectCode);
   const [pending, setPending] = useState<ConsolePendingActionView[]>([]);
   const [error, setError] = useState<ConsoleActionError[]>([]);
 
@@ -571,26 +570,6 @@ export const useConsoleActionQueue = (
     ],
   );
   runCommitRef.current = runCommit;
-
-  useEffect(() => {
-    if (
-      projectCodeRef.current === undefined ||
-      projectCodeRef.current === options.projectCode
-    ) {
-      projectCodeRef.current = options.projectCode;
-      return;
-    }
-    projectCodeRef.current = options.projectCode;
-    const entries = Array.from(pendingEntriesRef.current.values());
-    for (const entry of entries) {
-      if (entry.timer !== null) {
-        clearInterval(entry.timer);
-      }
-      pendingEntriesRef.current.delete(entry.id);
-      setPending((prev) => prev.filter((pending) => pending.id !== entry.id));
-      runCommit(entry.action, 0);
-    }
-  }, [options.projectCode, runCommit]);
 
   const commitEntry = useCallback(
     (id: string): void => {
