@@ -1028,6 +1028,25 @@ export const ConsolePage = () => {
   const createTaskSnapshotRef = useRef<ConsoleCreateTaskDialogSnapshot | null>(
     null,
   );
+  const headerDialogRef = useRef<{ open: boolean; pjcode: string | null }>({
+    open: false,
+    pjcode: null,
+  });
+  const openHeaderCreateDialog = useCallback(
+    (snapshot: ConsoleCreateTaskDialogSnapshot): void => {
+      headerDialogRef.current = { open: true, pjcode: snapshot.pjcode };
+      setHeaderDialogSnapshot(snapshot);
+      setIsDialogOpen(true);
+    },
+    [],
+  );
+  const closeHeaderCreateDialog = useCallback((): void => {
+    headerDialogRef.current = {
+      open: false,
+      pjcode: headerDialogRef.current.pjcode,
+    };
+    setIsDialogOpen(false);
+  }, []);
   const commentCreateSnapshotRef =
     useRef<ConsoleCreateTaskDialogSnapshot | null>(null);
   useEffect(() => {
@@ -1096,7 +1115,7 @@ export const ConsolePage = () => {
       subscribeConsoleActionDelivered((action) => {
         if (dialogSubmitFailureRef.current?.progress.actionId === action.id) {
           setDialogSubmitFailure(null);
-          setIsDialogOpen(false);
+          closeHeaderCreateDialog();
         }
         if (
           fleetDialogSubmitFailureRef.current?.progress.actionId === action.id
@@ -1105,7 +1124,7 @@ export const ConsolePage = () => {
           setIsFleetTaskCreateDialogOpen(false);
         }
       }),
-    [],
+    [closeHeaderCreateDialog],
   );
   const [storyListSubmitFailure, setStoryListSubmitFailure] = useState<{
     params: IssueCreateParams;
@@ -1932,8 +1951,13 @@ export const ConsolePage = () => {
                       unresolved: cause instanceof TaskCreationUnconfirmedError,
                       progress,
                     });
-                    setHeaderDialogSnapshot(snapshot);
-                    setIsDialogOpen(true);
+                    const headerDialog = headerDialogRef.current;
+                    if (
+                      !headerDialog.open ||
+                      headerDialog.pjcode === snapshot.pjcode
+                    ) {
+                      openHeaderCreateDialog(snapshot);
+                    }
                   }
                   throw cause;
                 });
@@ -1949,7 +1973,12 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [actionQueue, dialogSubmitFailure, enqueueDurableCreateTask],
+    [
+      actionQueue,
+      dialogSubmitFailure,
+      enqueueDurableCreateTask,
+      openHeaderCreateDialog,
+    ],
   );
 
   const handleCreateFleetTaskFromDialog = useCallback(
@@ -2224,11 +2253,14 @@ export const ConsolePage = () => {
 
   const handleStoryTaskCreateEdit = useCallback(
     (storyName: string, title: string): void => {
-      setHeaderDialogSnapshot(createTaskSnapshotRef.current);
+      const snapshot = createTaskSnapshotRef.current;
+      if (snapshot === null) {
+        return;
+      }
       setDialogDraft({ title, body: null, storyName, agentOptionId: null });
-      setIsDialogOpen(true);
+      openHeaderCreateDialog(snapshot);
     },
-    [],
+    [openHeaderCreateDialog],
   );
 
   const [storyOptimisticColors, setStoryOptimisticColors] = useState<
@@ -2697,8 +2729,10 @@ export const ConsolePage = () => {
                     defaultNameWithOwner === null || storyEntries.length === 0
                   }
                   onClick={() => {
-                    setHeaderDialogSnapshot(createTaskSnapshotRef.current);
-                    setIsDialogOpen(true);
+                    const snapshot = createTaskSnapshotRef.current;
+                    if (snapshot !== null) {
+                      openHeaderCreateDialog(snapshot);
+                    }
                   }}
                   aria-label="Create new task"
                   title="Create new task"
@@ -2741,7 +2775,7 @@ export const ConsolePage = () => {
                         : undefined
                     }
                     onClose={() => {
-                      setIsDialogOpen(false);
+                      closeHeaderCreateDialog();
                       setDialogSubmitFailure((current) =>
                         current?.unresolved === true ||
                         current?.progress.postCreationStepsIncomplete === true
