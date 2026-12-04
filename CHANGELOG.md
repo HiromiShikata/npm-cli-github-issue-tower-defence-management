@@ -1,3 +1,10 @@
+# [2.234.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.2...v2.234.0) (2026-12-04)
+
+
+### Features
+
+* **console:** synchronize timer settings with time tracking ([#3902](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3902)) ([3b33853](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3b33853bb144e348c51c945e8b9fa83c4ffae8c3))
+
 ## [2.233.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.1...v2.233.2) (2026-12-04)
 
 
