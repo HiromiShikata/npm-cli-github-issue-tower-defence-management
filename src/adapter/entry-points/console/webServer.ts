@@ -142,6 +142,18 @@ import {
 
 export const DEFAULT_WEB_PORT = 9980;
 
+const TLS_12_AEAD_CIPHERS =
+  'ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256';
+
+const HTTPS_TLS_OPTIONS: Pick<https.ServerOptions, 'ciphers' | 'minVersion'> = {
+  ciphers: TLS_12_AEAD_CIPHERS,
+  minVersion: 'TLSv1.2',
+};
+
+const credentialsWithHttpsTlsOptions = (
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+): https.ServerOptions => ({ ...credentials, ...HTTPS_TLS_OPTIONS });
+
 export const CONSOLE_TOKEN_HEADER = 'x-pv-token';
 
 export const CONSOLE_TOKEN_COOKIE = 'pv_token';
@@ -2086,7 +2098,7 @@ const certificateAcquisition = async (
           cert: fs.readFileSync(paths.certificatePath),
         };
         const createdServer = https.createServer(
-          credentials,
+          credentialsWithHttpsTlsOptions(credentials),
           createRequestHandler(options, true),
         );
         if (options.httpsPort === undefined) return httpsServer;
@@ -2100,11 +2112,14 @@ const certificateAcquisition = async (
       cert: fs.readFileSync(paths.certificatePath),
     };
     if (httpsServer !== null) {
-      httpsServer.setSecureContext(credentials);
+      const secureContextOptions = credentialsWithHttpsTlsOptions(credentials);
+      httpsServer.setSecureContext(secureContextOptions);
+      delete secureContextOptions.ciphers;
+      delete secureContextOptions.minVersion;
       return httpsServer;
     }
     const createdServer = https.createServer(
-      credentials,
+      credentialsWithHttpsTlsOptions(credentials),
       createRequestHandler(options, true),
     );
     if (options.httpsPort === undefined) return httpsServer;
