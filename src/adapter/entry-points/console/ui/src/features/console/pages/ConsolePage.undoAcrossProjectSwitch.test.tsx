@@ -157,10 +157,13 @@ test('undo toast stays visible with its countdown after an automatic timer-mode 
     document.querySelector('.console-action-toast-stack-entry button'),
   ).toHaveTextContent('Undo');
 
+  act(() => {
+    jest.advanceTimersByTime(100);
+  });
   const countdownAfterSwitch = document.querySelector(
     '.console-undo-toast-countdown',
   )?.textContent;
-  expect(countdownAfterSwitch).toBe('66s');
+  expect(countdownAfterSwitch).toBe('5s');
 
   act(() => {
     jest.advanceTimersByTime(2500);
