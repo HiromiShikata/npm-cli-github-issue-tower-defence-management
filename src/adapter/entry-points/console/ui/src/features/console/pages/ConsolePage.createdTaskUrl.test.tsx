@@ -1,5 +1,11 @@
+import { render, waitFor, within } from '@testing-library/react';
+import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/ConsoleCreatedTaskUrlToastStack';
+import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
-import { subscribeConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
+import {
+  publishConsoleCreatedTaskUrl,
+  subscribeConsoleCreatedTaskUrl,
+} from '../logic/consoleCreatedTaskUrl';
 import {
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
@@ -17,6 +23,17 @@ const createInput = {
   agentOptionId: null,
   body: null,
   files: [],
+};
+
+const CreatedTaskUrlPageHarness = () => {
+  const { createdTaskUrls, dismissCreatedTaskUrl } =
+    useConsoleCreatedTaskUrls();
+  return (
+    <ConsoleCreatedTaskUrlToastStack
+      urls={createdTaskUrls}
+      onDismiss={dismissCreatedTaskUrl}
+    />
+  );
 };
 
 describe('createIssueWithAttachments created task URL publication', () => {
@@ -90,5 +107,21 @@ describe('createIssueWithAttachments created task URL publication', () => {
 
     unsubscribe();
     expect(publishedUrls).toEqual([]);
+  });
+
+  it('shows two copy buttons in one created-task group after two tasks are created', async () => {
+    const firstIssueUrl = 'https://github.com/acme/portal/issues/42';
+    const secondIssueUrl = 'https://github.com/acme/portal/issues/43';
+    const view = render(<CreatedTaskUrlPageHarness />);
+
+    publishConsoleCreatedTaskUrl(firstIssueUrl);
+    publishConsoleCreatedTaskUrl(secondIssueUrl);
+
+    const group = await waitFor(() =>
+      view.getByRole('group', { name: 'Created tasks' }),
+    );
+    expect(
+      within(group).getAllByRole('button', { name: 'Copy URL' }),
+    ).toHaveLength(2);
   });
 });
