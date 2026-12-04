@@ -2938,7 +2938,6 @@ const handleCreateIssueImpl = async (
     };
   if (addedIssue !== null) {
     const issue = addedIssue;
-    // Not run through runStep: a resumed run must reload the in-memory project fields.
     const projectFieldsFailure = await loadProjectFields();
     if (projectFieldsFailure !== null) return projectFieldsFailure;
     const story = effectiveStory;
