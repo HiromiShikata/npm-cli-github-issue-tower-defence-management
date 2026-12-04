@@ -6878,6 +6878,70 @@ describe('consoleOperationApi', () => {
           }
         }
       });
+
+      it('reports success when the project fields read fails once after the item is verified on the board', async () => {
+        const getProject = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new Error('project fields temporarily unavailable'),
+          )
+          .mockResolvedValue(projectWithStory());
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => ({
+              getProject,
+              updateStoryList: jest.fn(),
+            })),
+            addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+          },
+          createBody('action-verify-project-fields-read-retry'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual(expect.objectContaining({ ok: true }));
+        expect(response.body).not.toHaveProperty('failedStep');
+        expect(issueRepository.updateStory).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports a failed loadProjectFields step, not addIssueToProject, when the project fields read keeps failing', async () => {
+        const getProject = jest
+          .fn()
+          .mockRejectedValue(new Error('project fields unavailable'));
+        issueRepository.get.mockResolvedValue(createdIssue);
+
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => ({
+              getProject,
+              updateStoryList: jest.fn(),
+            })),
+            addIssueToProjectVerifyDelaysMs: [0, 0, 0],
+          },
+          createBody('action-verify-project-fields-read-exhausted'),
+        );
+        await response.backgroundTask;
+
+        expect(response.statusCode).toBe(500);
+        expect(response.body).toMatchObject({
+          ok: false,
+          issueCreated: true,
+          failedStep: 'loadProjectFields',
+        });
+        expect(response.body).toHaveProperty(
+          'error',
+          expect.stringContaining('project fields unavailable'),
+        );
+        expect(response.body).not.toHaveProperty(
+          'failedStep',
+          'addIssueToProject',
+        );
+        expect(getProject).toHaveBeenCalledTimes(4);
+        expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateStory).not.toHaveBeenCalled();
+      });
     });
 
     it('does not create when the creation intent cannot be written durably', async () => {
