@@ -1,9 +1,9 @@
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
+import { subscribeConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   createEmptyAttachmentSubmissionProgress,
   createIssueWithAttachments,
 } from './ConsolePage';
-import { subscribeConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 
 jest.mock('../lib/createIssueWithRetry', () => ({
   createIssueWithRetry: jest.fn(),
@@ -28,6 +28,7 @@ describe('createIssueWithAttachments created task URL publication', () => {
     {
       name: 'a created issue',
       outcome: { kind: 'created', issueUrl: CREATED_ISSUE_URL },
+      expectedError: false,
       expectedUrls: [CREATED_ISSUE_URL],
     },
     {
@@ -36,26 +37,33 @@ describe('createIssueWithAttachments created task URL publication', () => {
         kind: 'createdWithIncompleteStep',
         issueUrl: CREATED_ISSUE_URL,
       },
+      expectedError: false,
       expectedUrls: [CREATED_ISSUE_URL],
     },
     {
       name: 'a failed creation',
       outcome: { kind: 'notCreated', reason: 'request failed' },
+      expectedError: true,
       expectedUrls: [],
     },
-  ])('$name', async ({ outcome, expectedUrls }) => {
+  ])('$name', async ({ outcome, expectedError, expectedUrls }) => {
     (createIssueWithRetry as jest.Mock).mockResolvedValue(outcome);
     const publishedUrls: string[] = [];
     const unsubscribe = subscribeConsoleCreatedTaskUrl((url: string) => {
       publishedUrls.push(url);
     });
 
-    await createIssueWithAttachments(
+    const creation = createIssueWithAttachments(
       'acme',
       'acme/portal',
       createInput,
       createEmptyAttachmentSubmissionProgress(),
     );
+    if (expectedError) {
+      await expect(creation).rejects.toBeDefined();
+    } else {
+      await expect(creation).resolves.toBeUndefined();
+    }
 
     unsubscribe();
     expect(publishedUrls).toEqual(expectedUrls);

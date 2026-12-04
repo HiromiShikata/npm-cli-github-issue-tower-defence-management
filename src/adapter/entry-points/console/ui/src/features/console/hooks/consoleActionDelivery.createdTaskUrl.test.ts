@@ -5,6 +5,7 @@ import { replayCreateTaskWithAttachments } from '../pages/ConsolePage';
 import {
   CREATE_ISSUE_OPERATION_PATH,
   deliverConsoleAction,
+  setAttachmentTaskDeliverer,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -43,6 +44,7 @@ describe('console action delivery created task URL publication', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    setAttachmentTaskDeliverer(null);
   });
 
   it.each([
@@ -64,7 +66,7 @@ describe('console action delivery created task URL publication', () => {
       name: 'does not publish an unsuccessful create response',
       apiPath: CREATE_ISSUE_OPERATION_PATH,
       answer: response(200, { ok: false, error: 'not created' }),
-      expectedError: false,
+      expectedError: true,
       expectedUrls: [],
     },
     {
@@ -85,11 +87,7 @@ describe('console action delivery created task URL publication', () => {
     if (expectedError) {
       await expect(delivery).rejects.toBeDefined();
     } else {
-      await expect(delivery).resolves.toEqual(
-        expect.objectContaining({
-          ok: apiPath === CREATE_ISSUE_OPERATION_PATH,
-        }),
-      );
+      await expect(delivery).resolves.toBeDefined();
     }
 
     unsubscribe();
@@ -100,21 +98,24 @@ describe('console action delivery created task URL publication', () => {
     {
       name: 'publishes the URL when the server confirms the missing attachment action was created',
       answer: response(200, { ok: true, url: CREATED_ISSUE_URL }),
+      expectedError: false,
       expectedUrls: [CREATED_ISSUE_URL],
     },
     {
       name: 'does not publish when the server confirms the action was not created',
       answer: response(200, { ok: false, error: 'not created' }),
+      expectedError: true,
       expectedUrls: [],
     },
-  ])('$name', async ({ answer, expectedUrls }) => {
+  ])('$name', async ({ answer, expectedError, expectedUrls }) => {
     global.fetch = jest.fn(async () => answer) as unknown as typeof fetch;
+    setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
     const publishedUrls: string[] = [];
     const unsubscribe = subscribeConsoleCreatedTaskUrl((url: string) => {
       publishedUrls.push(url);
     });
 
-    await replayCreateTaskWithAttachments({
+    const action: ConsoleOfflineQueuedAction = {
       id: 'missing-attachment-action',
       actionId: 'missing-attachment-action',
       message: 'Create task',
@@ -127,8 +128,20 @@ describe('console action delivery created task URL publication', () => {
       nameWithOwner: 'acme/portal',
       isPr: false,
       apiPath: '/console-create-task-with-attachments',
-      requestBody: { pjcode: 'acme', actionId: 'missing-attachment-action' },
-    });
+      requestBody: {
+        pjcode: 'acme',
+        nameWithOwner: 'acme/portal',
+        title: 'New task',
+        attachmentCount: 1,
+        actionId: 'missing-attachment-action',
+      },
+    };
+    const delivery = deliverConsoleAction(action);
+    if (expectedError) {
+      await expect(delivery).rejects.toBeDefined();
+    } else {
+      await expect(delivery).resolves.toBeUndefined();
+    }
 
     unsubscribe();
     expect(publishedUrls).toEqual(expectedUrls);
