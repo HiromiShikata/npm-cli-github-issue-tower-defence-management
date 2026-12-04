@@ -2,8 +2,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  readConsoleTimerSettings,
   deleteProjectTimer,
   readProjectTimer,
+  writeConsoleTimerSettings,
   writeProjectTimer,
 } from './consoleProjectTimerStore';
 
@@ -103,6 +105,65 @@ describe('consoleProjectTimerStore', () => {
 
     it('does not throw when timer file does not exist', () => {
       expect(() => deleteProjectTimer(baseDir, 'acme')).not.toThrow();
+    });
+  });
+
+  describe('console timer settings', () => {
+    it('returns null before settings have been saved', () => {
+      expect(readConsoleTimerSettings(baseDir)).toBeNull();
+    });
+
+    it('persists timer mode and project minutes under the console data directory', () => {
+      const settings = {
+        timerMode: true,
+        projectMinutes: { alpha: 1, beta: 0 },
+      };
+
+      writeConsoleTimerSettings(baseDir, settings);
+
+      expect(readConsoleTimerSettings(baseDir)).toEqual(settings);
+    });
+
+    it.each([
+      {
+        name: 'timerMode is not boolean',
+        value: { timerMode: 'true', projectMinutes: { alpha: 1 } },
+      },
+      {
+        name: 'projectMinutes is not an object',
+        value: { timerMode: true, projectMinutes: [] },
+      },
+      {
+        name: 'project minutes are negative',
+        value: { timerMode: true, projectMinutes: { alpha: -1 } },
+      },
+      {
+        name: 'project minutes are fractional',
+        value: { timerMode: true, projectMinutes: { alpha: 1.5 } },
+      },
+      {
+        name: 'project minutes are not numeric',
+        value: { timerMode: true, projectMinutes: { alpha: '1' } },
+      },
+    ])('returns null when $name', ({ value }) => {
+      const settingsPath = path.join(baseDir, 'timer-settings.json');
+      fs.writeFileSync(settingsPath, JSON.stringify(value));
+
+      expect(readConsoleTimerSettings(baseDir)).toBeNull();
+    });
+
+    it('replaces settings atomically without leaving a temporary file', () => {
+      const settings = {
+        timerMode: false,
+        projectMinutes: { alpha: 0, beta: 4 },
+      };
+
+      writeConsoleTimerSettings(baseDir, settings);
+
+      expect(readConsoleTimerSettings(baseDir)).toEqual(settings);
+      expect(
+        fs.readdirSync(baseDir).filter((entry) => entry.endsWith('.tmp')),
+      ).toEqual([]);
     });
   });
 });

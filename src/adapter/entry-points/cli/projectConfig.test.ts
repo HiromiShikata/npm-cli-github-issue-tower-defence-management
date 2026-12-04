@@ -226,6 +226,66 @@ describe('loadConfigFile consoleAccessToken', () => {
   });
 });
 
+describe('loadConfigFile consoleTimeTrackingSelection', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-config-time-tracking-selection-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('parses the exact consoleTimeTrackingSelection shape', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      [
+        "projectName: 'demo'",
+        'consoleTimeTrackingSelection:',
+        "  endpointUrl: 'endpoint'",
+        "  apiKey: 'test-key'",
+        '  unchangedPjcodes:',
+        '    - alpha',
+        '    - beta',
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath).consoleTimeTrackingSelection).toEqual({
+      endpointUrl: 'endpoint',
+      apiKey: 'test-key',
+      unchangedPjcodes: ['alpha', 'beta'],
+    });
+  });
+
+  it.each([
+    {
+      name: 'endpointUrl is missing',
+      content: "consoleTimeTrackingSelection:\n  apiKey: 'test-key'\n",
+    },
+    {
+      name: 'apiKey is not a string',
+      content:
+        "consoleTimeTrackingSelection:\n  endpointUrl: 'endpoint'\n  apiKey: 1\n",
+    },
+    {
+      name: 'unchangedPjcodes contains a non-string',
+      content:
+        "consoleTimeTrackingSelection:\n  endpointUrl: 'endpoint'\n  apiKey: 'test-key'\n  unchangedPjcodes:\n    - 1\n",
+    },
+  ])('omits the setting when $name', ({ content }) => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(filePath, content);
+
+    expect(
+      loadConfigFile(filePath).consoleTimeTrackingSelection,
+    ).toBeUndefined();
+  });
+});
+
 describe('parseProjectReadmeConfig consoleDataOutputDir', () => {
   const makeReadme = (yaml: string) =>
     `<details>\n<summary>config</summary>\n${yaml}\n</details>`;
