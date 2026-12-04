@@ -70,12 +70,11 @@ export const consoleTimeTrackingSelectionApply = ({
       nextSettings.projectMinutes[pjcode] =
         pjcode === selection.project ? 1 : 0;
     }
-  } else if (
-    selection?.activity === 'meeting' &&
-    selectedProjectIsConfigurable
-  ) {
+  } else if (selection?.activity === 'meeting') {
     nextSettings.timerMode = false;
-    nextSettings.projectMinutes[selection.project] = 0;
+    if (selectedProjectIsConfigurable) {
+      nextSettings.projectMinutes[selection.project] = 0;
+    }
   } else if (selection === null) {
     nextSettings.timerMode = false;
     if (

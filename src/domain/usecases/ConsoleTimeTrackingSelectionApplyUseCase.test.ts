@@ -183,4 +183,58 @@ describe('consoleTimeTrackingSelectionApply', () => {
       },
     });
   });
+
+  it('always disables timer mode for a meeting on an unchanged project', () => {
+    expect(
+      consoleTimeTrackingSelectionApply({
+        selection: {
+          project: 'gamma',
+          activity: 'meeting',
+          since: '2026-12-04T05:00:00.000Z',
+        },
+        previousSelection,
+        configuredPjcodes: ['alpha', 'beta', 'gamma'],
+        unchangedPjcodes: ['gamma'],
+        settings: {
+          timerMode: true,
+          projectMinutes: { alpha: 0, beta: 1, gamma: 9 },
+        },
+      }),
+    ).toEqual({
+      timerMode: false,
+      projectMinutes: { alpha: 0, beta: 1, gamma: 9 },
+      lastAppliedSelection: {
+        project: 'gamma',
+        activity: 'meeting',
+        since: '2026-12-04T05:00:00.000Z',
+      },
+    });
+  });
+
+  it('always disables timer mode for a meeting on an unconfigured project', () => {
+    expect(
+      consoleTimeTrackingSelectionApply({
+        selection: {
+          project: 'delta',
+          activity: 'meeting',
+          since: '2026-12-04T06:00:00.000Z',
+        },
+        previousSelection,
+        configuredPjcodes: ['alpha', 'beta', 'gamma'],
+        unchangedPjcodes: ['gamma'],
+        settings: {
+          timerMode: true,
+          projectMinutes: { alpha: 0, beta: 1, gamma: 9 },
+        },
+      }),
+    ).toEqual({
+      timerMode: false,
+      projectMinutes: { alpha: 0, beta: 1, gamma: 9 },
+      lastAppliedSelection: {
+        project: 'delta',
+        activity: 'meeting',
+        since: '2026-12-04T06:00:00.000Z',
+      },
+    });
+  });
 });

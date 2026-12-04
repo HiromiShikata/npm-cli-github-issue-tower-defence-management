@@ -61,9 +61,14 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
       return;
     }
-    localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
-    const migratedSettings = await saveConsoleTimerSettings(localSettings);
-    applyServerSettings(migratedSettings);
+    try {
+      const migratedSettings = await saveConsoleTimerSettings(localSettings);
+      localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
+      applyServerSettings(migratedSettings);
+    } catch (error: unknown) {
+      console.error('Failed to migrate console timer settings:', error);
+      throw error;
+    }
   }, [applyServerSettings]);
 
   useEffect(() => {

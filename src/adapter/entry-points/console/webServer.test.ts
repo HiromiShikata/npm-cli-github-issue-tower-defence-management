@@ -62,6 +62,8 @@ import {
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
+  handleConsoleTimerSettingsRead,
+  handleConsoleTimerSettingsSave,
   createWebServer,
   DEFAULT_WEB_PORT,
   extractCookieToken,
@@ -93,6 +95,36 @@ const reserveHttpsPort = (): Promise<number> =>
     });
     probe.on('error', reject);
   });
+
+describe('console timer settings endpoints', () => {
+  it('returns unavailable when the data directory is not configured', () => {
+    expect(handleConsoleTimerSettingsRead(null)).toEqual({
+      statusCode: 200,
+      body: null,
+    });
+    expect(
+      handleConsoleTimerSettingsSave(null, () => true, {
+        timerMode: false,
+        projectMinutes: {},
+      }),
+    ).toEqual({
+      statusCode: 502,
+      body: { error: 'consoleDataOutputDir is not configured' },
+    });
+  });
+
+  it('rejects an unconfigured project in a save request', () => {
+    expect(
+      handleConsoleTimerSettingsSave('/tmp', (pjcode) => pjcode === 'acme', {
+        timerMode: true,
+        projectMinutes: { other: 1 },
+      }),
+    ).toEqual({
+      statusCode: 400,
+      body: { error: 'pjcode is not configured: other' },
+    });
+  });
+});
 
 describe('console issue cache warm-up failure log', () => {
   it.each([

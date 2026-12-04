@@ -1,10 +1,24 @@
 import { act, renderHook } from '@testing-library/react';
 import { TIMER_SETTINGS_KEY } from '../logic/timerSettings';
+import {
+  fetchConsoleTimerSettings,
+  saveConsoleTimerSettings,
+} from '../lib/consoleApi';
 import { useConsoleTimerSettings } from './useConsoleTimerSettings';
+
+jest.mock('../lib/consoleApi', () => ({
+  fetchConsoleTimerSettings: jest.fn(),
+  saveConsoleTimerSettings: jest.fn(),
+}));
 
 describe('useConsoleTimerSettings', () => {
   beforeEach(() => {
     localStorage.clear();
+    jest.clearAllMocks();
+    jest.mocked(fetchConsoleTimerSettings).mockResolvedValue(null);
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockImplementation(async (settings) => settings);
   });
 
   it('initialises with timer mode off and empty project minutes when localStorage is empty', () => {
@@ -106,5 +120,38 @@ describe('useConsoleTimerSettings', () => {
     });
     expect(result.current.draftTimerMode).toBe(true);
     expect(result.current.timerMode).toBe(false);
+  });
+
+  it('keeps migration retryable when the server save fails', async () => {
+    localStorage.setItem(
+      TIMER_SETTINGS_KEY,
+      JSON.stringify({ timerMode: true, projectMinutes: { acme: 20 } }),
+    );
+    const error = new Error('network down');
+    jest.mocked(saveConsoleTimerSettings).mockRejectedValue(error);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHook(() => useConsoleTimerSettings());
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      });
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBeNull();
+      expect(saveConsoleTimerSettings).toHaveBeenCalledWith({
+        timerMode: true,
+        projectMinutes: { acme: 20 },
+      });
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to migrate console timer settings:',
+        error,
+      );
+      unmount();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

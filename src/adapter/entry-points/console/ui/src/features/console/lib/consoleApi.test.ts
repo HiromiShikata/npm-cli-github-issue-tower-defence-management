@@ -6,6 +6,7 @@ import {
   ADD_STORY_OPERATION_PATH,
   ConsoleNetworkError,
   createConsoleApiClient,
+  fetchConsoleTimerSettings,
   DELETE_STORY_OPERATION_PATH,
   fetchProjectList,
   fetchProjectReadmeConfig,
@@ -25,8 +26,33 @@ import {
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
   postProjectMaxPreparingUpdate,
+  saveConsoleTimerSettings,
   STORY_RENAME_OPERATION_PATH,
 } from './consoleApi';
+
+describe('console timer settings API', () => {
+  it('reads null settings from the server', async () => {
+    const fetchMock = mockFetchOnce(null);
+    await expect(fetchConsoleTimerSettings()).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings');
+  });
+
+  it('posts timer settings and parses the response', async () => {
+    const settings = { timerMode: true, projectMinutes: { acme: 1 } };
+    const fetchMock = mockFetchOnce(settings);
+    await expect(saveConsoleTimerSettings(settings)).resolves.toEqual(settings);
+    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+  });
+
+  it('rejects unsuccessful timer settings responses', async () => {
+    mockFetchOnce({}, false);
+    await expect(fetchConsoleTimerSettings()).rejects.toThrow('HTTP 500');
+  });
+});
 
 describe('postConsoleSortStoriesByColor', () => {
   it('posts the project code as JSON', async () => {

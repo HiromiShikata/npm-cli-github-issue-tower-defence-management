@@ -52,7 +52,7 @@ const parseSelection = (
   };
 };
 
-const parseExternalSelectionResponse = (
+export const parseExternalSelectionResponse = (
   value: unknown,
 ): ExternalSelectionResponse | null => {
   if (!isRecord(value)) {
@@ -62,13 +62,15 @@ const parseExternalSelectionResponse = (
     return null;
   }
   const selection = parseSelection(value.selection);
-  if (selection === undefined) {
+  const omittedSelectionIsAllowed =
+    value.selection === undefined && value.result === 'ng';
+  if (selection === undefined && !omittedSelectionIsAllowed) {
     return null;
   }
   return {
     result: value.result,
     ...(value.message === undefined ? {} : { message: value.message }),
-    selection,
+    selection: selection ?? null,
     ...(value.projects === undefined ? {} : { projects: value.projects }),
   };
 };
@@ -84,15 +86,29 @@ const selectionEquals = (
       first.activity === second.activity &&
       first.since === second.since;
 
-const safeExternalMessage = (
+export const safeExternalMessage = (
   value: unknown,
   config: ConsoleTimeTrackingSelectionConfig,
 ): string => {
   const raw = typeof value === 'string' ? value : String(value);
-  const apiKeyVariants = [config.apiKey, encodeURIComponent(config.apiKey)]
+  const requestUrl = (() => {
+    try {
+      const endpoint = new URL(config.endpointUrl);
+      endpoint.searchParams.set('key', config.apiKey);
+      endpoint.searchParams.set('client', 'tdpm-console');
+      return endpoint.toString();
+    } catch {
+      return '';
+    }
+  })();
+  const apiKeyVariants = [
+    config.apiKey,
+    encodeURIComponent(config.apiKey),
+    new URLSearchParams({ key: config.apiKey }).toString().slice(4),
+  ]
     .filter((variant) => variant.length > 0)
     .sort((first, second) => second.length - first.length);
-  return [...apiKeyVariants, config.endpointUrl].reduce(
+  return [...apiKeyVariants, requestUrl, config.endpointUrl].reduce(
     (message, sensitiveValue) =>
       message.replaceAll(sensitiveValue, '[redacted]'),
     raw,
@@ -117,8 +133,8 @@ const fetchExternalSelection = (
       message: 'endpoint is not HTTPS',
     });
   }
-  endpoint.searchParams.append('key', config.apiKey);
-  endpoint.searchParams.append('client', 'tdpm-console');
+  endpoint.searchParams.set('key', config.apiKey);
+  endpoint.searchParams.set('client', 'tdpm-console');
 
   return new Promise((resolve) => {
     const request = https.get(endpoint, (response) => {
