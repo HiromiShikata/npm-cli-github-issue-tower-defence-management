@@ -1,3 +1,10 @@
+## [2.235.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.1...v2.235.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** keep the undo toast and grace across a project switch ([#3910](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3910)) ([5ecfbd8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ecfbd8f5239669326071c47558aa6846e405be4))
+
 ## [2.235.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.0...v2.235.1) (2026-12-04)
 
 
