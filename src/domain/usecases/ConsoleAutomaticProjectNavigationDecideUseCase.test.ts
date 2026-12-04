@@ -1139,7 +1139,7 @@ describe('consoleAutomaticProjectNavigationDecide — no auto-switch while the t
       expectedTargetPjcode: null,
     },
     {
-      name: 'dialogOpen=true, remainingCountIsZero=false, explicitMatch=false, elapsedTimeTriggerHolds=true -> switches via the prior-action elapsed-time branch regardless of dialogOpen',
+      name: 'dialogOpen=true, remainingCountIsZero=false, explicitMatch=false, elapsedTimeTriggerHolds=true -> no switch while the task-creation dialog is open, even on the prior-action elapsed-time branch',
       input: {
         ...dialogOpenGuardBaseInput,
         dialogOpen: true,
@@ -1148,7 +1148,7 @@ describe('consoleAutomaticProjectNavigationDecide — no auto-switch while the t
         actionNewlyEnqueued: true,
         timerElapsed: true,
       },
-      expectedTargetPjcode: 'beta',
+      expectedTargetPjcode: null,
     },
   ];
 

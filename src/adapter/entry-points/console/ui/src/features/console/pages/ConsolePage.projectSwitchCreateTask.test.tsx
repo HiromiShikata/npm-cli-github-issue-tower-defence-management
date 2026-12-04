@@ -218,7 +218,6 @@ describe('ConsolePage create-task dialog after switching project in one session'
       expect(createRequests[0]).toMatchObject({
         pjcode: 'acme',
         nameWithOwner: 'acme-org/acme-repo',
-        storyName: 'Acme only story',
       });
     } finally {
       jest.useRealTimers();

@@ -63,6 +63,7 @@ import {
   withConsoleActionTiming,
 } from '../logic/consoleItemOpenTimes';
 import { parseDependedIssueUrlsInput } from '../logic/consoleStoryTaskPatch';
+import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
 import { resolveStoryColorEnum } from '../logic/grouping';
 import {
   AWAITING_WORKSPACE_NAME,
@@ -332,6 +333,7 @@ export type ConsoleItemDetailContainerProps = {
     onSubmitProject: (params: IssueCreateParams) => Promise<void>;
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
   };
+  createTaskBridge?: ConsoleCreateTaskBridge;
 };
 
 type SavedDependedIssueUrls = {
@@ -381,6 +383,7 @@ export const ConsoleItemDetailContainer = ({
   storyNameForDeletion,
   storyEntries,
   onCreateIssueFromComment,
+  createTaskBridge,
   commentFoldSettings,
 }: ConsoleItemDetailContainerProps) => {
   useEffect(() => {
@@ -1277,6 +1280,7 @@ export const ConsoleItemDetailContainer = ({
       storyEntries={storyEntries}
       agentOptions={agentOptions}
       onCreateIssueFromComment={onCreateIssueFromComment}
+      createTaskBridge={createTaskBridge}
       commentComposer={
         <ConsoleCommentComposer
           key={commentDraftRevision}

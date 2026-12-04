@@ -115,7 +115,7 @@ describe('ConsolePage header create-task dialog failure after switching project'
     sessionStorage.clear();
   });
 
-  it('does not show or reuse another project failed draft and action id when the viewed project changes', async () => {
+  it('keeps the failed draft and its project bound to the dialog when the viewed project changes while the dialog is open', async () => {
     localStorage.setItem(
       'tdpm-timer-settings',
       JSON.stringify({
@@ -162,36 +162,39 @@ describe('ConsolePage header create-task dialog failure after switching project'
 
       switchProjectInSameSession('globex');
       await waitFor(() => {
-        const openDialog = view.getByRole('dialog', {
-          name: 'Create new task',
-        });
-        expect(
-          within(openDialog).getByText('Globex only story'),
-        ).toBeInTheDocument();
+        expect(view.getAllByText('Globex only story').length).toBeGreaterThan(
+          0,
+        );
       });
-
-      const globexDialog = view.getByRole('dialog', {
+      const boundDialog = view.getByRole('dialog', {
         name: 'Create new task',
       });
-      expect(within(globexDialog).queryByText(ACME_FAILURE_PATTERN)).toBeNull();
-      fireEvent.change(within(globexDialog).getByLabelText('Title'), {
-        target: { value: 'Shared title' },
-      });
+      expect(
+        within(boundDialog).getByText(ACME_FAILURE_PATTERN),
+      ).toBeInTheDocument();
+      expect(within(boundDialog).queryByText('Globex only story')).toBeNull();
+
       fireEvent.click(
-        within(globexDialog).getByRole('button', { name: 'Create' }),
+        within(boundDialog).getByRole('button', { name: 'Create' }),
       );
       await act(async () => {
         await jest.advanceTimersByTimeAsync(10000);
       });
 
-      const globexRequest = createRequests.find(
-        (request) => request.pjcode === 'globex',
+      const retryRequests = createRequests.filter(
+        (request) => request.pjcode === 'acme',
       );
-      expect(globexRequest).toMatchObject({
-        pjcode: 'globex',
-        nameWithOwner: 'globex-org/globex-repo',
+      expect(retryRequests.length).toBeGreaterThan(1);
+      expect(
+        createRequests.some((request) => request.pjcode === 'globex'),
+      ).toBe(false);
+      expect(retryRequests[retryRequests.length - 1]).toMatchObject({
+        pjcode: 'acme',
+        nameWithOwner: 'acme-org/acme-repo',
       });
-      expect(globexRequest?.actionId).not.toBe(acmeActionId);
+      expect(retryRequests[retryRequests.length - 1]?.actionId).toBe(
+        acmeActionId,
+      );
     } finally {
       jest.useRealTimers();
     }

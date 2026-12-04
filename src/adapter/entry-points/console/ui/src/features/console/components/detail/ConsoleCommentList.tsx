@@ -10,6 +10,8 @@ import {
   DEFAULT_COMMENT_FOLD_LATEST_COUNT,
   DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
 } from '../../logic/commentFoldSettings';
+import type { ConsoleCreateTaskBridge } from '../../logic/createTaskProject';
+import { resolveCreateTaskDialogOptions } from '../../logic/createTaskProject';
 import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
   ConsoleComment,
@@ -106,6 +108,7 @@ export type ConsoleCommentListProps = {
     onSubmitProject: (params: IssueCreateParams) => Promise<void>;
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
   };
+  createTaskBridge?: ConsoleCreateTaskBridge;
   onCommentCheckboxToggle?: (
     comment: ConsoleComment,
     checkboxIndex: number,
@@ -128,6 +131,7 @@ export const ConsoleCommentList = ({
   storyEntries,
   agentOptions,
   onCreateIssueFromComment,
+  createTaskBridge,
   onCommentCheckboxToggle,
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
@@ -137,6 +141,12 @@ export const ConsoleCommentList = ({
   );
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
+  );
+  useEffect(
+    () => () => {
+      createTaskBridge?.closeDialog();
+    },
+    [createTaskBridge],
   );
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() =>
     persistenceKey != null
@@ -232,6 +242,7 @@ export const ConsoleCommentList = ({
             className="console-comment-create-workflow-issue"
             onClick={(e) => {
               e.stopPropagation();
+              createTaskBridge?.openDialog();
               setPendingComment(comment);
             }}
             title="Create workflow improvement issue from this comment"
@@ -252,6 +263,11 @@ export const ConsoleCommentList = ({
     );
   };
 
+  const createDialogOptions = resolveCreateTaskDialogOptions(
+    createTaskBridge?.getSnapshot() ?? null,
+    { storyEntries: storyEntries ?? [], agentOptions: agentOptions ?? [] },
+    (pjcode) => createTaskBridge?.isDisplayedProject(pjcode) ?? true,
+  );
   return (
     <div className="console-comment-list">
       {oldestComments.map(renderComment)}
@@ -285,12 +301,15 @@ export const ConsoleCommentList = ({
       {latestComments.map(renderComment)}
       {pendingComment !== null && onCreateIssueFromComment !== undefined && (
         <IssueCreateModalDialog
-          storyEntries={storyEntries ?? []}
-          agentOptions={agentOptions ?? []}
+          storyEntries={createDialogOptions.storyEntries}
+          agentOptions={createDialogOptions.agentOptions}
           initialDestination="workflow"
           onSubmitProject={onCreateIssueFromComment.onSubmitProject}
           onSubmitWorkflow={onCreateIssueFromComment.onSubmitWorkflow}
-          onClose={() => setPendingComment(null)}
+          onClose={() => {
+            setPendingComment(null);
+            createTaskBridge?.closeDialog();
+          }}
           initialDraft={{
             title: '',
             body: (() => {

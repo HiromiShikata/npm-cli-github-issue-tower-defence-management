@@ -1,5 +1,4 @@
 import { fireEvent, render } from '@testing-library/react';
-import type { ConsoleCreateTaskProject } from '../../logic/createTaskProject';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
 const now = Date.parse('2026-06-19T12:00:00.000Z');
@@ -11,17 +10,10 @@ const comment = {
   createdAt: '2026-06-17T06:12:40.000Z',
 };
 
-const acmeProject: ConsoleCreateTaskProject = {
-  pjcode: 'acme',
-  nameWithOwner: 'acme-org/acme-repo',
-  storyEntries: [],
-  agentOptions: [],
-};
-
 describe('ConsoleCommentList comment-opened create-task dialog', () => {
-  it('captures the displayed project when the dialog opens and reports the dialog as open until it is unmounted', () => {
-    const captureProject = jest.fn(() => acmeProject);
-    const setDialogOpen = jest.fn();
+  it('opens the create-task bridge when the dialog opens and closes it when the list unmounts', () => {
+    const openDialog = jest.fn();
+    const closeDialog = jest.fn();
     const { getByTitle, unmount } = render(
       <ConsoleCommentList
         comments={[comment]}
@@ -32,7 +24,12 @@ describe('ConsoleCommentList comment-opened create-task dialog', () => {
           onSubmitProject: jest.fn().mockResolvedValue(undefined),
           onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
         }}
-        createTaskBridge={{ captureProject, setDialogOpen }}
+        createTaskBridge={{
+          openDialog,
+          closeDialog,
+          getSnapshot: () => null,
+          isDisplayedProject: () => true,
+        }}
       />,
     );
 
@@ -40,11 +37,11 @@ describe('ConsoleCommentList comment-opened create-task dialog', () => {
       getByTitle('Create workflow improvement issue from this comment'),
     );
 
-    expect(captureProject).toHaveBeenCalledTimes(1);
-    expect(setDialogOpen).toHaveBeenLastCalledWith(true);
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(closeDialog).not.toHaveBeenCalled();
 
     unmount();
 
-    expect(setDialogOpen).toHaveBeenLastCalledWith(false);
+    expect(closeDialog).toHaveBeenCalled();
   });
 });

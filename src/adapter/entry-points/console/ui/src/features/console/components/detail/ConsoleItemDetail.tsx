@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
 import type { CommentFoldSettings } from '../../logic/commentFoldSettings';
+import type { ConsoleCreateTaskBridge } from '../../logic/createTaskProject';
 import {
   parseGitHubReferenceUrl,
   parseNameWithOwner,
@@ -94,6 +95,7 @@ export type ConsoleItemDetailProps = {
     onSubmitProject: (params: IssueCreateParams) => Promise<void>;
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
   };
+  createTaskBridge?: ConsoleCreateTaskBridge;
 };
 
 export const ConsoleItemDetail = ({
@@ -133,6 +135,7 @@ export const ConsoleItemDetail = ({
   storyEntries,
   agentOptions,
   onCreateIssueFromComment,
+  createTaskBridge,
 }: ConsoleItemDetailProps) => {
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
@@ -432,6 +435,7 @@ export const ConsoleItemDetail = ({
             storyEntries={storyEntries}
             agentOptions={agentOptions}
             onCreateIssueFromComment={onCreateIssueFromComment}
+            createTaskBridge={createTaskBridge}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
             oldestCount={commentFoldSettings?.oldestCount}
             latestCount={commentFoldSettings?.latestCount}

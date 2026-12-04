@@ -141,6 +141,11 @@ import {
   patchTaskInStories,
 } from '../logic/consoleStoryTaskPatch';
 import { buildConsoleTimerHeaderView } from '../logic/consoleTimerHeader';
+import type {
+  ConsoleCreateTaskBridge,
+  ConsoleCreateTaskDialogSnapshot,
+} from '../logic/createTaskProject';
+import { resolveCreateTaskDialogOptions } from '../logic/createTaskProject';
 import {
   buildConsoleListRows,
   resolveItemStory,
@@ -1012,8 +1017,19 @@ export const ConsolePage = () => {
     : null;
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [headerDialogSnapshot, setHeaderDialogSnapshot] =
+    useState<ConsoleCreateTaskDialogSnapshot | null>(null);
   const [isFleetTaskCreateDialogOpen, setIsFleetTaskCreateDialogOpen] =
     useState(false);
+  const [fleetDialogSnapshot, setFleetDialogSnapshot] =
+    useState<ConsoleCreateTaskDialogSnapshot | null>(null);
+  const [isCommentCreateDialogOpen, setIsCommentCreateDialogOpen] =
+    useState(false);
+  const createTaskSnapshotRef = useRef<ConsoleCreateTaskDialogSnapshot | null>(
+    null,
+  );
+  const commentCreateSnapshotRef =
+    useRef<ConsoleCreateTaskDialogSnapshot | null>(null);
   useEffect(() => {
     consoleReloadGate.setUnsentInput(
       isDialogOpen || isFleetTaskCreateDialogOpen || createIssueNotice !== null,
@@ -1061,7 +1077,8 @@ export const ConsolePage = () => {
     progress: AttachmentSubmissionProgress;
   } | null>(null);
   const visibleDialogSubmitFailure =
-    dialogSubmitFailure !== null && dialogSubmitFailure.pjcode === pjcode
+    dialogSubmitFailure !== null &&
+    dialogSubmitFailure.pjcode === (headerDialogSnapshot?.pjcode ?? pjcode)
       ? dialogSubmitFailure
       : null;
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
@@ -1279,7 +1296,7 @@ export const ConsolePage = () => {
     explicitlySelectedPjcode,
     actionQueue.enqueueSequence,
     openTaskItemKey,
-    isDialogOpen || isFleetTaskCreateDialogOpen,
+    isDialogOpen || isFleetTaskCreateDialogOpen || isCommentCreateDialogOpen,
     projectTodoByHumanCounts,
     projectAwaitingOwnerCounts,
   );
@@ -1704,6 +1721,40 @@ export const ConsolePage = () => {
     storyEntriesWithClosedOverlay,
   ]);
   const defaultNameWithOwner = storiesSnapshot?.defaultNameWithOwner ?? null;
+  createTaskSnapshotRef.current =
+    pjcode === null
+      ? null
+      : {
+          pjcode,
+          nameWithOwner: defaultNameWithOwner,
+          storyEntries,
+          agentOptions,
+        };
+  const createTaskBridge = useMemo<ConsoleCreateTaskBridge>(
+    () => ({
+      openDialog: () => {
+        commentCreateSnapshotRef.current = createTaskSnapshotRef.current;
+        setIsCommentCreateDialogOpen(true);
+      },
+      closeDialog: () => {
+        setIsCommentCreateDialogOpen(false);
+      },
+      getSnapshot: () => commentCreateSnapshotRef.current,
+      isDisplayedProject: (target) =>
+        createTaskSnapshotRef.current?.pjcode === target,
+    }),
+    [],
+  );
+  const headerDialogOptions = resolveCreateTaskDialogOptions(
+    headerDialogSnapshot,
+    { storyEntries, agentOptions },
+    (target) => pjcode === target,
+  );
+  const fleetDialogOptions = resolveCreateTaskDialogOptions(
+    fleetDialogSnapshot,
+    { storyEntries, agentOptions },
+    (target) => pjcode === target,
+  );
   const newIssueUrl =
     defaultNameWithOwner !== null
       ? `https://github.com/${defaultNameWithOwner}/issues/new`
@@ -1802,12 +1853,13 @@ export const ConsolePage = () => {
     (
       { storyName, agentOptionId, title, body, files }: IssueCreateParams,
       sourceDialog: IssueCreateSourceDialog,
+      snapshot: ConsoleCreateTaskDialogSnapshot,
     ): Promise<void> => {
-      if (pjcode === null || defaultNameWithOwner === null) {
+      if (snapshot.nameWithOwner === null) {
         return Promise.resolve();
       }
-      const capturedPjcode = pjcode;
-      const capturedNameWithOwner = defaultNameWithOwner;
+      const capturedPjcode = snapshot.pjcode;
+      const capturedNameWithOwner = snapshot.nameWithOwner;
       const capturedParams = { title, storyName, agentOptionId, body, files };
       const failureOfCapturedProject =
         dialogSubmitFailure !== null &&
@@ -1880,6 +1932,7 @@ export const ConsolePage = () => {
                       unresolved: cause instanceof TaskCreationUnconfirmedError,
                       progress,
                     });
+                    setHeaderDialogSnapshot(snapshot);
                     setIsDialogOpen(true);
                   }
                   throw cause;
@@ -1896,13 +1949,7 @@ export const ConsolePage = () => {
       }
       return Promise.resolve();
     },
-    [
-      pjcode,
-      defaultNameWithOwner,
-      actionQueue,
-      dialogSubmitFailure,
-      enqueueDurableCreateTask,
-    ],
+    [actionQueue, dialogSubmitFailure, enqueueDurableCreateTask],
   );
 
   const handleCreateFleetTaskFromDialog = useCallback(
@@ -1984,6 +2031,9 @@ export const ConsolePage = () => {
                       unresolved: cause instanceof TaskCreationUnconfirmedError,
                       progress,
                     });
+                    if (sourceDialog === 'comment') {
+                      setFleetDialogSnapshot(commentCreateSnapshotRef.current);
+                    }
                     setIsFleetTaskCreateDialogOpen(true);
                   }
                   throw cause;
@@ -2174,6 +2224,7 @@ export const ConsolePage = () => {
 
   const handleStoryTaskCreateEdit = useCallback(
     (storyName: string, title: string): void => {
+      setHeaderDialogSnapshot(createTaskSnapshotRef.current);
       setDialogDraft({ title, body: null, storyName, agentOptionId: null });
       setIsDialogOpen(true);
     },
@@ -2645,7 +2696,10 @@ export const ConsolePage = () => {
                   disabled={
                     defaultNameWithOwner === null || storyEntries.length === 0
                   }
-                  onClick={() => setIsDialogOpen(true)}
+                  onClick={() => {
+                    setHeaderDialogSnapshot(createTaskSnapshotRef.current);
+                    setIsDialogOpen(true);
+                  }}
                   aria-label="Create new task"
                   title="Create new task"
                 >
@@ -2665,16 +2719,20 @@ export const ConsolePage = () => {
                     <path d="M18.375 2.625a2.121 2.121 0 0 1 3 3L7 18l-4 1 1-4Z" />
                   </svg>
                 </button>
-                {isDialogOpen && (
+                {isDialogOpen && headerDialogSnapshot !== null && (
                   <IssueCreateModalDialog
                     key={visibleDialogSubmitFailure?.progress.actionId ?? 'new'}
-                    storyEntries={storyEntries}
-                    agentOptions={agentOptions}
+                    storyEntries={headerDialogOptions.storyEntries}
+                    agentOptions={headerDialogOptions.agentOptions}
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
                     workflowAgentOptions={workflowAgentOptions ?? undefined}
                     initialDestination="project"
                     onSubmitProject={(params) =>
-                      handleCreateIssueFromDialog(params, 'header')
+                      handleCreateIssueFromDialog(
+                        params,
+                        'header',
+                        headerDialogSnapshot,
+                      )
                     }
                     onSubmitWorkflow={
                       fleetTaskCreateUrl !== null
@@ -2719,7 +2777,10 @@ export const ConsolePage = () => {
         projectUrl={pjcode !== null ? (projectUrls?.[pjcode] ?? null) : null}
         onFleetTaskCreate={
           fleetTaskCreateUrl !== null
-            ? () => setIsFleetTaskCreateDialogOpen(true)
+            ? () => {
+                setFleetDialogSnapshot(createTaskSnapshotRef.current);
+                setIsFleetTaskCreateDialogOpen(true);
+              }
             : null
         }
         now={now}
@@ -2736,8 +2797,8 @@ export const ConsolePage = () => {
       />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
-          storyEntries={storyEntries}
-          agentOptions={agentOptions}
+          storyEntries={fleetDialogOptions.storyEntries}
+          agentOptions={fleetDialogOptions.agentOptions}
           workflowStoryEntries={workflowStoryEntries ?? undefined}
           workflowAgentOptions={workflowAgentOptions ?? undefined}
           initialDraft={
@@ -2755,7 +2816,13 @@ export const ConsolePage = () => {
           onDraftChange={setFleetDialogDraft}
           initialDestination="workflow"
           onSubmitProject={(params) =>
-            handleCreateIssueFromDialog(params, 'fleet')
+            fleetDialogSnapshot === null
+              ? Promise.resolve()
+              : handleCreateIssueFromDialog(
+                  params,
+                  'fleet',
+                  fleetDialogSnapshot,
+                )
           }
           onSubmitWorkflow={(params) =>
             handleCreateFleetTaskFromDialog(params, 'fleet')
@@ -2927,11 +2994,20 @@ export const ConsolePage = () => {
                 : null
             }
             storyNameForDeletion={selectedItemStoryEntry?.storyName ?? null}
+            createTaskBridge={createTaskBridge}
             onCreateIssueFromComment={
               fleetTaskCreateUrl !== null
                 ? {
-                    onSubmitProject: (params) =>
-                      handleCreateIssueFromDialog(params, 'comment'),
+                    onSubmitProject: (params) => {
+                      const snapshot = commentCreateSnapshotRef.current;
+                      return snapshot === null
+                        ? Promise.resolve()
+                        : handleCreateIssueFromDialog(
+                            params,
+                            'comment',
+                            snapshot,
+                          );
+                    },
                     onSubmitWorkflow: (params) =>
                       handleCreateFleetTaskFromDialog(params, 'comment'),
                   }
