@@ -156,6 +156,34 @@ test('undo toast stays visible with its countdown after an automatic timer-mode 
   expect(
     document.querySelector('.console-action-toast-stack-entry button'),
   ).toHaveTextContent('Undo');
+
+  const countdownAfterSwitch = document.querySelector(
+    '.console-undo-toast-countdown',
+  )?.textContent;
+  expect(countdownAfterSwitch).toBe('66s');
+
+  act(() => {
+    jest.advanceTimersByTime(2500);
+  });
+
+  expect(
+    document.querySelector('.console-action-toast-stack-entry'),
+  ).toBeInTheDocument();
+  const countdownDuringGrace = document.querySelector(
+    '.console-undo-toast-countdown',
+  )?.textContent;
+  expect(countdownDuringGrace).not.toBe(countdownAfterSwitch);
+  expect(Number.parseInt(countdownDuringGrace ?? '', 10)).toBeLessThan(
+    Number.parseInt(countdownAfterSwitch ?? '', 10),
+  );
+
+  act(() => {
+    jest.advanceTimersByTime(2600);
+  });
+
+  expect(
+    document.querySelector('.console-action-toast-stack-entry'),
+  ).toBeNull();
 });
 
 test('pressing Undo after an automatic project switch sends no write, removes the action, and does not navigate back', async () => {
