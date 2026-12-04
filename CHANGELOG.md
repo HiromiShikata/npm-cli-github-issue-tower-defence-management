@@ -1,3 +1,10 @@
+## [2.234.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.1...v2.234.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** keep create-task dialogs bound to the project they were opened for ([#3906](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3906)) ([8cde714](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8cde714208d42235576c99ce4ec05ce086bcbd73))
+
 ## [2.234.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.0...v2.234.1) (2026-12-04)
 
 
