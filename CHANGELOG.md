@@ -1,3 +1,10 @@
+## [2.235.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.0...v2.235.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** auto-dismiss created-task toast after 10 seconds ([#3909](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3909)) ([a44a28c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a44a28ca028919b08aac2b7dec8049b24df1fdf5))
+
 # [2.235.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.2...v2.235.0) (2026-12-04)
 
 
