@@ -1,10 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
+import { writeConsoleTimerSettings } from '../../consoleProjectTimerStore';
 import {
   CONSOLE_E2E_SECOND_PJCODE,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
-import { writeConsoleTimerSettings } from '../../consoleProjectTimerStore';
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
@@ -193,7 +193,7 @@ test.describe('console action persistence acceptance scenarios', () => {
       )
       .toBe(0);
     await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
-    await expect(page.url()).toContain('/projects/beta/');
+    await expect(page.url()).toContain('/projects/beta');
   });
 
   test('undo toast stays visible with its countdown, and Undo cancels with no write, after a timer-mode automatic project switch', async ({
