@@ -1,3 +1,15 @@
+# [2.235.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.2...v2.235.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** verify live project state before reporting create-task step failure ([#3907](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3907)) ([278f2ed](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/278f2ed1dac2750000ed41f07d67002f2733645b))
+
+
+### Features
+
+* **console:** copy the URL of a newly created task ([6686802](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6686802e0385d8bbaa7efbde70b12a24a389ab96))
+
 ## [2.234.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.1...v2.234.2) (2026-12-04)
 
 
