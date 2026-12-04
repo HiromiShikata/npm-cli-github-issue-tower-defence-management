@@ -42,6 +42,8 @@ describe('safeExternalMessage', () => {
 
 describe('fetchExternalSelection', () => {
   it('requests HTTPS and parses a successful response', async () => {
+    // The Node HTTPS callback supplies an IncomingMessage; this focused mock only needs its event API and status.
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     const response = new EventEmitter() as EventEmitter & {
       statusCode?: number;
     };
@@ -50,6 +52,7 @@ describe('fetchExternalSelection', () => {
       setTimeout: jest.fn(),
       destroy: jest.fn(),
     });
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     const getMock = https.get as unknown as jest.Mock;
     getMock.mockImplementation(
       (url: string, callback: (response: unknown) => void) => {
@@ -57,6 +60,7 @@ describe('fetchExternalSelection', () => {
           'https://example.test/selection?key=key+with+spaces%2Bsymbols&client=tdpm-console',
         );
         process.nextTick(() => {
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
           callback(response as never);
           response.emit(
             'data',
@@ -64,6 +68,7 @@ describe('fetchExternalSelection', () => {
           );
           response.emit('end');
         });
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         return request as never;
       },
     );
@@ -81,6 +86,7 @@ describe('fetchExternalSelection', () => {
     });
     jest.mocked(https.get).mockImplementation(() => {
       process.nextTick(() => request.emit('error', new Error('socket failed')));
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       return request as never;
     });
 
