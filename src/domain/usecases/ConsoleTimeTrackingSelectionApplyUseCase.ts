@@ -50,16 +50,18 @@ export const consoleTimeTrackingSelectionApply = ({
 
   const unchangedPjcodeSet = new Set(unchangedPjcodes);
   const configuredPjcodeSet = new Set(configuredPjcodes);
+  const selectedProjectIsConfigured =
+    selection !== null && configuredPjcodeSet.has(selection.project);
   const selectedProjectIsConfigurable =
+    selectedProjectIsConfigured &&
     selection !== null &&
-    configuredPjcodeSet.has(selection.project) &&
     !unchangedPjcodeSet.has(selection.project);
   const nextSettings: ConsoleTimeTrackingSettings = {
     timerMode: settings.timerMode,
     projectMinutes: { ...settings.projectMinutes },
   };
 
-  if (selection?.activity === 'work' && selectedProjectIsConfigurable) {
+  if (selection?.activity === 'work' && selectedProjectIsConfigured) {
     nextSettings.timerMode = true;
     for (const pjcode of configuredPjcodes) {
       if (unchangedPjcodeSet.has(pjcode)) {
