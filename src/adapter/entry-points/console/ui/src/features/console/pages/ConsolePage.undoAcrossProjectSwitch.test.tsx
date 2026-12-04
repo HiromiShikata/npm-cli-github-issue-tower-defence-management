@@ -1,5 +1,16 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
 import { ConsolePage } from './ConsolePage';
+
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
 
 const listPayload = (tab: string) => ({
   pjcode: 'acme',
@@ -116,6 +127,9 @@ const renderTimerModeConsole = async (): Promise<jest.Mock> => {
   jest.setSystemTime(61 * 1000);
   fireEvent.click(view.getByText('Add serveConsole subcommand'));
   fireEvent.click(await view.findByText('Approve & Merge'));
+  await act(async () => {
+    await settlePersistence();
+  });
   await waitFor(() => {
     expect(window.location.pathname).toContain('/projects/beta/');
   });
@@ -132,6 +146,9 @@ afterEach(() => {
 
 test('undo toast stays visible with its countdown after an automatic timer-mode project switch', async () => {
   await renderTimerModeConsole();
+  await act(async () => {
+    await settlePersistence();
+  });
 
   expect(
     document.querySelector('.console-action-toast-stack-entry'),
@@ -152,6 +169,9 @@ test('pressing Undo after an automatic project switch sends no write, removes th
   act(() => {
     jest.advanceTimersByTime(6000);
   });
+  await act(async () => {
+    await settlePersistence();
+  });
 
   expect(
     fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
@@ -170,6 +190,9 @@ test('action enqueued before an automatic project switch is delivered exactly on
   ).toHaveLength(0);
   act(() => {
     jest.advanceTimersByTime(5100);
+  });
+  await act(async () => {
+    await settlePersistence();
   });
 
   expect(
