@@ -1,3 +1,10 @@
+## [2.235.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.2...v2.235.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** offer only AEAD ECDHE ciphers for TLS 1.2 on the HTTPS server ([#3911](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3911)) ([6549119](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/654911951f3dce2738327d6afd6064ab41ae965f))
+
 ## [2.235.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.1...v2.235.2) (2026-12-04)
 
 
