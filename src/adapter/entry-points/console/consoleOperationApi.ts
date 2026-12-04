@@ -2846,7 +2846,6 @@ const handleCreateIssueImpl = async (
         `issue ${issueUrl} was not found when re-reading it after adding it to the project`,
       );
     }
-    await applyAddedIssueProject();
   });
   if (addProjectFailure !== null) return addProjectFailure;
   if (addProjectAlreadyDone) {
@@ -2861,7 +2860,6 @@ const handleCreateIssueImpl = async (
         );
       }
       addedIssue = verification.issue;
-      await applyAddedIssueProject();
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
@@ -2901,8 +2899,48 @@ const handleCreateIssueImpl = async (
       failure,
     );
   };
+  const loadProjectFields =
+    async (): Promise<ConsoleOperationResponse | null> => {
+      const attemptWaitsMs: readonly number[] = [
+        0,
+        ...(context.addIssueToProjectVerifyDelaysMs ??
+          ADD_ISSUE_TO_PROJECT_VERIFY_DELAYS_MS),
+      ];
+      let lastError: unknown = null;
+      for (const waitMs of attemptWaitsMs) {
+        if (waitMs > 0) await sleepBeforeListing(waitMs);
+        try {
+          await applyAddedIssueProject();
+          completedSteps.add('loadProjectFields');
+          persistProgress();
+          return null;
+        } catch (error) {
+          console.error(
+            '[handleCreateIssue] loadProjectFields attempt failed:',
+            error,
+          );
+          lastError = error;
+        }
+      }
+      const errorMessage =
+        lastError instanceof Error ? lastError.message : String(lastError);
+      persistProgress();
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: 'loadProjectFields',
+          error: errorMessage,
+        },
+      };
+    };
   if (addedIssue !== null) {
     const issue = addedIssue;
+    // Not run through runStep: a resumed run must reload the in-memory project fields.
+    const projectFieldsFailure = await loadProjectFields();
+    if (projectFieldsFailure !== null) return projectFieldsFailure;
     const story = effectiveStory;
     if (hasStoryName && resolvedStoryOption !== null && story !== null) {
       const storyOption =
