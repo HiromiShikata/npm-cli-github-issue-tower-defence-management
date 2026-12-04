@@ -6,8 +6,8 @@ import {
   ADD_STORY_OPERATION_PATH,
   ConsoleNetworkError,
   createConsoleApiClient,
-  fetchConsoleTimerSettings,
   DELETE_STORY_OPERATION_PATH,
+  fetchConsoleTimerSettings,
   fetchProjectList,
   fetchProjectReadmeConfig,
   ISSUE_RENAME_OPERATION_PATH,
@@ -26,8 +26,8 @@ import {
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
   postProjectMaxPreparingUpdate,
-  saveConsoleTimerSettings,
   STORY_RENAME_OPERATION_PATH,
+  saveConsoleTimerSettings,
 } from './consoleApi';
 
 describe('console timer settings API', () => {
@@ -51,6 +51,33 @@ describe('console timer settings API', () => {
   it('rejects unsuccessful timer settings responses', async () => {
     mockFetchOnce({}, false);
     await expect(fetchConsoleTimerSettings()).rejects.toThrow('HTTP 500');
+  });
+
+  it.each([
+    {
+      name: 'read response',
+      invoke: () => fetchConsoleTimerSettings(),
+      body: { timerMode: true, projectMinutes: { acme: -1 } },
+    },
+    {
+      name: 'save response',
+      invoke: () =>
+        saveConsoleTimerSettings({
+          timerMode: true,
+          projectMinutes: { acme: 1 },
+        }),
+      body: { timerMode: 'true', projectMinutes: {} },
+    },
+  ])('rejects an invalid $name', async ({ invoke, body }) => {
+    mockFetchOnce(body);
+    await expect(invoke()).rejects.toThrow('Invalid timer settings response');
+  });
+
+  it('surfaces a network error while reading timer settings', async () => {
+    const networkError = new TypeError('Failed to fetch');
+    global.fetch = jest.fn().mockRejectedValue(networkError) as unknown as typeof fetch;
+
+    await expect(fetchConsoleTimerSettings()).rejects.toBe(networkError);
   });
 });
 
