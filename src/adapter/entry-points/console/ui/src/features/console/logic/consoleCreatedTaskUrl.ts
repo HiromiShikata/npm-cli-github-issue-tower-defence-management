@@ -1,3 +1,5 @@
+export const CREATED_TASK_TOAST_DISPLAY_MS = 10000;
+
 type ConsoleCreatedTaskUrlListener = (url: string) => void;
 
 const listeners = new Set<ConsoleCreatedTaskUrlListener>();
