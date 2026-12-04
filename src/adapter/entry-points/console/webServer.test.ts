@@ -62,6 +62,8 @@ import {
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
+  handleConsoleTimerSettingsRead,
+  handleConsoleTimerSettingsSave,
   createWebServer,
   DEFAULT_WEB_PORT,
   extractCookieToken,
@@ -93,6 +95,36 @@ const reserveHttpsPort = (): Promise<number> =>
     });
     probe.on('error', reject);
   });
+
+describe('console timer settings endpoints', () => {
+  it('returns unavailable when the data directory is not configured', () => {
+    expect(handleConsoleTimerSettingsRead(null)).toEqual({
+      statusCode: 200,
+      body: null,
+    });
+    expect(
+      handleConsoleTimerSettingsSave(null, () => true, {
+        timerMode: false,
+        projectMinutes: {},
+      }),
+    ).toEqual({
+      statusCode: 502,
+      body: { error: 'consoleDataOutputDir is not configured' },
+    });
+  });
+
+  it('rejects an unconfigured project in a save request', () => {
+    expect(
+      handleConsoleTimerSettingsSave('/tmp', (pjcode) => pjcode === 'acme', {
+        timerMode: true,
+        projectMinutes: { other: 1 },
+      }),
+    ).toEqual({
+      statusCode: 400,
+      body: { error: 'pjcode is not configured: other' },
+    });
+  });
+});
 
 describe('console issue cache warm-up failure log', () => {
   it.each([
@@ -652,6 +684,8 @@ describe('webServer integration', () => {
     server: http.Server,
     requestPath: string,
     headers: http.OutgoingHttpHeaders = {},
+    method = 'GET',
+    body?: unknown,
   ): Promise<{
     statusCode: number;
     body: string;
@@ -663,9 +697,23 @@ describe('webServer integration', () => {
       throw new Error('server is not listening on a TCP port');
     }
     const port = address.port;
+    const payload = body === undefined ? null : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const request = http.request(
-        { host: '127.0.0.1', port, path: requestPath, headers },
+        {
+          host: '127.0.0.1',
+          port,
+          path: requestPath,
+          method,
+          headers:
+            payload === null
+              ? headers
+              : {
+                  ...headers,
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                },
+        },
         (response) => {
           const chunks: Uint8Array[] = [];
           response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
@@ -680,6 +728,9 @@ describe('webServer integration', () => {
         },
       );
       request.on('error', reject);
+      if (payload !== null) {
+        request.write(payload);
+      }
       request.end();
     });
   };
@@ -988,6 +1039,61 @@ describe('webServer integration', () => {
     }
   });
 
+  it('protects and serves timer settings through authenticated GET and POST endpoints', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: tmpDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    const settings = {
+      timerMode: true,
+      projectMinutes: { acme: 1 },
+    };
+    try {
+      const unauthorized = await requestServer(server, '/api/timersettings');
+      expect(unauthorized.statusCode).toBe(401);
+
+      const readBeforeSave = await requestServer(
+        server,
+        `/api/timersettings?k=${testToken}`,
+      );
+      expect(readBeforeSave.statusCode).toBe(200);
+      expect(JSON.parse(readBeforeSave.body)).toBeNull();
+
+      const saved = await requestServer(
+        server,
+        `/api/timersettings?k=${testToken}`,
+        {},
+        'POST',
+        settings,
+      );
+      expect(saved.statusCode).toBe(200);
+      expect(JSON.parse(saved.body)).toEqual(settings);
+
+      const readAfterSave = await requestServer(server, '/api/timersettings', {
+        [CONSOLE_TOKEN_HEADER]: testToken,
+      });
+      expect(readAfterSave.statusCode).toBe(200);
+      expect(JSON.parse(readAfterSave.body)).toEqual(settings);
+
+      const wrongToken = await requestServer(
+        server,
+        '/api/timersettings?k=wrong-token',
+      );
+      expect(wrongToken.statusCode).toBe(401);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('serves favicon.svg without a token and returns image/svg+xml', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const uiDistDir = path.join(tmpDir, 'ui-dist');
@@ -1094,6 +1200,7 @@ describe('webServer new routes integration', () => {
     method: string,
     requestPath: string,
     body?: unknown,
+    headers: Record<string, string> = {},
   ): Promise<{
     statusCode: number;
     body: string;
@@ -1115,8 +1222,9 @@ describe('webServer new routes integration', () => {
           method,
           headers:
             payload === null
-              ? {}
+              ? headers
               : {
+                  ...headers,
                   'Content-Type': 'application/json',
                   'Content-Length': Buffer.byteLength(payload),
                 },

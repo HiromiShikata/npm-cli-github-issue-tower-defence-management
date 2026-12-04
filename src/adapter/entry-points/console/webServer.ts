@@ -37,6 +37,7 @@ import {
   loadLiveSessionOauthTokenSelectionSettings,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
+import type { ConsoleTimeTrackingSelectionConfig } from '../cli/projectConfig';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import {
   resolveCacheDirectory,
@@ -111,6 +112,11 @@ import {
   type IssueTitleStateCache,
   type PullRequestStatusCache,
 } from './consoleReadApi';
+import {
+  readConsoleTimerSettings,
+  writeConsoleTimerSettings,
+} from './consoleProjectTimerStore';
+import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -400,6 +406,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
+  consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
@@ -746,6 +753,66 @@ const parseRequestBody = (raw: string): Record<string, unknown> | null => {
   return parsed;
 };
 
+export const CONSOLE_TIMER_SETTINGS_REQUEST_PATH = '/api/timersettings';
+
+export const handleConsoleTimerSettingsRead = (
+  consoleDataOutputDir: string | null,
+): { statusCode: number; body: unknown } => ({
+  statusCode: 200,
+  body:
+    consoleDataOutputDir === null
+      ? null
+      : readConsoleTimerSettings(consoleDataOutputDir),
+});
+
+export const handleConsoleTimerSettingsSave = (
+  consoleDataOutputDir: string | null,
+  isPjcodeConfigured: ConsolePjcodeValidator | null,
+  body: Record<string, unknown>,
+): { statusCode: number; body: unknown } => {
+  if (consoleDataOutputDir === null) {
+    return {
+      statusCode: 502,
+      body: { error: 'consoleDataOutputDir is not configured' },
+    };
+  }
+  if (isPjcodeConfigured === null) {
+    return {
+      statusCode: 502,
+      body: { error: 'project configuration is unavailable' },
+    };
+  }
+  if (typeof body.timerMode !== 'boolean' || !isRecord(body.projectMinutes)) {
+    return {
+      statusCode: 400,
+      body: { error: 'timerMode and projectMinutes have invalid types' },
+    };
+  }
+  const projectMinutes: Record<string, number> = {};
+  for (const [pjcode, minutes] of Object.entries(body.projectMinutes)) {
+    if (!isPjcodeConfigured(pjcode)) {
+      return {
+        statusCode: 400,
+        body: { error: `pjcode is not configured: ${pjcode}` },
+      };
+    }
+    if (
+      typeof minutes !== 'number' ||
+      !Number.isInteger(minutes) ||
+      minutes < 0
+    ) {
+      return {
+        statusCode: 400,
+        body: { error: 'project minutes must be non-negative integers' },
+      };
+    }
+    projectMinutes[pjcode] = minutes;
+  }
+  const settings = { timerMode: body.timerMode, projectMinutes };
+  writeConsoleTimerSettings(consoleDataOutputDir, settings);
+  return { statusCode: 200, body: settings };
+};
+
 const createStoriesListJsonPath = (input: {
   consoleDataOutputDir: string;
   pjcode: string;
@@ -928,6 +995,9 @@ const handleReadApi = async (
         actionableCounts,
       },
     };
+  }
+  if (requestPath === CONSOLE_TIMER_SETTINGS_REQUEST_PATH) {
+    return handleConsoleTimerSettingsRead(options.consoleDataOutputDir);
   }
   const defaultIssueRepository = options.issueRepository ?? null;
   if (defaultIssueRepository === null) {
@@ -1159,6 +1229,15 @@ const handleOperationApi = async (
   const startedAt = Date.now();
   let statusCode = 404;
   try {
+    if (requestPath === CONSOLE_TIMER_SETTINGS_REQUEST_PATH) {
+      const result = handleConsoleTimerSettingsSave(
+        options.consoleDataOutputDir,
+        options.isPjcodeConfigured ?? null,
+        body,
+      );
+      statusCode = result.statusCode;
+      return result;
+    }
     const issueRepository = options.issueRepository ?? null;
     if (requestPath === '/api/createworkflowissue') {
       if (issueRepository === null) {
@@ -1921,6 +2000,7 @@ export type StartWebServerOptions = WebServerOptions & {
 type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
+  stopConsoleTimeTrackingSelectionSync: (() => void) | null;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
@@ -2066,6 +2146,15 @@ export const startWebServer = async (
       }).catch(logConsoleWarmUpFailure);
     }
   }
+  const stopConsoleTimeTrackingSelectionSync =
+    startConsoleTimeTrackingSelectionSync({
+      config: options.consoleTimeTrackingSelection,
+      consoleDataOutputDir: options.consoleDataOutputDir,
+      configuredPjcodes: () =>
+        options.dashboardProjectNames.filter(
+          (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+        ),
+    });
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(options, httpsServer);
@@ -2082,7 +2171,11 @@ export const startWebServer = async (
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
   renewalTimer?.unref();
-  webServerResources.set(server, { httpsServer, renewalTimer });
+  webServerResources.set(server, {
+    httpsServer,
+    renewalTimer,
+    stopConsoleTimeTrackingSelectionSync,
+  });
   return server;
 };
 
@@ -2090,6 +2183,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   const resources = webServerResources.get(server);
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
+  resources?.stopConsoleTimeTrackingSelectionSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

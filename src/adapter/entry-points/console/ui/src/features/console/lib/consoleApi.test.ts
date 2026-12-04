@@ -7,6 +7,7 @@ import {
   ConsoleNetworkError,
   createConsoleApiClient,
   DELETE_STORY_OPERATION_PATH,
+  fetchConsoleTimerSettings,
   fetchProjectList,
   fetchProjectReadmeConfig,
   ISSUE_RENAME_OPERATION_PATH,
@@ -26,7 +27,61 @@ import {
   postConsoleUpdateStoryDescription,
   postProjectMaxPreparingUpdate,
   STORY_RENAME_OPERATION_PATH,
+  saveConsoleTimerSettings,
 } from './consoleApi';
+
+describe('console timer settings API', () => {
+  it('reads null settings from the server', async () => {
+    const fetchMock = mockFetchOnce(null);
+    await expect(fetchConsoleTimerSettings()).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings');
+  });
+
+  it('posts timer settings and parses the response', async () => {
+    const settings = { timerMode: true, projectMinutes: { acme: 1 } };
+    const fetchMock = mockFetchOnce(settings);
+    await expect(saveConsoleTimerSettings(settings)).resolves.toEqual(settings);
+    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+  });
+
+  it('rejects unsuccessful timer settings responses', async () => {
+    mockFetchOnce({}, false);
+    await expect(fetchConsoleTimerSettings()).rejects.toThrow('HTTP 500');
+  });
+
+  it.each([
+    {
+      name: 'read response',
+      invoke: () => fetchConsoleTimerSettings(),
+      body: { timerMode: true, projectMinutes: { acme: -1 } },
+    },
+    {
+      name: 'save response',
+      invoke: () =>
+        saveConsoleTimerSettings({
+          timerMode: true,
+          projectMinutes: { acme: 1 },
+        }),
+      body: { timerMode: 'true', projectMinutes: {} },
+    },
+  ])('rejects an invalid $name', async ({ invoke, body }) => {
+    mockFetchOnce(body);
+    await expect(invoke()).rejects.toThrow('Invalid timer settings response');
+  });
+
+  it('surfaces a network error while reading timer settings', async () => {
+    const networkError = new TypeError('Failed to fetch');
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(networkError) as unknown as typeof fetch;
+
+    await expect(fetchConsoleTimerSettings()).rejects.toBe(networkError);
+  });
+});
 
 describe('postConsoleSortStoriesByColor', () => {
   it('posts the project code as JSON', async () => {

@@ -1,10 +1,24 @@
 import { act, renderHook } from '@testing-library/react';
+import {
+  fetchConsoleTimerSettings,
+  saveConsoleTimerSettings,
+} from '../lib/consoleApi';
 import { TIMER_SETTINGS_KEY } from '../logic/timerSettings';
 import { useConsoleTimerSettings } from './useConsoleTimerSettings';
+
+jest.mock('../lib/consoleApi', () => ({
+  fetchConsoleTimerSettings: jest.fn(),
+  saveConsoleTimerSettings: jest.fn(),
+}));
 
 describe('useConsoleTimerSettings', () => {
   beforeEach(() => {
     localStorage.clear();
+    jest.clearAllMocks();
+    jest.mocked(fetchConsoleTimerSettings).mockResolvedValue(null);
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockImplementation(async (settings) => settings);
   });
 
   it('initialises with timer mode off and empty project minutes when localStorage is empty', () => {
@@ -106,5 +120,112 @@ describe('useConsoleTimerSettings', () => {
     });
     expect(result.current.draftTimerMode).toBe(true);
     expect(result.current.timerMode).toBe(false);
+  });
+
+  it('keeps migration retryable when the server save fails', async () => {
+    localStorage.setItem(
+      TIMER_SETTINGS_KEY,
+      JSON.stringify({ timerMode: true, projectMinutes: { acme: 20 } }),
+    );
+    const error = new Error('network down');
+    jest.mocked(saveConsoleTimerSettings).mockRejectedValue(error);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHook(() => useConsoleTimerSettings());
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      });
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBeNull();
+      expect(saveConsoleTimerSettings).toHaveBeenCalledWith({
+        timerMode: true,
+        projectMinutes: { acme: 20 },
+      });
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to migrate console timer settings:',
+        error,
+      );
+      unmount();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('retries migration and writes the marker only after a later server save succeeds', async () => {
+    const localSettings = {
+      timerMode: true,
+      projectMinutes: { acme: 20 },
+    };
+    localStorage.setItem(TIMER_SETTINGS_KEY, JSON.stringify(localSettings));
+    jest.useFakeTimers();
+    const error = new Error('temporary failure');
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce(localSettings);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHook(() => useConsoleTimerSettings());
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBeNull();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+
+      expect(saveConsoleTimerSettings).toHaveBeenCalledTimes(2);
+      expect(
+        localStorage.getItem('tdpm-timer-settings-server-migration-complete'),
+      ).toBe('1');
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to migrate console timer settings:',
+        error,
+      );
+      unmount();
+    } finally {
+      consoleError.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('synchronizes a saved draft with the server response', async () => {
+    const serverSettings = {
+      timerMode: false,
+      projectMinutes: { acme: 0 },
+    };
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.mocked(fetchConsoleTimerSettings).mockResolvedValue(null);
+    jest.mocked(saveConsoleTimerSettings).mockResolvedValue(serverSettings);
+    const { result } = renderHook(() => useConsoleTimerSettings());
+
+    act(() => {
+      result.current.openSettings();
+      result.current.toggleDraftTimerMode(true);
+      result.current.changeDraftMinutes('acme', 20);
+      result.current.saveSettings();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(saveConsoleTimerSettings).toHaveBeenCalledWith({
+      timerMode: true,
+      projectMinutes: { acme: 20 },
+    });
+    expect(result.current.timerMode).toBe(false);
+    expect(result.current.projectMinutes).toEqual({ acme: 0 });
   });
 });
