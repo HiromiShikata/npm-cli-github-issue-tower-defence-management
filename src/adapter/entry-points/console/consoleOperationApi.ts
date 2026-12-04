@@ -102,6 +102,7 @@ export type ConsoleOperationContext = {
   // serves no lists. See createConsoleListsRebuilder.
   rebuildConsoleLists?: ConsoleListsRebuilder | null;
   createdIssueListingDelaysMs?: readonly number[];
+  addIssueToProjectVerifyDelaysMs?: readonly number[];
   duplicateSweeper?: Pick<DuplicateSweeper, 'schedule'> | null;
   issueAttachmentRepository: IssueAttachmentRepository | null;
   resolveProjectRepository: ConsoleProjectRepositoryResolver | null;
@@ -2042,6 +2043,10 @@ const CREATED_ISSUE_LISTING_DELAYS_MS: readonly number[] = [
   1000, 2000, 4000, 8000, 15000,
 ];
 
+const ADD_ISSUE_TO_PROJECT_VERIFY_DELAYS_MS: readonly number[] = [
+  500, 1000, 2000, 4000,
+];
+
 const issueNumberOf = (issueUrl: string): number =>
   Number(issueUrl.slice(issueUrl.lastIndexOf('/') + 1));
 
@@ -2791,21 +2796,52 @@ const handleCreateIssueImpl = async (
     effectiveProject = freshProject ?? project;
     effectiveStory = freshProject?.story ?? cachedProjectStory;
   };
+  const readIssueWithRetries = async (
+    url: string,
+  ): Promise<{
+    issue: Issue | null;
+    readFailure: { error: unknown } | null;
+  }> => {
+    const verifyDelaysMs =
+      context.addIssueToProjectVerifyDelaysMs ??
+      ADD_ISSUE_TO_PROJECT_VERIFY_DELAYS_MS;
+    let readFailure: { error: unknown } | null = null;
+    for (const waitMs of [0, ...verifyDelaysMs]) {
+      if (waitMs > 0) await sleepBeforeListing(waitMs);
+      try {
+        const issue = await issueRepository.get(url, project);
+        if (issue !== null) return { issue, readFailure: null };
+        readFailure = null;
+      } catch (error) {
+        console.error(
+          '[handleCreateIssue] reading the issue from the project failed, retrying:',
+          error,
+        );
+        readFailure = { error };
+      }
+    }
+    return { issue: null, readFailure };
+  };
   const addProjectAlreadyDone = completedSteps.has('addIssueToProject');
   const addProjectFailure = await runStep('addIssueToProject', async () => {
-    await issueRepository.addIssueToProject(project, issueUrl);
+    let addFailure: { error: unknown } | null = null;
     try {
-      addedIssue = await issueRepository.get(issueUrl, project);
+      await issueRepository.addIssueToProject(project, issueUrl);
     } catch (error) {
-      try {
-        const recoveredIssue = await issueRepository.get(issueUrl, project);
-        if (recoveredIssue !== null) issueUrl = recoveredIssue.url;
-      } catch {
-        throw error;
-      }
-      throw error;
+      console.error(
+        '[handleCreateIssue] addIssueToProject rejected; checking the live project state:',
+        error,
+      );
+      addFailure = { error };
     }
-    if (addedIssue === null) {
+    const verification = await readIssueWithRetries(issueUrl);
+    if (verification.issue !== null) {
+      addedIssue = verification.issue;
+    } else if (addFailure !== null) {
+      throw addFailure.error;
+    } else if (verification.readFailure !== null) {
+      throw verification.readFailure.error;
+    } else {
       throw new Error(
         `issue ${issueUrl} was not found when re-reading it after adding it to the project`,
       );
@@ -2815,12 +2851,16 @@ const handleCreateIssueImpl = async (
   if (addProjectFailure !== null) return addProjectFailure;
   if (addProjectAlreadyDone) {
     try {
-      addedIssue = await issueRepository.get(issueUrl, project);
-      if (addedIssue === null) {
+      const verification = await readIssueWithRetries(issueUrl);
+      if (verification.issue === null) {
+        if (verification.readFailure !== null) {
+          throw verification.readFailure.error;
+        }
         throw new Error(
           `issue ${issueUrl} was not found when re-reading it on resume`,
         );
       }
+      addedIssue = verification.issue;
       await applyAddedIssueProject();
     } catch (error) {
       const errorMessage =
@@ -2839,28 +2879,68 @@ const handleCreateIssueImpl = async (
       };
     }
   }
+  const completeStepIfLiveStateMatches = async (
+    step: string,
+    failure: unknown,
+    issue: Issue,
+    isAchieved: (liveIssue: Issue) => boolean,
+  ): Promise<void> => {
+    let liveStateMatches = false;
+    try {
+      const liveIssue = await issueRepository.get(issue.url, project);
+      liveStateMatches = liveIssue !== null && isAchieved(liveIssue);
+    } catch (readError) {
+      console.error(
+        `[handleCreateIssue] ${step} live state re-read failed:`,
+        readError,
+      );
+    }
+    if (!liveStateMatches) throw failure;
+    console.error(
+      `[handleCreateIssue] ${step} failed but the live state already matches; treating the step as completed:`,
+      failure,
+    );
+  };
   if (addedIssue !== null) {
     const issue = addedIssue;
     const story = effectiveStory;
     if (hasStoryName && resolvedStoryOption !== null && story !== null) {
       const storyOption =
         story.stories.find((s) => s.name === storyName) ?? resolvedStoryOption;
-      const storyFailure = await runStep('updateStory', () =>
-        issueRepository.updateStory(
-          { ...effectiveProject, story },
-          issue,
-          storyOption.id,
-        ),
-      );
+      const storyFailure = await runStep('updateStory', async () => {
+        try {
+          await issueRepository.updateStory(
+            { ...effectiveProject, story },
+            issue,
+            storyOption.id,
+          );
+        } catch (error) {
+          await completeStepIfLiveStateMatches(
+            'updateStory',
+            error,
+            issue,
+            (liveIssue) => liveIssue.story === storyName,
+          );
+        }
+      });
       if (storyFailure !== null) return storyFailure;
     }
     if (agentOptionId !== null && effectiveProject.agent !== null) {
       const agentFailure = await runStep('setIssueAgentField', async () => {
-        await issueRepository.setIssueAgentField(
-          issueUrl,
-          effectiveProject,
-          agentOptionId,
-        );
+        try {
+          await issueRepository.setIssueAgentField(
+            issueUrl,
+            effectiveProject,
+            agentOptionId,
+          );
+        } catch (error) {
+          await completeStepIfLiveStateMatches(
+            'setIssueAgentField',
+            error,
+            issue,
+            (liveIssue) => liveIssue.agentOptionId === agentOptionId,
+          );
+        }
       });
       if (agentFailure !== null) return agentFailure;
     }
