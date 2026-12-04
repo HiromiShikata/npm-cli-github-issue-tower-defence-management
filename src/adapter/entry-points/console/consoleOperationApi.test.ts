@@ -6714,6 +6714,170 @@ describe('consoleOperationApi', () => {
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
         expect(issueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
       });
+
+      it('completes the updateStory step only when the live story matches the configured story, and otherwise reports the original error', async () => {
+        const cases: Array<{
+          name: string;
+          liveRead: { story: string | null } | 'throws';
+          expectedStatusCode: number;
+        }> = [
+          {
+            name: 'live story equals the configured story',
+            liveRead: { story: 'Portal redesign' },
+            expectedStatusCode: 200,
+          },
+          {
+            name: 'live story is null',
+            liveRead: { story: null },
+            expectedStatusCode: 500,
+          },
+          {
+            name: 'live story is another story',
+            liveRead: { story: 'Move to Okinawa' },
+            expectedStatusCode: 500,
+          },
+          {
+            name: 'live read throws on every completion check',
+            liveRead: 'throws',
+            expectedStatusCode: 500,
+          },
+        ];
+        for (const [index, testCase] of cases.entries()) {
+          issueRepository.get.mockReset();
+          issueRepository.updateStory.mockReset();
+          issueRepository.updateStory.mockRejectedValueOnce(
+            new Error('story update failed'),
+          );
+          if (testCase.liveRead === 'throws') {
+            issueRepository.get
+              .mockResolvedValueOnce(createdIssue)
+              .mockRejectedValue(new Error('read failed during story check'));
+          } else {
+            issueRepository.get
+              .mockResolvedValueOnce(createdIssue)
+              .mockResolvedValue({
+                ...mock<Issue>(),
+                url: createdIssue.url,
+                itemId: 'PVTI_new',
+                story: testCase.liveRead.story,
+              });
+          }
+
+          const response = await handleCreateIssue(
+            verifyingContext(),
+            createBody(`action-verify-story-live-${index}`),
+          );
+          await response.backgroundTask;
+
+          expect({
+            name: testCase.name,
+            statusCode: response.statusCode,
+            updateStoryCalls: issueRepository.updateStory.mock.calls.length,
+          }).toEqual({
+            name: testCase.name,
+            statusCode: testCase.expectedStatusCode,
+            updateStoryCalls: 1,
+          });
+          if (testCase.expectedStatusCode === 200) {
+            expect(response.body).toEqual(
+              expect.objectContaining({ ok: true }),
+            );
+            expect(response.body).not.toHaveProperty('failedStep');
+          } else {
+            expect(response.body).toMatchObject({
+              ok: false,
+              failedStep: 'updateStory',
+              error: 'story update failed',
+            });
+          }
+        }
+      });
+
+      it('completes the setIssueAgentField step only when the live agent option matches the configured one, and otherwise reports the original error', async () => {
+        const agentField = {
+          name: 'Agent',
+          fieldId: 'agentField',
+          options: [
+            {
+              id: 'agent_opt_developer',
+              name: 'developer',
+              color: 'BLUE' as const,
+              description: '',
+            },
+          ],
+        };
+        const projectWithStoryAndAgent = (): Project => ({
+          ...projectWithStory(),
+          agent: agentField,
+        });
+        const agentVerifyingContext = () => {
+          const base = contextWithCreateIssueProjectRepository(
+            () => ({
+              getProject: jest
+                .fn()
+                .mockResolvedValue(projectWithStoryAndAgent()),
+              updateStoryList: jest.fn(),
+            }),
+            projectWithStoryAndAgent(),
+          );
+          return { ...base, addIssueToProjectVerifyDelaysMs: [0, 0, 0] };
+        };
+        const cases = [
+          {
+            liveAgentOptionId: 'agent_opt_developer',
+            expectedStatusCode: 200,
+          },
+          {
+            liveAgentOptionId: 'agent_opt_other',
+            expectedStatusCode: 500,
+          },
+        ];
+        for (const [index, testCase] of cases.entries()) {
+          issueRepository.get.mockReset();
+          issueRepository.setIssueAgentField.mockReset();
+          issueRepository.setIssueAgentField.mockRejectedValueOnce(
+            new Error('agent update failed'),
+          );
+          issueRepository.get
+            .mockResolvedValueOnce(createdIssue)
+            .mockResolvedValue({
+              ...mock<Issue>(),
+              url: createdIssue.url,
+              itemId: 'PVTI_new',
+              story: 'Portal redesign',
+              agentOptionId: testCase.liveAgentOptionId,
+            });
+
+          const response = await handleCreateIssue(agentVerifyingContext(), {
+            ...createBody(`action-verify-agent-live-${index}`),
+            agentOptionId: 'agent_opt_developer',
+          });
+          await response.backgroundTask;
+
+          expect({
+            liveAgentOptionId: testCase.liveAgentOptionId,
+            statusCode: response.statusCode,
+            setIssueAgentFieldCalls:
+              issueRepository.setIssueAgentField.mock.calls.length,
+          }).toEqual({
+            liveAgentOptionId: testCase.liveAgentOptionId,
+            statusCode: testCase.expectedStatusCode,
+            setIssueAgentFieldCalls: 1,
+          });
+          if (testCase.expectedStatusCode === 200) {
+            expect(response.body).toEqual(
+              expect.objectContaining({ ok: true }),
+            );
+            expect(response.body).not.toHaveProperty('failedStep');
+          } else {
+            expect(response.body).toMatchObject({
+              ok: false,
+              failedStep: 'setIssueAgentField',
+              error: 'agent update failed',
+            });
+          }
+        }
+      });
     });
 
     it('does not create when the creation intent cannot be written durably', async () => {
