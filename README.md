@@ -953,6 +953,44 @@ The environment replaces GitHub with an in-memory project board and issue store.
 
 It never reads `GH_TOKEN`, never calls GitHub, and never touches production data.
 
+## Server-backed console timer settings
+
+The console stores timer settings atomically under `consoleDataOutputDir`. The
+authenticated endpoints are:
+
+```text
+GET  /api/timersettings
+POST /api/timersettings
+```
+
+The read response is `null` until the first save. The save request and response
+use this shape; each project key must be configured and each minute value must
+be a non-negative integer:
+
+```json
+{
+  "timerMode": true,
+  "projectMinutes": { "alpha": 1, "beta": 0 }
+}
+```
+
+The optional local configuration synchronizes a working-time selection every
+60 seconds. The endpoint must use HTTPS; existing query parameters are
+preserved:
+
+```yaml
+consoleTimeTrackingSelection:
+  endpointUrl: 'https://example.invalid/selection?source=clock'
+  apiKey: 'configured-outside-the-repository'
+  unchangedPjcodes:
+    - alpha
+```
+
+When the selection is work for a configured non-exempt project, the server
+enables timer mode, sets that project to `1`, and sets other configured
+non-exempt projects to `0`. Meetings and cleared selections disable timer mode
+and set the affected non-exempt project to `0`. Exempt projects are preserved.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md)

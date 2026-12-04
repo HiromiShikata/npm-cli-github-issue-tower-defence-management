@@ -1,3 +1,4 @@
+import type { TimerSettings } from '../logic/timerSettings';
 import type {
   ConsoleChangedFile,
   ConsoleColor,
@@ -497,6 +498,56 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     );
   }
   return await response.json();
+};
+
+const isTimerSettings = (value: unknown): value is TimerSettings => {
+  if (
+    !isRecord(value) ||
+    typeof value.timerMode !== 'boolean' ||
+    value.projectMinutes === null ||
+    typeof value.projectMinutes !== 'object' ||
+    Array.isArray(value.projectMinutes)
+  ) {
+    return false;
+  }
+  return Object.values(value.projectMinutes).every(
+    (minutes) =>
+      typeof minutes === 'number' && Number.isInteger(minutes) && minutes >= 0,
+  );
+};
+
+export const fetchConsoleTimerSettings =
+  async (): Promise<TimerSettings | null> => {
+    const response = await fetch('/api/timersettings');
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const payload: unknown = await response.json();
+    if (payload === null) {
+      return null;
+    }
+    if (!isTimerSettings(payload)) {
+      throw new Error('Invalid timer settings response');
+    }
+    return payload;
+  };
+
+export const saveConsoleTimerSettings = async (
+  settings: TimerSettings,
+): Promise<TimerSettings> => {
+  const response = await fetch('/api/timersettings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const payload: unknown = await response.json();
+  if (!isTimerSettings(payload)) {
+    throw new Error('Invalid timer settings response');
+  }
+  return payload;
 };
 
 export const COMMENT_OPERATION_PATH = '/api/comment';

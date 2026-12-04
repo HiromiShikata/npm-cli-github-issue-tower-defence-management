@@ -1576,6 +1576,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     previousAccessToken: previousResolution.previous,
     uiDistDir,
     consoleDataOutputDir,
+    consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,
     dashboardDir,

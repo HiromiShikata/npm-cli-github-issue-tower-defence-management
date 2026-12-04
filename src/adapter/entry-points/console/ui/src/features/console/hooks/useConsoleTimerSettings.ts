@@ -1,6 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchConsoleTimerSettings,
+  saveConsoleTimerSettings,
+} from '../lib/consoleApi';
 import {
   readTimerSettings,
+  TIMER_SETTINGS_KEY,
   type TimerSettings,
   writeTimerSettings,
 } from '../logic/timerSettings';
@@ -18,10 +23,56 @@ export type ConsoleTimerSettingsState = {
   changeDraftMinutes: (pjcode: string, minutes: number) => void;
 };
 
+const TIMER_SETTINGS_SERVER_MIGRATION_KEY =
+  'tdpm-timer-settings-server-migration-complete';
+const TIMER_SETTINGS_REFRESH_INTERVAL_MS = 15_000;
+
 export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [saved, setSaved] = useState<TimerSettings>(readTimerSettings);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TimerSettings>(saved);
+  const isOpenRef = useRef(false);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  const applyServerSettings = useCallback((settings: TimerSettings): void => {
+    setSaved(settings);
+    if (!isOpenRef.current) {
+      setDraft(settings);
+    }
+  }, []);
+
+  const refreshServerSettings = useCallback(async (): Promise<void> => {
+    const serverSettings = await fetchConsoleTimerSettings();
+    if (serverSettings !== null) {
+      applyServerSettings(serverSettings);
+      return;
+    }
+    if (
+      typeof localStorage === 'undefined' ||
+      localStorage.getItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY) !== null
+    ) {
+      return;
+    }
+    const localSettings = readTimerSettings();
+    if (localStorage.getItem(TIMER_SETTINGS_KEY) === null) {
+      localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
+      return;
+    }
+    localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
+    const migratedSettings = await saveConsoleTimerSettings(localSettings);
+    applyServerSettings(migratedSettings);
+  }, [applyServerSettings]);
+
+  useEffect(() => {
+    void refreshServerSettings().catch(() => undefined);
+    const timer = setInterval(() => {
+      void refreshServerSettings().catch(() => undefined);
+    }, TIMER_SETTINGS_REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [refreshServerSettings]);
 
   const openSettings = useCallback(() => {
     setSaved((currentSaved) => {
@@ -39,10 +90,13 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
     setDraft((currentDraft) => {
       writeTimerSettings(currentDraft);
       setSaved(currentDraft);
+      void saveConsoleTimerSettings(currentDraft)
+        .then((serverSettings) => applyServerSettings(serverSettings))
+        .catch(() => undefined);
       return currentDraft;
     });
     setIsOpen(false);
-  }, []);
+  }, [applyServerSettings]);
 
   const toggleDraftTimerMode = useCallback((enabled: boolean) => {
     setDraft((prev) => ({ ...prev, timerMode: enabled }));

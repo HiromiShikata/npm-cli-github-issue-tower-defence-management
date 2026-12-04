@@ -33,6 +33,7 @@ export type ConfigFile = {
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
   consoleAccessToken?: string;
+  consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
   consoleProjects?: Record<string, string>;
@@ -44,6 +45,12 @@ export type ConfigFile = {
   githubAppPrivateKeyPaths?: string[];
   disks?: DiskConfig[];
   errorReportingRepository?: string;
+};
+
+export type ConsoleTimeTrackingSelectionConfig = {
+  endpointUrl: string;
+  apiKey: string;
+  unchangedPjcodes: string[];
 };
 
 export type LocalOnlyConfigKey =
@@ -59,6 +66,7 @@ export type LocalOnlyConfigKey =
   | 'awLogDirectoryPath'
   | 'agentDefinitionsDirectoryPath'
   | 'consoleDataOutputDir'
+  | 'consoleTimeTrackingSelection'
   | 'workerHostsPath';
 
 export type ProjectReadmeConfig = Omit<ConfigFile, LocalOnlyConfigKey>;
@@ -118,6 +126,26 @@ const getStringArrayValue = (
     strings.push(item);
   }
   return strings;
+};
+
+const getConsoleTimeTrackingSelectionValue = (
+  obj: Record<string, unknown>,
+): ConsoleTimeTrackingSelectionConfig | undefined => {
+  const value = obj.consoleTimeTrackingSelection;
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const endpointUrl = getStringValue(value, 'endpointUrl');
+  const apiKey = getStringValue(value, 'apiKey');
+  const unchangedPjcodes = getStringArrayValue(value, 'unchangedPjcodes');
+  if (
+    endpointUrl === undefined ||
+    apiKey === undefined ||
+    unchangedPjcodes === undefined
+  ) {
+    return undefined;
+  }
+  return { endpointUrl, apiKey, unchangedPjcodes };
 };
 
 const getStringArrayRecordValue = (
@@ -282,6 +310,8 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
+      consoleTimeTrackingSelection:
+        getConsoleTimeTrackingSelectionValue(parsed),
       previousConsoleAccessToken: getStringValue(
         parsed,
         'previousConsoleAccessToken',
@@ -483,6 +513,9 @@ export const mergeConfigs = (
   workerHostsPath: cliOverrides.workerHostsPath ?? configFile.workerHostsPath,
   consoleAccessToken:
     cliOverrides.consoleAccessToken ?? configFile.consoleAccessToken,
+  consoleTimeTrackingSelection:
+    cliOverrides.consoleTimeTrackingSelection ??
+    configFile.consoleTimeTrackingSelection,
   consoleProjects: cliOverrides.consoleProjects ?? configFile.consoleProjects,
   consoleGithubTokens:
     cliOverrides.consoleGithubTokens ?? configFile.consoleGithubTokens,
