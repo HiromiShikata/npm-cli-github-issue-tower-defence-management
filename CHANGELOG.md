@@ -1,3 +1,10 @@
+## [2.234.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.234.0...v2.234.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **console:** follow selection sync redirects ([#3905](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3905)) ([2174171](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/21741717bfd31231bee6a8e4f1791c8268b31be4))
+
 # [2.234.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.233.2...v2.234.0) (2026-12-04)
 
 
