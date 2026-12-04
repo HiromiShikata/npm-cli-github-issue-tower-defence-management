@@ -19,6 +19,7 @@ import { ConsolePrsAgentFilter } from '../components/list/ConsolePrsAgentFilter'
 import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
 import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
+import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/ConsoleCreatedTaskUrlToastStack';
 import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarItem,
@@ -40,6 +41,7 @@ import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConso
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
+import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
 import {
@@ -104,6 +106,7 @@ import {
   restoreCommentDraftInStorage,
   saveCommentDrafts,
 } from '../logic/commentDraftStorage';
+import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -567,6 +570,9 @@ const sendIssueWithAttachments = async (
         );
       }
       issueUrl = outcome.issueUrl;
+      if (progress.issueUrl === null) {
+        publishConsoleCreatedTaskUrl(outcome.issueUrl);
+      }
       if (outcome.kind === 'createdWithIncompleteStep') {
         const message = buildCreatedWithIncompleteStepMessage(
           outcome.issueUrl,
@@ -994,6 +1000,8 @@ export const ConsolePage = () => {
   const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
     null,
   );
+  const { createdTaskUrls, dismissCreatedTaskUrl } =
+    useConsoleCreatedTaskUrls();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => {
@@ -2655,6 +2663,10 @@ export const ConsolePage = () => {
           </button>
         </div>
       )}
+      <ConsoleCreatedTaskUrlToastStack
+        urls={createdTaskUrls}
+        onDismiss={dismissCreatedTaskUrl}
+      />
       {projectSettings.isOpen && (
         <ConsoleProjectSettingsModalScreen
           pjcodes={pjcodes}
