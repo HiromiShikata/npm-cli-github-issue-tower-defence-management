@@ -42,6 +42,16 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await itemRowByText(page, ITEM_TITLE).click();
 };
 
+const openFixtureItemWithClock = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+): Promise<void> => {
+  await page.goto(harness.appRootUrl);
+  await page.clock.install({ time: Date.now() });
+  await tabByLabel(page, 'Workflow Blocker').click();
+  await itemRowByText(page, ITEM_TITLE).click();
+};
+
 const pressComment = async (page: Page, body: string): Promise<void> => {
   await page.locator('.console-composer-input').fill(body);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -55,28 +65,6 @@ const pressCommentAndAwaitingWorkspace = async (page: Page): Promise<void> => {
       exact: true,
     })
     .click();
-};
-
-const openElapsedTimerModeItem = async (
-  page: Page,
-  harness: ConsoleE2eHarness,
-): Promise<void> => {
-  const timerSettings = {
-    timerMode: true,
-    projectMinutes: { acme: 1, beta: 30 },
-  };
-  await page.addInitScript((settings) => {
-    localStorage.setItem('tdpm-timer-settings', JSON.stringify(settings));
-    sessionStorage.setItem(
-      'consoleProjectTimerStart',
-      JSON.stringify({
-        pjcode: 'acme',
-        startedAtMs: Date.now() - 61 * 60 * 1000,
-      }),
-    );
-  }, timerSettings);
-  writeConsoleTimerSettings(harness.consoleDataOutputDir, timerSettings);
-  await openFixtureItem(page, harness);
 };
 
 test.describe('console action persistence acceptance scenarios', () => {
@@ -149,20 +137,20 @@ test.describe('console action persistence acceptance scenarios', () => {
   test('project switch during the grace does not duplicate the action', async ({
     page,
   }) => {
-    await openFixtureItem(page, harness);
+    await openFixtureItemWithClock(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
     await page.locator('.console-tab-pjname button').click();
     await page
       .locator('.console-tab-pjname-option', { hasText: 'beta' })
       .click();
 
+    await page.clock.fastForward(5100);
     await expect
       .poll(
         () =>
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
-        { timeout: 8000 },
       )
       .toBe(1);
   });
@@ -189,7 +177,6 @@ test.describe('console action persistence acceptance scenarios', () => {
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
-        { timeout: 8000 },
       )
       .toBe(0);
     await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
@@ -199,13 +186,39 @@ test.describe('console action persistence acceptance scenarios', () => {
   test('undo toast stays visible with its countdown, and Undo cancels with no write, after a timer-mode automatic project switch', async ({
     page,
   }) => {
-    await openElapsedTimerModeItem(page, harness);
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'tdpm-timer-settings',
+        JSON.stringify({
+          timerMode: true,
+          projectMinutes: { acme: 1, beta: 30 },
+        }),
+      );
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'consoleProjectTimerStart',
+        JSON.stringify({
+          pjcode: 'acme',
+          startedAtMs: Date.now() - 61 * 60 * 1000,
+        }),
+      );
+    });
+    writeConsoleTimerSettings(harness.consoleDataOutputDir, {
+      timerMode: true,
+      projectMinutes: { acme: 1, beta: 30 },
+    });
+    await openFixtureItemWithClock(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
 
-    await expect(page).toHaveURL(/\/projects\/beta\//);
-    await expect(
-      page.locator('.console-action-toast-stack-entry'),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/projects\/beta(?:\/|$)/);
+    const toast = page.locator('.console-action-toast-stack-entry');
+    const countdown = page.locator('.console-undo-toast-countdown');
+    await expect(toast).toBeVisible();
+    await expect(countdown).toHaveText('5s');
+    await page.clock.fastForward(2500);
+    await expect(toast).toBeVisible();
+    await expect(countdown).toHaveText('3s');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect
       .poll(
@@ -213,7 +226,6 @@ test.describe('console action persistence acceptance scenarios', () => {
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
-        { timeout: 8000 },
       )
       .toBe(0);
     await expect.poll(() => readPersistedSubmits(page)).toEqual([]);
@@ -222,26 +234,87 @@ test.describe('console action persistence acceptance scenarios', () => {
   test('action delivered exactly once only after the grace elapses, not at the moment of a timer-mode automatic project switch', async ({
     page,
   }) => {
-    await openElapsedTimerModeItem(page, harness);
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'tdpm-timer-settings',
+        JSON.stringify({
+          timerMode: true,
+          projectMinutes: { acme: 1, beta: 30 },
+        }),
+      );
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'consoleProjectTimerStart',
+        JSON.stringify({
+          pjcode: 'acme',
+          startedAtMs: Date.now() - 61 * 60 * 1000,
+        }),
+      );
+    });
+    writeConsoleTimerSettings(harness.consoleDataOutputDir, {
+      timerMode: true,
+      projectMinutes: { acme: 1, beta: 30 },
+    });
+    await openFixtureItemWithClock(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
 
-    await expect(page).toHaveURL(/\/projects\/beta\//);
+    await expect(page).toHaveURL(/\/projects\/beta(?:\/|$)/);
+    await page.clock.fastForward(2500);
     await expect
       .poll(
         () =>
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
-        { timeout: 1500 },
       )
       .toBe(0);
+    await page.clock.fastForward(2600);
     await expect
       .poll(
         () =>
           harness.commentCalls.filter((c) =>
             c.body.startsWith('persistent handoff'),
           ).length,
-        { timeout: 8000 },
+      )
+      .toBe(1);
+  });
+
+  test('manual project switch delivers exactly once only after the grace elapses', async ({
+    page,
+  }) => {
+    await openFixtureItemWithClock(page, harness);
+    await pressCommentAndAwaitingWorkspace(page);
+    await page.locator('.console-tab-pjname button').click();
+    await page
+      .locator('.console-tab-pjname-option', {
+        hasText: CONSOLE_E2E_SECOND_PJCODE,
+      })
+      .click();
+
+    await expect(page).toHaveURL(/\/projects\/beta(?:\/|$)/);
+    const toast = page.locator('.console-action-toast-stack-entry');
+    const countdown = page.locator('.console-undo-toast-countdown');
+    await expect(toast).toBeVisible();
+    await expect(countdown).toHaveText('5s');
+    await page.clock.fastForward(2500);
+    await expect(toast).toBeVisible();
+    await expect(countdown).toHaveText('3s');
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
+      )
+      .toBe(0);
+    await page.clock.fastForward(2600);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((c) =>
+            c.body.startsWith('persistent handoff'),
+          ).length,
       )
       .toBe(1);
   });
@@ -303,7 +376,6 @@ test.describe('console action persistence acceptance scenarios', () => {
                 ? 'first handoff'
                 : 'second handoff',
             ),
-        { timeout: 15000 },
       )
       .toEqual(['first handoff', 'second handoff']);
     await expect(page.locator('.console-offline-bar')).toHaveCount(0);
