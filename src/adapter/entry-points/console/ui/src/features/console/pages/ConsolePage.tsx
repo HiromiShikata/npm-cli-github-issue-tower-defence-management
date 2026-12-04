@@ -1000,7 +1000,8 @@ export const ConsolePage = () => {
   const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
     null,
   );
-  const { createdTaskUrls, dismissCreatedTaskUrl } = useConsoleCreatedTaskUrls();
+  const { createdTaskUrls, dismissCreatedTaskUrl } =
+    useConsoleCreatedTaskUrls();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => {

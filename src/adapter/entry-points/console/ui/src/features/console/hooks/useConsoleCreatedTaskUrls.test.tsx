@@ -20,7 +20,9 @@ describe('useConsoleCreatedTaskUrls', () => {
     expect(view.result.current.createdTaskUrls).toEqual([secondUrl]);
 
     view.unmount();
-    act(() => publishConsoleCreatedTaskUrl('https://github.com/acme/portal/issues/44'));
+    act(() =>
+      publishConsoleCreatedTaskUrl('https://github.com/acme/portal/issues/44'),
+    );
     expect(view.result.current.createdTaskUrls).toEqual([secondUrl]);
   });
 });

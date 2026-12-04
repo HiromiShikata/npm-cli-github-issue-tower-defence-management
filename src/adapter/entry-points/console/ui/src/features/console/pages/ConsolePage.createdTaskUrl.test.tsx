@@ -81,7 +81,12 @@ describe('createIssueWithAttachments created task URL publication', () => {
       publishedUrls.push(url);
     });
 
-    await createIssueWithAttachments('acme', 'acme/portal', createInput, progress);
+    await createIssueWithAttachments(
+      'acme',
+      'acme/portal',
+      createInput,
+      progress,
+    );
 
     unsubscribe();
     expect(publishedUrls).toEqual([]);

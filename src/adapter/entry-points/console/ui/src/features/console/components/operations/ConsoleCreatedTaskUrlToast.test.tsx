@@ -19,9 +19,7 @@ describe('ConsoleCreatedTaskUrlToast', () => {
       'Task created',
     );
     fireEvent.click(view.getByRole('button', { name: 'Copy URL' }));
-    fireEvent.click(
-      view.getByRole('button', { name: 'Dismiss created task' }),
-    );
+    fireEvent.click(view.getByRole('button', { name: 'Dismiss created task' }));
 
     expect(writeText).toHaveBeenCalledWith(url);
     expect(onDismiss).toHaveBeenCalledTimes(1);
