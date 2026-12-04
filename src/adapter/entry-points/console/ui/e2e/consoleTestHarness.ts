@@ -1127,6 +1127,37 @@ export const startConsoleE2eHarness = async (options?: {
     ),
     `manager: ${CONSOLE_E2E_MANAGER}\n`,
   );
+  const dashboardDataDir = path.join(tmpRoot, 'dashboard');
+  const dashboardProjectsDirectory = path.join(dashboardDataDir, 'projects');
+  fs.mkdirSync(dashboardProjectsDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(dashboardProjectsDirectory, `${CONSOLE_E2E_SECOND_PJCODE}.json`),
+    JSON.stringify({
+      todo: 0,
+      qc: 0,
+      fail: 0,
+      pr: 0,
+      ws: 0,
+      dep: 0,
+      blocker: 0,
+      consoleTodoByHumanCount: 1,
+      consoleAwaitingOwnerCount: 0,
+    }),
+  );
+  fs.writeFileSync(
+    path.join(dashboardProjectsDirectory, `${CONSOLE_E2E_PJCODE}.json`),
+    JSON.stringify({
+      todo: 0,
+      qc: 0,
+      fail: 0,
+      pr: 0,
+      ws: 0,
+      dep: 0,
+      blocker: 0,
+      consoleTodoByHumanCount: 0,
+      consoleAwaitingOwnerCount: 0,
+    }),
+  );
 
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
@@ -1297,7 +1328,7 @@ export const startConsoleE2eHarness = async (options?: {
     pullRequestStatusCache: new PullRequestStatusCache(),
     inTmuxDataDir: null,
     dashboardDir: null,
-    dashboardDataDir: null,
+    dashboardDataDir,
     dashboardProjectNames: [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE],
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
