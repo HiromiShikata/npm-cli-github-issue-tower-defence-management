@@ -175,7 +175,7 @@ describe('ConsolePage create-task dialog after switching project in one session'
     }
   });
 
-  it('creates the task in the project whose dialog is submitted when the page switches project while the dialog is open', async () => {
+  it('creates the task in the project the dialog was opened for, and keeps its stories, when the page switches project while the dialog is open', async () => {
     localStorage.setItem(
       'tdpm-timer-settings',
       JSON.stringify({
@@ -216,8 +216,9 @@ describe('ConsolePage create-task dialog after switching project in one session'
 
       expect(createRequests).toHaveLength(1);
       expect(createRequests[0]).toMatchObject({
-        pjcode: 'globex',
-        nameWithOwner: 'globex-org/globex-repo',
+        pjcode: 'acme',
+        nameWithOwner: 'acme-org/acme-repo',
+        storyName: 'Acme only story',
       });
     } finally {
       jest.useRealTimers();

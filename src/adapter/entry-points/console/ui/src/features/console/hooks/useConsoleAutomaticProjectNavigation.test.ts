@@ -1313,7 +1313,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
       expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
     });
 
-    it('navigates via the timer-elapsed path even while the task-creation dialog is open, because dialogOpen does not suppress this path (#3491)', () => {
+    it('does not navigate via the timer-elapsed path while the task-creation dialog is open, so the dialog keeps the project it was opened for (#3491)', () => {
       renderHook(() =>
         useConsoleAutomaticProjectNavigation(
           true,
@@ -1335,7 +1335,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           noCandidateHasAwaitingOwnerItems,
         ),
       );
-      expect(navigatePush).toHaveBeenCalledWith('/projects/beta/todo-by-human');
+      expect(navigatePush).not.toHaveBeenCalled();
     });
 
     it('does not navigate via the remaining-count-zero rotation path when the task-creation dialog is open and no action was newly enqueued (#3491)', () => {
