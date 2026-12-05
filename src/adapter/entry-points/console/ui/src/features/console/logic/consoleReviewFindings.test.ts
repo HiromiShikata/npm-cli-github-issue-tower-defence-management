@@ -7,14 +7,14 @@ import {
   uploadHeldAttachmentsInText,
   type HeldAttachmentStore,
 } from '../hooks/heldAttachments';
-import {
-  loadCommentDrafts,
-  saveCommentDrafts,
-} from './commentDraftStorage';
+import { loadCommentDrafts, saveCommentDrafts } from './commentDraftStorage';
 
 describe('review finding characterization', () => {
   it('keeps the previous shell bundle when a new bundle cannot be fetched', async () => {
-    const handlers: Record<string, (event: { waitUntil: (promise: Promise<unknown>) => void }) => void> = {};
+    const handlers: Record<
+      string,
+      (event: { waitUntil: (promise: Promise<unknown>) => void }) => void
+    > = {};
     const cached = new Map<string, Response>([
       ['/index.html', new Response('<script src="/new.js"></script>')],
       ['/old.js', new Response('old')],
@@ -85,8 +85,8 @@ describe('review finding characterization', () => {
     const result = await uploadHeldAttachmentsInText({
       text: '![held upload before\nafter.png](held-attachment:id-1)',
       store,
-      uploadFile: jest.fn(async () =>
-        '![before-after.png](https://example.test/file)',
+      uploadFile: jest.fn(
+        async () => '![before-after.png](https://example.test/file)',
       ),
     });
     expect(result.text).toBe('![before-after.png](https://example.test/file)');
@@ -110,12 +110,10 @@ describe('review finding characterization', () => {
 
   it('preserves a separator when removing an interrupted upload placeholder', () => {
     saveCommentDrafts(
-      new Map([
-        ['item', 'first\n\n\n![uploading shot.png]()\nsecond'],
-      ]),
+      new Map([['item', 'first\n\n\n![uploading shot.png]()\nsecond']]),
     );
-    expect(loadCommentDrafts({ discardInterruptedUploads: true }).get('item')).toBe(
-      'first\n\nsecond',
-    );
+    expect(
+      loadCommentDrafts({ discardInterruptedUploads: true }).get('item'),
+    ).toBe('first\n\nsecond');
   });
 });

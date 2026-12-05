@@ -231,4 +231,11 @@ describe('console CSS class contract', () => {
 
     expect(missingEntries).toEqual([]);
   });
+
+  it('allows long unbroken table-cell content to wrap beside the sticky first column', () => {
+    const css = readFileSync(INDEX_CSS_PATH, 'utf8');
+    expect(css).toMatch(
+      /\.console-markdown table[^{}]*\{[^}]*overflow-wrap:\s*anywhere/s,
+    );
+  });
 });

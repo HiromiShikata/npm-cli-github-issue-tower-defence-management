@@ -381,6 +381,37 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
+  it('does not advance or optimistically update an action undone before persistence completes', async () => {
+    let releasePut!: () => void;
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releasePut = resolve;
+          }),
+      );
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({
+        offline: [offlinePayload],
+        optimistic: jest.fn(),
+      });
+
+      act(() => result.current.enqueue(action));
+      act(() => result.current.undo(result.current.pending[0].id));
+      releasePut();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(action.advance).not.toHaveBeenCalled();
+      expect(action.optimistic).not.toHaveBeenCalled();
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
   it('surfaces a durable write failure without advancing or clearing the composer', async () => {
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
@@ -406,6 +437,27 @@ describe('useConsoleActionQueue', () => {
           reason: 'Could not save to this browser: IndexedDB is unavailable',
         }),
       ]);
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
+  it('clears a queued action and its reload hold when durable persistence fails', async () => {
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValue(new Error('IndexedDB is unavailable'));
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const before = reloadHoldCount();
+      act(() =>
+        result.current.enqueue(makeAction({ offline: [offlinePayload] })),
+      );
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(result.current.pending).toHaveLength(0);
+      expect(reloadHoldCount()).toBe(before);
     } finally {
       putAction.mockRestore();
     }

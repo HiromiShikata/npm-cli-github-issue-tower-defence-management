@@ -228,4 +228,40 @@ describe('useConsoleTimerSettings', () => {
     expect(result.current.timerMode).toBe(false);
     expect(result.current.projectMinutes).toEqual({ acme: 0 });
   });
+
+  it('keeps a locally saved setting after the server save fails and a later refresh returns old settings', async () => {
+    const oldSettings = { timerMode: false, projectMinutes: { acme: 0 } };
+    const newSettings = { timerMode: true, projectMinutes: { acme: 20 } };
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.mocked(fetchConsoleTimerSettings).mockResolvedValue(oldSettings);
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValue(new Error('server unavailable'));
+    jest.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(newSettings.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+
+      expect(result.current.timerMode).toBe(true);
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
