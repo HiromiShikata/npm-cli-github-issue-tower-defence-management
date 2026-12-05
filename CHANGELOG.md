@@ -1,3 +1,10 @@
+## [2.238.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.5...v2.238.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** abort in-flight background reads when an item is opened ([#3926](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3926)) ([c636b30](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c636b301cebf280d008daf64916c57d467b85670))
+
 ## [2.238.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.4...v2.238.5) (2026-12-05)
 
 
