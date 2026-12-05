@@ -1,3 +1,10 @@
+# [2.237.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.236.0...v2.237.0) (2026-12-05)
+
+
+### Features
+
+* **console:** prefetch and cache comment images, open images in a new tab ([#3917](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3917)) ([4ebb818](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4ebb81873b86ec729c187843a9027bf6c2d4c521))
+
 # [2.236.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.4...v2.236.0) (2026-12-05)
 
 
