@@ -21,6 +21,10 @@ const PROXY_BASE_URL = 'http://127.0.0.1:8787';
 const AGENT_NAME = 'agent1';
 const TOKEN_A = 'token-a';
 const TOKEN_B = 'token-b';
+const FINGERPRINT_BY_TOKEN: Record<string, string> = {
+  [TOKEN_A]: 'fingerprint-a',
+  [TOKEN_B]: 'fingerprint-b',
+};
 const NOW = new Date('2026-12-05T00:00:00.000Z');
 const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
 const SESSION_NAME = `${ISSUE_URL}/${AGENT_NAME}`;
@@ -168,7 +172,7 @@ const createHarness = ({
     reserveTokenLaunchSlot,
   };
   const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> = {
-    fingerprintOfToken: jest.fn((token) => `fp-${token}`),
+    fingerprintOfToken: jest.fn((token: string) => FINGERPRINT_BY_TOKEN[token]),
     readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
     writeSelectedTokenFingerprint: jest.fn().mockReturnValue(null),
   };
@@ -248,7 +252,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     async ({ lastDispatchEndedAtEpochSeconds, expectedToken }) => {
       const harness = createHarness({
         previousRecord: {
-          tokenFingerprint: `fp-${TOKEN_B}`,
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
           lastDispatchEndedAtEpochSeconds,
           diagnostic: null,
         },
@@ -268,7 +272,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
   it('falls back when the previous token has no remaining slot', async () => {
     const harness = createHarness({
       previousRecord: {
-        tokenFingerprint: `fp-${TOKEN_B}`,
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
         lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
         diagnostic: null,
       },
@@ -285,7 +289,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
   it('falls back when reservation of the previous token is denied', async () => {
     const harness = createHarness({
       previousRecord: {
-        tokenFingerprint: `fp-${TOKEN_B}`,
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
         lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
         diagnostic: null,
       },
@@ -295,9 +299,12 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     await runPreparation(harness.useCase);
 
     expect(harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => call.token)).toEqual([
-      TOKEN_A,
       TOKEN_B,
+      TOKEN_A,
     ]);
+    expect(harness.localCommandRunner.runCommand.mock.calls[0][2]).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_A },
+    });
   });
 
   it('falls back when the previous token is not a current candidate', async () => {
@@ -330,7 +337,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledTimes(1);
     expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledWith(
       SESSION_NAME,
-      `fp-${TOKEN_A}`,
+      FINGERPRINT_BY_TOKEN[TOKEN_A],
       NOW_EPOCH_SECONDS,
     );
   });
@@ -356,7 +363,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
   it('logs the fingerprint when the previous token is kept', async () => {
     const harness = createHarness({
       previousRecord: {
-        tokenFingerprint: `fp-${TOKEN_B}`,
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
         lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
         diagnostic: null,
       },
@@ -365,14 +372,14 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     await runPreparation(harness.useCase);
 
     expect(consoleLog).toHaveBeenCalledWith(
-      `Kept previous dispatch token for ${SESSION_NAME} (fp-${TOKEN_B}).`,
+      `Kept previous dispatch token for ${SESSION_NAME} (${FINGERPRINT_BY_TOKEN[TOKEN_B]}).`,
     );
   });
 
   it('never logs or writes the raw token value', async () => {
     const harness = createHarness({
       previousRecord: {
-        tokenFingerprint: `fp-${TOKEN_B}`,
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
         lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
         diagnostic: null,
       },
@@ -384,7 +391,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     expect(consoleArguments.some((value) => String(value).includes(TOKEN_B))).toBe(false);
     expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledWith(
       SESSION_NAME,
-      `fp-${TOKEN_B}`,
+      FINGERPRINT_BY_TOKEN[TOKEN_B],
       NOW_EPOCH_SECONDS,
     );
     expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).not.toHaveBeenCalledWith(
