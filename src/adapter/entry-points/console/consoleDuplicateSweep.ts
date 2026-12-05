@@ -2,6 +2,7 @@ import {
   createActionMarkerLine,
   type IssueRepository,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { parseNameWithOwner } from './nameWithOwner';
 import {
   deleteConsoleActionRecord,
   readRawConsoleActionRecords,
@@ -141,15 +142,7 @@ const completedIssueUrlOf = (
     : null;
 };
 
-const repositoryPartsOf = (
-  nameWithOwner: string,
-): { owner: string; repositoryName: string } => {
-  const slashIndex = nameWithOwner.indexOf('/');
-  return {
-    owner: nameWithOwner.slice(0, slashIndex),
-    repositoryName: nameWithOwner.slice(slashIndex + 1),
-  };
-};
+const repositoryPartsOf = parseNameWithOwner;
 
 const openUrlsMarkedFor = (
   listed: Awaited<
@@ -296,7 +289,9 @@ export const createDuplicateSweeper = (
     const openIssueUrls: string[] = [];
     if (record.keptIssueUrl !== null) openIssueUrls.push(record.keptIssueUrl);
     try {
-      const { owner, repositoryName } = repositoryPartsOf(record.nameWithOwner);
+      const repositoryParts = repositoryPartsOf(record.nameWithOwner);
+      if (repositoryParts === null) return;
+      const { owner, repositoryName } = repositoryParts;
       const issueRepository = resolveIssueRepository(
         `https://github.com/${record.nameWithOwner}/issues/0`,
       );
@@ -403,7 +398,9 @@ export const createDuplicateSweeper = (
   const sweepDuplicates = async (
     record: DuplicateSweepRecord,
   ): Promise<DuplicateSweepRecord | null> => {
-    const { owner, repositoryName } = repositoryPartsOf(record.nameWithOwner);
+    const repositoryParts = repositoryPartsOf(record.nameWithOwner);
+    if (repositoryParts === null) return null;
+    const { owner, repositoryName } = repositoryParts;
     const marker = createActionMarkerLine(record.actionId);
     try {
       const issueRepository = resolveIssueRepository(

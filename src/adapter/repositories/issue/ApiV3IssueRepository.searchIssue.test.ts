@@ -57,4 +57,30 @@ describe('ApiV3IssueRepository.searchIssue', () => {
     expect(q).toContain('type:issue');
     expect(q).toContain('repo:some-owner/some-repo');
   });
+
+  test.each([
+    {
+      owner: 'Owner',
+      repositoryName: 'a/issues/1/../x y',
+      expectedQualifier: 'repo:Owner/a%2Fissues%2F1%2F..%2Fx%20y',
+    },
+    {
+      owner: 'owner',
+      repositoryName: 'repo',
+      expectedQualifier: 'repo:owner/repo',
+    },
+  ])(
+    'encodes owner and repository in the query: $owner/$repositoryName',
+    async ({ owner, repositoryName, expectedQualifier }) => {
+      await repository.searchIssue({
+        owner,
+        repositoryName,
+        type: 'issue',
+      });
+
+      const requestUrl = mockGet.mock.calls[0][0];
+
+      expect(requestUrl).toContain(expectedQualifier);
+    },
+  );
 });

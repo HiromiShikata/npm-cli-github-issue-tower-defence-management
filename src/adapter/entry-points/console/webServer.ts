@@ -1712,6 +1712,19 @@ export const handleWebRequest = async (
     return;
   }
   const requestPath = requestUrl.pathname;
+  const tokenForCookie = (
+    authorization: ConsoleRequestAuthorization,
+  ): string => {
+    if (authorization.outcome !== 'previous') return options.accessToken;
+    if (authorization.via === 'query')
+      return requestUrl.searchParams.get('k') ?? '';
+    if (authorization.via === 'header') {
+      return typeof request.headers[CONSOLE_TOKEN_HEADER] === 'string'
+        ? request.headers[CONSOLE_TOKEN_HEADER]
+        : '';
+    }
+    return extractCookieToken(request.headers.cookie, secure) ?? '';
+  };
 
   if (hasDotSegment(requestPath)) {
     sendNotFound(response);
@@ -1740,7 +1753,7 @@ export const handleWebRequest = async (
     if (authorization.outcome === 'previous') {
       response.setHeader(
         'Set-Cookie',
-        buildTokenCookie(options.accessToken, true),
+        buildTokenCookie(tokenForCookie(authorization), true),
       );
       console.info(
         formatPreviousConsoleAccessTokenLog({
@@ -1760,7 +1773,9 @@ export const handleWebRequest = async (
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
       ...(authorization.outcome === 'previous'
-        ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
+        ? {
+            'Set-Cookie': buildTokenCookie(tokenForCookie(authorization), true),
+          }
         : {}),
     });
     response.end(dashboardContent);
@@ -1784,7 +1799,7 @@ export const handleWebRequest = async (
     if (authorization.outcome === 'previous') {
       response.setHeader(
         'Set-Cookie',
-        buildTokenCookie(options.accessToken, true),
+        buildTokenCookie(tokenForCookie(authorization), true),
       );
       console.info(
         formatPreviousConsoleAccessTokenLog({
@@ -1821,10 +1836,7 @@ export const handleWebRequest = async (
         cookieToken: null,
       });
       const cookieToken =
-        authorization.outcome === 'current' ||
-        authorization.outcome === 'previous'
-          ? options.accessToken
-          : queryToken;
+        authorization.outcome === 'current' ? options.accessToken : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);
       if (authorization.outcome === 'previous') {
         console.info(

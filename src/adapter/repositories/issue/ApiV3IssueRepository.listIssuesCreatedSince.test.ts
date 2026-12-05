@@ -69,6 +69,19 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     });
   });
 
+  test('encodes the owner and repository name in the requested URL', async () => {
+    await repository.listIssuesCreatedSince({
+      ...listingQuery(),
+      owner: 'owner/name',
+      repositoryName: '../repo',
+    });
+
+    const requestUrl = mockGet.mock.calls[0][0];
+    expect(new URL(requestUrl).pathname).toBe(
+      '/repos/owner%2Fname/..%2Frepo/issues',
+    );
+  });
+
   test.each([
     [
       'adopts the marked issue regardless of created_at',

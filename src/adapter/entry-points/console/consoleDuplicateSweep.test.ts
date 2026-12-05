@@ -160,6 +160,33 @@ describe('consoleDuplicateSweep', () => {
   });
 
   describe('scheduling and the delayed run', () => {
+    it.each([
+      'Owner/a/issues/1/../../../../Other/Repo',
+      '../user',
+      './repo',
+      'owner/..',
+      'owner/.',
+      '../..',
+      'a/b/c',
+      '/b',
+      'a/',
+      'a b/c',
+      'a/b?x',
+      '',
+    ])(
+      'does not list another repository for malformed nameWithOwner %s',
+      async (nameWithOwner) => {
+        createSweeper().schedule({ ...registration, nameWithOwner });
+        nowMs = T0 + MINUTE_MS;
+
+        await fireArmedTimer();
+
+        expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+        expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      },
+    );
+
     it('arms the first delay from the creation time and closes a late-appearing original issue as not planned, never the kept issue', async () => {
       createSweeper().schedule(registration);
 

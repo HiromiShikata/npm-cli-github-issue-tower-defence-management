@@ -19,7 +19,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     }[]
   > => {
     // example: curl -H "Authorization: token $GH_TOKEN"      -H "Accept: application/vnd.github.v3+json"      "https://api.github.com/search/issues?q=repo:$OWNER/$REPO+type:issue+state:open+in:title+'Maintain%20Kanban'&created=2024-05-08&assignee=HiromiShkata"
-    let url = `https://api.github.com/search/issues?q=repo:${query.owner}/${query.repositoryName}`;
+    let url = `https://api.github.com/search/issues?q=repo:${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}`;
     if (query.type) {
       url += `+type:${query.type}`;
     }
@@ -79,7 +79,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       direction: 'desc',
       per_page: '100',
     });
-    const url = `https://api.github.com/repos/${query.owner}/${query.repositoryName}/issues?${params.toString()}`;
+    const url = `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${params.toString()}`;
     const items = await ky
       .get(url, {
         headers: {
