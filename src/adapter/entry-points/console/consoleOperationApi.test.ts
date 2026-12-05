@@ -499,6 +499,35 @@ describe('consoleOperationApi', () => {
       );
     });
 
+    it('automatically retries a failed elapsed comment without a resend request', async () => {
+      jest.useFakeTimers();
+      issueRepository.createCommentByUrl
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValueOnce({
+          id: 1,
+          author: 'HiromiShikata',
+          body: '',
+          createdAt: new Date(0),
+        });
+      const actionId = 'elapsed-comment-auto-retry-1';
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_elapsed_auto_retry',
+        openedToActionMs: 192_000,
+        elapsedAction: 'close',
+      };
+      await runConsoleOperationOnce(context, actionId, (attemptContext) =>
+        handleReview(attemptContext, body),
+      );
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(3);
+      jest.useRealTimers();
+    });
+
     it.each([
       {
         name: 'triage close',
