@@ -952,6 +952,63 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     });
   });
 
+  it('does not let an older refresh overwrite a newer out-of-order refresh', async () => {
+    const {
+      repository,
+      graphqlProjectItemRepository,
+      localStorageCacheRepository,
+      projectRepository,
+      dateRepository,
+    } = createApiV3CheerioRestIssueRepository();
+    const project = buildTestProject('out-of-order-project');
+    dateRepository.now.mockResolvedValue(new Date('2026-12-01T00:00:01Z'));
+    localStorageCacheRepository.getSingle.mockResolvedValue(null);
+    projectRepository.getProject.mockResolvedValue(project);
+    localStorageCacheRepository.setSingle.mockResolvedValue();
+    let releaseOld!: (value: {
+      issues: ProjectItem[];
+      inconsistencyMessage: null;
+    }) => void;
+    const oldResult = new Promise<{
+      issues: ProjectItem[];
+      inconsistencyMessage: null;
+    }>((resolve) => {
+      releaseOld = resolve;
+    });
+    graphqlProjectItemRepository.fetchProjectItems
+      .mockReturnValueOnce(oldResult)
+      .mockResolvedValueOnce({
+        issues: [buildProjectItem('https://github.com/o/r/issues/1', 'Done')],
+        inconsistencyMessage: null,
+      });
+
+    const oldRefresh = repository.getAllIssues('out-of-order-project', {
+      refresh: true,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const newRefresh = repository.getAllIssues('out-of-order-project', {
+      refresh: true,
+    });
+    await newRefresh;
+    releaseOld({
+      issues: [
+        buildProjectItem('https://github.com/o/r/issues/1', 'Preparation'),
+      ],
+      inconsistencyMessage: null,
+    });
+    await oldRefresh;
+
+    const result = await repository.getAllIssues('out-of-order-project');
+    expect(result.issues[0].title).toBe('Done');
+    const lastCacheWrite =
+      localStorageCacheRepository.setSingle.mock.calls.at(-1)?.[1];
+    expect(lastCacheWrite).toEqual(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ title: 'Done' })],
+      }),
+    );
+  });
+
   describe('getAllIssues full fetch cache preservation', () => {
     const storyIssueUrl = 'https://github.com/o/r/issues/100';
     const freshIssueUrl = 'https://github.com/o/r/issues/1';

@@ -39,6 +39,7 @@ import {
   handleReorderStory,
   handleReview,
   handleReviewComment,
+  runConsoleOperationOnce,
   handleSetDependedIssueUrl,
   handleStoryAdd,
   handleStoryColor,
@@ -453,6 +454,108 @@ describe('consoleOperationApi', () => {
   };
 
   describe('handleReview', () => {
+    it('retries a failed elapsed comment and retries only that comment on resend', async () => {
+      const actionId = 'elapsed-comment-retry-1';
+      issueRepository.createCommentByUrl
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValueOnce({
+          id: 1,
+          author: 'HiromiShikata',
+          body: '',
+          createdAt: new Date(0),
+        });
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_elapsed_totally_wrong',
+        openedToActionMs: 192_000,
+        elapsedAction: 'totally_wrong',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.body).toMatchObject({
+        ok: true,
+        elapsedCommentFailed: true,
+      });
+      expect(second?.body).toMatchObject({ ok: true });
+      expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(3);
+      expect(issueRepository.createCommentByUrl).toHaveBeenLastCalledWith(
+        'https://github.com/HiromiShikata/r/pull/1',
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'totally_wrong',
+        }),
+      );
+    });
+
+    it('does not repost the close comment when close fails and the action is retried', async () => {
+      const actionId = 'review-close-retry-1';
+      issueRepository.closePullRequest
+        .mockRejectedValueOnce(new Error('close failed'))
+        .mockResolvedValueOnce(undefined);
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_c',
+        commentBody: 'closing',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.statusCode).not.toBe(200);
+      expect(first?.body).toMatchObject({ commentPosted: true });
+      expect(second?.statusCode).toBe(200);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not approve or merge again when status update fails after merge', async () => {
+      const actionId = 'review-merge-retry-1';
+      issueRepository.updateStatus
+        .mockRejectedValueOnce(new Error('status failed'))
+        .mockResolvedValueOnce(undefined);
+      const body = {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId,
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_a',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.statusCode).not.toBe(200);
+      expect(first?.body).toMatchObject({ merged: true });
+      expect(second?.statusCode).toBe(200);
+      expect(issueRepository.approvePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(2);
+    });
     const reviewProjectItemIds = [
       'PVTI_a',
       'PVTI_b',
@@ -13756,7 +13859,9 @@ describe('consoleOperationApi', () => {
         url: 'https://github.com/o/r/issues/42',
         title: 'Old title',
       });
-      issueRepository.updateIssueTitle.mockRejectedValue(new Error('API failure'));
+      issueRepository.updateIssueTitle.mockRejectedValue(
+        new Error('API failure'),
+      );
       await expect(
         handleIssueRename(context, {
           issueUrl: 'https://github.com/o/r/issues/42',

@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { buildComposeDashboardInput } from './dashboardComposeService';
+import {
+  buildComposeDashboardInput,
+  readProjectRowWithFreshness,
+} from './dashboardComposeService';
 import { CLOSE_EVENTS_FILE_NAME } from './consoleCloseEventStore';
 
 const makeDataDir = (): string =>
@@ -16,6 +19,45 @@ const writeProject = (dataDir: string, code: string, body: unknown): void => {
 };
 
 describe('buildComposeDashboardInput', () => {
+  it('falls back to the stored row when a fresher cache cannot be recomputed', () => {
+    const dataDir = makeDataDir();
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-cache-'));
+    try {
+      const storedRow = {
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'HiromiShikata',
+        allIssuesCacheDir: cacheDir,
+        todo: 1,
+        qc: 2,
+        fail: 3,
+        pr: 4,
+        ws: 5,
+        dep: 6,
+        blocker: 7,
+        humanPendingRed: 8,
+        humanPendingYellow: 9,
+        consoleTodoByHumanCount: 10,
+        consoleAwaitingOwnerCount: 11,
+      };
+      writeProject(dataDir, 'acme', storedRow);
+      fs.writeFileSync(
+        path.join(cacheDir, 'latest.json'),
+        JSON.stringify({
+          lastFetchedAt: '2026-06-26T12:05:00.000Z',
+          project: { story: { stories: [] } },
+          issues: [{ status: 'Awaiting Owner' }],
+        }),
+      );
+
+      expect(readProjectRowWithFreshness(dataDir, 'acme')).toEqual({
+        row: expect.objectContaining({ todo: 1, blocker: 7 }),
+        capturedAt: '2026-06-26T12:00:00.000Z',
+      });
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
   it('reads every requested project code in order and yields null for absent files', () => {
     const dataDir = makeDataDir();
     try {
