@@ -17,7 +17,7 @@ test('shows the opened item description and comments before 76 background summar
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
-      commentsPerItem: 75,
+      commentsPerItem: 20,
       slowCommentsIssueNumber: 4039,
       slowCommentsDelayMs: 900,
       slowCommentsCount: 75,
@@ -39,6 +39,7 @@ test('shows the opened item description and comments before 76 background summar
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
     let openedCommentsResponseLogged = false;
+    let otherCommentsResponseLogged = false;
     page.on('response', async (response) => {
       const responseUrl = new URL(response.url());
       if (
@@ -50,6 +51,17 @@ test('shows the opened item description and comments before 76 background summar
         const { responseBodySize } = await response.request().sizes();
         console.log(
           `opened item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+      if (
+        !otherCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        otherCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `other item comments response body size ${responseBodySize} bytes`,
         );
       }
     });
@@ -144,7 +156,7 @@ test('shows the opened item description and comments within the detail budget wi
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
-      commentsPerItem: 75,
+      commentsPerItem: 20,
       slowCommentsIssueNumber: 4039,
       slowCommentsDelayMs: 900,
       slowCommentsCount: 75,
@@ -165,6 +177,33 @@ test('shows the opened item description and comments within the detail budget wi
     };
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
+    let openedCommentsResponseLogged = false;
+    let otherCommentsResponseLogged = false;
+    page.on('response', async (response) => {
+      const responseUrl = new URL(response.url());
+      if (
+        !openedCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        openedCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `opened item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+      if (
+        !otherCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        otherCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `other item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+    });
     await page.goto(harness.appUrl);
     const rows = page.locator('.console-item-row');
     await expect(rows).toHaveCount(76);

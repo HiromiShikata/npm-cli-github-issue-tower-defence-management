@@ -724,6 +724,17 @@ const inlineCommentPullRequestDetail: PullRequestDetail = {
   files: [INLINE_COMMENT_PR_FILE],
 };
 
+const buildDeterministicCommentBody = (
+  issueNumber: number,
+  commentIndex: number,
+): string => {
+  let seed = `${issueNumber}:${commentIndex}`;
+  return Array.from({ length: 28 }, () => {
+    seed = createHash('sha256').update(seed).digest('base64url');
+    return seed;
+  }).join(' ');
+};
+
 const createStubIssueRepository = (
   reviewCommentCalls: ConsoleE2eReviewCommentCall[],
   requestChangesCalls: ConsoleE2eRequestChangesCall[],
@@ -997,6 +1008,8 @@ const createStubIssueRepository = (
     const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
     const isSlowCommentsIssue =
       openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
+    const hasRealisticCommentsPayload =
+      openedItemPriorityLoad?.commentsPerItem !== undefined;
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
         setTimeout(
@@ -1017,15 +1030,11 @@ const createStubIssueRepository = (
         index === commentsPerItem - 1
           ? openedItemPriorityLoad === undefined
             ? 'Console E2E fixture comment.'
-            : `Console E2E fixture comment ${issueNumber}.`
-          : isSlowCommentsIssue
-            ? (() => {
-                let seed = `${issueNumber}:${index}`;
-                return Array.from({ length: 28 }, () => {
-                  seed = createHash('sha256').update(seed).digest('base64url');
-                  return seed;
-                }).join(' ');
-              })()
+            : isSlowCommentsIssue || !hasRealisticCommentsPayload
+              ? `Console E2E fixture comment ${issueNumber}.`
+              : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
+          : isSlowCommentsIssue || hasRealisticCommentsPayload
+            ? buildDeterministicCommentBody(issueNumber, index)
             : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
       createdAt: new Date('2026-06-17T06:12:40.000Z'),
     }));
