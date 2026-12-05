@@ -1596,3 +1596,98 @@ describe('LiveSessionOauthTokenSelectUseCase three-step selection by sessions ne
     );
   });
 });
+
+describe('LiveSessionOauthTokenSelectUseCase previous dispatch preference', () => {
+  const useCase = new LiveSessionOauthTokenSelectUseCase();
+
+  it('keeps an eligible preferred token with concurrency headroom before reset ordering', () => {
+    const result = useCase.run(
+      [
+        candidate('preferred', snapshot({ sevenDayReset: NOW + 6 * DAY })),
+        candidate('soonest', snapshot({ sevenDayReset: NOW + HOUR })),
+      ],
+      [],
+      NOW,
+      SETTINGS,
+      'fake-token-preferred',
+    );
+
+    expect(result.selected?.name).toBe('preferred');
+    expect(result.preferredTokenKept).toBe(true);
+  });
+
+  it.each([
+    {
+      description: 'falls back when the preferred token has no headroom',
+      preferredToken: 'fake-token-full',
+      candidates: [
+        candidate('full', snapshot({ sevenDayReset: NOW + HOUR })),
+        candidate('fallback', snapshot({ sevenDayReset: NOW + DAY })),
+      ],
+      sessions: sessionsFor('full', MAX_CONCURRENT_SESSION_COUNT),
+      expectedName: 'fallback',
+    },
+    {
+      description: 'falls back when the preferred token is not eligible',
+      preferredToken: 'fake-token-rejected',
+      candidates: [
+        candidate(
+          'rejected',
+          snapshot({ sevenDayReset: NOW + HOUR }),
+          false,
+          true,
+        ),
+        candidate('fallback', snapshot({ sevenDayReset: NOW + DAY })),
+      ],
+      sessions: [],
+      expectedName: 'fallback',
+    },
+  ])(
+    '$description',
+    ({ preferredToken, candidates, sessions, expectedName }) => {
+      const result = useCase.run(
+        candidates,
+        sessions,
+        NOW,
+        SETTINGS,
+        preferredToken,
+      );
+
+      expect(result.selected?.name).toBe(expectedName);
+      expect(result.preferredTokenKept).toBe(false);
+    },
+  );
+
+  it.each([
+    {
+      description: 'five hour free ratio is below its minimum',
+      snapshotOverrides: { fiveHourUtilization: 0.5 },
+    },
+    {
+      description: 'seven day free ratio is below its minimum',
+      snapshotOverrides: { sevenDayUtilization: 0.9 },
+    },
+  ])(
+    'does not keep a headroom previous token when its $description',
+    ({ snapshotOverrides }) => {
+      const candidates = [
+        candidate(
+          'previous',
+          snapshot({ sevenDayReset: NOW + HOUR, ...snapshotOverrides }),
+        ),
+        candidate('fallback', snapshot({ sevenDayReset: NOW + DAY })),
+      ];
+      const baseline = useCase.run(candidates, [], NOW, SETTINGS);
+      const result = useCase.run(
+        candidates,
+        [],
+        NOW,
+        SETTINGS,
+        'fake-token-previous',
+      );
+
+      expect(result.preferredTokenKept).toBe(false);
+      expect(result.selected?.name).toBe(baseline.selected?.name);
+    },
+  );
+});
