@@ -23,7 +23,7 @@ describe('review finding characterization', () => {
     > = {};
     const cached = new Map<string, UndiciResponse>([
       [
-        '/index.html',
+        '/',
         new UndiciResponse('<script src="/assets/old-12345678.js"></script>'),
       ],
       ['/assets/old-12345678.js', new UndiciResponse('old')],
@@ -52,7 +52,7 @@ describe('review finding characterization', () => {
       },
       caches: { open: jest.fn(async () => cache) },
       fetch: jest.fn(async (url: string) => {
-        if (url === '/index.html') {
+        if (url === '/') {
           return new UndiciResponse(
             '<script src="/assets/new-87654321.js"></script>',
           );
@@ -67,7 +67,7 @@ describe('review finding characterization', () => {
     let installPromise: Promise<unknown> | undefined;
     handlers.install({ waitUntil: (promise) => (installPromise = promise) });
     await installPromise;
-    await expect(cached.get('/index.html')?.text()).resolves.toBe(
+    await expect(cached.get('/')?.text()).resolves.toBe(
       '<script src="/assets/old-12345678.js"></script>',
     );
     expect(cached.has('/assets/old-12345678.js')).toBe(true);
