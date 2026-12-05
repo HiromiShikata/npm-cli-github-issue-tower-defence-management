@@ -3959,15 +3959,31 @@ describe('webServer image proxy', () => {
     try {
       const response = await requestImage(
         server,
-        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+        `/api/img?url=${encodeURIComponent('https://raw.githubusercontent.com/acme/repo/main/a.png')}${itemUrlParam}&k=${testToken}`,
       );
       expect(response.statusCode).toBe(200);
       expect(response.contentType).toBe('image/png');
       expect(response.contentLength).toBe(String(pngBytes.length));
+      expect(response.cacheControl).toBe('private, max-age=300');
+      expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks an immutable asset url as cacheable for a year with a validator', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
       expect(response.cacheControl).toBe(
         'private, max-age=31536000, immutable',
       );
-      expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
+      expect(response.etag).toMatch(/^"[0-9a-f]{40}"$/);
     } finally {
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
