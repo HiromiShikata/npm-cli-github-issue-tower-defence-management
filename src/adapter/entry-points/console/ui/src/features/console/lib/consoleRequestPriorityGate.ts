@@ -6,9 +6,11 @@ export type ConsoleRequestPriorityGate = {
 };
 
 export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 2;
+export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
 
 export const createConsoleRequestPriorityGate = (options: {
   backgroundLimit: number;
+  foregroundPriorityMs?: number;
 }): ConsoleRequestPriorityGate => {
   let pendingForegroundCount = 0;
   let backgroundInFlight = 0;
@@ -28,11 +30,20 @@ export const createConsoleRequestPriorityGate = (options: {
           listener();
         });
       }
+      let foregroundExpired = false;
+      const foregroundTimer = setTimeout(() => {
+        foregroundExpired = true;
+        pendingForegroundCount -= 1;
+        if (pendingForegroundCount === 0) notifyBackgroundMayStart();
+      }, options.foregroundPriorityMs ?? CONSOLE_FOREGROUND_PRIORITY_MS);
       try {
         return await task();
       } finally {
-        pendingForegroundCount -= 1;
-        if (pendingForegroundCount === 0) notifyBackgroundMayStart();
+        clearTimeout(foregroundTimer);
+        if (!foregroundExpired) {
+          pendingForegroundCount -= 1;
+          if (pendingForegroundCount === 0) notifyBackgroundMayStart();
+        }
       }
     },
     tryStartBackground: (): (() => void) | null => {
