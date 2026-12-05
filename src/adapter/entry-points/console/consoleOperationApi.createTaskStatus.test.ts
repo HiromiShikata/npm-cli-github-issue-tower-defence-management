@@ -164,6 +164,11 @@ describe('handleCreateTaskStatus', () => {
 
   it.each([
     'Owner/a/issues/1/../../../../Other/Repo',
+    '../user',
+    './repo',
+    'owner/..',
+    'owner/.',
+    '../..',
     'a/b/c',
     '/b',
     'a/',
