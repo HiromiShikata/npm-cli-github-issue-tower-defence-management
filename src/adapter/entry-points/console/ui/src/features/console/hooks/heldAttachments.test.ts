@@ -221,6 +221,22 @@ describe('uploadHeldAttachmentsInText', () => {
     );
   });
 
+  it('replaces a held placeholder regardless of edited multiline alt text', async () => {
+    const store = createFakeStore();
+    const file = new File(['1'], 'shot.png', { type: 'image/png' });
+    store.stored.set('h-1', [file]);
+    const result = await uploadHeldAttachmentsInText({
+      text: 'before ![my cat\nwith a new name](held-attachment:h-1) after',
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+
+    expect(result.text).toBe(
+      `before ${uploadedMarkdown(file)} after`,
+    );
+    expect(result.text).not.toContain('held-attachment:h-1');
+  });
+
   it('does not replace across a neighbouring placeholder on the same line', async () => {
     const store = createFakeStore();
     const first = new File(['1'], 'a.png', { type: 'image/png' });

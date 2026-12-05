@@ -61,6 +61,11 @@ describe('loadCommentDrafts', () => {
         'Investigating the failing deploy.\n\n\n![uploading my-file.v2.png]()\n',
       expectedDraft: 'Investigating the failing deploy.',
     },
+    {
+      name: 'an interrupted upload between text on both sides',
+      storedDraft: 'first\n\n\n![uploading shot.png]()second',
+      expectedDraft: 'first\n\nsecond',
+    },
   ];
 
   it.each(interruptedUploadDraftCases)(

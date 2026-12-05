@@ -200,6 +200,26 @@ describe('useConsoleTimerSettings', () => {
     }
   });
 
+  it('exposes a visible error when saving settings fails', async () => {
+    const error = new Error('server unavailable');
+    jest.mocked(saveConsoleTimerSettings).mockRejectedValue(error);
+    const { result } = renderHook(() => useConsoleTimerSettings());
+
+    act(() => {
+      result.current.openSettings();
+      result.current.saveSettings();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      (result.current as typeof result.current & { error: string | null })
+        .error,
+    ).toBe('server unavailable');
+  });
+
   it('synchronizes a saved draft with the server response', async () => {
     const serverSettings = {
       timerMode: false,
@@ -229,7 +249,7 @@ describe('useConsoleTimerSettings', () => {
     expect(result.current.projectMinutes).toEqual({ acme: 0 });
   });
 
-  it('keeps a locally saved setting after the server save fails and a later refresh returns old settings', async () => {
+  it('applies a later server refresh after the local save fails', async () => {
     const oldSettings = { timerMode: false, projectMinutes: { acme: 0 } };
     const newSettings = { timerMode: true, projectMinutes: { acme: 20 } };
     localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
@@ -258,8 +278,8 @@ describe('useConsoleTimerSettings', () => {
         await jest.advanceTimersByTimeAsync(15_000);
       });
 
-      expect(result.current.timerMode).toBe(true);
-      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      expect(result.current.timerMode).toBe(false);
+      expect(result.current.projectMinutes).toEqual({ acme: 0 });
     } finally {
       jest.useRealTimers();
     }
