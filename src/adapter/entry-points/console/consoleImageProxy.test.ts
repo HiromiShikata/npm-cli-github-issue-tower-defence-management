@@ -36,14 +36,18 @@ describe('isAllowedImageUrl', () => {
     expect(isAllowedImageUrl('https://example.com/avatar.png')).toBe(false);
   });
 
+  it('rejects non-https github paths outside user-attachments', () => {
+    expect(isAllowedImageUrl('https://github.com/HiromiShikata/repo')).toBe(
+      false,
+    );
+  });
+
   it.each([
-    'https://github.com/HiromiShikata/repo',
     'https://github.com/owner/repo/issues/1',
     'https://github.com/owner/repo/assets/abc/x',
     'https://github.com/owner/assets/1/x',
     'https://github.com/owner/repo/assets/1/x/extra',
     'https://github.com/owner/repo/assets/1/x/',
-    'https://github.com/owner/repo/assets/abc/x',
     'http://github.com/owner/repo/assets/1/x',
   ])('rejects github URL with a non-legacy path: %s', (url) => {
     expect(isAllowedImageUrl(url)).toBe(false);
