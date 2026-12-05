@@ -176,7 +176,8 @@ export const useConsoleConnectivity = (options: {
         scheduleCheck(connectivityCheckDelayMs(failedChecksRef.current - 1));
         return;
       }
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || sequence !== resumeCheckSequenceRef.current)
+        return;
       markOnline();
       onOnlineRef.current();
     };
