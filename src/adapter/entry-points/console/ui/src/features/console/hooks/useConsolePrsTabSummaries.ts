@@ -25,6 +25,15 @@ export const useConsolePrsTabSummaries = (
 
     let cancelled = false;
     const pendingItems: ConsoleListItem[] = [];
+    let inFlight = 0;
+    let unsubscribe: (() => void) | null = null;
+
+    const unsubscribeWhenSettled = (): void => {
+      if (pendingItems.length === 0 && inFlight === 0) {
+        unsubscribe?.();
+        unsubscribe = null;
+      }
+    };
 
     const summarize = (
       item: ConsoleListItem,
@@ -42,17 +51,20 @@ export const useConsolePrsTabSummaries = (
     const startPending = (): void => {
       if (cancelled) return;
       while (pendingItems.length > 0) {
-        const release = priorityGate.tryStartBackground();
+        const release = priorityGate.tryStartBackground('visible');
         if (release === null) return;
         const item = pendingItems.shift();
         if (item === undefined) {
           release();
           return;
         }
+        inFlight += 1;
         const key = cacheKey(item);
         const settle = (): void => {
           release();
+          inFlight -= 1;
           startPending();
+          unsubscribeWhenSettled();
         };
         void commentsCache
           .load(key, item.url)
@@ -86,12 +98,14 @@ export const useConsolePrsTabSummaries = (
       pendingItems.push(item);
     }
 
-    const unsubscribe = priorityGate.onBackgroundMayStart(startPending);
-    startPending();
+    if (pendingItems.length > 0) {
+      unsubscribe = priorityGate.onBackgroundMayStart(startPending, 'visible');
+      startPending();
+    }
 
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribe?.();
       pendingItems.length = 0;
     };
   }, [items, commentsCache, enabled, priorityGate]);

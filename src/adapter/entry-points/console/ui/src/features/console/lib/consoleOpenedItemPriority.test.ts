@@ -109,7 +109,10 @@ const comments = (): ConsoleComment[] => [
 
 describe('opened item request priority', () => {
   it('starts opened item reads before completing all 76 background summaries', async () => {
-    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 3,
+    });
     const { pending, started, transport } = createTransport();
     const commentsCache = new ResourceCache<ConsoleComment[]>(async (url) => {
       await transport(url);
