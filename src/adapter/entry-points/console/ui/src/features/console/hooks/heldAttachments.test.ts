@@ -249,9 +249,7 @@ describe('uploadHeldAttachmentsInText', () => {
       uploadFile: async (target) => uploadedMarkdown(target),
     });
 
-    expect(result.text).toBe(
-      `before ${uploadedMarkdown(file)} after`,
-    );
+    expect(result.text).toBe(`before ${uploadedMarkdown(file)} after`);
     expect(result.text).not.toContain('held-attachment:h-1');
   });
 

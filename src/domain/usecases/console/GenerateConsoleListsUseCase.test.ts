@@ -370,7 +370,9 @@ describe('GenerateConsoleListsUseCase', () => {
         makeIssue({ status: 'Awaiting Owner', body: 'digest me' }),
       ]);
 
-      expect(result.prs.items[0]?.bodyDigest).toBe(computeBodyDigest('digest me'));
+      expect(result.prs.items[0]?.bodyDigest).toBe(
+        computeBodyDigest('digest me'),
+      );
       expect(result.prs.items[0]?.bodyDigest).not.toBe(
         computeBodyDigest('different body'),
       );

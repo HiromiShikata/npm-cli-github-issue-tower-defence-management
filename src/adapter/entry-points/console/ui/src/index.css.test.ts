@@ -249,7 +249,12 @@ describe('console CSS class contract', () => {
       .filter((rule) =>
         rule.selectorText
           .split(',')
-          .some((selector) => selector.trim() === '.console-markdown table' || selector.trim() === '.console-markdown th' || selector.trim() === '.console-markdown td'),
+          .some(
+            (selector) =>
+              selector.trim() === '.console-markdown table' ||
+              selector.trim() === '.console-markdown th' ||
+              selector.trim() === '.console-markdown td',
+          ),
       )
       .map((rule) => rule.style.getPropertyValue('overflow-wrap'));
 
