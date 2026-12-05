@@ -427,6 +427,36 @@ describe('createConsoleApiClient', () => {
     ).rejects.toThrow(rateLimitMessage);
   });
 
+  it('rejects an aborted read without reading the local copy', async () => {
+    const cachedBody = {
+      comments: [
+        {
+          id: 9,
+          author: 'alice',
+          body: 'hello',
+          createdAt: '2026-06-19T00:00:00.000Z',
+        },
+      ],
+    };
+    const cache = installMockCaches({ json: jest.fn(async () => cachedBody) });
+    const abortError = Object.assign(new Error('aborted'), {
+      name: 'AbortError',
+    });
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(abortError) as unknown as typeof fetch;
+    const controller = new AbortController();
+    const client = createConsoleApiClient();
+
+    await expect(
+      client.fetchComments(
+        'https://github.com/o/r/issues/1',
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cache.match).not.toHaveBeenCalled();
+  });
+
   it('returns cached comments when the network fetch rejects', async () => {
     const cachedBody = {
       comments: [

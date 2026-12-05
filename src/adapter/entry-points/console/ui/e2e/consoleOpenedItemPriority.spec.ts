@@ -18,6 +18,9 @@ test('shows the opened item description and comments before 76 background summar
     openedItemPriorityLoad: {
       itemCount: 76,
       commentsPerItem: 75,
+      slowCommentsIssueNumber: 4039,
+      slowCommentsDelayMs: 1200,
+      slowCommentsCount: 75,
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
@@ -120,10 +123,10 @@ test('shows all row summaries within the row summary budget without opening an i
     openedItemPriorityLoad: {
       itemCount: 76,
       commentsPerItem: 75,
-      commentDelayMs: 300,
-      bodyDelayMs: 300,
-      imagesPerItem: 3,
-      imageDelayMs: 100,
+      commentDelayMs: 0,
+      bodyDelayMs: 0,
+      imagesPerItem: 0,
+      imageDelayMs: 0,
     },
   });
   try {

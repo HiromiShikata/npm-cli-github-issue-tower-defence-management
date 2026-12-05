@@ -743,6 +743,9 @@ const createStubIssueRepository = (
     imagesPerItem: number;
     imageDelayMs?: number;
     commentsPerItem?: number;
+    slowCommentsIssueNumber?: number;
+    slowCommentsDelayMs?: number;
+    slowCommentsCount?: number;
   },
 ): IssueRepository => ({
   getAllIssues: async (
@@ -990,13 +993,22 @@ const createStubIssueRepository = (
   getIssueOrPullRequestComments: async (
     url?: string,
   ): Promise<IssueComment[]> => {
+    const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
+    const isSlowCommentsIssue =
+      openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
-        setTimeout(resolve, openedItemPriorityLoad?.commentDelayMs ?? 0),
+        setTimeout(
+          resolve,
+          isSlowCommentsIssue
+            ? (openedItemPriorityLoad.slowCommentsDelayMs ?? 0)
+            : (openedItemPriorityLoad.commentDelayMs ?? 0),
+        ),
       );
     }
-    const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
-    const commentsPerItem = openedItemPriorityLoad?.commentsPerItem ?? 1;
+    const commentsPerItem = isSlowCommentsIssue
+      ? (openedItemPriorityLoad?.slowCommentsCount ?? 1)
+      : (openedItemPriorityLoad?.commentsPerItem ?? 1);
     return Array.from({ length: commentsPerItem }, (_, index) => ({
       id: index + 1,
       author: 'HiromiShikata',
@@ -1005,7 +1017,9 @@ const createStubIssueRepository = (
           ? openedItemPriorityLoad === undefined
             ? 'Console E2E fixture comment.'
             : `Console E2E fixture comment ${issueNumber}.`
-          : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+          : isSlowCommentsIssue
+            ? `${`Console E2E fixture comment ${issueNumber}. `}${'Realistic comment payload content. '.repeat(35)}`
+            : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
       createdAt: new Date('2026-06-17T06:12:40.000Z'),
     }));
   },
@@ -1150,6 +1164,9 @@ export const startConsoleE2eHarness = async (options?: {
     imagesPerItem: number;
     imageDelayMs?: number;
     commentsPerItem?: number;
+    slowCommentsIssueNumber?: number;
+    slowCommentsDelayMs?: number;
+    slowCommentsCount?: number;
   };
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };
