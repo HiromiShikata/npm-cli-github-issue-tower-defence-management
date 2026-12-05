@@ -1,3 +1,10 @@
+## [2.238.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.3...v2.238.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* resolve review findings in console config, evaluator, scan, and docs ([#3922](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3922)) ([820b0b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/820b0b8aea358356c1dee5f51a41f381741448ad))
+
 ## [2.238.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.2...v2.238.3) (2026-12-05)
 
 
