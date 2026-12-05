@@ -227,24 +227,29 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     });
   });
 
-  it('resolves the scripts/typescript rimraf glob dependency below version 8', () => {
+  it('resolves no scripts/typescript rimraf dependency tree in package-lock.json', () => {
     const packages = readScriptsPackageLockPackages();
-    const resolvedVersion = readResolvedVersion(
-      packages,
-      'node_modules/rimraf/node_modules/glob',
+    const rimrafKeys = Object.keys(packages).filter((key) =>
+      key.includes('node_modules/rimraf'),
     );
 
-    expect(isVersionAtLeast(resolvedVersion, '8.0.0')).toBe(false);
+    expect(rimrafKeys).toEqual([]);
   });
 
-  it('resolves scripts/typescript minimatch consumers at or above their patched version threshold in package-lock.json', () => {
+  it('resolves every scripts/typescript minimatch copy at or above its patched version threshold in package-lock.json', () => {
     const packages = readScriptsPackageLockPackages();
-    const resolvedVersion = readResolvedVersion(
-      packages,
-      'node_modules/minimatch',
+    const minimatchKeys = Object.keys(packages).filter((key) =>
+      /(^|\/)node_modules\/minimatch$/.test(key),
     );
 
-    expect(isVersionAtLeast(resolvedVersion, '11.0.1')).toBe(true);
+    expect(minimatchKeys).not.toHaveLength(0);
+    for (const key of minimatchKeys) {
+      const resolvedVersion = readResolvedVersion(packages, key);
+      expect({
+        key,
+        atLeastPatched: isVersionAtLeast(resolvedVersion, '11.0.8'),
+      }).toEqual({ key, atLeastPatched: true });
+    }
   });
 
   it('resolves every installed minimatch copy in package-lock.json at or above its patched version threshold', () => {
@@ -320,7 +325,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       'minimatch',
     );
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.1')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
   });
 
   it('pins the scripts/typescript test-exclude minimatch override to its patched version threshold', () => {
@@ -329,7 +334,16 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       'minimatch',
     );
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.1')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
+  });
+
+  it('pins the scripts/typescript eslint-plugin-import-x minimatch override to its patched version threshold', () => {
+    const overriddenVersion = readScriptsNestedPackageJsonOverrideVersion(
+      'eslint-plugin-import-x',
+      'minimatch',
+    );
+
+    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
   });
 
   it('pins undici to at or above its patched version threshold via a package.json override', () => {
