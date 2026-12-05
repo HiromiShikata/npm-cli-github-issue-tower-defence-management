@@ -19,7 +19,15 @@ describe('console API request priority', () => {
     global.fetch = jest.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ body: 'body', comments: [], files: [], commits: [], relatedPrs: [], state: 'open', isPullRequest: false }),
+      json: async () => ({
+        body: 'body',
+        comments: [],
+        files: [],
+        commits: [],
+        relatedPrs: [],
+        state: 'open',
+        isPullRequest: false,
+      }),
     })) as unknown as typeof fetch;
   });
 
@@ -38,7 +46,10 @@ describe('console API request priority', () => {
 
   it('does not use the gate for background reads', async () => {
     const gate = createGate();
-    const client = createConsoleApiClient({ priority: 'background', priorityGate: gate });
+    const client = createConsoleApiClient({
+      priority: 'background',
+      priorityGate: gate,
+    });
     await client.fetchItemBody('https://github.com/o/r/issues/1');
     await client.fetchComments('https://github.com/o/r/issues/1');
     expect(gate.runForeground).not.toHaveBeenCalled();

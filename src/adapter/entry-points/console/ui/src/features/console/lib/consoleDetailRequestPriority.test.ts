@@ -7,6 +7,7 @@ type Transport = {
   fetch: jest.Mock;
   started: string[];
   queued: string[];
+  activeCount: () => number;
   releasePath: (path: string) => void;
   releaseUrl: (fragment: string) => void;
 };
@@ -23,11 +24,18 @@ const createTransport = (): Transport => {
   const responseFor = (requestUrl: string): unknown => {
     const path = new URL(requestUrl, 'https://console.test').pathname;
     if (path === '/api/itembody') {
-      return { body: '![image](https://github.com/user-attachments/assets/image)' };
+      return {
+        body: '![image](https://github.com/user-attachments/assets/image)',
+      };
     }
     if (path === '/api/comments') return { comments: [] };
     if (path === '/api/img') return {};
-    return { state: 'open', merged: false, isPullRequest: false, title: 'title' };
+    return {
+      state: 'open',
+      merged: false,
+      isPullRequest: false,
+      title: 'title',
+    };
   };
   const start = (held: HeldRequest): void => {
     active.add(held);
@@ -62,15 +70,36 @@ const createTransport = (): Transport => {
   };
   const releasePath = (path: string): void => {
     const held = Array.from(active).find(
-      (request) => new URL(request.requestUrl, 'https://console.test').pathname === path,
+      (request) =>
+        new URL(request.requestUrl, 'https://console.test').pathname === path,
     );
     if (held !== undefined) releaseRequest(held);
   };
   const releaseUrl = (fragment: string): void => {
-    const held = Array.from(active).find((request) => request.requestUrl.includes(fragment));
+    const held = Array.from(active).find((request) =>
+      request.requestUrl.includes(fragment),
+    );
     if (held !== undefined) releaseRequest(held);
   };
-  return { fetch, started, queued, releasePath, releaseUrl };
+  return {
+    fetch,
+    started,
+    queued,
+    activeCount: () => active.size,
+    releasePath,
+    releaseUrl,
+  };
+};
+
+const isBackgroundDetailRequest = (
+  requestUrl: string,
+  openedUrl: string,
+): boolean => {
+  const path = new URL(requestUrl, 'https://console.test').pathname;
+  return (
+    (path === '/api/itembody' || path === '/api/comments') &&
+    !requestUrl.includes(encodeURIComponent(openedUrl))
+  );
 };
 
 const listPayload = (count: number): unknown => ({
@@ -96,14 +125,18 @@ describe('opened console detail request priority', () => {
       fetchComments: (url: string) => Promise<unknown>;
     };
     jest.isolateModules(() => {
-      ({ enqueueConsoleItemDetailPrefetch } = require('./consoleItemDetailPrefetch'));
+      ({
+        enqueueConsoleItemDetailPrefetch,
+      } = require('./consoleItemDetailPrefetch'));
       ({ createConsoleApiClient } = require('./consoleApi'));
     });
     enqueueConsoleItemDetailPrefetch(listPayload(12));
     await flushMicrotasks();
-    for (let count = 0; count < 4; count += 1) transport.releasePath('/api/itembody');
+    for (let count = 0; count < 4; count += 1)
+      transport.releasePath('/api/itembody');
     await flushMicrotasks();
-    for (let count = 0; count < 4; count += 1) transport.releasePath('/api/comments');
+    for (let count = 0; count < 4; count += 1)
+      transport.releasePath('/api/comments');
     await flushMicrotasks();
     for (let count = 0; count < 8; count += 1) {
       transport.releasePath('/api/issuetitle');
@@ -115,13 +148,25 @@ describe('opened console detail request priority', () => {
     void client.fetchComments(openedUrl);
     await flushMicrotasks();
     const encodedOpenedUrl = encodeURIComponent(openedUrl);
-    const foregroundStarted = transport.started.filter((url) => url.includes(encodedOpenedUrl)).map((url) => new URL(url, 'https://console.test').pathname);
+    const foregroundStarted = transport.started
+      .filter((url) => url.includes(encodedOpenedUrl))
+      .map((url) => new URL(url, 'https://console.test').pathname);
     try {
-      expect({ foregroundStarted, started: transport.started, queued: transport.queued }).toEqual(
+      expect({
+        foregroundStarted,
+        started: transport.started,
+        queued: transport.queued,
+      }).toEqual(
         expect.objectContaining({
-          foregroundStarted: expect.arrayContaining(['/api/itembody', '/api/comments']),
+          foregroundStarted: expect.arrayContaining([
+            '/api/itembody',
+            '/api/comments',
+          ]),
         }),
       );
+      expect(
+        transport.activeCount() - foregroundStarted.length,
+      ).toBeLessThanOrEqual(2);
     } finally {
       for (let count = 0; count < 30; count += 1) {
         transport.releasePath('/api/itembody');
@@ -142,7 +187,9 @@ describe('opened console detail request priority', () => {
       fetchComments: (url: string) => Promise<unknown>;
     };
     jest.isolateModules(() => {
-      ({ enqueueConsoleItemDetailPrefetch } = require('./consoleItemDetailPrefetch'));
+      ({
+        enqueueConsoleItemDetailPrefetch,
+      } = require('./consoleItemDetailPrefetch'));
       ({ createConsoleApiClient } = require('./consoleApi'));
     });
     enqueueConsoleItemDetailPrefetch(listPayload(12));
@@ -151,6 +198,15 @@ describe('opened console detail request priority', () => {
     const body = client.fetchItemBody('https://github.com/o/r/issues/12');
     const comments = client.fetchComments('https://github.com/o/r/issues/12');
     await flushMicrotasks();
+    const startedCountBeforeForeground = transport.started.length;
+    const backgroundStartedBeforeForeground = new Set(
+      transport.started.filter((requestUrl) =>
+        isBackgroundDetailRequest(
+          requestUrl,
+          'https://github.com/o/r/issues/12',
+        ),
+      ),
+    );
     for (let count = 0; count < 30; count += 1) {
       transport.releasePath('/api/itembody');
       transport.releasePath('/api/comments');
@@ -159,7 +215,20 @@ describe('opened console detail request priority', () => {
     }
     await Promise.all([body, comments]);
     await flushMicrotasks();
-    expect(transport.started.length).toBeGreaterThan(6);
+    const backgroundStartedAfterForeground = new Set(
+      transport.started.filter((requestUrl) =>
+        isBackgroundDetailRequest(
+          requestUrl,
+          'https://github.com/o/r/issues/12',
+        ),
+      ),
+    );
+    expect(transport.started.length).toBeGreaterThan(
+      startedCountBeforeForeground,
+    );
+    expect(backgroundStartedAfterForeground.size).toBeGreaterThan(
+      backgroundStartedBeforeForeground.size,
+    );
     for (let count = 0; count < 30; count += 1) {
       transport.releasePath('/api/itembody');
       transport.releasePath('/api/comments');

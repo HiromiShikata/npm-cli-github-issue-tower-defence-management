@@ -8,12 +8,21 @@ describe('createConsoleRequestPriorityGate', () => {
     { backgroundLimit: 0, expected: 0 },
     { backgroundLimit: 1, expected: 1 },
     { backgroundLimit: 2, expected: 2 },
-  ])('enforces the configured background limit', ({ backgroundLimit, expected }) => {
-    const gate = createConsoleRequestPriorityGate({ backgroundLimit });
-    const releases = Array.from({ length: expected + 1 }, () => gate.tryStartBackground());
-    expect(releases.filter((release) => release !== null)).toHaveLength(expected);
-    releases.forEach((release) => release?.());
-  });
+  ])(
+    'enforces the configured background limit',
+    ({ backgroundLimit, expected }) => {
+      const gate = createConsoleRequestPriorityGate({ backgroundLimit });
+      const releases = Array.from({ length: expected + 1 }, () =>
+        gate.tryStartBackground(),
+      );
+      expect(releases.filter((release) => release !== null)).toHaveLength(
+        expected,
+      );
+      releases.forEach((release) => {
+        release?.();
+      });
+    },
+  );
 
   it('uses the shared limit constant', () => {
     expect(CONSOLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
@@ -23,7 +32,10 @@ describe('createConsoleRequestPriorityGate', () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     let resolveTask!: () => void;
     const task = gate.runForeground(
-      () => new Promise<void>((resolve) => { resolveTask = resolve; }),
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
     );
     expect(gate.tryStartBackground()).toBeNull();
     resolveTask();
@@ -49,7 +61,10 @@ describe('createConsoleRequestPriorityGate', () => {
     gate.onBackgroundMayStart(backgroundMayStart);
     let resolveTask!: () => void;
     const task = gate.runForeground(
-      () => new Promise<void>((resolve) => { resolveTask = resolve; }),
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
     );
     expect(foregroundStart).toHaveBeenCalledTimes(1);
     expect(backgroundMayStart).not.toHaveBeenCalled();
@@ -79,7 +94,11 @@ describe('createConsoleRequestPriorityGate', () => {
   it('propagates rejection and decrements the foreground count', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     const error = new Error('foreground failed');
-    await expect(gate.runForeground(async () => { throw error; })).rejects.toBe(error);
+    await expect(
+      gate.runForeground(async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
     expect(gate.tryStartBackground()).not.toBeNull();
   });
 });
