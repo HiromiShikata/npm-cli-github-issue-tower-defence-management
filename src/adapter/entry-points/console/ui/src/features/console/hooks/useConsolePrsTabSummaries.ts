@@ -42,7 +42,7 @@ export const useConsolePrsTabSummaries = (
     const startPending = (): void => {
       if (cancelled) return;
       while (pendingItems.length > 0) {
-        const release = priorityGate.tryStartBackground();
+        const release = priorityGate.tryStartBackground('visible');
         if (release === null) return;
         const item = pendingItems.shift();
         if (item === undefined) {
@@ -86,7 +86,10 @@ export const useConsolePrsTabSummaries = (
       pendingItems.push(item);
     }
 
-    const unsubscribe = priorityGate.onBackgroundMayStart(startPending);
+    const unsubscribe = priorityGate.onBackgroundMayStart(
+      startPending,
+      'visible',
+    );
     startPending();
 
     return () => {

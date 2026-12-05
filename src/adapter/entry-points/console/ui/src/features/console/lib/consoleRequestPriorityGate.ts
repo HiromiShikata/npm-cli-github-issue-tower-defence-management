@@ -1,23 +1,37 @@
+export type ConsoleBackgroundRequestPriority = 'visible' | 'speculative';
+
 export type ConsoleRequestPriorityGate = {
   runForeground: <T>(task: () => Promise<T>) => Promise<T>;
-  tryStartBackground: () => (() => void) | null;
+  tryStartBackground: (
+    priority?: ConsoleBackgroundRequestPriority,
+  ) => (() => void) | null;
   onForegroundStart: (listener: () => void) => () => void;
-  onBackgroundMayStart: (listener: () => void) => () => void;
+  onBackgroundMayStart: (
+    listener: () => void,
+    priority?: ConsoleBackgroundRequestPriority,
+  ) => () => void;
 };
 
 export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 2;
+export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 6;
 export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
 
 export const createConsoleRequestPriorityGate = (options: {
   backgroundLimit: number;
+  visibleBackgroundLimit?: number;
   foregroundPriorityMs?: number;
 }): ConsoleRequestPriorityGate => {
   let pendingForegroundCount = 0;
-  let backgroundInFlight = 0;
+  let speculativeInFlight = 0;
+  let visibleInFlight = 0;
   const foregroundStartListeners = new Set<() => void>();
-  const backgroundMayStartListeners = new Set<() => void>();
+  const visibleBackgroundMayStartListeners = new Set<() => void>();
+  const speculativeBackgroundMayStartListeners = new Set<() => void>();
   const notifyBackgroundMayStart = (): void => {
-    backgroundMayStartListeners.forEach((listener) => {
+    visibleBackgroundMayStartListeners.forEach((listener) => {
+      listener();
+    });
+    speculativeBackgroundMayStartListeners.forEach((listener) => {
       listener();
     });
   };
@@ -46,19 +60,40 @@ export const createConsoleRequestPriorityGate = (options: {
         }
       }
     },
-    tryStartBackground: (): (() => void) | null => {
+    tryStartBackground: (
+      priority: ConsoleBackgroundRequestPriority = 'speculative',
+    ): (() => void) | null => {
+      if (pendingForegroundCount > 0) {
+        return null;
+      }
       if (
-        pendingForegroundCount > 0 ||
-        backgroundInFlight >= options.backgroundLimit
+        priority === 'visible' &&
+        visibleInFlight >=
+          (options.visibleBackgroundLimit ??
+            CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT)
       ) {
         return null;
       }
-      backgroundInFlight += 1;
+      if (
+        priority === 'speculative' &&
+        (visibleInFlight > 0 || speculativeInFlight >= options.backgroundLimit)
+      ) {
+        return null;
+      }
+      if (priority === 'visible') {
+        visibleInFlight += 1;
+      } else {
+        speculativeInFlight += 1;
+      }
       let released = false;
       return (): void => {
         if (released) return;
         released = true;
-        backgroundInFlight -= 1;
+        if (priority === 'visible') {
+          visibleInFlight -= 1;
+        } else {
+          speculativeInFlight -= 1;
+        }
         notifyBackgroundMayStart();
       };
     },
@@ -66,9 +101,16 @@ export const createConsoleRequestPriorityGate = (options: {
       foregroundStartListeners.add(listener);
       return () => foregroundStartListeners.delete(listener);
     },
-    onBackgroundMayStart: (listener): (() => void) => {
-      backgroundMayStartListeners.add(listener);
-      return () => backgroundMayStartListeners.delete(listener);
+    onBackgroundMayStart: (
+      listener,
+      priority: ConsoleBackgroundRequestPriority = 'speculative',
+    ): (() => void) => {
+      const listeners =
+        priority === 'visible'
+          ? visibleBackgroundMayStartListeners
+          : speculativeBackgroundMayStartListeners;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 };
@@ -76,4 +118,5 @@ export const createConsoleRequestPriorityGate = (options: {
 export const sharedConsoleRequestPriorityGate =
   createConsoleRequestPriorityGate({
     backgroundLimit: CONSOLE_BACKGROUND_REQUEST_LIMIT,
+    visibleBackgroundLimit: CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   });
