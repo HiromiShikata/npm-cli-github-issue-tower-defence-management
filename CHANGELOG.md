@@ -1,3 +1,10 @@
+## [2.238.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.7...v2.238.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** harden console issue actions, sweeps, caches and listen host ([#3930](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3930)) ([16e010c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/16e010c6118890df5404e5374fd6c9ed5dabeb4c))
+
 ## [2.238.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.6...v2.238.7) (2026-12-05)
 
 

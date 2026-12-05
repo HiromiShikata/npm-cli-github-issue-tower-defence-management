@@ -72,31 +72,35 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       state?: string;
     }[]
   > => {
-    const params = new URLSearchParams({
-      creator: query.creator,
-      state: 'all',
-      sort: 'created',
-      direction: 'desc',
-      per_page: '100',
-    });
-    const url = `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${params.toString()}`;
-    const items = await ky
-      .get(url, {
-        headers: {
-          Authorization: `token ${this.ghToken}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      })
-      .json<
-        {
-          html_url: string;
-          title: string;
-          number: number;
-          body: string | null;
-          state: string;
-          pull_request?: unknown;
-        }[]
-      >();
+    const items: {
+      html_url: string;
+      title: string;
+      number: number;
+      body: string | null;
+      state: string;
+      pull_request?: unknown;
+    }[] = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const params = new URLSearchParams({
+        creator: query.creator,
+        state: 'all',
+        sort: 'created',
+        direction: 'desc',
+        per_page: '100',
+        page: String(page),
+      });
+      const url = `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${params.toString()}`;
+      const pageItems = await ky
+        .get(url, {
+          headers: {
+            Authorization: `token ${this.ghToken}`,
+            Accept: 'application/vnd.github.v3+json',
+          },
+        })
+        .json<typeof items>();
+      items.push(...pageItems);
+      if (pageItems.length < 100) break;
+    }
     const marker = createActionMarkerLine(query.actionId);
     return items
       .filter(

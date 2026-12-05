@@ -255,6 +255,8 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     ) =>
       writeRepository.createNewIssue(org, repo, title, body, assignees, labels),
     updateIssue: (issue: Issue) => writeRepository.updateIssue(issue),
+    updateIssueTitle: (issue: Issue, title: string) =>
+      writeRepository.updateIssueTitle(issue, title),
     updateIssueBody: (
       issue: Pick<Issue, 'org' | 'repo' | 'number'>,
       body: string,

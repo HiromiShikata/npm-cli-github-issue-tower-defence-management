@@ -50,6 +50,7 @@ export class UpdateIssueStatusByLabelUseCase {
             issue,
             targetStatus.id,
           );
+          issue.status = targetStatus.name;
         } catch (error) {
           if (error instanceof StaleProjectItemError) {
             console.warn(

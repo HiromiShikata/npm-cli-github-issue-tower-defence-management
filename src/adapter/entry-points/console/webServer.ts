@@ -2064,10 +2064,14 @@ type WebServerResources = {
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
-const listenHttpsServer = (server: https.Server, port: number): Promise<void> =>
+const listenHttpsServer = (
+  server: https.Server,
+  port: number,
+  host?: string,
+): Promise<void> =>
   new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, () => {
+    server.listen(port, host, () => {
       server.removeListener('error', reject);
       resolve();
     });
@@ -2100,6 +2104,7 @@ const handBackAcmeDataDirectory = async (
 const certificateAcquisition = async (
   options: StartWebServerOptions,
   httpsServer: https.Server | null,
+  listenHost?: string,
 ): Promise<https.Server | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
@@ -2150,7 +2155,7 @@ const certificateAcquisition = async (
           createRequestHandler(options, true),
         );
         if (options.httpsPort === undefined) return httpsServer;
-        await listenHttpsServer(createdServer, options.httpsPort);
+        await listenHttpsServer(createdServer, options.httpsPort, listenHost);
         return createdServer;
       }
       return httpsServer;
@@ -2168,7 +2173,7 @@ const certificateAcquisition = async (
       createRequestHandler(options, true),
     );
     if (options.httpsPort === undefined) return httpsServer;
-    await listenHttpsServer(createdServer, options.httpsPort);
+    await listenHttpsServer(createdServer, options.httpsPort, listenHost);
     return createdServer;
   } catch (error) {
     console.error(error);
@@ -2184,6 +2189,9 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
+  const listenHost =
+    options.listenHost ??
+    (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
   const server = createWebServer(options);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -2191,10 +2199,10 @@ export const startWebServer = async (
       server.removeListener('error', reject);
       resolve();
     };
-    if (options.listenHost === undefined) {
+    if (listenHost === undefined) {
       server.listen(options.port, onListening);
     } else {
-      server.listen(options.port, options.listenHost, onListening);
+      server.listen(options.port, listenHost, onListening);
     }
   });
   if (options.warmIssueCachesAtStart === true) {
@@ -2217,11 +2225,15 @@ export const startWebServer = async (
     });
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
-    httpsServer = await certificateAcquisition(options, httpsServer);
+    httpsServer = await certificateAcquisition(
+      options,
+      httpsServer,
+      listenHost,
+    );
   }
   const renewalTimer = shouldScheduleCertificateRenewal(options)
     ? setInterval(() => {
-        void certificateAcquisition(options, httpsServer).then(
+        void certificateAcquisition(options, httpsServer, listenHost).then(
           (updatedServer) => {
             httpsServer = updatedServer;
             const resources = webServerResources.get(server);

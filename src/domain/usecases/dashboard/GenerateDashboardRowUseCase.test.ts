@@ -101,6 +101,38 @@ describe('GenerateDashboardRowUseCase', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'assignees is missing',
+      damage: (issue: Issue): void => {
+        Reflect.deleteProperty(issue, 'assignees');
+      },
+    },
+    {
+      name: 'assignees is not an array',
+      damage: (issue: Issue): void => {
+        Reflect.set(issue, 'assignees', null);
+      },
+    },
+  ])('treats a damaged cache $name as having no assignee', ({ damage }) => {
+    const issue = makeIssue({ status: 'Todo' });
+    damage(issue);
+
+    let result: DashboardRow | null = null;
+    expect(() => {
+      result = usecase.run({
+        issues: [issue],
+        assigneeLogin: ASSIGNEE,
+        storyColorMap: new Map(),
+      });
+    }).not.toThrow();
+    expect(result).toEqual({
+      ...zeroCountsWithoutHumanPending,
+      humanPendingRed: 0,
+      humanPendingYellow: 0,
+    });
+  });
+
   it('counts actionable Todo, Awaiting Owner and Awaiting Workspace issues', () => {
     const issues = [
       makeIssue({ status: 'Todo by human' }),
