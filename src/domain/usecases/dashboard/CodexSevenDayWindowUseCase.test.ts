@@ -178,6 +178,18 @@ describe('findLatestCodexSevenDayRateLimit', () => {
     expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
   });
 
+  it('rethrows a parse failure on a line that is not the last one', () => {
+    const lines = [
+      tokenCountLine(
+        '2026-11-18T01:00:00.000Z',
+        rateLimits(window(10080, 10, 1795004568), null),
+      ),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } }),
+    ];
+    expect(() => findLatestCodexSevenDayRateLimit(lines)).toThrow(SyntaxError);
+  });
+
   it('returns null when no line carries a 7-day window', () => {
     expect(
       findLatestCodexSevenDayRateLimit([

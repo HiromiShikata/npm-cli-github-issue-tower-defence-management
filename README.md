@@ -16,7 +16,7 @@ Usage: github-issue-tower-defence-management [command] [options]
 CLI tool for GitHub Issue Tower Defence Management
 
 Commands:
-  schedule [options]                    Handle scheduled events (trigger: issue or schedule) (default)
+  schedule [options]                    Handle scheduled events (trigger: schedule) (default)
   startDaemon [options]                 Start daemon to prepare GitHub issues
   notifyFinishedIssuePreparation [options]  Notify that issue preparation is finished
   selectLlmLaunchFlags [options]        Print the --effort and --autocompact launch flags for a worker session, derived from the defaultLlmEffortLevel and defaultLlmAutocompactMode fields of the config file at --configFilePath. Writes "--effort <value>" using defaultLlmEffortLevel, falling back to "xhigh" when defaultLlmEffortLevel is unset or empty. Writes "--autocompact <value>" after it on the same stdout line only when defaultLlmAutocompactMode is set to a non-empty value. The launcher decides no value itself and only forwards these flags to claude-agent, the same split as the selectLiveSessionOauthToken command.
@@ -38,7 +38,7 @@ Commands:
   help [command]                        display help for command
 
 Options for schedule:
-  -t, --trigger <type>          Trigger type: issue or schedule
+  -t, --trigger <type>          Trigger type: schedule (issue is accepted but not implemented and exits with code 1)
   -c, --config <path>           Path to config YAML file
   -v, --verbose                 Verbose output
   -i, --issue <url>             GitHub Issue URL
@@ -286,10 +286,6 @@ Here's a quick example to illustrate its usage:
 
 ```
 npx github-issue-tower-defence-management schedule -t schedule -c ./config.yml
-```
-
-```
-npx github-issue-tower-defence-management schedule -t issue -c ./config.yml -i https://github.com/HiromiShikata/test-repository/issues/1
 ```
 
 ```

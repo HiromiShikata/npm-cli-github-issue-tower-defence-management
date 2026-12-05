@@ -465,10 +465,10 @@ program
 
 program
   .command('schedule', { isDefault: true })
-  .description('Handle scheduled events (trigger: issue or schedule)')
+  .description('Handle scheduled events (trigger: schedule)')
   .requiredOption(
     '-t, --trigger <type>',
-    'Trigger type: issue or schedule',
+    'Trigger type: schedule (issue is accepted but not implemented and exits with code 1)',
     /^(issue|schedule)$/i,
   )
   .requiredOption('-c, --config <path>', 'Path to config YAML file')
