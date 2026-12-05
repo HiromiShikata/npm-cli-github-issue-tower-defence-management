@@ -2042,6 +2042,7 @@ export const runConsoleOperationOnce = async (
   }
   if (
     stored !== null &&
+    stored.body.elapsedCommentFailed !== true &&
     stored.statusCode >= 200 &&
     stored.statusCode < 300 &&
     stored.body.ok !== false

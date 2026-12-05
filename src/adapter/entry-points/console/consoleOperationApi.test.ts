@@ -620,6 +620,64 @@ describe('consoleOperationApi', () => {
       },
     );
 
+    it('re-posts the elapsed comment on resend for a stored record flagged elapsedCommentFailed without retry data', async () => {
+      const actionId = 'legacy-elapsed-comment-failed-1';
+      expect(
+        consoleActionResultStore.writeConsoleActionRecord(
+          baseDir,
+          actionId,
+          {
+            recordedAtMs: Date.now(),
+            statusCode: 200,
+            body: { ok: true, elapsedCommentFailed: true },
+          },
+          Date.now(),
+        ),
+      ).toBe(true);
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        status: 'Todo',
+      });
+      issueRepository.getAllIssues.mockResolvedValueOnce({
+        issues: [
+          {
+            ...issue,
+            itemId: 'PVTI_c',
+            url: 'https://github.com/HiromiShikata/r/pull/1',
+            isPr: true,
+            status: 'Todo',
+          },
+        ],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.createCommentByUrl.mockReset().mockResolvedValue({
+        id: 1,
+        author: 'HiromiShikata',
+        body: '',
+        createdAt: new Date(0),
+      });
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_c',
+        openedToActionMs: 192_000,
+        elapsedAction: 'close',
+      });
+
+      expect(response.body).toMatchObject({ ok: true });
+      expect(response.body).not.toHaveProperty('duplicate');
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        'https://github.com/HiromiShikata/r/pull/1',
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'close',
+        }),
+      );
+    });
+
     it('does not repost the close comment when close fails and the action is retried', async () => {
       const actionId = 'review-close-retry-1';
       issueRepository.closePullRequest

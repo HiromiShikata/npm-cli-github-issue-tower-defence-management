@@ -514,7 +514,12 @@ export const createDuplicateSweeper = (
     };
     if (!writeRecord(next)) {
       next.sweepPending = true;
-      writeRecord(next);
+      if (!writeRecord(next)) {
+        console.error(
+          '[duplicateSweep] record write failed twice, keeping the stored record for the next pass:',
+          { actionId },
+        );
+      }
     }
     if (isExhausted(next)) {
       removeRecord(actionId);

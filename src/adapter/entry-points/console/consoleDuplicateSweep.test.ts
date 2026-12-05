@@ -698,6 +698,10 @@ describe('consoleDuplicateSweep', () => {
 
         expect(activeTimers).toHaveLength(1);
         expect(storedSweep(ACTION_ID)).toBeDefined();
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[duplicateSweep] record write failed twice, keeping the stored record for the next pass:',
+          { actionId: ACTION_ID },
+        );
       } finally {
         writeRecord.mockRestore();
       }
