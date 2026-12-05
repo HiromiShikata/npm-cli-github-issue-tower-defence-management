@@ -4,7 +4,7 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
 const MOBILE_LATENCY_MS = 150;
 const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
-const OPENED_ITEM_TITLE = 'Priority issue 1';
+const OPENED_ITEM_TITLE = 'Priority issue 40';
 
 test.use({ ...devices['Pixel 7'] });
 
@@ -17,6 +17,7 @@ test('shows the opened item description and comments before 76 background summar
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
+      imageDelayMs: 800,
     },
   });
   try {
@@ -41,7 +42,7 @@ test('shows the opened item description and comments before 76 background summar
     await page.goto(harness.appUrl);
     const rows = page.locator('.console-item-row');
     await expect(rows).toHaveCount(76);
-    const openedRow = rows.first();
+    const openedRow = rows.filter({ hasText: OPENED_ITEM_TITLE });
     await expect(openedRow).toContainText(OPENED_ITEM_TITLE);
     await expect
       .poll(() => inFlightComments.size, { timeout: 20_000, intervals: [20] })
@@ -49,18 +50,22 @@ test('shows the opened item description and comments before 76 background summar
 
     const openedAt = Date.now();
     await openedRow.click();
-    await page
+    const detail = page.locator('.console-detail');
+    await detail
       .locator('.console-panel-toggle', { hasText: 'Description' })
       .click();
-    await expect(
-      page.getByText('Description line 1 of the fixture body.'),
-    ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
-    await expect(
-      page.getByText('Console E2E fixture comment 4000.'),
-    ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
-    const elapsedMs = Date.now() - openedAt;
-    console.log(`opened item detail visible after ${elapsedMs} ms`);
-    expect(elapsedMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+    try {
+      await expect(
+        detail.getByText('Description line 1 of the fixture body.'),
+      ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
+      await expect(
+        detail.getByText('Console E2E fixture comment 4039.'),
+      ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
+    } finally {
+      const elapsedMs = Date.now() - openedAt;
+      console.log(`opened item detail visible after ${elapsedMs} ms`);
+      expect(elapsedMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+    }
 
     await expect
       .poll(

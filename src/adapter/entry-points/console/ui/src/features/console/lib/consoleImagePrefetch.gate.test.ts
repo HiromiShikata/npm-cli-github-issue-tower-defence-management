@@ -49,6 +49,33 @@ const createGate = (limit = 2): ConsoleRequestPriorityGate => {
 };
 
 describe('image prefetch priority gate integration', () => {
+  it('deduplicates sources and prioritizes queued images for an item', async () => {
+    const calls: string[] = [];
+    const resolvers: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string) => src,
+      fetchImage: async (url: string) => {
+        calls.push(url);
+        await new Promise<void>((resolve) => resolvers.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-one', [
+      '![one](https://github.com/user-attachments/assets/one)',
+      '![duplicate](https://github.com/user-attachments/assets/one)',
+    ]);
+    prefetcher.enqueue('item-two', [
+      '![two](https://github.com/user-attachments/assets/two)',
+    ]);
+    prefetcher.prioritize('item-two');
+    resolvers.shift()?.();
+    await Promise.resolve();
+    expect(calls).toEqual([
+      'https://github.com/user-attachments/assets/one',
+      'https://github.com/user-attachments/assets/two',
+    ]);
+  });
+
   it('aborts in-flight work, requeues it at the front, and does not warn for the abort', async () => {
     const gate = createGate(1);
     const aborts: AbortSignal[] = [];

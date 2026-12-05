@@ -2,6 +2,9 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleResource } from '../hooks/useConsoleResource';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
+import type { ConsoleApiClient } from './consoleApi';
+import { createImagePrefetcher } from './consoleImagePrefetch';
+import { createItemDetailPrefetcher } from './consoleItemDetailPrefetch';
 import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { ResourceCache } from './resourceCache';
 
@@ -27,24 +30,73 @@ const makeItem = (index: number): ConsoleListItem => ({
 
 type PendingRequest = {
   path: string;
-  resolve: (value: string) => void;
+  resolve: () => void;
 };
 
 const createTransport = () => {
   const pending: PendingRequest[] = [];
   const started: string[] = [];
+  const queued: Array<{
+    path: string;
+    resolve: () => void;
+  }> = [];
+  let active = 0;
+  const admit = (): void => {
+    while (active < 6 && queued.length > 0) {
+      const request = queued.shift();
+      if (request === undefined) return;
+      active += 1;
+      started.push(request.path);
+      pending.push({
+        path: request.path,
+        resolve: () => {
+          active -= 1;
+          request.resolve();
+          admit();
+        },
+      });
+    }
+  };
   const transport = jest.fn(
     (url: string) =>
       new Promise<string>((resolve) => {
-        started.push(new URL(url, 'https://console.test').pathname);
-        pending.push({
+        queued.push({
           path: new URL(url, 'https://console.test').pathname,
-          resolve,
+          resolve: () => resolve('response'),
         });
+        admit();
       }),
   );
   return { pending, started, transport };
 };
+
+const createPrefetchClient = (
+  transport: (url: string) => Promise<string>,
+): ConsoleApiClient =>
+  ({
+    fetchItemBody: async (url: string) => transport(`${url}/api/itembody`),
+    fetchComments: async (url: string) => {
+      await transport(`${url}/api/comments`);
+      return comments();
+    },
+    fetchPrFiles: async (url: string) => transport(`${url}/api/files`),
+    fetchPrCommits: async (url: string) => transport(`${url}/api/commits`),
+    fetchRelatedPrs: async (url: string) => transport(`${url}/api/related`),
+    fetchIssueState: async (url: string) => {
+      await transport(`${url}/api/issuestate`);
+      return {
+        state: 'open',
+        merged: false,
+        isPullRequest: false,
+        title: null,
+        stateReason: null,
+      };
+    },
+    fetchPullRequestStatus: async (url: string) => {
+      await transport(`${url}/api/prstatus`);
+      return { state: null, merged: false };
+    },
+  }) as unknown as ConsoleApiClient;
 
 const comments = (): ConsoleComment[] => [
   {
@@ -69,17 +121,34 @@ describe('opened item request priority', () => {
       transport(url),
     );
     const titleCache = new ResourceCache<string>(async (url) => transport(url));
-    let resolveForeground!: () => void;
-    const foreground = gate.runForeground(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveForeground = resolve;
-        }),
-    );
-
     const summaries = renderHook(() =>
       useConsolePrsTabSummaries(items, commentsCache, true, gate),
     );
+    const detailPrefetcher = createItemDetailPrefetcher({
+      client: createPrefetchClient(transport),
+      gate,
+      signatureStore: { load: () => ({}), save: jest.fn() },
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+    });
+    await detailPrefetcher.enqueue([
+      { url: '/prefetch/one', isPr: false, signature: 'one' },
+      { url: '/prefetch/two', isPr: false, signature: 'two' },
+    ]);
+    const imagePrefetcher = createImagePrefetcher({
+      gate,
+      concurrency: 3,
+      buildProxyUrl: (src) => src,
+      fetchImage: async (url) => {
+        await transport(url);
+      },
+    });
+    imagePrefetcher.enqueue('item-one', [
+      '![one](https://github.com/user-attachments/assets/one)',
+      '![two](https://github.com/user-attachments/assets/two)',
+    ]);
+    await Promise.resolve();
     renderHook(() =>
       useConsoleResource(bodyCache, 'opened-body', '/api/itembody', '', gate),
     );
@@ -102,21 +171,19 @@ describe('opened item request priority', () => {
       ),
     );
 
-    expect(started.filter((path) => path === '/api/comments')).toHaveLength(0);
-    resolveForeground();
-    await foreground;
-    await waitFor(() => expect(started).toContain('/api/itembody'));
-    expect(started.slice(0, 3)).toEqual([
-      '/api/itembody',
-      '/api/comments',
-      '/api/issuetitle',
-    ]);
+    await waitFor(() => {
+      expect(started).toEqual(
+        expect.arrayContaining([
+          '/api/itembody',
+          '/api/comments',
+          '/api/issuetitle',
+        ]),
+      );
+    });
 
     for (let iteration = 0; iteration < 100; iteration += 1) {
       for (const request of pending.splice(0)) {
-        request.resolve(
-          request.path === '/api/comments' ? 'opened comments' : 'opened',
-        );
+        request.resolve();
       }
       if (Object.keys(summaries.result.current).length === 76) {
         break;

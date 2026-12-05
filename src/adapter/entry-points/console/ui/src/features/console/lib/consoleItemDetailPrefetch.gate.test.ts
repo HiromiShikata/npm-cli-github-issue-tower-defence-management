@@ -1,4 +1,4 @@
-import type { ConsoleApiClient } from './consoleApi';
+import { type ConsoleApiClient, ConsoleNetworkError } from './consoleApi';
 import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,
@@ -64,6 +64,25 @@ const createClient = (release: Array<() => void>): ConsoleApiClient =>
 const store = () => ({ load: () => ({}), save: jest.fn() });
 
 describe('item detail prefetch priority gate integration', () => {
+  it('pauses and requeues a target after a network failure', async () => {
+    const onNetworkFailure = jest.fn();
+    const client = createClient([]);
+    client.fetchItemBody = jest
+      .fn()
+      .mockRejectedValue(new ConsoleNetworkError('offline'));
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store(),
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure,
+    });
+    await prefetcher.enqueue([target('item')]);
+    await Promise.resolve();
+    expect(onNetworkFailure).toHaveBeenCalledTimes(1);
+    expect(prefetcher.pendingCount()).toBe(1);
+  });
+
   it('does not start a target while foreground work is pending and resumes afterwards', async () => {
     const gate = createGate();
     const release: Array<() => void> = [];

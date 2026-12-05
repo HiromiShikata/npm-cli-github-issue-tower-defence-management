@@ -17,7 +17,6 @@ import type {
   PullRequestFile,
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
-import type { ImageFetcher } from '../../consoleImageProxy';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -742,6 +741,7 @@ const createStubIssueRepository = (
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    imageDelayMs?: number;
   },
 ): IssueRepository => ({
   getAllIssues: async (
@@ -1146,6 +1146,7 @@ export const startConsoleE2eHarness = async (options?: {
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    imageDelayMs?: number;
   };
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };
@@ -1303,15 +1304,16 @@ export const startConsoleE2eHarness = async (options?: {
     imageFetcher:
       openedItemPriorityLoad === undefined
         ? undefined
-        : ((async (): Promise<{
-            status: number;
-            contentType: string;
-            body: Buffer;
-          }> => ({
-            status: 200,
-            contentType: 'image/png',
-            body: Buffer.from('fixture'),
-          })) as ImageFetcher),
+        : async (_url: string, _headers: Record<string, string>) => {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, openedItemPriorityLoad.imageDelayMs ?? 800),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              body: Buffer.alloc(200 * 1024),
+            };
+          },
     issueRepository: {
       ...createStubIssueRepository(
         reviewCommentCalls,
