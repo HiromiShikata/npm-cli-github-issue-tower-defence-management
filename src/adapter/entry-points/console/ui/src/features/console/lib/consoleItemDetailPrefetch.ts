@@ -5,6 +5,7 @@ import {
   consoleItemDetailCacheKeys,
   createConsoleApiClient,
   hasLocalCopyForKeys,
+  readLocalItemMarkdownSources,
 } from './consoleApi';
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
 
@@ -118,6 +119,9 @@ export const createItemDetailPrefetcher = (options: {
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
+  readLocalMarkdownSources?: (
+    target: ItemDetailPrefetchTarget,
+  ) => Promise<string[] | null>;
 }): ItemDetailPrefetcher => {
   const {
     client,
@@ -126,6 +130,7 @@ export const createItemDetailPrefetcher = (options: {
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
+    readLocalMarkdownSources,
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
@@ -180,7 +185,25 @@ export const createItemDetailPrefetcher = (options: {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
       for (const target of targets) {
         if (queuedUrls.has(target.url)) continue;
-        if (!(await needsFetch(target))) continue;
+        if (!(await needsFetch(target))) {
+          if (
+            readLocalMarkdownSources !== undefined &&
+            onMarkdownFetched !== undefined
+          ) {
+            try {
+              const markdownSources = await readLocalMarkdownSources(target);
+              if (markdownSources !== null) {
+                onMarkdownFetched(target.url, markdownSources);
+              }
+            } catch (cause: unknown) {
+              console.warn(
+                `Failed to prefetch images for ${target.url}:`,
+                cause,
+              );
+            }
+          }
+          continue;
+        }
         queuedUrls.add(target.url);
         queue.push(target);
       }
@@ -233,6 +256,8 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   onMarkdownFetched: (itemUrl, markdownSources) => {
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
   },
+  readLocalMarkdownSources: (target) =>
+    readLocalItemMarkdownSources(target.url),
 });
 
 export const enqueueConsoleItemDetailPrefetch = (
