@@ -55,7 +55,7 @@ test('shows the opened item description and comments before 76 background summar
     await openedRow.click();
     const detail = page.locator('.console-detail');
     const commentsVisible = await expect
-      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).isVisible(), {
+      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
         timeout: DETAIL_VISIBLE_BUDGET_MS,
       })
       .toBe(true)
