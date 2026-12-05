@@ -27,16 +27,39 @@ describe('previousDispatchOauthToken', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('derives the first 16 lowercase hexadecimal characters of the token hash', () => {
+  it('derives a deterministic 16-character lowercase hexadecimal fingerprint', () => {
     const token = 'fake-token-for-fingerprint';
-    const expected = crypto
+
+    expect(tokenFingerprintOf(token)).toBe(tokenFingerprintOf(token));
+    expect(tokenFingerprintOf(token)).toMatch(/^[0-9a-f]{16}$/);
+    expect(tokenFingerprintOf('another-token')).not.toBe(
+      tokenFingerprintOf(token),
+    );
+  });
+
+  it('does not derive the fingerprint from the legacy sha256 value', () => {
+    const token = 'fake-token-for-fingerprint';
+    const legacyFingerprint = crypto
       .createHash('sha256')
       .update(token)
       .digest('hex')
       .slice(0, 16);
 
+    expect(tokenFingerprintOf(token)).not.toBe(legacyFingerprint);
+  });
+
+  it('derives the fingerprint with the specified scrypt parameters', () => {
+    const token = 'fake-token-for-fingerprint';
+    const expected = crypto
+      .scryptSync(
+        token,
+        'tdpm-previous-dispatch-oauth-token-fingerprint-v1',
+        8,
+        { N: 4096 },
+      )
+      .toString('hex');
+
     expect(tokenFingerprintOf(token)).toBe(expected);
-    expect(tokenFingerprintOf(token)).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it('derives the record path from the cache directory and canonical filename', () => {
@@ -197,6 +220,41 @@ describe('previousDispatchOauthToken', () => {
         tokenFingerprint: tokenFingerprintOf('retained-token'),
         selectedAtEpochSeconds: NOW - SEVEN_DAYS,
       },
+      new: {
+        tokenFingerprint: tokenFingerprintOf('new-token'),
+        selectedAtEpochSeconds: NOW,
+        lastDispatchEndedAtEpochSeconds: null,
+      },
+    });
+  });
+
+  it('prunes a legacy fingerprint older than seven days on the next write', () => {
+    const recordPath = path.join(tempDir, 'record.json');
+    const legacyFingerprint = crypto
+      .createHash('sha256')
+      .update('expired-token')
+      .digest('hex')
+      .slice(0, 16);
+    fs.writeFileSync(
+      recordPath,
+      JSON.stringify({
+        expired: {
+          tokenFingerprint: legacyFingerprint,
+          selectedAtEpochSeconds: NOW - SEVEN_DAYS - 1,
+          lastDispatchEndedAtEpochSeconds: NOW - 1,
+        },
+      }),
+    );
+
+    expect(
+      writeSelectedTokenFingerprint(
+        recordPath,
+        'new',
+        tokenFingerprintOf('new-token'),
+        NOW,
+      ),
+    ).toBeNull();
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf8'))).toEqual({
       new: {
         tokenFingerprint: tokenFingerprintOf('new-token'),
         selectedAtEpochSeconds: NOW,
