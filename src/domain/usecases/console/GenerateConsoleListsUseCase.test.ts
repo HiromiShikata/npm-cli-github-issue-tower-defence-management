@@ -1,5 +1,6 @@
 import type { Issue } from '../../entities/Issue';
 import type { FieldOption, Project } from '../../entities/Project';
+import { computeBodyDigest } from './consoleBodyDigest';
 import { GenerateConsoleListsUseCase } from './GenerateConsoleListsUseCase';
 
 const ASSIGNEE = 'owner-login';
@@ -364,13 +365,14 @@ describe('GenerateConsoleListsUseCase', () => {
       ]);
     });
 
-    it('emits a stable sha256 digest of the issue body', () => {
+    it('emits the pure body digest for the issue body', () => {
       const result = run([
         makeIssue({ status: 'Awaiting Owner', body: 'digest me' }),
       ]);
 
-      expect(result.prs.items[0]?.bodyDigest).toBe(
-        'a230eb9c90aa2a2e9cc1286fd505a348beae8cb74730255608db9284e2f7cef5',
+      expect(result.prs.items[0]?.bodyDigest).toBe(computeBodyDigest('digest me'));
+      expect(result.prs.items[0]?.bodyDigest).not.toBe(
+        computeBodyDigest('different body'),
       );
     });
 

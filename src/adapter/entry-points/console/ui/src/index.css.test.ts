@@ -232,10 +232,30 @@ describe('console CSS class contract', () => {
     expect(missingEntries).toEqual([]);
   });
 
-  it('allows long unbroken table-cell content to wrap beside the sticky first column', () => {
-    const css = readFileSync(INDEX_CSS_PATH, 'utf8');
-    expect(css).toMatch(
-      /\.console-markdown table[^{}]*\{[^}]*overflow-wrap:\s*anywhere/s,
-    );
+  it('applies anywhere overflow wrapping to markdown tables and their cells', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(INDEX_CSS_PATH, 'utf8');
+    document.head.append(style);
+    const table = document.createElement('table');
+    table.className = 'console-markdown';
+    table.innerHTML =
+      '<tbody><tr><th>header</th><td>an-unbroken-cell-value</td></tr></tbody>';
+    document.body.append(table);
+
+    const rules = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+    const overflowWraps = rules
+      .filter((rule) =>
+        rule.selectorText
+          .split(',')
+          .some((selector) => selector.trim() === '.console-markdown table' || selector.trim() === '.console-markdown th' || selector.trim() === '.console-markdown td'),
+      )
+      .map((rule) => rule.style.getPropertyValue('overflow-wrap'));
+
+    expect(overflowWraps).toEqual(expect.arrayContaining(['anywhere']));
+
+    style.remove();
+    table.remove();
   });
 });

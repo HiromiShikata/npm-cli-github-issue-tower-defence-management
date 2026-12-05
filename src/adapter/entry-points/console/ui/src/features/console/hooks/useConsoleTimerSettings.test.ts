@@ -249,6 +249,63 @@ describe('useConsoleTimerSettings', () => {
     expect(result.current.projectMinutes).toEqual({ acme: 0 });
   });
 
+  it('keeps server refreshes blocked until every overlapping local save settles', async () => {
+    const firstSave = { timerMode: true, projectMinutes: { acme: 10 } };
+    const secondSave = { timerMode: false, projectMinutes: { acme: 20 } };
+    const refreshResult = { timerMode: true, projectMinutes: { acme: 999 } };
+    let resolveFirst: (value: typeof firstSave) => void = () => undefined;
+    let resolveSecond: (value: typeof secondSave) => void = () => undefined;
+    const firstPending = new Promise<typeof firstSave>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPending = new Promise<typeof secondSave>((resolve) => {
+      resolveSecond = resolve;
+    });
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.useFakeTimers();
+    jest.mocked(fetchConsoleTimerSettings).mockResolvedValue(refreshResult);
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockReturnValueOnce(firstPending)
+      .mockReturnValueOnce(secondPending);
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(firstSave.timerMode);
+        result.current.changeDraftMinutes('acme', 10);
+        result.current.saveSettings();
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(secondSave.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+
+      await act(async () => {
+        resolveFirst(firstSave);
+        await firstPending;
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+
+      await act(async () => {
+        resolveSecond(secondSave);
+        await secondPending;
+      });
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      expect(result.current.timerMode).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('applies a later server refresh after the local save fails', async () => {
     const oldSettings = { timerMode: false, projectMinutes: { acme: 0 } };
     const newSettings = { timerMode: true, projectMinutes: { acme: 20 } };

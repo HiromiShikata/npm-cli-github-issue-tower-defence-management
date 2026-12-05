@@ -206,6 +206,24 @@ describe('uploadHeldAttachmentsInText', () => {
     expect(result.text).toBe(uploadedMarkdown(file));
   });
 
+  it('replaces only the exact held id when the id contains regex-special characters', async () => {
+    const store = createFakeStore();
+    const exactFile = new File(['1'], 'shot.png', { type: 'image/png' });
+    const similarFile = new File(['2'], 'other.png', { type: 'image/png' });
+    store.stored.set('a.b', [exactFile]);
+    store.stored.set('aXb', [similarFile]);
+    const exactPlaceholder = heldAttachmentMarkdown('shot.png', 'a.b');
+    const similarPlaceholder = heldAttachmentMarkdown('other.png', 'aXb');
+    const result = await uploadHeldAttachmentsInText({
+      text: `${exactPlaceholder}\n${similarPlaceholder}`,
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+    expect(result.text).toBe(
+      `${uploadedMarkdown(exactFile)}\n${uploadedMarkdown(similarFile)}`,
+    );
+  });
+
   it('replaces every repeated placeholder of the same held file', async () => {
     const store = createFakeStore();
     const file = new File(['1'], 'shot.png', { type: 'image/png' });
