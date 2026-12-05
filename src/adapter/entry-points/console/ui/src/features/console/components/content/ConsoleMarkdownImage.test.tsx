@@ -2,6 +2,44 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 
 describe('ConsoleMarkdownImage', () => {
+  it('wraps a loaded image in a new-tab link', () => {
+    const { container } = render(
+      <ConsoleMarkdownImage
+        src="https://github.com/user-attachments/assets/diagram.png"
+        alt="diagram"
+      />,
+    );
+    const image = container.querySelector('img') as HTMLImageElement;
+    fireEvent.load(image);
+
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', image.src);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toContainElement(image);
+  });
+
+  it('does not add a second link when an ancestor link already exists', () => {
+    const { container } = render(
+      <a href="https://example.com/original">
+        <ConsoleMarkdownImage
+          src="https://example.com/diagram.png"
+          alt="diagram"
+        />
+      </a>,
+    );
+    const image = container.querySelector('img') as HTMLImageElement;
+    fireEvent.load(image);
+
+    expect(container.querySelectorAll('a[href]')).toHaveLength(1);
+    expect(container.querySelectorAll('a[target="_blank"]')).toHaveLength(0);
+    expect(container.querySelector('a[href]')).toHaveAttribute(
+      'href',
+      'https://example.com/original',
+    );
+    expect(container.querySelector('a[href]')).toContainElement(image);
+  });
+
   it('shows a loading frame and hides the image until it loads', () => {
     const { container } = render(
       <ConsoleMarkdownImage

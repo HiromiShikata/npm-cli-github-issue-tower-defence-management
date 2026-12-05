@@ -5,6 +5,7 @@ import {
   fetchProjectList,
   hasLocalCopyForKeys,
   readJsonWithLocalCopy,
+  readLocalItemMarkdownSources,
 } from './consoleApi';
 
 class FakeResponse {
@@ -237,5 +238,56 @@ describe('readJsonWithLocalCopy', () => {
     const complete = await hasLocalCopyForKeys(keys);
 
     expect({ partial, complete }).toEqual({ partial: false, complete: true });
+  });
+
+  it('reads the stored item body followed by stored comment bodies', async () => {
+    const { entries } = installFakeCaches();
+    const itemUrl = 'https://github.com/o/r/issues/1';
+    const encoded = encodeURIComponent(itemUrl);
+    entries.set(
+      `/api/itembody?url=${encoded}`,
+      JSON.stringify({ body: 'body' }),
+    );
+    entries.set(
+      `/api/comments?url=${encoded}`,
+      JSON.stringify({ comments: [{ body: 'first' }, { body: 'second' }] }),
+    );
+
+    await expect(readLocalItemMarkdownSources(itemUrl)).resolves.toEqual([
+      'body',
+      'first',
+      'second',
+    ]);
+  });
+
+  it.each([
+    ['the body copy is missing', 'body'],
+    ['the comments copy is missing', 'comments'],
+    ['the body copy is unreadable', 'unreadable'],
+    ['Cache Storage is unavailable', 'unavailable'],
+  ])('returns null when %s', async (_name, missingPart) => {
+    const itemUrl = 'https://github.com/o/r/issues/1';
+    const encoded = encodeURIComponent(itemUrl);
+    if (missingPart === 'unavailable') {
+      removeFakeCaches();
+    } else {
+      const { entries } = installFakeCaches();
+      if (missingPart !== 'body') {
+        entries.set(
+          `/api/itembody?url=${encoded}`,
+          JSON.stringify({ body: 'body' }),
+        );
+      }
+      if (missingPart !== 'comments') {
+        entries.set(
+          `/api/comments?url=${encoded}`,
+          missingPart === 'unreadable'
+            ? '{not-json'
+            : JSON.stringify({ comments: [] }),
+        );
+      }
+    }
+
+    await expect(readLocalItemMarkdownSources(itemUrl)).resolves.toBeNull();
   });
 });

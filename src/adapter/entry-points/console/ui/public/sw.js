@@ -1,5 +1,11 @@
 const SHELL_CACHE = 'console-shell-v1';
-const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'console-api-v1'];
+const IMAGE_CACHE = 'console-image-v1';
+const PRESERVED_CACHES = [
+  SHELL_CACHE,
+  'console-list-v1',
+  'console-api-v1',
+  IMAGE_CACHE,
+];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
 const isContentHashedAssetPathname = (pathname) =>
@@ -7,6 +13,46 @@ const isContentHashedAssetPathname = (pathname) =>
     pathname,
   );
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
+
+const isImmutableImageUrl = (value) => {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === 'https:' &&
+    ((parsed.hostname === 'github.com' &&
+      parsed.pathname.startsWith('/user-attachments/')) ||
+      parsed.hostname === 'user-images.githubusercontent.com' ||
+      parsed.hostname === 'private-user-images.githubusercontent.com')
+  );
+};
+
+const repositoryFromItemUrl = (value) => {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+    return null;
+  }
+  const match = parsed.pathname.match(
+    /^\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/,
+  );
+  return match === null ? null : `${match[1]}/${match[2]}`;
+};
+
+const trimImageCache = async (cache) => {
+  let requests = await cache.keys();
+  while (requests.length > 300) {
+    await cache.delete(requests[0]);
+    requests = await cache.keys();
+  }
+};
 
 const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
   const cachedRequests = await cache.keys();
@@ -81,6 +127,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api/img') {
+      event.respondWith(
+        Promise.resolve().then(async () => {
+          const imageUrl = url.searchParams.get('url');
+          const repository = repositoryFromItemUrl(
+            url.searchParams.get('itemUrl'),
+          );
+          if (
+            imageUrl === null ||
+            !isImmutableImageUrl(imageUrl) ||
+            repository === null
+          ) {
+            return fetch(event.request);
+          }
+          const cache = await caches.open(IMAGE_CACHE);
+          const cacheKey = new URL(
+            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
+            self.location.origin,
+          ).href;
+          const cached = await cache.match(cacheKey);
+          if (cached !== undefined) return cached;
+          const response = await fetch(event.request);
+          if (response.ok) {
+            await cache.put(cacheKey, response.clone());
+            await trimImageCache(cache);
+          }
+          return response;
+        }),
+      );
+    }
     return;
   }
   if (

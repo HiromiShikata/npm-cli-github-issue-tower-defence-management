@@ -1,8 +1,15 @@
 import { renderHook } from '@testing-library/react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleListItem } from '../logic/types';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleDetailPrefetch } from './useConsoleDetailPrefetch';
+
+jest.mock('../lib/consoleImagePrefetch', () => ({
+  sharedConsoleImagePrefetcher: {
+    prioritize: jest.fn(),
+  },
+}));
 
 const makeItem = (
   number: number,
@@ -44,6 +51,7 @@ const buildCaches = (): ConsoleCaches => {
 
 describe('useConsoleDetailPrefetch', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     jest.useFakeTimers();
     const idleWindow = window as unknown as Record<string, unknown>;
     idleWindow.requestIdleCallback = undefined;
@@ -96,6 +104,26 @@ describe('useConsoleDetailPrefetch', () => {
     jest.runAllTimers();
 
     expect(bodyPrefetch).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes the selected item image prefetch', () => {
+    const caches = buildCaches();
+    const items = [makeItem(1), makeItem(2)];
+    const prioritize = Reflect.get(sharedConsoleImagePrefetcher, 'prioritize');
+
+    renderHook(() => useConsoleDetailPrefetch(caches, items[0], items));
+
+    expect(prioritize).toHaveBeenCalledWith(items[0].url);
+  });
+
+  it('does not prioritize image prefetch when no item is selected', () => {
+    const caches = buildCaches();
+    const items = [makeItem(1), makeItem(2)];
+    const prioritize = Reflect.get(sharedConsoleImagePrefetcher, 'prioritize');
+
+    renderHook(() => useConsoleDetailPrefetch(caches, null, items));
+
+    expect(prioritize).not.toHaveBeenCalled();
   });
 
   it('does not prefetch when the selected item is the last in the list', () => {

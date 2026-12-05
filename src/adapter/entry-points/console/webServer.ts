@@ -66,7 +66,14 @@ import {
   type ConsoleGithubTokenResolver,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
-import { fetchProxiedImage, type ImageFetcher } from './consoleImageProxy';
+import {
+  computeImageEntityTag,
+  createImageByteCache,
+  fetchProxiedImage,
+  isImmutableImageUrl,
+  type ImageByteCache,
+  type ImageFetcher,
+} from './consoleImageProxy';
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
@@ -431,6 +438,7 @@ export type WebServerOptions = {
   resolveGithubToken?: ConsoleGithubTokenResolver | null;
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver | null;
   imageFetcher?: ImageFetcher | null;
+  imageByteCache?: ImageByteCache;
   issueRepository?: IssueRepository | null;
   liveSessionRepository?: LiveSessionRepository | null;
   liveSessionSideband?: LiveSessionSidebandConnector | null;
@@ -620,17 +628,21 @@ const sendImage = (
   response: http.ServerResponse,
   contentType: string,
   body: Buffer,
+  cacheControl: string,
+  entityTag: string,
 ): void => {
   response.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': String(body.length),
-    'Cache-Control': 'private, max-age=300',
+    'Cache-Control': cacheControl,
+    ETag: entityTag,
   });
   response.end(body);
 };
 
 const handleImageProxy = async (
   options: WebServerOptions,
+  request: http.IncomingMessage,
   response: http.ServerResponse,
   searchParams: URLSearchParams,
 ): Promise<void> => {
@@ -665,12 +677,25 @@ const handleImageProxy = async (
     url,
     resolvedGithubToken,
     options.imageFetcher ?? undefined,
+    options.imageByteCache,
   );
   if (!result.ok) {
     sendJson(response, result.statusCode, { error: result.error });
     return;
   }
-  sendImage(response, result.contentType, result.body);
+  const cacheControl = isImmutableImageUrl(url)
+    ? 'private, max-age=31536000, immutable'
+    : 'private, max-age=300';
+  const entityTag = computeImageEntityTag(result.body);
+  if (request.headers['if-none-match'] === entityTag) {
+    response.writeHead(304, {
+      'Cache-Control': cacheControl,
+      ETag: entityTag,
+    });
+    response.end();
+    return;
+  }
+  sendImage(response, result.contentType, result.body, cacheControl, entityTag);
 };
 
 const sendDataResponse = async (
@@ -1560,7 +1585,7 @@ const handleTokenedRequest = async (
     }
     if (method === 'GET') {
       if (requestPath === IMAGE_PROXY_REQUEST_PATH) {
-        await handleImageProxy(options, response, searchParams);
+        await handleImageProxy(options, request, response, searchParams);
         return;
       }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
@@ -2012,6 +2037,12 @@ const createRequestHandler =
   };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
+  options.imageByteCache ??= createImageByteCache({
+    maxTotalBytes: 64 * 1024 * 1024,
+    maxEntryBytes: 20 * 1024 * 1024,
+    immutableTtlMs: 7 * 24 * 60 * 60 * 1000,
+    mutableTtlMs: 5 * 60 * 1000,
+  });
   resolveDuplicateSweeper(options);
   return http.createServer(createRequestHandler(options, false));
 };

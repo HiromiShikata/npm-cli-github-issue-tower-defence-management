@@ -136,6 +136,34 @@ export const hasLocalCopyForKeys = async (keys: string[]): Promise<boolean> => {
   }
 };
 
+export const readLocalItemMarkdownSources = async (
+  itemUrl: string,
+): Promise<string[] | null> => {
+  if (!('caches' in globalThis)) return null;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const [bodyResponse, commentsResponse] = await Promise.all([
+      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
+      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
+    ]);
+    if (bodyResponse === undefined || commentsResponse === undefined) {
+      return null;
+    }
+    const [bodyPayload, commentsPayload] = await Promise.all([
+      bodyResponse.json(),
+      commentsResponse.json(),
+    ]);
+    const body = isRecord(bodyPayload) ? getString(bodyPayload.body) : '';
+    return [
+      body,
+      ...parseComments(commentsPayload).map((comment) => comment.body),
+    ];
+  } catch (cause: unknown) {
+    console.warn('Failed to read the local item markdown sources:', cause);
+    return null;
+  }
+};
+
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);

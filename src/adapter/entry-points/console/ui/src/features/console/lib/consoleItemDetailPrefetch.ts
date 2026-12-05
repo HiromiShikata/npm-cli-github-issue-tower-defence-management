@@ -5,7 +5,9 @@ import {
   consoleItemDetailCacheKeys,
   createConsoleApiClient,
   hasLocalCopyForKeys,
+  readLocalItemMarkdownSources,
 } from './consoleApi';
+import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
@@ -86,9 +88,20 @@ const isUnreachable = (cause: unknown): boolean =>
 const fetchItemDetail = async (
   client: ConsoleApiClient,
   target: ItemDetailPrefetchTarget,
+  onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
 ): Promise<void> => {
-  await client.fetchItemBody(target.url);
-  await client.fetchComments(target.url);
+  const body = await client.fetchItemBody(target.url);
+  const comments = await client.fetchComments(target.url);
+  if (onMarkdownFetched !== undefined) {
+    try {
+      onMarkdownFetched(target.url, [
+        body,
+        ...comments.map((comment) => comment.body),
+      ]);
+    } catch (cause: unknown) {
+      console.warn(`Failed to prefetch images for ${target.url}:`, cause);
+    }
+  }
   await client.fetchIssueState(target.url);
   if (!target.isPr) {
     return;
@@ -105,6 +118,10 @@ export const createItemDetailPrefetcher = (options: {
   hasLocalCopy: (target: ItemDetailPrefetchTarget) => Promise<boolean>;
   concurrency: number;
   onNetworkFailure: () => void;
+  onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
+  readLocalMarkdownSources?: (
+    target: ItemDetailPrefetchTarget,
+  ) => Promise<string[] | null>;
 }): ItemDetailPrefetcher => {
   const {
     client,
@@ -112,6 +129,8 @@ export const createItemDetailPrefetcher = (options: {
     hasLocalCopy,
     concurrency,
     onNetworkFailure,
+    onMarkdownFetched,
+    readLocalMarkdownSources,
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
@@ -120,7 +139,7 @@ export const createItemDetailPrefetcher = (options: {
 
   const runTarget = async (target: ItemDetailPrefetchTarget): Promise<void> => {
     try {
-      await fetchItemDetail(client, target);
+      await fetchItemDetail(client, target, onMarkdownFetched);
       const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
       signatureStore.save(signatures);
@@ -166,7 +185,25 @@ export const createItemDetailPrefetcher = (options: {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
       for (const target of targets) {
         if (queuedUrls.has(target.url)) continue;
-        if (!(await needsFetch(target))) continue;
+        if (!(await needsFetch(target))) {
+          if (
+            readLocalMarkdownSources !== undefined &&
+            onMarkdownFetched !== undefined
+          ) {
+            try {
+              const markdownSources = await readLocalMarkdownSources(target);
+              if (markdownSources !== null) {
+                onMarkdownFetched(target.url, markdownSources);
+              }
+            } catch (cause: unknown) {
+              console.warn(
+                `Failed to prefetch images for ${target.url}:`,
+                cause,
+              );
+            }
+          }
+          continue;
+        }
         queuedUrls.add(target.url);
         queue.push(target);
       }
@@ -216,6 +253,11 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   onNetworkFailure: () => {
     networkFailureHandler?.();
   },
+  onMarkdownFetched: (itemUrl, markdownSources) => {
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
+  },
+  readLocalMarkdownSources: (target) =>
+    readLocalItemMarkdownSources(target.url),
 });
 
 export const enqueueConsoleItemDetailPrefetch = (

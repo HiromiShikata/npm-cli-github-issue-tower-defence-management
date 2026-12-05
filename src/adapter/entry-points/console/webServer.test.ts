@@ -3896,11 +3896,13 @@ describe('webServer image proxy', () => {
   const requestImage = (
     server: http.Server,
     requestPath: string,
+    headers: http.OutgoingHttpHeaders = {},
   ): Promise<{
     statusCode: number;
     contentType: string | undefined;
     contentLength: string | undefined;
     cacheControl: string | undefined;
+    etag: string | undefined;
     body: Buffer;
   }> => {
     const address = server.address();
@@ -3910,7 +3912,7 @@ describe('webServer image proxy', () => {
     const port = address.port;
     return new Promise((resolve, reject) => {
       const request = http.request(
-        { host: '127.0.0.1', port, path: requestPath, method: 'GET' },
+        { host: '127.0.0.1', port, path: requestPath, method: 'GET', headers },
         (response) => {
           const chunks: Uint8Array[] = [];
           response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
@@ -3920,6 +3922,7 @@ describe('webServer image proxy', () => {
               contentType: response.headers['content-type'],
               contentLength: response.headers['content-length'],
               cacheControl: response.headers['cache-control'],
+              etag: response.headers.etag,
               body: Buffer.concat(chunks),
             });
           });
@@ -3956,13 +3959,82 @@ describe('webServer image proxy', () => {
     try {
       const response = await requestImage(
         server,
-        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+        `/api/img?url=${encodeURIComponent('https://raw.githubusercontent.com/acme/repo/main/a.png')}${itemUrlParam}&k=${testToken}`,
       );
       expect(response.statusCode).toBe(200);
       expect(response.contentType).toBe('image/png');
       expect(response.contentLength).toBe(String(pngBytes.length));
       expect(response.cacheControl).toBe('private, max-age=300');
       expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks an immutable asset url as cacheable for a year with a validator', async () => {
+    const { server, tmpDir } = await startProxyServer();
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.cacheControl).toBe(
+        'private, max-age=31536000, immutable',
+      );
+      expect(response.etag).toMatch(/^"[0-9a-f]{40}"$/);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('caches successful bytes across item URLs, emits an ETag, and serves matching validators', async () => {
+    let fetchCount = 0;
+    const countingFetcher: ImageFetcher = async () => {
+      fetchCount += 1;
+      return { status: 200, contentType: 'image/png', body: pngBytes };
+    };
+    const { server, tmpDir } = await startProxyServer(countingFetcher);
+    try {
+      const first = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&itemUrl=https%3A%2F%2Fgithub.com%2Facme%2Frepo%2Fissues%2F1&k=${testToken}`,
+      );
+      const second = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&itemUrl=https%3A%2F%2Fgithub.com%2Facme%2Frepo%2Fissues%2F2&k=${testToken}`,
+      );
+      const notModified = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}&itemUrl=https%3A%2F%2Fgithub.com%2Facme%2Frepo%2Fissues%2F3&k=${testToken}`,
+        { 'If-None-Match': first.etag ?? '' },
+      );
+      expect(fetchCount).toBe(1);
+      expect(first.etag).toMatch(/^"[0-9a-f]+"$/);
+      expect(second.etag).toBe(first.etag);
+      expect(notModified.statusCode).toBe(304);
+      expect(notModified.body).toHaveLength(0);
+      expect(notModified.etag).toBe(first.etag);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not cache upstream failures', async () => {
+    let fetchCount = 0;
+    const failingFetcher: ImageFetcher = async () => {
+      fetchCount += 1;
+      return { status: 503, contentType: null, body: Buffer.alloc(0) };
+    };
+    const { server, tmpDir } = await startProxyServer(failingFetcher);
+    try {
+      const requestPath = `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`;
+      expect((await requestImage(server, requestPath)).statusCode).toBe(502);
+      expect((await requestImage(server, requestPath)).statusCode).toBe(502);
+      expect(fetchCount).toBe(2);
     } finally {
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });

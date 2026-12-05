@@ -143,6 +143,64 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
 });
 
 describe('createItemDetailPrefetcher', () => {
+  it('passes fetched body and comment markdown to the image prefetch callback before issue state', async () => {
+    const { client, calls } = createClient();
+    client.fetchItemBody = async (url) => {
+      calls.push({ method: 'fetchItemBody', url });
+      return 'body markdown';
+    };
+    client.fetchComments = async (url) => {
+      calls.push({ method: 'fetchComments', url });
+      return [{ body: 'comment markdown' }] as never;
+    };
+    const onMarkdownFetched = jest.fn();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      onMarkdownFetched,
+    } as never);
+
+    await prefetcher.enqueue([target('u-markdown')]);
+    await flushAll();
+
+    expect(onMarkdownFetched).toHaveBeenCalledWith('u-markdown', [
+      'body markdown',
+      'comment markdown',
+    ]);
+    expect(calls.map((call) => call.method)).toEqual([
+      'fetchItemBody',
+      'fetchComments',
+      'fetchIssueState',
+    ]);
+  });
+
+  it('warns and continues when the markdown callback throws', async () => {
+    const { client } = createClient();
+    client.fetchItemBody = async () => 'body';
+    client.fetchComments = async () => [];
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      onMarkdownFetched: () => {
+        throw new Error('callback failed');
+      },
+    } as never);
+
+    await prefetcher.enqueue([target('u-callback-error')]);
+    await flushAll();
+
+    expect(warning).toHaveBeenCalled();
+    expect(prefetcher.pendingCount()).toBe(0);
+    warning.mockRestore();
+  });
+
   it('fetches only items whose detail is missing or whose signature changed', async () => {
     const { client, calls } = createClient();
     const store = createSignatureStore({ 'u-same': 'sig-same' });
@@ -161,6 +219,105 @@ describe('createItemDetailPrefetcher', () => {
     await flushAll();
 
     expect(new Set(calls.map((call) => call.url))).toEqual(new Set(['u-new']));
+  });
+
+  it('reads markdown from a stored detail when its fetch is skipped', async () => {
+    const { client, calls } = createClient();
+    const store = createSignatureStore({ 'u-same': 'sig-same' });
+    const readLocalMarkdownSources = jest
+      .fn()
+      .mockResolvedValue(['stored body', 'stored comment']);
+    const onMarkdownFetched = jest.fn();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store,
+      hasLocalCopy: async () => true,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources,
+      onMarkdownFetched,
+    } as never);
+
+    await prefetcher.enqueue([target('u-same', false, 'sig-same')]);
+
+    expect(calls).toEqual([]);
+    expect(readLocalMarkdownSources).toHaveBeenCalledWith(
+      target('u-same', false, 'sig-same'),
+    );
+    expect(onMarkdownFetched).toHaveBeenCalledWith('u-same', [
+      'stored body',
+      'stored comment',
+    ]);
+  });
+
+  it('warns and continues when reading stored markdown rejects', async () => {
+    const { client } = createClient();
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const onMarkdownFetched = jest.fn();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore({
+        'u-rejected': 'sig-rejected',
+        'u-next': 'sig-next',
+      }),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources: (item: ItemDetailPrefetchTarget) =>
+        item.url === 'u-rejected'
+          ? Promise.reject(new Error('reader failed'))
+          : Promise.resolve(['next body']),
+      onMarkdownFetched,
+    } as never);
+
+    await prefetcher.enqueue([
+      target('u-rejected', false, 'sig-rejected'),
+      target('u-next', false, 'sig-next'),
+    ]);
+
+    expect(warning).toHaveBeenCalled();
+    expect(onMarkdownFetched).toHaveBeenCalledWith('u-next', ['next body']);
+    warning.mockRestore();
+  });
+
+  it('does not invoke the markdown callback for a null stored result', async () => {
+    const onMarkdownFetched = jest.fn();
+    const readLocalMarkdownSources = jest.fn().mockResolvedValue(null);
+    const prefetcher = createItemDetailPrefetcher({
+      client: createClient().client,
+      signatureStore: createSignatureStore({ 'u-null': 'sig-null' }),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources,
+      onMarkdownFetched,
+    } as never);
+
+    await prefetcher.enqueue([target('u-null', false, 'sig-null')]);
+
+    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(1);
+    expect(onMarkdownFetched).not.toHaveBeenCalled();
+  });
+
+  it('warns and continues when the stored markdown callback throws', async () => {
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const prefetcher = createItemDetailPrefetcher({
+      client: createClient().client,
+      signatureStore: createSignatureStore({ 'u-callback': 'sig-callback' }),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources: async () => ['stored body'],
+      onMarkdownFetched: () => {
+        throw new Error('stored callback failed');
+      },
+    } as never);
+
+    await prefetcher.enqueue([target('u-callback', false, 'sig-callback')]);
+
+    expect(warning).toHaveBeenCalled();
+    expect(prefetcher.pendingCount()).toBe(0);
+    warning.mockRestore();
   });
 
   it('fetches the pull request-only endpoints for a pull request and only the issue endpoints for an issue', async () => {
