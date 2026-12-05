@@ -1,4 +1,7 @@
-export type ResourceFetcher<T> = (url: string) => Promise<T>;
+export type ResourceFetcher<T> = (
+  url: string,
+  signal?: AbortSignal,
+) => Promise<T>;
 
 export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
@@ -11,7 +14,7 @@ export class ResourceCache<T> {
 
   has = (key: string): boolean => this.cache.has(key);
 
-  load = (key: string, url: string): Promise<T> => {
+  load = (key: string, url: string, signal?: AbortSignal): Promise<T> => {
     const cached = this.cache.get(key);
     if (cached !== undefined) {
       return Promise.resolve(cached);
@@ -20,7 +23,7 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
-    const promise = this.fetcher(url)
+    const promise = this.fetcher(url, signal)
       .then((value) => {
         this.cache.set(key, value);
         return value;
