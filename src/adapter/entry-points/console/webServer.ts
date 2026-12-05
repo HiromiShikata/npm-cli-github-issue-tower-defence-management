@@ -962,7 +962,7 @@ const resolveWorkflowStoryAndAgentOptions = async (
 type ProjectActionableCounts = {
   todoByHumanCounts: Record<string, number>;
   awaitingOwnerCounts: Record<string, number>;
-  errors: Record<string, string>;
+  errors?: Record<string, string>;
 };
 
 const buildActionableCounts = (
@@ -990,7 +990,11 @@ const buildActionableCounts = (
     todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
     awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
   }
-  return { todoByHumanCounts, awaitingOwnerCounts, errors };
+  return {
+    todoByHumanCounts,
+    awaitingOwnerCounts,
+    ...(Object.keys(errors).length > 0 ? { errors } : {}),
+  };
 };
 
 const handleReadApi = async (
