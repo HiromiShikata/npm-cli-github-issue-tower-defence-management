@@ -143,6 +143,64 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
 });
 
 describe('createItemDetailPrefetcher', () => {
+  it('passes fetched body and comment markdown to the image prefetch callback before issue state', async () => {
+    const { client, calls } = createClient();
+    client.fetchItemBody = async (url) => {
+      calls.push({ method: 'fetchItemBody', url });
+      return 'body markdown';
+    };
+    client.fetchComments = async (url) => {
+      calls.push({ method: 'fetchComments', url });
+      return [{ body: 'comment markdown' }] as never;
+    };
+    const onMarkdownFetched = jest.fn();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      onMarkdownFetched,
+    } as never);
+
+    await prefetcher.enqueue([target('u-markdown')]);
+    await flushAll();
+
+    expect(onMarkdownFetched).toHaveBeenCalledWith('u-markdown', [
+      'body markdown',
+      'comment markdown',
+    ]);
+    expect(calls.map((call) => call.method)).toEqual([
+      'fetchItemBody',
+      'fetchComments',
+      'fetchIssueState',
+    ]);
+  });
+
+  it('warns and continues when the markdown callback throws', async () => {
+    const { client } = createClient();
+    client.fetchItemBody = async () => 'body';
+    client.fetchComments = async () => [];
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      onMarkdownFetched: () => {
+        throw new Error('callback failed');
+      },
+    } as never);
+
+    await prefetcher.enqueue([target('u-callback-error')]);
+    await flushAll();
+
+    expect(warning).toHaveBeenCalled();
+    expect(prefetcher.pendingCount()).toBe(0);
+    warning.mockRestore();
+  });
+
   it('fetches only items whose detail is missing or whose signature changed', async () => {
     const { client, calls } = createClient();
     const store = createSignatureStore({ 'u-same': 'sig-same' });

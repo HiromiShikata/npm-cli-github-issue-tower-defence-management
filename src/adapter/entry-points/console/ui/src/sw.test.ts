@@ -227,6 +227,74 @@ async function flushMicrotasks(): Promise<void> {
 const SHELL_CACHE_NAME = 'console-shell-v1';
 const ORIGIN = 'http://localhost';
 
+describe('sw.js image proxy cache', () => {
+  it('serves /api/img cache-first with a normalized URL key', async () => {
+    const harness = createSwHarness();
+    const request: FakeFetchRequest = {
+      method: 'GET',
+      url: `${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}&itemUrl=one&k=token`,
+      mode: 'cors',
+    };
+    const networkResponse = new UndiciResponse('image');
+    harness.mockFetch.mockResolvedValue(networkResponse);
+
+    const event = dispatchFetchEvent(harness, request);
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+    await flushMicrotasks();
+    const imageCache = harness.getCacheEntry('console-image-v1');
+    expect(imageCache.store.has(`${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}`)).toBe(true);
+
+    const secondRequest = {
+      ...request,
+      url: `${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}&itemUrl=two&k=other`,
+    };
+    const secondEvent = dispatchFetchEvent(harness, secondRequest);
+    await expect(secondEvent.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+    expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cache a non-ok image response or a rejected image fetch', async () => {
+    const harness = createSwHarness();
+    const request: FakeFetchRequest = {
+      method: 'GET',
+      url: `${ORIGIN}/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fbad`,
+      mode: 'cors',
+    };
+    harness.mockFetch.mockResolvedValue(new UndiciResponse('bad', { status: 502 }));
+    const failureEvent = dispatchFetchEvent(harness, request);
+    await expect(failureEvent.respondWith.mock.calls[0][0]).resolves.toHaveProperty('status', 502);
+    expect(harness.getCacheEntry('console-image-v1').store.size).toBe(0);
+
+    harness.mockFetch.mockRejectedValue(new Error('offline'));
+    const rejectedEvent = dispatchFetchEvent(harness, request);
+    await expect(rejectedEvent.respondWith.mock.calls[0][0]).rejects.toThrow('offline');
+    expect(harness.getCacheEntry('console-image-v1').store.size).toBe(0);
+  });
+
+  it('trims the image cache to 300 oldest-first entries', async () => {
+    const harness = createSwHarness();
+    const imageCache = harness.getCacheEntry('console-image-v1');
+    for (let index = 0; index < 300; index += 1) {
+      imageCache.store.set(`${ORIGIN}/api/img?url=old-${index}`, new UndiciResponse(String(index)));
+    }
+    harness.mockFetch.mockResolvedValue(new UndiciResponse('new'));
+    const request: FakeFetchRequest = {
+      method: 'GET',
+      url: `${ORIGIN}/api/img?url=new-image`,
+      mode: 'cors',
+    };
+    const event = dispatchFetchEvent(harness, request);
+    await event.respondWith.mock.calls[0][0];
+    await flushMicrotasks();
+    expect(imageCache.store.size).toBeLessThanOrEqual(300);
+    expect(imageCache.store.has(`${ORIGIN}/api/img?url=old-0`)).toBe(false);
+  });
+});
+
 describe('sw.js fetch listener requests left to the normal network fetch', () => {
   const cases: { name: string; request: FakeFetchRequest }[] = [
     {
