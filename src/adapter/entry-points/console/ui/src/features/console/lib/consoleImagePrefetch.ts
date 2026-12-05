@@ -1,0 +1,73 @@
+import { isProxyableImageUrl, buildImageProxyUrl } from './imageProxy';
+import { renderMarkdownToSafeHtml } from './markdown';
+
+export const extractProxyableImageUrlsFromMarkdown = (
+  markdown: string,
+): string[] => {
+  if (markdown.trim() === '' || typeof document === 'undefined') return [];
+  const template = document.createElement('template');
+  template.innerHTML = renderMarkdownToSafeHtml(markdown);
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  template.content.querySelectorAll('img[src]').forEach((image) => {
+    const src = image.getAttribute('src');
+    if (src !== null && isProxyableImageUrl(src) && !seen.has(src)) {
+      seen.add(src);
+      urls.push(src);
+    }
+  });
+  return urls;
+};
+
+export const createImagePrefetcher = (options: {
+  fetchImage: (proxyUrl: string) => Promise<void>;
+  buildProxyUrl: (src: string, itemUrl: string) => string;
+  concurrency: number;
+}): {
+  enqueue: (itemUrl: string, markdownSources: string[]) => void;
+  pendingCount: () => number;
+} => {
+  const queue: Array<{ src: string; itemUrl: string }> = [];
+  const seen = new Set<string>();
+  let inFlight = 0;
+  const pump = (): void => {
+    while (inFlight < options.concurrency && queue.length > 0) {
+      const item = queue.shift();
+      if (item === undefined) return;
+      inFlight += 1;
+      options
+        .fetchImage(options.buildProxyUrl(item.src, item.itemUrl))
+        .catch((error: unknown) => {
+          console.warn(`Failed to prefetch console image ${item.src}:`, error);
+        })
+        .finally(() => {
+          inFlight -= 1;
+          pump();
+        });
+    }
+  };
+  return {
+    enqueue: (itemUrl, markdownSources) => {
+      for (const markdown of markdownSources) {
+        for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
+          if (seen.has(src)) continue;
+          seen.add(src);
+          queue.push({ src, itemUrl });
+        }
+      }
+      pump();
+    },
+    pendingCount: () => queue.length + inFlight,
+  };
+};
+
+export const sharedConsoleImagePrefetcher = createImagePrefetcher({
+  concurrency: 3,
+  buildProxyUrl: buildImageProxyUrl,
+  fetchImage: async (proxyUrl) => {
+    const response = await fetch(proxyUrl, { credentials: 'same-origin' });
+    if (!response.ok)
+      throw new Error(`image prefetch responded ${response.status}`);
+    await response.blob();
+  },
+});

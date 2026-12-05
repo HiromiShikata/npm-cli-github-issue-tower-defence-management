@@ -1,5 +1,11 @@
 const SHELL_CACHE = 'console-shell-v1';
-const PRESERVED_CACHES = [SHELL_CACHE, 'console-list-v1', 'console-api-v1'];
+const IMAGE_CACHE = 'console-image-v1';
+const PRESERVED_CACHES = [
+  SHELL_CACHE,
+  'console-list-v1',
+  'console-api-v1',
+  IMAGE_CACHE,
+];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
 const isContentHashedAssetPathname = (pathname) =>
@@ -7,6 +13,14 @@ const isContentHashedAssetPathname = (pathname) =>
     pathname,
   );
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
+
+const trimImageCache = async (cache) => {
+  let requests = await cache.keys();
+  while (requests.length > 300) {
+    await cache.delete(requests[0]);
+    requests = await cache.keys();
+  }
+};
 
 const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
   const cachedRequests = await cache.keys();
@@ -81,6 +95,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api/img') {
+      event.respondWith(
+        caches.open(IMAGE_CACHE).then(async (cache) => {
+          const imageUrl = url.searchParams.get('url');
+          if (imageUrl === null) return fetch(event.request);
+          const cacheKey = new URL(
+            `/api/img?url=${encodeURIComponent(imageUrl)}`,
+            self.location.origin,
+          ).href;
+          const cached = await cache.match(cacheKey);
+          if (cached !== undefined) return cached;
+          const response = await fetch(event.request);
+          if (response.ok) {
+            await cache.put(cacheKey, response);
+            await trimImageCache(cache);
+          }
+          return response;
+        }),
+      );
+    }
     return;
   }
   if (
