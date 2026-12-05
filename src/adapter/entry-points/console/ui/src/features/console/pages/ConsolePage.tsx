@@ -705,6 +705,7 @@ export const ConsolePage = () => {
     isOpen: isSettingsOpen,
     draftTimerMode,
     draftProjectMinutes,
+    error: timerSettingsError,
     openSettings,
     closeSettings,
     saveSettings,
@@ -2719,6 +2720,7 @@ export const ConsolePage = () => {
               pjcodes={pjcodes}
               isLoadingPjcodes={isLoadingPjcodes}
               projectListError={projectListError}
+              saveError={timerSettingsError}
               onRetryProjects={refetchProjectList}
               onOpen={handleOpenSettings}
               onToggleTimerMode={toggleDraftTimerMode}

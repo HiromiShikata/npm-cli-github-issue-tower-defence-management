@@ -9,6 +9,7 @@ const meta: Meta<typeof ConsoleTimerSettingsModalDialog> = {
     isTimerActive: false,
     pjcodes: ['acme', 'beta'],
     isLoadingPjcodes: false,
+    saveError: null,
     projectMinutes: { acme: 25, beta: 0 },
     timerMode: false,
     onOpen: () => {},
@@ -67,6 +68,13 @@ export const OpenLoadFailedRetrying: Story = {
     pjcodes: [],
     projectListError: new Error('HTTP 503'),
     onRetryProjects: () => {},
+  },
+};
+
+export const SaveFailed: Story = {
+  args: {
+    isOpen: false,
+    saveError: 'Failed to save timer settings.',
   },
 };
 

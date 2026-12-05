@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
@@ -1236,6 +1237,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       createdAt: issue.createdAt.toISOString(),
       updatedAt:
         issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+      bodyDigest: createHash('sha256').update(issue.body).digest('hex'),
       relatedOpenPullRequestUrls,
     };
     this.consoleTabsRepository.patchIssueTabTransition({

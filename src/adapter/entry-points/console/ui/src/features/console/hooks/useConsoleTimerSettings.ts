@@ -16,6 +16,7 @@ export type ConsoleTimerSettingsState = {
   isOpen: boolean;
   draftTimerMode: boolean;
   draftProjectMinutes: Record<string, number>;
+  error: string | null;
   openSettings: () => void;
   closeSettings: () => void;
   saveSettings: () => void;
@@ -31,6 +32,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [saved, setSaved] = useState<TimerSettings>(readTimerSettings);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TimerSettings>(saved);
+  const [error, setError] = useState<string | null>(null);
   const isOpenRef = useRef(false);
   const localSaveInFlightRef = useRef(false);
 
@@ -94,6 +96,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const saveSettings = useCallback(() => {
+    setError(null);
     setDraft((currentDraft) => {
       writeTimerSettings(currentDraft);
       setSaved(currentDraft);
@@ -103,6 +106,8 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
           applyServerSettings(serverSettings);
         })
         .catch((error: unknown) => {
+          localSaveInFlightRef.current = false;
+          setError(error instanceof Error ? error.message : String(error));
           console.error('Failed to save console timer settings:', error);
         });
       localSaveInFlightRef.current = true;
@@ -128,6 +133,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
     isOpen,
     draftTimerMode: draft.timerMode,
     draftProjectMinutes: draft.projectMinutes,
+    error,
     openSettings,
     closeSettings,
     saveSettings,

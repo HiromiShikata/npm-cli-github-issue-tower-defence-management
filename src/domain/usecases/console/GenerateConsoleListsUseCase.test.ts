@@ -310,6 +310,7 @@ describe('GenerateConsoleListsUseCase', () => {
         [
           'agent',
           'agentOptionId',
+          'bodyDigest',
           'createdAt',
           'dependedIssueUrls',
           'isPr',
@@ -361,6 +362,16 @@ describe('GenerateConsoleListsUseCase', () => {
         'https://github.com/demo/repo/issues/10',
         'https://github.com/demo/repo/issues/11',
       ]);
+    });
+
+    it('emits a stable sha256 digest of the issue body', () => {
+      const result = run([
+        makeIssue({ status: 'Awaiting Owner', body: 'digest me' }),
+      ]);
+
+      expect(result.prs.items[0]?.bodyDigest).toBe(
+        'a230eb9c90aa2a2e9cc1286fd505a348beae8cb74730255608db9284e2f7cef5',
+      );
     });
 
     it('emits null reactivation-trigger fields and an empty depended url array when absent', () => {

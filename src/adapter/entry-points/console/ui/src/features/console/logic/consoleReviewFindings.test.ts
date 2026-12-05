@@ -137,14 +137,12 @@ describe('review finding characterization', () => {
     const before = listItemChangeSignature({
       number: 1,
       title: 'same',
-      body: 'old body',
-      comments: ['old comment'],
+      bodyDigest: 'old-body-digest',
     });
     const after = listItemChangeSignature({
       number: 1,
       title: 'same',
-      body: 'new body',
-      comments: ['new comment'],
+      bodyDigest: 'new-body-digest',
     });
     expect(after).not.toBe(before);
   });

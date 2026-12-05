@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Issue } from '../../entities/Issue';
 import type { FieldOption, Project } from '../../entities/Project';
 import {
@@ -34,6 +35,7 @@ export type ConsoleListItem = {
   labels: string[];
   createdAt: string;
   updatedAt: string | null;
+  bodyDigest: string;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };
@@ -387,6 +389,7 @@ export class GenerateConsoleListsUseCase {
     createdAt: issue.createdAt.toISOString(),
     updatedAt:
       issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+    bodyDigest: createHash('sha256').update(issue.body).digest('hex'),
     relatedOpenPullRequestUrls,
   });
 
