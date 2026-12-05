@@ -12,8 +12,18 @@ export const parseNameWithOwner = (
     return null;
   }
   const separatorIndex = value.indexOf('/');
+  const owner = value.slice(0, separatorIndex);
+  const repositoryName = value.slice(separatorIndex + 1);
+  if (
+    owner === '.' ||
+    owner === '..' ||
+    repositoryName === '.' ||
+    repositoryName === '..'
+  ) {
+    return null;
+  }
   return {
-    owner: value.slice(0, separatorIndex),
-    repositoryName: value.slice(separatorIndex + 1),
+    owner,
+    repositoryName,
   };
 };
