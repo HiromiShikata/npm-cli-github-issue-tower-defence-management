@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -1018,7 +1019,13 @@ const createStubIssueRepository = (
             ? 'Console E2E fixture comment.'
             : `Console E2E fixture comment ${issueNumber}.`
           : isSlowCommentsIssue
-            ? `${`Console E2E fixture comment ${issueNumber}. `}${'Realistic comment payload content. '.repeat(35)}`
+            ? (() => {
+                let seed = `${issueNumber}:${index}`;
+                return Array.from({ length: 28 }, () => {
+                  seed = createHash('sha256').update(seed).digest('base64url');
+                  return seed;
+                }).join(' ');
+              })()
             : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
       createdAt: new Date('2026-06-17T06:12:40.000Z'),
     }));

@@ -38,6 +38,21 @@ test('shows the opened item description and comments before 76 background summar
     };
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
+    let openedCommentsResponseLogged = false;
+    page.on('response', async (response) => {
+      const responseUrl = new URL(response.url());
+      if (
+        !openedCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        openedCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `opened item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+    });
     const cdpSession = await page.context().newCDPSession(page);
     await cdpSession.send('Network.emulateNetworkConditions', {
       offline: false,
@@ -60,6 +75,7 @@ test('shows the opened item description and comments before 76 background summar
     const commentsVisible = await expect
       .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
         timeout: DETAIL_VISIBLE_BUDGET_MS,
+        intervals: [20],
       })
       .toBe(true)
       .then(() => true)
@@ -86,7 +102,7 @@ test('shows the opened item description and comments before 76 background summar
           detail
             .getByText('Description line 1 of the fixture body.')
             .isVisible(),
-        { timeout: DETAIL_VISIBLE_BUDGET_MS },
+        { timeout: DETAIL_VISIBLE_BUDGET_MS, intervals: [20] },
       )
       .toBe(true)
       .then(() => true)
@@ -164,6 +180,7 @@ test('shows the opened item description and comments within the detail budget wi
     const commentsVisible = await expect
       .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
         timeout: DETAIL_VISIBLE_BUDGET_MS,
+        intervals: [20],
       })
       .toBe(true)
       .then(() => true)
@@ -187,7 +204,7 @@ test('shows the opened item description and comments within the detail budget wi
           detail
             .getByText('Description line 1 of the fixture body.')
             .isVisible(),
-        { timeout: DETAIL_VISIBLE_BUDGET_MS },
+        { timeout: DETAIL_VISIBLE_BUDGET_MS, intervals: [20] },
       )
       .toBe(true)
       .then(() => true)
