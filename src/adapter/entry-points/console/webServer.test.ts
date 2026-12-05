@@ -451,6 +451,8 @@ describe('previous console access token web server behavior', () => {
     overrides: Partial<{
       previousAccessToken: PreviousConsoleAccessToken | null;
       dashboardDir: string | null;
+      dashboardDataDir: string | null;
+      dashboardProjectNames: string[];
     }> = {},
   ) => ({
     accessToken: currentToken,
@@ -458,8 +460,8 @@ describe('previous console access token web server behavior', () => {
     consoleDataOutputDir: null,
     inTmuxDataDir: null,
     dashboardDir: overrides.dashboardDir ?? null,
-    dashboardDataDir: null,
-    dashboardProjectNames: [],
+    dashboardDataDir: overrides.dashboardDataDir ?? null,
+    dashboardProjectNames: overrides.dashboardProjectNames ?? [],
     previousAccessToken:
       overrides.previousAccessToken === undefined
         ? previousAccessToken
@@ -834,6 +836,68 @@ describe('previous console access token web server behavior', () => {
       401,
       expect.objectContaining({ 'Cache-Control': 'no-store' }),
     );
+  });
+
+  it('marks a dashboard-row recomputation failure instead of publishing zero counts', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-row-error-'));
+    const cacheDir = path.join(root, 'cache');
+    fs.mkdirSync(path.join(root, 'projects'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'projects', 'acme.json'),
+      JSON.stringify({
+        capturedAt: '2026-12-04T00:00:00.000Z',
+        todo: 4,
+        qc: 3,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 4,
+        consoleAwaitingOwnerCount: 3,
+        assigneeLogin: 'owner',
+        allIssuesCacheDir: cacheDir,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'latest.json'),
+      JSON.stringify({
+        lastFetchedAt: '2026-12-05T00:00:00.000Z',
+        issues: [{ nameWithOwner: 'demo/repo' }],
+      }),
+    );
+    const response = responseFor();
+    try {
+      await handleWebRequest(
+        optionsFor({
+          dashboardDataDir: {
+            toString: () => {
+              throw new Error('row recomputation failed');
+            },
+          } as unknown as string,
+          dashboardProjectNames: ['acme'],
+        }),
+        requestFor('/api/projects', { [CONSOLE_TOKEN_HEADER]: currentToken }),
+        response,
+        false,
+      );
+      const body = JSON.parse(
+        String((response.end as jest.Mock).mock.calls.at(-1)?.[0]),
+      ) as Record<string, unknown>;
+      expect(body).toEqual(
+        expect.objectContaining({
+          actionableCounts: expect.objectContaining({
+            errors: expect.objectContaining({ acme: expect.any(String) }),
+          }),
+        }),
+      );
+      expect(
+        (body.actionableCounts as Record<string, unknown>).todoByHumanCounts,
+      ).not.toEqual({ acme: 0 });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

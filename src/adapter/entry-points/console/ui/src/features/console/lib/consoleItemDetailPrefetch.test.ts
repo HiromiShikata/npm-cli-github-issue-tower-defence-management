@@ -129,6 +129,31 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
     }
   });
 
+  it('changes the signature when a comment-only signal changes without updatedAt', () => {
+    const base = {
+      number: 1,
+      title: 'a',
+      status: 'Todo',
+      url: 'u',
+      isPr: false,
+      commentCount: 1,
+      lastCommentId: 10,
+      lastCommentUpdatedAt: '2026-12-05T00:00:00Z',
+    };
+    expect(
+      listItemChangeSignature({ ...base, commentCount: 2 }),
+    ).not.toBe(listItemChangeSignature(base));
+    expect(
+      listItemChangeSignature({ ...base, lastCommentId: 11 }),
+    ).not.toBe(listItemChangeSignature(base));
+    expect(
+      listItemChangeSignature({
+        ...base,
+        lastCommentUpdatedAt: '2026-12-05T00:01:00Z',
+      }),
+    ).not.toBe(listItemChangeSignature(base));
+  });
+
   it('reads items with a url from the list payload and ignores the rest', () => {
     const targets = itemDetailTargetsFromListPayload({
       items: [

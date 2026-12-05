@@ -378,6 +378,25 @@ describe('GenerateConsoleListsUseCase', () => {
       );
     });
 
+    it('emits comment-change signals for issues without updatedAt', () => {
+      const base = makeIssue({ status: 'Awaiting Owner' });
+      const withComments = run([
+        {
+          ...base,
+          commentCount: 1,
+          lastCommentId: 10,
+          lastCommentUpdatedAt: new Date('2026-06-14T09:00:00Z'),
+        } as Issue & Record<string, unknown>,
+      ]).prs.items[0];
+      expect(withComments).toEqual(
+        expect.objectContaining({
+          commentCount: 1,
+          lastCommentId: 10,
+          lastCommentUpdatedAt: '2026-06-14T09:00:00.000Z',
+        }),
+      );
+    });
+
     it('emits null reactivation-trigger fields and an empty depended url array when absent', () => {
       const result = run([
         makeIssue({

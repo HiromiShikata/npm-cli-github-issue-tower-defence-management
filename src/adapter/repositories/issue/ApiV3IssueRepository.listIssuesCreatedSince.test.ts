@@ -184,4 +184,27 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       '10',
     );
   });
+
+  test('continues past ten full pages so a later marked issue is found', async () => {
+    const pages = Array.from({ length: 11 }, (_, pageIndex) =>
+      Array.from({ length: 100 }, (_, index) =>
+        listedItem({
+          number: pageIndex * 100 + index + 1,
+          html_url: `https://github.com/some-owner/some-repo/issues/${pageIndex * 100 + index + 1}`,
+          body:
+            pageIndex === 10 && index === 99
+              ? `Issue body\n\n${markerLine(ACTION_ID)}`
+              : 'unrelated',
+        }),
+      ),
+    );
+    mockGet.mockImplementation((url) =>
+      mockJsonResponse(pages[Number(new URL(url).searchParams.get('page')) - 1]),
+    );
+
+    const result = await repository.listIssuesCreatedSince(listingQuery());
+
+    expect(result.map((issue) => issue.number)).toEqual(['1100']);
+    expect(mockGet).toHaveBeenCalledTimes(11);
+  });
 });

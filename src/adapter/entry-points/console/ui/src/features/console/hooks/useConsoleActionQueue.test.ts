@@ -412,7 +412,7 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
-  it('surfaces a durable write failure without advancing or clearing the composer', async () => {
+  it('sends the action and releases all holds when durable persistence fails', async () => {
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
       .mockRejectedValue(new Error('IndexedDB is unavailable'));
@@ -429,14 +429,10 @@ describe('useConsoleActionQueue', () => {
         await Promise.resolve();
       });
 
-      expect(action.advance).not.toHaveBeenCalled();
-      expect(result.current.pending).toHaveLength(1);
-      expect(result.current.error).toEqual([
-        expect.objectContaining({
-          message: action.message,
-          reason: 'Could not save to this browser: IndexedDB is unavailable',
-        }),
-      ]);
+      expect(action.advance).toHaveBeenCalledTimes(1);
+      expect(action.commit).toHaveBeenCalledTimes(1);
+      expect(result.current.pending).toHaveLength(0);
+      expect(reloadHoldCount()).toBe(0);
     } finally {
       putAction.mockRestore();
     }
