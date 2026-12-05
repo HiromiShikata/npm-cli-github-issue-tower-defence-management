@@ -1,3 +1,10 @@
+## [2.238.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.1...v2.238.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** load visible row summaries ahead of speculative prefetch ([#3920](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3920)) ([5aaaa60](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5aaaa60cb67fcf6c255dff435f2b7a80e33b5758))
+
 ## [2.238.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.0...v2.238.1) (2026-12-05)
 
 
