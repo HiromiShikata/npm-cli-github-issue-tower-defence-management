@@ -68,6 +68,28 @@ describe('createConsoleRequestPriorityGate', () => {
     expect(gate.tryStartBackground()).not.toBeNull();
   });
 
+  it('refuses speculative work while a visible listener is registered', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const unsubscribeVisible = gate.onBackgroundMayStart(jest.fn(), 'visible');
+
+    expect(gate.tryStartBackground()).toBeNull();
+    unsubscribeVisible();
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('notifies speculative listeners when the last visible listener unsubscribes', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const speculativeListener = jest.fn();
+    const unsubscribeVisible = gate.onBackgroundMayStart(jest.fn(), 'visible');
+    gate.onBackgroundMayStart(speculativeListener);
+
+    unsubscribeVisible();
+
+    expect(speculativeListener).toHaveBeenCalledTimes(1);
+  });
+
   it('notifies visible listeners before speculative listeners after release', () => {
     const gate = createConsoleRequestPriorityGate({
       backgroundLimit: 1,

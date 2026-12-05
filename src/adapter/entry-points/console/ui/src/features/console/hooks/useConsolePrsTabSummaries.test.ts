@@ -78,6 +78,59 @@ describe('useConsolePrsTabSummaries', () => {
     await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
   });
 
+  it('releases speculative work after all uncached row summaries settle', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = Array.from({ length: 3 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          pending.push(() => resolve(makeComments(AGENT_BODY)));
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+    expect(gate.tryStartBackground()).toBeNull();
+    await act(async () => {
+      pending.splice(0).forEach((resolve) => {
+        resolve();
+      });
+    });
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(3));
+
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('allows speculative work immediately when every row is cached', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = [makeItem('id-1', 1), makeItem('id-2', 2)];
+    const fetcher = jest.fn().mockResolvedValue(makeComments(AGENT_BODY));
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    items.forEach((item) => {
+      cache.seed(`${item.repo}#${item.number}`, makeComments(AGENT_BODY));
+    });
+
+    renderHook(() => useConsolePrsTabSummaries(items, cache, true, gate));
+
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
   it('limits background loads and resumes all rows after foreground work settles', async () => {
     const gate = createConsoleRequestPriorityGate({
       backgroundLimit: 2,
