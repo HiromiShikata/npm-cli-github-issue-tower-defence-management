@@ -803,6 +803,9 @@ const createStubIssueRepository = (
       newBody,
     });
   },
+  updateIssueTitle: async (issue, title): Promise<void> => {
+    renameIssueCalls.push({ issueUrl: issue.url, newTitle: title });
+  },
   updateIssueCommentBody: async (comment, newBody): Promise<void> => {
     updateIssueCommentBodyCalls.push({
       issueUrl: `https://github.com/${comment.org}/${comment.repo}`,

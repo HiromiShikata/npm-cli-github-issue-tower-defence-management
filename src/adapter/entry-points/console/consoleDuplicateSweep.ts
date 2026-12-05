@@ -41,6 +41,7 @@ export type DuplicateSweepRecord = {
   };
   creationRequest?: DuplicateSweepCreationRequest;
   resumePending?: boolean;
+  sweepPending?: boolean;
 };
 
 export type DuplicateSweepRegistration = Omit<
@@ -111,6 +112,8 @@ const isDuplicateSweepRecord = (
       typeof settings.agentOptionId === 'string') &&
     (value.resumePending === undefined ||
       typeof value.resumePending === 'boolean') &&
+    (value.sweepPending === undefined ||
+      typeof value.sweepPending === 'boolean') &&
     (value.creationRequest === undefined ||
       isDuplicateSweepCreationRequest(value.creationRequest))
   );
@@ -192,7 +195,8 @@ export const createDuplicateSweeper = (
   const isExhausted = (record: DuplicateSweepRecord): boolean =>
     record.nextDelayIndex >= delaysMs.length &&
     record.creator !== null &&
-    record.resumePending !== true;
+    record.resumePending !== true &&
+    record.sweepPending !== true;
   const dueDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
     Math.max(0, record.createdAtMs + delaysMs[record.nextDelayIndex] - nowMs);
   const retryDelayMs = (record: DuplicateSweepRecord, nowMs: number): number =>
@@ -208,8 +212,8 @@ export const createDuplicateSweeper = (
     const sweep: unknown = entry.body.duplicateSweep;
     return isDuplicateSweepRecord(sweep) ? sweep : null;
   };
-  const writeRecord = (record: DuplicateSweepRecord): void => {
-    writeConsoleActionRecord(
+  const writeRecord = (record: DuplicateSweepRecord): boolean => {
+    return writeConsoleActionRecord(
       storeDir,
       keyOf(record.actionId),
       {
@@ -243,7 +247,8 @@ export const createDuplicateSweeper = (
     issueRepository: DuplicateSweepIssueRepository,
     record: DuplicateSweepRecord & { keptIssueUrl: string },
     duplicateUrls: string[],
-  ): Promise<void> => {
+  ): Promise<boolean> => {
+    let allSucceeded = true;
     for (const duplicateUrl of duplicateUrls) {
       try {
         await issueRepository.createCommentByUrl(
@@ -260,6 +265,7 @@ export const createDuplicateSweeper = (
       try {
         await issueRepository.closeIssueByUrl(duplicateUrl, 'not_planned');
       } catch (closeError) {
+        allSucceeded = false;
         console.error(
           '[duplicateSweep] duplicate issue close failed:',
           { actionId: record.actionId, duplicateUrl },
@@ -267,6 +273,7 @@ export const createDuplicateSweeper = (
         );
       }
     }
+    return allSucceeded;
   };
 
   const lookupCreator = async (
@@ -425,7 +432,7 @@ export const createDuplicateSweeper = (
       }
       if (keptIssueUrl === null) {
         keptIssueUrl = oldestUrlOf(openUrls);
-        if (keptIssueUrl === null) return record;
+        if (keptIssueUrl === null) return { ...record, sweepPending: true };
         const adopted = writeConsoleActionRecord(
           storeDir,
           record.actionId,
@@ -462,9 +469,12 @@ export const createDuplicateSweeper = (
         creator,
         keptIssueUrl,
         resumePending,
+        sweepPending: false,
       };
       const duplicateUrls = openUrls.filter((url) => url !== keptIssueUrl);
-      await closeDuplicates(issueRepository, swept, duplicateUrls);
+      if (!(await closeDuplicates(issueRepository, swept, duplicateUrls))) {
+        swept.sweepPending = true;
+      }
       return swept;
     } catch (listingError) {
       console.error(
@@ -472,7 +482,7 @@ export const createDuplicateSweeper = (
         { actionId: record.actionId },
         listingError,
       );
-      return record;
+      return { ...record, sweepPending: true };
     }
   };
 
@@ -502,11 +512,14 @@ export const createDuplicateSweeper = (
       ...swept,
       nextDelayIndex: advancedDelayIndex(record.nextDelayIndex),
     };
+    if (!writeRecord(next)) {
+      next.sweepPending = true;
+      writeRecord(next);
+    }
     if (isExhausted(next)) {
       removeRecord(actionId);
       return;
     }
-    writeRecord(next);
     arm(actionId, retryDelayMs(next, now()));
   };
 

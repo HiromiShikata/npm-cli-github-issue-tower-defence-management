@@ -220,22 +220,27 @@ const postElapsedTimeCommentAfterAction = async (
   issueRepository: IssueRepository,
   itemUrl: string,
   elapsedAction: ConsoleElapsedTimeAction | null,
-): Promise<boolean> => {
+): Promise<boolean | 'failed'> => {
   if (elapsedAction === null || !shouldRecordConsoleElapsedTime(itemUrl)) {
     return false;
   }
   const body = formatConsoleElapsedTimeLine(elapsedAction);
-  try {
-    await issueRepository.createCommentByUrl(itemUrl, body);
-    return true;
-  } catch (error) {
-    console.error(
-      '[console-operation] elapsed time comment post failed:',
-      { url: itemUrl },
-      error,
-    );
-    return false;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await issueRepository.createCommentByUrl(itemUrl, body);
+      return true;
+    } catch (error) {
+      if (attempt === 1) {
+        console.error(
+          '[console-operation] elapsed time comment post failed:',
+          { url: itemUrl },
+          error,
+        );
+        return 'failed';
+      }
+    }
   }
+  return 'failed';
 };
 
 const successAfterElapsedTimeComment = async (
@@ -252,7 +257,10 @@ const successAfterElapsedTimeComment = async (
     statusCode: 200,
     body: {
       ok: true,
-      ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+      ...(elapsedCommentPosted === true ? { elapsedCommentPosted: true } : {}),
+      ...(elapsedCommentPosted === 'failed'
+        ? { elapsedCommentFailed: true }
+        : {}),
     },
   };
 };
@@ -806,6 +814,13 @@ export const handleReview = async (
   if (elapsedActionResult !== null && isOperationResponse(elapsedActionResult))
     return elapsedActionResult;
   const elapsedAction = elapsedActionResult;
+  if (context.priorAttempt?.body.elapsedCommentFailed === true) {
+    return successAfterElapsedTimeComment(
+      context.resolveIssueRepository(prUrl),
+      prUrl,
+      elapsedAction,
+    );
+  }
 
   if (action === 'close') {
     const configuredPjcode = resolveConfiguredPjcode(context, body);
@@ -852,7 +867,10 @@ export const handleReview = async (
     if (statusFailure?.kind === 'failed') {
       return statusFailure.response;
     }
-    if (isNonEmptyString(body.commentBody)) {
+    if (
+      isNonEmptyString(body.commentBody) &&
+      context.priorAttempt?.body.commentPosted !== true
+    ) {
       await context
         .resolveIssueRepository(prUrl)
         .createCommentByUrl(
@@ -860,7 +878,18 @@ export const handleReview = async (
           appendElapsedTimeIfRecordable(prUrl, body.commentBody, elapsedAction),
         );
     }
-    await context.resolveIssueRepository(prUrl).closePullRequest(prUrl);
+    try {
+      await context.resolveIssueRepository(prUrl).closePullRequest(prUrl);
+    } catch (error) {
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          commentPosted: isNonEmptyString(body.commentBody),
+          error: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
     if (statusFailure?.kind === 'skipped') {
       return skippedStatusWriteResponse();
     }
@@ -1023,11 +1052,14 @@ export const handleReview = async (
     if (statusChangedFailure !== null) {
       return statusChangedFailure;
     }
-    const prDetail = await issueRepository.getPullRequestDetail(prUrl);
+    const priorMerged = context.priorAttempt?.body.merged === true;
+    const prDetail = priorMerged
+      ? null
+      : await issueRepository.getPullRequestDetail(prUrl);
     const authenticatedUser = await issueRepository.getAuthenticatedUserLogin();
     const isSelfAuthored =
       prDetail !== null && prDetail.author === authenticatedUser;
-    if (!isSelfAuthored) {
+    if (!priorMerged && !isSelfAuthored) {
       try {
         await issueRepository.approvePullRequest(prUrl);
       } catch (error) {
@@ -1037,7 +1069,7 @@ export const handleReview = async (
       }
     }
     try {
-      await issueRepository.mergePullRequest(prUrl);
+      if (!priorMerged) await issueRepository.mergePullRequest(prUrl);
     } catch (error) {
       if (
         error instanceof Error &&
@@ -1053,16 +1085,34 @@ export const handleReview = async (
       }
       throw error;
     }
-    const failure = await updateStatusByName(
-      issueRepository,
-      project,
-      prUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
-      expectedStatusAtActionTime,
-    );
+    let failure: StatusWriteOutcome;
+    try {
+      failure = await updateStatusByName(
+        issueRepository,
+        project,
+        prUrl,
+        projectItemId,
+        AWAITING_WORKSPACE_STATUS_NAME,
+        expectedStatusAtActionTime,
+      );
+    } catch (error) {
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          merged: true,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
     if (failure.kind === 'failed') {
-      return failure.response;
+      return {
+        statusCode: failure.response.statusCode,
+        body: {
+          ...(isRecord(failure.response.body) ? failure.response.body : {}),
+          merged: true,
+        },
+      };
     }
     if (failure.kind === 'skipped') {
       return skippedStatusWriteResponse();
@@ -1204,7 +1254,12 @@ const handleTriageImpl = async (
       body: {
         ok: true,
         closedAtMs,
-        ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+        ...(elapsedCommentPosted === true
+          ? { elapsedCommentPosted: true }
+          : {}),
+        ...(elapsedCommentPosted === 'failed'
+          ? { elapsedCommentFailed: true }
+          : {}),
       },
     };
   }
@@ -1389,7 +1444,12 @@ const handleTriageImpl = async (
           ? { ok: true, commentPosted: true, statusSet: true }
           : {
               ok: true,
-              ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+              ...(elapsedCommentPosted === true
+                ? { elapsedCommentPosted: true }
+                : {}),
+              ...(elapsedCommentPosted === 'failed'
+                ? { elapsedCommentFailed: true }
+                : {}),
             }
         : {
             ok: false,
@@ -1460,7 +1520,12 @@ const handleTriageImpl = async (
       body: {
         ok: true,
         storySetAtMs,
-        ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+        ...(elapsedCommentPosted === true
+          ? { elapsedCommentPosted: true }
+          : {}),
+        ...(elapsedCommentPosted === 'failed'
+          ? { elapsedCommentFailed: true }
+          : {}),
       },
     };
   }
@@ -1493,7 +1558,12 @@ const handleTriageImpl = async (
       statusCode: 200,
       body: {
         ok: true,
-        ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+        ...(elapsedCommentPosted === true
+          ? { elapsedCommentPosted: true }
+          : {}),
+        ...(elapsedCommentPosted === 'failed'
+          ? { elapsedCommentFailed: true }
+          : {}),
       },
     };
   }
@@ -1546,7 +1616,12 @@ const handleTriageImpl = async (
       statusCode: 200,
       body: {
         ok: true,
-        ...(elapsedCommentPosted ? { elapsedCommentPosted: true } : {}),
+        ...(elapsedCommentPosted === true
+          ? { elapsedCommentPosted: true }
+          : {}),
+        ...(elapsedCommentPosted === 'failed'
+          ? { elapsedCommentFailed: true }
+          : {}),
       },
     };
   }
@@ -1842,6 +1917,7 @@ export const runConsoleOperationOnce = async (
       : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
   if (
     stored !== null &&
+    stored.body.elapsedCommentFailed !== true &&
     stored.statusCode >= 200 &&
     stored.statusCode < 300 &&
     stored.body.ok !== false
@@ -1876,7 +1952,12 @@ export const runConsoleOperationOnce = async (
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
       body.ok !== false;
-    if (done || body.commentPosted === true) {
+    if (
+      done ||
+      body.commentPosted === true ||
+      body.merged === true ||
+      body.elapsedCommentFailed === true
+    ) {
       const record = {
         recordedAtMs: Date.now(),
         statusCode: response.statusCode,
@@ -3999,7 +4080,7 @@ export const handleIssueRename = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await issueRepository.updateIssue({ ...issue, title: newTitle });
+  await issueRepository.updateIssueTitle(issue, newTitle);
   return ok();
 };
 

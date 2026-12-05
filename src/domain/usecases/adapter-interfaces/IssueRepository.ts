@@ -148,6 +148,7 @@ export interface IssueRepository {
     }[]
   >;
   updateIssue: (issue: Issue) => Promise<void>;
+  updateIssueTitle: (issue: Issue, title: string) => Promise<void>;
   updateIssueBody: (
     issue: Pick<Issue, 'org' | 'repo' | 'number'>,
     body: string,
