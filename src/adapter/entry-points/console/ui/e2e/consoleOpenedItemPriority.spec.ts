@@ -121,7 +121,7 @@ test('shows the opened item description and comments before 76 background summar
   }
 });
 
-test('shows all row summaries within the row summary budget without opening an item', async ({
+test('shows the opened item description and comments within the detail budget without throttling', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -129,10 +129,91 @@ test('shows all row summaries within the row summary budget without opening an i
     openedItemPriorityLoad: {
       itemCount: 76,
       commentsPerItem: 75,
-      commentDelayMs: 0,
-      bodyDelayMs: 0,
-      imagesPerItem: 0,
-      imageDelayMs: 0,
+      slowCommentsIssueNumber: 4039,
+      slowCommentsDelayMs: 900,
+      slowCommentsCount: 75,
+      commentDelayMs: 300,
+      bodyDelayMs: 300,
+      imagesPerItem: 3,
+      imageDelayMs: 100,
+    },
+  });
+  try {
+    const inFlightComments = new Set<string>();
+    page.on('request', (request) => {
+      new URL(request.url()).pathname === '/api/comments' &&
+        inFlightComments.add(request.url());
+    });
+    const forgetComment = (request: { url: () => string }): void => {
+      inFlightComments.delete(request.url());
+    };
+    page.on('requestfinished', forgetComment);
+    page.on('requestfailed', forgetComment);
+    await page.goto(harness.appUrl);
+    const rows = page.locator('.console-item-row');
+    await expect(rows).toHaveCount(76);
+    const openedRow = rows.filter({ hasText: OPENED_ITEM_TITLE });
+    await expect(openedRow).toContainText(OPENED_ITEM_TITLE);
+    await expect
+      .poll(() => inFlightComments.size, { timeout: 20_000, intervals: [20] })
+      .toBeGreaterThan(0);
+
+    const openedAt = Date.now();
+    await openedRow.click();
+    const detail = page.locator('.console-detail');
+    const commentsVisible = await expect
+      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
+        timeout: DETAIL_VISIBLE_BUDGET_MS,
+      })
+      .toBe(true)
+      .then(() => true)
+      .catch(() => false);
+    const commentsVisibleMs = Date.now() - openedAt;
+    console.log(`opened item comments visible after ${commentsVisibleMs} ms`);
+    expect(commentsVisible).toBe(true);
+    expect(commentsVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+
+    const descriptionToggle = detail.locator('.console-panel-toggle', {
+      hasText: 'Description',
+    });
+    const descriptionIsCollapsed =
+      (await descriptionToggle.getAttribute('aria-expanded')) !== 'true';
+    await (descriptionIsCollapsed
+      ? descriptionToggle.click()
+      : Promise.resolve());
+    const descriptionVisible = await expect
+      .poll(
+        () =>
+          detail
+            .getByText('Description line 1 of the fixture body.')
+            .isVisible(),
+        { timeout: DETAIL_VISIBLE_BUDGET_MS },
+      )
+      .toBe(true)
+      .then(() => true)
+      .catch(() => false);
+    const descriptionVisibleMs = Date.now() - openedAt;
+    console.log(
+      `opened item description visible after ${descriptionVisibleMs} ms`,
+    );
+    expect(descriptionVisible).toBe(true);
+    expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('shows all row summaries within the row summary budget without opening an item', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const harness = await startConsoleE2eHarness({
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 300,
+      bodyDelayMs: 300,
+      imagesPerItem: 3,
+      imageDelayMs: 100,
     },
   });
   try {
@@ -144,7 +225,7 @@ test('shows all row summaries within the row summary budget without opening an i
       uploadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
     });
     const startedAt = Date.now();
-    await page.goto(harness.appUrl, { waitUntil: 'commit' });
+    await page.goto(harness.appUrl);
     await expect(
       page.locator('.console-list .console-item-executive-summary'),
     ).toHaveCount(76, { timeout: ROW_SUMMARY_BUDGET_MS });
