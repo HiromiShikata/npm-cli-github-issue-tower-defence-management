@@ -6119,6 +6119,40 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleCreateIssue', () => {
+    it.each([
+      'Owner/a/issues/1/../../../../Other/Repo',
+      'a/b/c',
+      '/b',
+      'a/',
+      'a b/c',
+      'a/b?x',
+      '',
+    ])(
+      'returns 400 and does not create an issue for malformed nameWithOwner %s',
+      async (nameWithOwner) => {
+        issueRepository.createNewIssue.mockResolvedValue(42);
+        const projectRepository = {
+          getProject: jest.fn().mockResolvedValue(project),
+          updateStoryList: jest.fn(),
+        };
+
+        const response = await handleCreateIssue(
+          contextWithCreateIssueProjectRepository(() => projectRepository),
+          {
+            actionId: 'malformed-name-action',
+            pjcode: 'acme',
+            title: 'New task title',
+            storyName: '',
+            nameWithOwner,
+          },
+        );
+
+        expect(response.statusCode).toBe(400);
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(projectRepository.getProject).not.toHaveBeenCalled();
+      },
+    );
+
     const projectWithStory = (): Project => ({
       ...project,
       story: {
@@ -10225,6 +10259,41 @@ describe('consoleOperationApi', () => {
       issueRepository.updateStoryOptionColor.mockResolvedValue(undefined);
     });
 
+    it.each([
+      'Owner/a/issues/1/../../../../Other/Repo',
+      'a/b/c',
+      '/b',
+      'a/',
+      'a b/c',
+      'a/b?x',
+      '',
+    ])(
+      'returns 400 and does not update GitHub for malformed nameWithOwner %s',
+      async (nameWithOwner) => {
+        const storyProject = projectWithStory();
+        const getProject = jest.fn().mockResolvedValue(storyProject);
+        const response = await handleStoryColor(
+          {
+            ...contextForProject(storyProject),
+            resolveProjectRepository: () => ({
+              updateStoryList: jest.fn(),
+              getProject,
+            }),
+          },
+          {
+            pjcode: 'acme',
+            storyOptionId: 'opt_blue',
+            newColor: 'RED',
+            nameWithOwner,
+          },
+        );
+
+        expect(response.statusCode).toBe(400);
+        expect(getProject).not.toHaveBeenCalled();
+        expect(issueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
+      },
+    );
+
     it('returns 502 when resolveProjectRepository is null', async () => {
       const response = await handleStoryColor(
         contextForProject(projectWithStory()),
@@ -13485,6 +13554,28 @@ describe('consoleOperationApi', () => {
     beforeEach(() => {
       issueRepository.createNewIssue.mockResolvedValue(7);
     });
+
+    it.each([
+      'Owner/a/issues/1/../../../../Other/Repo',
+      'a/b/c',
+      '/b',
+      'a/',
+      'a b/c',
+      'a/b?x',
+      '',
+    ])(
+      'returns 400 and does not create an issue for malformed nameWithOwner %s',
+      async (nameWithOwner) => {
+        const response = await handleCreateWorkflowIssue(
+          issueRepository,
+          { nameWithOwner, title: 'New workflow issue' },
+          () => true,
+        );
+
+        expect(response.statusCode).toBe(400);
+        expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+      },
+    );
 
     it('creates an issue in the specified repository and returns its URL', async () => {
       const response = await handleCreateWorkflowIssue(
