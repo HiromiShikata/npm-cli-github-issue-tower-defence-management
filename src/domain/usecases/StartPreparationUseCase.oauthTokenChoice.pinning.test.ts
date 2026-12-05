@@ -132,10 +132,11 @@ const createHarness = (
   issueRepository.get.mockResolvedValue(issue);
   issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
+  const runCommand: Mocked<LocalCommandRunner>['runCommand'] = jest
+    .fn()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest
-      .fn()
-      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    runCommand,
     spawnInteractive: jest.fn(),
   };
   const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
@@ -167,6 +168,7 @@ const createHarness = (
     ),
     issueRepository,
     localCommandRunner,
+    runCommand,
     claudeTokenUsageRepository,
     reserveTokenLaunchSlot,
   };
@@ -218,8 +220,8 @@ describe('StartPreparationUseCase current OAuth token choice', () => {
     expect(reserveTokenLaunchSlot).toHaveBeenCalledWith(
       expect.objectContaining({ token: expectedToken, issueUrl: ISSUE_URL }),
     );
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(1);
-    expect(harness.localCommandRunner.runCommand.mock.calls[0][2]).toEqual({
+    expect(harness.runCommand).toHaveBeenCalledTimes(1);
+    expect(harness.runCommand.mock.calls[0][2]).toEqual({
       env: {
         CLAUDE_CODE_OAUTH_TOKEN: expectedToken,
         ANTHROPIC_BASE_URL: PROXY_BASE_URL,
@@ -235,9 +237,7 @@ describe('StartPreparationUseCase current OAuth token choice', () => {
 
     await runPreparation(harness.useCase);
 
-    expect(
-      harness.localCommandRunner.runCommand.mock.calls[0][2],
-    ).toMatchObject({
+    expect(harness.runCommand.mock.calls[0][2]).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-a' },
     });
   });
@@ -254,7 +254,7 @@ describe('StartPreparationUseCase current OAuth token choice', () => {
 
     await runPreparation(harness.useCase);
 
-    expect(harness.localCommandRunner.runCommand).not.toHaveBeenCalled();
+    expect(harness.runCommand).not.toHaveBeenCalled();
     expect(harness.issueRepository.updateStatus).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ url: ISSUE_URL }),
