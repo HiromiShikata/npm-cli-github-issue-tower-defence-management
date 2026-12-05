@@ -1,6 +1,21 @@
 import { createHash } from 'crypto';
 
 const GITHUBUSERCONTENT_HOST_SUFFIX = '.githubusercontent.com';
+const RASTER_IMAGE_CONTENT_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+]);
+
+const isRasterImageContentType = (
+  contentType: string | null,
+): contentType is string =>
+  contentType !== null &&
+  RASTER_IMAGE_CONTENT_TYPES.has(
+    contentType.split(';', 1)[0].trim().toLowerCase(),
+  );
 
 const isAllowedHost = (hostname: string): boolean => {
   if (hostname === 'github.com') {
@@ -187,9 +202,17 @@ export const fetchProxiedImage = async (
     if (result.status < 200 || result.status >= 300) {
       return { ok: false, statusCode: 502, error: `upstream ${result.status}` };
     }
+    const contentType = result.contentType;
+    if (!isRasterImageContentType(contentType)) {
+      return {
+        ok: false,
+        statusCode: 415,
+        error: 'unsupported image content type',
+      };
+    }
     return {
       ok: true,
-      contentType: result.contentType ?? 'application/octet-stream',
+      contentType,
       body: result.body,
     };
   };

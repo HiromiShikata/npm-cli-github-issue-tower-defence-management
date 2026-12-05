@@ -635,6 +635,9 @@ const sendImage = (
     'Content-Type': contentType,
     'Content-Length': String(body.length),
     'Cache-Control': cacheControl,
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
     ETag: entityTag,
   });
   response.end(body);
@@ -690,6 +693,8 @@ const handleImageProxy = async (
   if (request.headers['if-none-match'] === entityTag) {
     response.writeHead(304, {
       'Cache-Control': cacheControl,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
       ETag: entityTag,
     });
     response.end();

@@ -7,6 +7,8 @@ export const LIVE_SESSION_OAUTH_TOKEN_BY_SESSION_FILE_NAME =
 
 const MAX_RECORD_AGE_SECONDS = 604800;
 const FINGERPRINT_PATTERN = /^[0-9a-f]{16}$/;
+const TOKEN_FINGERPRINT_SALT =
+  'tdpm-previous-dispatch-oauth-token-fingerprint-v1';
 
 type PreviousDispatchRecord = {
   tokenFingerprint: string;
@@ -114,7 +116,9 @@ export const previousDispatchRecordPathOf = (cacheDirectory: string): string =>
   path.join(cacheDirectory, LIVE_SESSION_OAUTH_TOKEN_BY_SESSION_FILE_NAME);
 
 export const tokenFingerprintOf = (token: string): string =>
-  crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
+  crypto
+    .scryptSync(token, TOKEN_FINGERPRINT_SALT, 8, { N: 4096 })
+    .toString('hex');
 
 export const readPreviousDispatchRecord = (
   recordPath: string,

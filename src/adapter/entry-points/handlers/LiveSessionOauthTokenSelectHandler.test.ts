@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -763,6 +764,38 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     expect(output.selectedToken).toBe('fake-free');
     expect(matchingDiagnostics).toHaveLength(1);
     expect(matchingDiagnostics[0]).toContain('no candidate');
+  });
+
+  it('tolerates a legacy fingerprint, falls back, and overwrites it with the new fingerprint', () => {
+    const selectedToken = 'fake-free';
+    const legacyFingerprint = crypto
+      .createHash('sha256')
+      .update('legacy-token-not-in-list')
+      .digest('hex')
+      .slice(0, 16);
+    writeTokenList([{ name: 'free', token: selectedToken }]);
+    writeCache(selectedToken, eligibleHeaders(NOW + DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: legacyFingerprint,
+        selectedAtEpochSeconds: NOW,
+        lastDispatchEndedAtEpochSeconds: NOW - 1,
+      },
+    });
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBe(selectedToken);
+    expect(output.diagnostics.join('\n')).toContain(legacyFingerprint);
+    expect(output.diagnostics.join('\n')).toContain(
+      'matched no candidate token',
+    );
+    expect(
+      readPreviousDispatchRecord(
+        previousDispatchRecordPathOf(cacheDirectory),
+        'session',
+      ).tokenFingerprint,
+    ).toBe(tokenFingerprintOf(selectedToken));
   });
 
   it('reports a write failure and still returns the selected token', () => {

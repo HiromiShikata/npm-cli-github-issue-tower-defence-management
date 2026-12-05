@@ -14,6 +14,24 @@ const isContentHashedAssetPathname = (pathname) =>
   );
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
 
+const RASTER_IMAGE_CONTENT_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+]);
+
+const isRasterImageResponse = (response) => {
+  const contentType = response.headers.get('content-type');
+  return (
+    contentType !== null &&
+    RASTER_IMAGE_CONTENT_TYPES.has(
+      contentType.split(';', 1)[0].trim().toLowerCase(),
+    )
+  );
+};
+
 const isImmutableImageUrl = (value) => {
   let parsed;
   try {
@@ -147,9 +165,12 @@ self.addEventListener('fetch', (event) => {
             self.location.origin,
           ).href;
           const cached = await cache.match(cacheKey);
-          if (cached !== undefined) return cached;
+          if (cached !== undefined) {
+            if (isRasterImageResponse(cached)) return cached;
+            await cache.delete(cacheKey);
+          }
           const response = await fetch(event.request);
-          if (response.ok) {
+          if (response.ok && isRasterImageResponse(response)) {
             await cache.put(cacheKey, response.clone());
             await trimImageCache(cache);
           }
