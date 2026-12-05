@@ -1,3 +1,10 @@
+## [2.238.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.2...v2.238.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **security:** derive token fingerprint with scrypt and serve raster-only console images ([#3925](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3925)) ([47b3bdd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/47b3bdd46b584e03934030724b13db4a7b1c8740))
+
 ## [2.238.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.1...v2.238.2) (2026-12-05)
 
 
