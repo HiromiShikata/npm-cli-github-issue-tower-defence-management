@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { MessageChannel, MessagePort } from 'node:worker_threads';
+
+(globalThis as { MessagePort?: unknown }).MessagePort = MessagePort;
+(globalThis as { MessageChannel?: unknown }).MessageChannel = MessageChannel;
+
+import { Response as UndiciResponse } from 'undici';
 import { createAttachmentBlobStore } from '../lib/attachmentBlobStore';
 import { listItemChangeSignature } from '../lib/consoleItemDetailPrefetch';
 import {
@@ -15,12 +21,15 @@ describe('review finding characterization', () => {
       string,
       (event: { waitUntil: (promise: Promise<unknown>) => void }) => void
     > = {};
-    const cached = new Map<string, Response>([
-      ['/index.html', new Response('<script src="/new.js"></script>')],
-      ['/old.js', new Response('old')],
+    const cached = new Map<string, UndiciResponse>([
+      [
+        '/index.html',
+        new UndiciResponse('<script src="/assets/old-12345678.js"></script>'),
+      ],
+      ['/assets/old-12345678.js', new UndiciResponse('old')],
     ]);
     const cache = {
-      put: jest.fn(async (request: string, response: Response) => {
+      put: jest.fn(async (request: string, response: UndiciResponse) => {
         cached.set(request, response);
       }),
       keys: jest.fn(async () => [...cached.keys()].map((url) => ({ url }))),
@@ -44,19 +53,25 @@ describe('review finding characterization', () => {
       caches: { open: jest.fn(async () => cache) },
       fetch: jest.fn(async (url: string) => {
         if (url === '/index.html') {
-          return new Response('<script src="/new.js"></script>');
+          return new UndiciResponse(
+            '<script src="/assets/new-87654321.js"></script>',
+          );
         }
         throw new Error('temporary bundle failure');
       }),
       URL,
-      Response,
+      Response: UndiciResponse,
       console,
     });
     vm.runInContext(source, context);
     let installPromise: Promise<unknown> | undefined;
     handlers.install({ waitUntil: (promise) => (installPromise = promise) });
     await installPromise;
-    expect(cached.has('/old.js')).toBe(true);
+    await expect(cached.get('/index.html')?.text()).resolves.toBe(
+      '<script src="/assets/old-12345678.js"></script>',
+    );
+    expect(cached.has('/assets/old-12345678.js')).toBe(true);
+    expect(cached.has('/assets/new-87654321.js')).toBe(false);
   });
 
   it('retries IndexedDB opening after the first open fails', async () => {
@@ -64,14 +79,40 @@ describe('review finding characterization', () => {
     const factory = {
       open: jest.fn(() => {
         openCount += 1;
-        const request = {} as IDBOpenDBRequest;
-        queueMicrotask(() => request.onerror?.(new Event('error')));
+        const request = {
+          error: new Error('first open failed'),
+          onerror: null,
+          onsuccess: null,
+          onupgradeneeded: null,
+          result: {
+            transaction: () => {
+              const transaction = {
+                error: null,
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                objectStore: () => ({ put: jest.fn() }),
+              } as unknown as IDBTransaction;
+              queueMicrotask(() =>
+                transaction.oncomplete?.(new Event('complete')),
+              );
+              return transaction;
+            },
+          } as unknown as IDBDatabase,
+        } as unknown as IDBOpenDBRequest;
+        queueMicrotask(() => {
+          if (openCount === 1) {
+            request.onerror?.(new Event('error'));
+          } else {
+            request.onsuccess?.(new Event('success'));
+          }
+        });
         return request;
       }),
     } as unknown as IDBFactory;
     const store = createAttachmentBlobStore(() => factory);
     await expect(store.putAttachments('a', [])).rejects.toBeDefined();
-    await expect(store.putAttachments('a', [])).rejects.toBeDefined();
+    await expect(store.putAttachments('a', [])).resolves.toBeUndefined();
     expect(openCount).toBe(2);
   });
 

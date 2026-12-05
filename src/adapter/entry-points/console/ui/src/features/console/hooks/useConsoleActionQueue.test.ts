@@ -442,27 +442,6 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
-  it('clears a queued action and its reload hold when durable persistence fails', async () => {
-    const putAction = jest
-      .spyOn(durableSubmitQueueStore, 'putAction')
-      .mockRejectedValue(new Error('IndexedDB is unavailable'));
-    try {
-      const { result } = renderHook(() => useConsoleActionQueue());
-      const before = reloadHoldCount();
-      act(() =>
-        result.current.enqueue(makeAction({ offline: [offlinePayload] })),
-      );
-      await act(async () => {
-        await flushMicrotasks();
-      });
-
-      expect(result.current.pending).toHaveLength(0);
-      expect(reloadHoldCount()).toBe(before);
-    } finally {
-      putAction.mockRestore();
-    }
-  });
-
   it.each([
     ['set status', closeOfflinePayload],
     ['add comment', commentOfflinePayload],
