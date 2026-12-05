@@ -110,7 +110,14 @@ import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAcc
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
-import { OauthTokenSelectHandler } from '../handlers/OauthTokenSelectHandler';
+import {
+  OauthTokenSelectHandler,
+  resolveCacheDirectory,
+} from '../handlers/OauthTokenSelectHandler';
+import {
+  previousDispatchRecordPathOf,
+  recordDispatchEnd,
+} from '../handlers/previousDispatchOauthToken';
 import {
   ownerCallFileAppend,
   ownerCallFileDeleteInEveryProject,
@@ -352,6 +359,12 @@ type SelectLiveSessionOauthTokenOptions = {
   tokenListJsonPath?: string;
   cacheDir?: string;
   fleetConfigFilePath?: string;
+  sessionName?: string;
+};
+
+type RecordLiveSessionOauthTokenDispatchEndOptions = {
+  sessionName: string;
+  cacheDir?: string;
 };
 
 type CountInTmuxByHumanSessionsPerTokenOptions = {
@@ -1723,7 +1736,7 @@ program
 program
   .command('selectLiveSessionOauthToken')
   .description(
-    'Print exactly one Claude Code OAuth token chosen for a new live interactive session. The choice is deterministic. Each rate-limit-eligible token gets a concurrent session limit of maxConcurrentSessionCount (default 10), scaled by its per-token selectionWeight (default 1). That limit is held at full value while the free share of the 5h window is at or above fullSpeedFiveHourFreeRatio (default 0.5) and is tapered in proportion below it, and it is further capped at the number of sessions the free 5h share sustains until the 5h window resets, at fiveHourShareConsumedPerSessionHour (default 0.05) of the window per session-hour and never more than a full window spread over 5 hours carries; it never drops under 1. Eligible tokens are ordered by 7d reset soonest first, then by fewer live sessions (every running Claude Code process holding the token counts, keyed by CLAUDE_CONFIG_DIR, else CLAUDE_CODE_SESSION_ID, else its process id). The first token with fewer live sessions than the lower of its limit and the sessions needed to drain its 7d window by 72 hours before reset is chosen. The sessions needed are the 7d free ratio divided by the hours left until that deadline, times sevenDayShareConsumedPerSessionHour (default 0.003, the share of the 7d window one session uses in an hour), rounded up; a token whose reset is within 72 hours needs its limit. When no token passes that, the first token with a free slot under its limit is chosen, and when every eligible token is at its limit the token least over its limit after one more session is returned. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.',
+    'Print exactly one Claude Code OAuth token chosen for a new live interactive session. With --sessionName, the command keeps the previous dispatch token within one hour of its recorded end and records only the chosen token fingerprint (16 hexadecimal characters), never a token value. The choice is deterministic. Each rate-limit-eligible token gets a concurrent session limit of maxConcurrentSessionCount (default 10), scaled by its per-token selectionWeight (default 1). That limit is held at full value while the free share of the 5h window is at or above fullSpeedFiveHourFreeRatio (default 0.5) and is tapered in proportion below it, and it is further capped at the number of sessions the free 5h share sustains until the 5h window resets, at fiveHourShareConsumedPerSessionHour (default 0.05) of the window per session-hour and never more than a full window spread over 5 hours carries; it never drops under 1. Eligible tokens are ordered by 7d reset soonest first, then by fewer live sessions (every running Claude Code process holding the token counts, keyed by CLAUDE_CONFIG_DIR, else CLAUDE_CODE_SESSION_ID, else its process id). The first token with fewer live sessions than the lower of its limit and the sessions needed to drain its 7d window by 72 hours before reset is chosen. The sessions needed are the 7d free ratio divided by the hours left until that deadline, times sevenDayShareConsumedPerSessionHour (default 0.003, the share of the 7d window one session uses in an hour), rounded up; a token whose reset is within 72 hours needs its limit. When no token passes that, the first token with a free slot under its limit is chosen, and when every eligible token is at its limit the token least over its limit after one more session is returned. The token string is written to stdout (pipeable); the per-candidate decision trace is written to stderr. Exits non-zero when no token passes the filter.',
   )
   .option(
     '--tokenListJsonPath <path>',
@@ -1736,6 +1749,10 @@ program
   .option(
     '--fleetConfigFilePath <path>',
     'Path to the fleet-wide YAML config file holding the liveSessionOauthTokenSelection mapping (maxConcurrentSessionCount, fullSpeedFiveHourFreeRatio, minFiveHourFreeRatio, minSevenDayFreeRatio, fiveHourShareConsumedPerSessionHour, sevenDayShareConsumedPerSessionHour). Falls back to the TDPM_FLEET_CONFIG environment variable; when neither is set the built-in values are used. A key the file omits keeps its built-in value, and an unreadable file or an out-of-range value is reported as an error instead of being ignored.',
+  )
+  .option(
+    '--sessionName <name>',
+    'Session name; keeps the previous dispatch token within one hour of its recorded end and records only the chosen token fingerprint.',
   )
   .action((options: SelectLiveSessionOauthTokenOptions) => {
     let selectionSettings: ReturnType<
@@ -1756,6 +1773,7 @@ program
       cacheDirectory: options.cacheDir ?? null,
       nowEpochSeconds: Date.now() / 1000,
       selectionSettings,
+      sessionName: options.sessionName ?? null,
     });
 
     for (const line of output.diagnostics) {
@@ -1767,6 +1785,30 @@ program
     }
 
     process.stdout.write(`${output.selectedToken}\n`);
+  });
+
+program
+  .command('recordLiveSessionOauthTokenDispatchEnd')
+  .description(
+    'Record only the end time of the live-session dispatch under the session name; never records a token.',
+  )
+  .requiredOption('--sessionName <name>', 'Session name whose dispatch ended')
+  .option(
+    '--cacheDir <path>',
+    'Directory holding the dispatch record. Falls back to the TDPM_RATELIMIT_CACHE_DIR environment variable, then to ${XDG_CACHE_HOME:-~/.cache}/tdpm/ratelimit.',
+  )
+  .action((options: RecordLiveSessionOauthTokenDispatchEndOptions) => {
+    const diagnostic = recordDispatchEnd(
+      previousDispatchRecordPathOf(
+        resolveCacheDirectory(options.cacheDir ?? null),
+      ),
+      options.sessionName,
+      Date.now() / 1000,
+    );
+    if (diagnostic !== null) {
+      console.error(diagnostic);
+      process.exit(1);
+    }
   });
 
 program
