@@ -1219,7 +1219,7 @@ export class StartPreparationUseCase {
             tokensDeniedThisAttempt.add(previousTokenToKeep.token);
           }
         }
-        for (;;) {
+        while (reservedTokenToFill === null) {
           let candidate = tokenToFillOf();
           if (candidate === null && !tokenInFlightCountsRefreshed) {
             tokenInFlightCountsRefreshed = true;
