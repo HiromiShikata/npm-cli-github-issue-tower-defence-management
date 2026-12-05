@@ -76,7 +76,9 @@ export const createConsoleRequestPriorityGate = (options: {
       }
       if (
         priority === 'speculative' &&
-        (visibleInFlight > 0 || speculativeInFlight >= options.backgroundLimit)
+        (visibleInFlight > 0 ||
+          visibleBackgroundMayStartListeners.size > 0 ||
+          speculativeInFlight >= options.backgroundLimit)
       ) {
         return null;
       }
@@ -110,7 +112,18 @@ export const createConsoleRequestPriorityGate = (options: {
           ? visibleBackgroundMayStartListeners
           : speculativeBackgroundMayStartListeners;
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      return () => {
+        const removed = listeners.delete(listener);
+        if (
+          removed &&
+          priority === 'visible' &&
+          visibleBackgroundMayStartListeners.size === 0
+        ) {
+          speculativeBackgroundMayStartListeners.forEach((listener) => {
+            listener();
+          });
+        }
+      };
     },
   };
 };
