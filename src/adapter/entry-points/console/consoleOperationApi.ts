@@ -867,25 +867,27 @@ export const handleReview = async (
     if (statusFailure?.kind === 'failed') {
       return statusFailure.response;
     }
-    if (
-      isNonEmptyString(body.commentBody) &&
-      context.priorAttempt?.body.commentPosted !== true
-    ) {
+    let commentPosted = context.priorAttempt?.body.commentPosted === true;
+    if (isNonEmptyString(body.commentBody) && !commentPosted) {
       await context
         .resolveIssueRepository(prUrl)
         .createCommentByUrl(
           prUrl,
           appendElapsedTimeIfRecordable(prUrl, body.commentBody, elapsedAction),
         );
+      commentPosted = true;
     }
     try {
       await context.resolveIssueRepository(prUrl).closePullRequest(prUrl);
     } catch (error) {
+      if (!commentPosted) {
+        throw error;
+      }
       return {
         statusCode: 500,
         body: {
           ok: false,
-          commentPosted: isNonEmptyString(body.commentBody),
+          commentPosted: true,
           error: error instanceof Error ? error.message : String(error),
         },
       };
