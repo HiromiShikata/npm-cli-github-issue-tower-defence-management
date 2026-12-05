@@ -449,7 +449,7 @@ export const createDuplicateSweeper = (
           },
           now(),
         );
-        if (!adopted) return record;
+        if (!adopted) return { ...record, sweepPending: true };
         resumePending = true;
       }
       if (

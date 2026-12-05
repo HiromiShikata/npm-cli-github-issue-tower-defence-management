@@ -36,7 +36,9 @@ export class GenerateDashboardRowUseCase {
     const { issues, assigneeLogin, storyColorMap } = input;
 
     const mine = (issue: Issue): boolean =>
-      issue.isClosed === false && issue.assignees.includes(assigneeLogin);
+      issue.isClosed === false &&
+      Array.isArray(issue.assignees) &&
+      issue.assignees.includes(assigneeLogin);
 
     const actionable = (issue: Issue): boolean =>
       mine(issue) &&
