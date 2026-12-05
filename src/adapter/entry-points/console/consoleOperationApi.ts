@@ -20,6 +20,7 @@ import {
   recordDoneProjectItemIdForTabs,
 } from './consoleDoneStore';
 import { appendCloseEvent } from './consoleCloseEventStore';
+import { parseNameWithOwner } from './nameWithOwner';
 import {
   createActionMarkerLine,
   type DuplicateSweepCreationRequest,
@@ -2078,12 +2079,11 @@ export const handleCreateTaskStatus = async (
   if (!isNonEmptyString(nameWithOwner)) {
     return badRequest('nameWithOwner is required');
   }
-  const slashIndex = nameWithOwner.indexOf('/');
-  if (slashIndex <= 0 || slashIndex === nameWithOwner.length - 1) {
+  const repositoryParts = parseNameWithOwner(nameWithOwner);
+  if (repositoryParts === null) {
     return badRequest('nameWithOwner must be in owner/repo format');
   }
-  const org = nameWithOwner.slice(0, slashIndex);
-  const repo = nameWithOwner.slice(slashIndex + 1);
+  const { owner: org, repositoryName: repo } = repositoryParts;
   const repositoryFailure = rejectWhenRepositoryIsNotConfigured(
     context,
     org,
@@ -2206,12 +2206,11 @@ const handleCreateIssueImpl = async (
   if (!isNonEmptyString(nameWithOwner)) {
     return badRequest('nameWithOwner is required');
   }
-  const slashIndex = nameWithOwner.indexOf('/');
-  if (slashIndex <= 0 || slashIndex === nameWithOwner.length - 1) {
+  const repositoryParts = parseNameWithOwner(nameWithOwner);
+  if (repositoryParts === null) {
     return badRequest('nameWithOwner must be in owner/repo format');
   }
-  const org = nameWithOwner.slice(0, slashIndex);
-  const repo = nameWithOwner.slice(slashIndex + 1);
+  const { owner: org, repositoryName: repo } = repositoryParts;
   const repositoryFailure = rejectWhenRepositoryIsNotConfigured(
     context,
     org,
@@ -3000,12 +2999,11 @@ export const handleCreateWorkflowIssue = async (
   if (!isNonEmptyString(title)) {
     return badRequest('title is required');
   }
-  const slashIndex = nameWithOwner.indexOf('/');
-  if (slashIndex <= 0 || slashIndex === nameWithOwner.length - 1) {
+  const repositoryParts = parseNameWithOwner(nameWithOwner);
+  if (repositoryParts === null) {
     return badRequest('nameWithOwner must be in owner/repo format');
   }
-  const org = nameWithOwner.slice(0, slashIndex);
-  const repo = nameWithOwner.slice(slashIndex + 1);
+  const { owner: org, repositoryName: repo } = repositoryParts;
   if (isRepositoryConfigured === null || !isRepositoryConfigured(org, repo)) {
     return forbidden(
       `repository "${org}/${repo}" is not configured for a console project`,
@@ -3334,6 +3332,9 @@ const handleStoryColorUnlocked = async (
   }
   if (!isNonEmptyString(nameWithOwner)) {
     return badRequest('nameWithOwner is required');
+  }
+  if (parseNameWithOwner(nameWithOwner) === null) {
+    return badRequest('nameWithOwner must be in owner/repo format');
   }
 
   const binding = await resolveBinding(context, body);

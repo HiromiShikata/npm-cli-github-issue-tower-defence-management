@@ -79,7 +79,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       direction: 'desc',
       per_page: '100',
     });
-    const url = `https://api.github.com/repos/${query.owner}/${query.repositoryName}/issues?${params.toString()}`;
+    const url = `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${params.toString()}`;
     const items = await ky
       .get(url, {
         headers: {
