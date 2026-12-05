@@ -199,7 +199,9 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       ),
     );
     mockGet.mockImplementation((url) =>
-      mockJsonResponse(pages[Number(new URL(url).searchParams.get('page')) - 1]),
+      mockJsonResponse(
+        pages[Number(new URL(url).searchParams.get('page')) - 1],
+      ),
     );
 
     const result = await repository.listIssuesCreatedSince(listingQuery());

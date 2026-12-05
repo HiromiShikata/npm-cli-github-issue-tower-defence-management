@@ -140,12 +140,12 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
       lastCommentId: 10,
       lastCommentUpdatedAt: '2026-12-05T00:00:00Z',
     };
-    expect(
-      listItemChangeSignature({ ...base, commentCount: 2 }),
-    ).not.toBe(listItemChangeSignature(base));
-    expect(
-      listItemChangeSignature({ ...base, lastCommentId: 11 }),
-    ).not.toBe(listItemChangeSignature(base));
+    expect(listItemChangeSignature({ ...base, commentCount: 2 })).not.toBe(
+      listItemChangeSignature(base),
+    );
+    expect(listItemChangeSignature({ ...base, lastCommentId: 11 })).not.toBe(
+      listItemChangeSignature(base),
+    );
     expect(
       listItemChangeSignature({
         ...base,
