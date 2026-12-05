@@ -37,6 +37,7 @@ describe('isAllowedImageUrl', () => {
   });
 
   it.each([
+    'https://github.com/HiromiShikata/repo',
     'https://github.com/owner/repo/issues/1',
     'https://github.com/owner/repo/assets/abc/x',
     'https://github.com/owner/assets/1/x',
