@@ -567,7 +567,8 @@ index abc..def 100644
     it('passes when the PR body has a full-URL pull request closing reference and the issue has criteria', () => {
       const result = runCheck({
         diffContent: diffWithDeletedAssertion,
-        prBody: 'Fixes https://github.com/HiromiShikata/test-secretary-repo/pull/7041',
+        prBody:
+          'Fixes https://github.com/HiromiShikata/test-secretary-repo/pull/7041',
         issueBody: issueBodyWithAcceptanceCriteria,
       });
       expect(result.exitStatus).toBe(0);
