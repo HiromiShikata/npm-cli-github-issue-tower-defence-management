@@ -32,6 +32,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TimerSettings>(saved);
   const isOpenRef = useRef(false);
+  const localSaveInFlightRef = useRef(false);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -45,6 +46,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const refreshServerSettings = useCallback(async (): Promise<void> => {
+    if (localSaveInFlightRef.current) return;
     const serverSettings = await fetchConsoleTimerSettings();
     if (serverSettings !== null) {
       applyServerSettings(serverSettings);
@@ -96,8 +98,14 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       writeTimerSettings(currentDraft);
       setSaved(currentDraft);
       void saveConsoleTimerSettings(currentDraft)
-        .then((serverSettings) => applyServerSettings(serverSettings))
-        .catch(() => undefined);
+        .then((serverSettings) => {
+          localSaveInFlightRef.current = false;
+          applyServerSettings(serverSettings);
+        })
+        .catch((error: unknown) => {
+          console.error('Failed to save console timer settings:', error);
+        });
+      localSaveInFlightRef.current = true;
       return currentDraft;
     });
     setIsOpen(false);

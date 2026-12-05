@@ -1,7 +1,11 @@
 const STORAGE_KEY = 'console-comment-drafts';
 
 const removeUploadPlaceholders = (draft: string): string =>
-  draft.replace(/\n{0,3}!\[uploading .*?\]\(\)\n?/g, '');
+  draft.replace(
+    /(\n{0,3})(!\[uploading .*?\]\(\))(\n?)/g,
+    (_match, leading: string, _placeholder: string, trailing: string) =>
+      leading.length > 0 && trailing.length > 0 ? '\n\n' : '',
+  );
 
 export const loadCommentDrafts = (options?: {
   discardInterruptedUploads?: boolean;

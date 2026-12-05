@@ -7,7 +7,7 @@ const PRESERVED_CACHES = [
   IMAGE_CACHE,
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
-const SHELL_DOCUMENT_URL = '/';
+const SHELL_DOCUMENT_URL = '/index.html';
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
     pathname,
@@ -94,27 +94,31 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
 const precacheAppShell = async () => {
   const cache = await caches.open(SHELL_CACHE);
   const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
-  if (!response.ok) {
+  if (response.ok === false) {
     throw new Error(`shell document responded ${response.status}`);
   }
   const html = await response.clone().text();
-  await cache.put(SHELL_DOCUMENT_URL, response);
   const bundleUrls = new Set(
     Array.from(html.matchAll(SHELL_BUNDLE_REFERENCE), (match) => match[1]),
   );
-  const results = await Promise.allSettled(
-    Array.from(bundleUrls, async (url) => {
-      const bundle = await fetch(url, { cache: 'no-store' });
-      if (!bundle.ok) {
-        throw new Error(`${url} responded ${bundle.status}`);
-      }
-      await cache.put(url, bundle);
-    }),
-  );
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      console.warn('Shell bundle precache failed:', result.reason);
-    }
+  let bundles;
+  try {
+    bundles = await Promise.all(
+      Array.from(bundleUrls, async (url) => {
+        const bundle = await fetch(url, { cache: 'no-store' });
+        if (!bundle.ok) {
+          throw new Error(`${url} responded ${bundle.status}`);
+        }
+        return [url, bundle];
+      }),
+    );
+  } catch (cause) {
+    console.warn('Shell bundle precache failed:', cause);
+    return;
+  }
+  await cache.put(SHELL_DOCUMENT_URL, response);
+  for (const [url, bundle] of bundles) {
+    await cache.put(url, bundle);
   }
   await pruneStaleHashedBundles(cache, bundleUrls);
 };

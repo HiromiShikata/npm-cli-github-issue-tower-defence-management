@@ -2108,10 +2108,13 @@ export const ConsolePage = () => {
   const latestStoriesGeneratedAtRef = useRef<string | undefined>(
     storiesSnapshot?.generatedAt,
   );
+  const latestStoryEntriesRef = useRef(storyEntries);
+  latestStoryEntriesRef.current = storyEntries;
   latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
 
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
+      latestStoryEntriesRef.current = stories;
       setLocalStoryEntriesOverride({
         pjcode,
         generatedAt: latestStoriesGeneratedAtRef.current,
@@ -2148,7 +2151,7 @@ export const ConsolePage = () => {
         ) {
           return null;
         }
-        const existing = storyEntries.find(
+        const existing = latestStoryEntriesRef.current.find(
           (entry) => entry.storyOptionId === rawStory.id,
         );
         entries.push({
@@ -2168,7 +2171,7 @@ export const ConsolePage = () => {
       }
       return entries;
     },
-    [storyEntries],
+    [],
   );
 
   const runStoryWrite = useCallback(

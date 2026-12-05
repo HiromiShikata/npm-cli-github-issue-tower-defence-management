@@ -336,11 +336,7 @@ const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
-  queueVersion += 1;
-  persistedActions = [...actions];
-  for (const action of actions) {
-    trackPersistedWrite(action, durableSubmitQueueStore.putAction(action));
-  }
+  savePersistedConsoleActions(actions);
 };
 
 const mergeSaveWithHeldSubmits = (

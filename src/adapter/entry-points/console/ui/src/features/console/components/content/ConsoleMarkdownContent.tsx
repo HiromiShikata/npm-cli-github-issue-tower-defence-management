@@ -115,6 +115,8 @@ type ImageMount = {
   host: HTMLElement;
   src: string;
   alt: string;
+  width: string | null;
+  height: string | null;
 };
 
 const collectImageMounts = (container: HTMLElement): ImageMount[] => {
@@ -123,10 +125,19 @@ const collectImageMounts = (container: HTMLElement): ImageMount[] => {
   imageElements.forEach((imageElement, index) => {
     const src = imageElement.getAttribute('src') ?? '';
     const alt = imageElement.getAttribute('alt') ?? '';
+    const width = imageElement.getAttribute('width');
+    const height = imageElement.getAttribute('height');
     const host = document.createElement('span');
     host.className = 'console-markdown-image-host';
     imageElement.replaceWith(host);
-    mounts.push({ key: `image:${index}:${src}`, host, src, alt });
+    mounts.push({
+      key: `image:${index}:${src}`,
+      host,
+      src,
+      alt,
+      width,
+      height,
+    });
   });
   return mounts;
 };
@@ -263,7 +274,12 @@ const ConsoleMarkdownHtmlBlock = ({
       )}
       {imageMounts.map((mount) =>
         createPortal(
-          <ConsoleMarkdownImage src={mount.src} alt={mount.alt} />,
+          <ConsoleMarkdownImage
+            src={mount.src}
+            alt={mount.alt}
+            width={mount.width}
+            height={mount.height}
+          />,
           mount.host,
           mount.key,
         ),

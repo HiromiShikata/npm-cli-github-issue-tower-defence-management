@@ -4,6 +4,8 @@ import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 export type ConsoleMarkdownImageProps = {
   src: string;
   alt: string;
+  width: string | null;
+  height: string | null;
 };
 
 type ConsoleMarkdownImageStatus = 'loading' | 'loaded' | 'failed';
@@ -11,6 +13,8 @@ type ConsoleMarkdownImageStatus = 'loading' | 'loaded' | 'failed';
 export const ConsoleMarkdownImage = ({
   src,
   alt,
+  width,
+  height,
 }: ConsoleMarkdownImageProps) => {
   const imageRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
@@ -42,6 +46,8 @@ export const ConsoleMarkdownImage = ({
           ref={imageRef}
           src={src}
           alt={alt}
+          width={width ?? undefined}
+          height={height ?? undefined}
           hidden={status !== 'loaded'}
           onLoad={() => setStatus('loaded')}
           onError={() => setStatus('failed')}
