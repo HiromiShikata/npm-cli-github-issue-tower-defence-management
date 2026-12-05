@@ -87,4 +87,43 @@ describe('createImagePrefetcher', () => {
     expect(warning).toHaveBeenCalled();
     warning.mockRestore();
   });
+
+  it('prioritizes queued images for the selected item', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![one](https://github.com/user-attachments/assets/one)',
+      '![two](https://github.com/user-attachments/assets/two)',
+    ]);
+    prefetcher.enqueue('item-b', [
+      '![three](https://github.com/user-attachments/assets/three)',
+      '![four](https://github.com/user-attachments/assets/four)',
+    ]);
+
+    const prioritize = Reflect.get(prefetcher, 'prioritize');
+    if (typeof prioritize !== 'function') {
+      throw new Error('image prefetcher does not expose prioritize');
+    }
+    prioritize('item-b');
+    release.shift()?.();
+    await Promise.resolve();
+    release.shift()?.();
+    await Promise.resolve();
+    release.shift()?.();
+    await Promise.resolve();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/one',
+      'item-b:https://github.com/user-attachments/assets/three',
+      'item-b:https://github.com/user-attachments/assets/four',
+    ]);
+  });
 });
