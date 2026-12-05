@@ -30,6 +30,22 @@ const isImmutableImageUrl = (value) => {
   );
 };
 
+const repositoryFromItemUrl = (value) => {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+    return null;
+  }
+  const match = parsed.pathname.match(
+    /^\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/,
+  );
+  return match === null ? null : `${match[1]}/${match[2]}`;
+};
+
 const trimImageCache = async (cache) => {
   let requests = await cache.keys();
   while (requests.length > 300) {
@@ -113,13 +129,21 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname === '/api/img') {
       event.respondWith(
-        caches.open(IMAGE_CACHE).then(async (cache) => {
+        Promise.resolve().then(async () => {
           const imageUrl = url.searchParams.get('url');
-          if (imageUrl === null || !isImmutableImageUrl(imageUrl)) {
+          const repository = repositoryFromItemUrl(
+            url.searchParams.get('itemUrl'),
+          );
+          if (
+            imageUrl === null ||
+            !isImmutableImageUrl(imageUrl) ||
+            repository === null
+          ) {
             return fetch(event.request);
           }
+          const cache = await caches.open(IMAGE_CACHE);
           const cacheKey = new URL(
-            `/api/img?url=${encodeURIComponent(imageUrl)}`,
+            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
             self.location.origin,
           ).href;
           const cached = await cache.match(cacheKey);

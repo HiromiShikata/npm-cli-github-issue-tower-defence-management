@@ -25,26 +25,42 @@ export const createImagePrefetcher = (options: {
   concurrency: number;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
+  prioritize: (itemUrl: string) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{ src: string; itemUrl: string }> = [];
   const seen = new Set<string>();
   let inFlight = 0;
-  const pump = (): void => {
-    while (inFlight < options.concurrency && queue.length > 0) {
+  const pump = (prioritizedItemUrl?: string): void => {
+    while (
+      (inFlight < options.concurrency ||
+        (prioritizedItemUrl !== undefined &&
+          inFlight > 0 &&
+          queue[0]?.itemUrl === prioritizedItemUrl)) &&
+      queue.length > 0
+    ) {
       const item = queue.shift();
       if (item === undefined) return;
       inFlight += 1;
-      options
-        .fetchImage(options.buildProxyUrl(item.src, item.itemUrl))
-        .catch((error: unknown) => {
-          console.warn(`Failed to prefetch console image ${item.src}:`, error);
-        })
-        .finally(() => {
+      options.fetchImage(options.buildProxyUrl(item.src, item.itemUrl)).then(
+        () => {
           inFlight -= 1;
           pump();
-        });
+        },
+        (error: unknown) => {
+          console.warn(`Failed to prefetch console image ${item.src}:`, error);
+          inFlight -= 1;
+          pump();
+        },
+      );
     }
+  };
+  const prioritize = (itemUrl: string): void => {
+    const prioritized = queue.filter((item) => item.itemUrl === itemUrl);
+    if (prioritized.length === 0) return;
+    const remaining = queue.filter((item) => item.itemUrl !== itemUrl);
+    queue.splice(0, queue.length, ...prioritized, ...remaining);
+    pump(itemUrl);
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
@@ -57,6 +73,7 @@ export const createImagePrefetcher = (options: {
       }
       pump();
     },
+    prioritize,
     pendingCount: () => queue.length + inFlight,
   };
 };
