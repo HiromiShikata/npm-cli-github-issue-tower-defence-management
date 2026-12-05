@@ -742,6 +742,7 @@ const createStubIssueRepository = (
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    commentsPerItem?: number;
   },
 ): IssueRepository => ({
   getAllIssues: async (
@@ -995,17 +996,18 @@ const createStubIssueRepository = (
       );
     }
     const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
-    return [
-      {
-        id: 1,
-        author: 'HiromiShikata',
-        body:
-          openedItemPriorityLoad === undefined
+    const commentsPerItem = openedItemPriorityLoad?.commentsPerItem ?? 1;
+    return Array.from({ length: commentsPerItem }, (_, index) => ({
+      id: index + 1,
+      author: 'HiromiShikata',
+      body:
+        index === commentsPerItem - 1
+          ? openedItemPriorityLoad === undefined
             ? 'Console E2E fixture comment.'
-            : `Console E2E fixture comment ${issueNumber}.`,
-        createdAt: new Date('2026-06-17T06:12:40.000Z'),
-      },
-    ];
+            : `Console E2E fixture comment ${issueNumber}.`
+          : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+      createdAt: new Date('2026-06-17T06:12:40.000Z'),
+    }));
   },
   getPullRequestDetail: async (
     url: string,
@@ -1147,6 +1149,7 @@ export const startConsoleE2eHarness = async (options?: {
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    commentsPerItem?: number;
   };
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };

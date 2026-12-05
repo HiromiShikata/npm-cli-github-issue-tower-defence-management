@@ -17,6 +17,7 @@ test('shows the opened item description and comments before 76 background summar
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
+      commentsPerItem: 75,
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
@@ -118,6 +119,7 @@ test('shows all row summaries within the row summary budget without opening an i
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
+      commentsPerItem: 75,
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
