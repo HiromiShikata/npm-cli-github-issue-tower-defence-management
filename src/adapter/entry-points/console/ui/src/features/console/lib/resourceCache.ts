@@ -25,6 +25,7 @@ export class ResourceCache<T> {
     }
     const fetchPromise = this.fetcher(url, signal);
     let promise: Promise<T>;
+    let trackedPromise: Promise<T> | undefined;
     if (signal === undefined) {
       promise = fetchPromise;
     } else {
@@ -32,6 +33,12 @@ export class ResourceCache<T> {
         const abort = (): void => {
           const error = new Error('The resource load was aborted');
           error.name = 'AbortError';
+          if (
+            trackedPromise !== undefined &&
+            this.inFlight.get(key) === trackedPromise
+          ) {
+            this.inFlight.delete(key);
+          }
           reject(error);
         };
         if (signal.aborted) {
@@ -61,6 +68,10 @@ export class ResourceCache<T> {
           this.inFlight.delete(key);
         }
       });
+    trackedPromise = promise;
+    if (signal?.aborted) {
+      return promise;
+    }
     this.inFlight.set(key, promise);
     return promise;
   };
