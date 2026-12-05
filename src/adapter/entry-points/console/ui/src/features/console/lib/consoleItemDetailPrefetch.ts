@@ -188,6 +188,13 @@ export const createItemDetailPrefetcher = (options: {
         }
         return;
       }
+      if (
+        signal?.aborted &&
+        cause instanceof Error &&
+        cause.name === 'AbortError'
+      ) {
+        return;
+      }
       queuedUrls.delete(target.url);
       console.warn(
         `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
