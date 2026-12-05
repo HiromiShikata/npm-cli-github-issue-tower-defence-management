@@ -187,6 +187,14 @@ describe('findLatestCodexSevenDayRateLimit', () => {
     }
   });
 
+  it('rethrows the parse failure when no earlier line carries an observation', () => {
+    const lines = [
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } }),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+    ];
+    expect(() => findLatestCodexSevenDayRateLimit(lines)).toThrow(SyntaxError);
+  });
+
   it('rethrows a parse failure on a line that is not the last one', () => {
     const lines = [
       tokenCountLine(
