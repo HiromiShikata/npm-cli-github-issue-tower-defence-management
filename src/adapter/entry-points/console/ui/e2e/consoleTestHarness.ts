@@ -1112,10 +1112,45 @@ export const startConsoleE2eHarness = async (options?: {
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };
   holdUploadAttachment?: boolean;
+  backgroundPrefetchLoad?: {
+    itemCount: number;
+    imagesPerItem: number;
+    imageDelayMs: number;
+    detailDelayMs: number;
+  };
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
   writeFixtureData(consoleDataOutputDir);
+  const backgroundPrefetchLoad = options?.backgroundPrefetchLoad;
+  if (backgroundPrefetchLoad !== undefined) {
+    const loadItems = Array.from(
+      { length: backgroundPrefetchLoad.itemCount },
+      (_, index) =>
+        issueItem(
+          3000 + index,
+          `Background prefetch load item ${index + 1}`,
+          `LOAD${String(index).padStart(5, '0')}`,
+          'regular / WORKFLOW BLOCKER',
+          '2026-06-11T08:30:00.000Z',
+        ),
+    );
+    fs.writeFileSync(
+      path.join(
+        consoleDataOutputDir,
+        CONSOLE_E2E_PJCODE,
+        'workflow-blocker',
+        'list.json',
+      ),
+      JSON.stringify(
+        buildSnapshot(
+          [...CONSOLE_E2E_TAB_ITEMS['workflow-blocker'], ...loadItems],
+          [],
+          [],
+        ),
+      ),
+    );
+  }
   // Production keeps a per-project config file that names the manager the
   // console lists are written for; a story write rebuilds them from it.
   const consoleProjectConfigDirectory = path.join(tmpRoot, 'config');
@@ -1201,6 +1236,20 @@ export const startConsoleE2eHarness = async (options?: {
     accessToken: CONSOLE_E2E_TOKEN,
     isRepositoryConfigured: () => true,
     createdIssueListingDelaysMs: [],
+    ...(backgroundPrefetchLoad !== undefined
+      ? {
+          imageFetcher: async () => {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, backgroundPrefetchLoad.imageDelayMs),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              body: Buffer.alloc(200_000),
+            };
+          },
+        }
+      : {}),
     uiDistDir,
     consoleDataOutputDir,
     dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
@@ -1266,6 +1315,37 @@ export const startConsoleE2eHarness = async (options?: {
         ? {
             getIssueOrPullRequestComments:
               options.getIssueOrPullRequestComments,
+          }
+        : {}),
+      ...(backgroundPrefetchLoad !== undefined
+        ? {
+            getIssueOrPullRequestBody: async (): Promise<string> => {
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, backgroundPrefetchLoad.detailDelayMs),
+              );
+              return 'Description line 1 of the fixture body.';
+            },
+            getIssueOrPullRequestComments: async (
+              url: string,
+            ): Promise<IssueComment[]> => {
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, backgroundPrefetchLoad.detailDelayMs),
+              );
+              return [
+                {
+                  id: 1,
+                  author: 'HiromiShikata',
+                  body: `Load comment text.\n${Array.from(
+                    { length: backgroundPrefetchLoad.imagesPerItem },
+                    (_, index) =>
+                      `![load image](https://github.com/user-attachments/assets/${encodeURIComponent(
+                        url,
+                      ).replace(/[^a-zA-Z0-9]/g, '')}-${index})`,
+                  ).join('\n')}`,
+                  createdAt: new Date('2026-06-17T06:12:40.000Z'),
+                },
+              ];
+            },
           }
         : {}),
       ...(options?.createNewIssueError !== undefined
