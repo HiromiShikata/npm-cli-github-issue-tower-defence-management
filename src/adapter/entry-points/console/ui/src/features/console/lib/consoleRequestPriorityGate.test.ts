@@ -1,5 +1,6 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
+  CONSOLE_FOREGROUND_PRIORITY_MS,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 
@@ -100,5 +101,132 @@ describe('createConsoleRequestPriorityGate', () => {
       }),
     ).rejects.toBe(error);
     expect(gate.tryStartBackground()).not.toBeNull();
+  });
+});
+
+describe('foreground priority window', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('blocks background work only until the foreground priority window expires', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const backgroundMayStart = jest.fn();
+    gate.onBackgroundMayStart(backgroundMayStart);
+    let resolveTask!: () => void;
+    const task = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
+    );
+
+    expect(gate.tryStartBackground()).toBeNull();
+    jest.advanceTimersByTime(CONSOLE_FOREGROUND_PRIORITY_MS - 1);
+    expect(gate.tryStartBackground()).toBeNull();
+
+    jest.advanceTimersByTime(1);
+    expect(backgroundMayStart).toHaveBeenCalledTimes(1);
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+    resolveTask();
+    await task;
+  });
+
+  it.each([
+    {
+      label: 'resolves with its value',
+      settle: (
+        resolve: (value: string) => void,
+        _reject: (error: Error) => void,
+      ) => resolve('result'),
+      assert: (task: Promise<string>) => expect(task).resolves.toBe('result'),
+    },
+    {
+      label: 'rejects with its error',
+      settle: (
+        _resolve: (value: string) => void,
+        reject: (error: Error) => void,
+      ) => reject(new Error('foreground failed after expiry')),
+      assert: (task: Promise<string>) =>
+        expect(task).rejects.toThrow('foreground failed after expiry'),
+    },
+  ])(
+    'leaves the foreground task unchanged when it $label',
+    async ({ settle, assert }) => {
+      const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+      let resolveTask!: (value: string) => void;
+      let rejectTask!: (error: Error) => void;
+      const task = gate.runForeground(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            resolveTask = resolve;
+            rejectTask = reject;
+          }),
+      );
+
+      jest.advanceTimersByTime(CONSOLE_FOREGROUND_PRIORITY_MS);
+      settle(resolveTask, rejectTask);
+      await assert(task);
+    },
+  );
+
+  it('does not decrement the blocking count when a foreground task settles after expiry', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    let resolveFirstTask!: () => void;
+    const firstTask = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstTask = resolve;
+        }),
+    );
+    jest.advanceTimersByTime(CONSOLE_FOREGROUND_PRIORITY_MS);
+    resolveFirstTask();
+    await firstTask;
+
+    let resolveSecondTask!: () => void;
+    const secondTask = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSecondTask = resolve;
+        }),
+    );
+    expect(gate.tryStartBackground()).toBeNull();
+    resolveSecondTask();
+    await secondTask;
+  });
+
+  it('clears the foreground timer when the task settles before expiry', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const task = gate.runForeground(async () => 'result');
+
+    await expect(task).resolves.toBe('result');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('uses the default foreground priority window', async () => {
+    expect(CONSOLE_FOREGROUND_PRIORITY_MS).toBe(2000);
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    let resolveTask!: () => void;
+    const task = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
+    );
+
+    jest.advanceTimersByTime(CONSOLE_FOREGROUND_PRIORITY_MS - 1);
+    expect(gate.tryStartBackground()).toBeNull();
+    jest.advanceTimersByTime(1);
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+    resolveTask();
+    await task;
   });
 });
