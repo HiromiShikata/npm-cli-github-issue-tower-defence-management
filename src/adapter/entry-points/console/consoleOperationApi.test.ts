@@ -499,6 +499,127 @@ describe('consoleOperationApi', () => {
       );
     });
 
+    it.each([
+      {
+        name: 'triage close',
+        kind: 'triage',
+        body: {
+          pjcode: 'acme',
+          action: 'close',
+          issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
+          projectItemId: 'PVTI_close',
+          elapsedAction: 'close',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/1',
+        mainCallCount: (): number =>
+          issueRepository.closeIssueByUrl.mock.calls.length,
+      },
+      {
+        name: 'triage set_status',
+        kind: 'triage',
+        body: {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
+          projectItemId: 'PVTI_status_only',
+          statusName: 'Awaiting workspace',
+          elapsedAction: 'set_status',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/1',
+        mainCallCount: (): number =>
+          issueRepository.updateStatus.mock.calls.length,
+      },
+      {
+        name: 'review close',
+        kind: 'review',
+        body: {
+          pjcode: 'acme',
+          action: 'close',
+          prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+          projectItemId: 'PVTI_c',
+          elapsedAction: 'close',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        mainCallCount: (): number =>
+          issueRepository.closePullRequest.mock.calls.length,
+      },
+      {
+        name: 'review approve_and_merge',
+        kind: 'review',
+        body: {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+          projectItemId: 'PVTI_a',
+          elapsedAction: 'approve_and_merge',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        mainCallCount: (): number =>
+          issueRepository.mergePullRequest.mock.calls.length,
+      },
+    ])(
+      '$name retries only the elapsed comment after the first request fails twice',
+      async ({ name, kind, body, itemUrl, mainCallCount }) => {
+        jest.clearAllMocks();
+        issueRepository.getIssueByUrl.mockResolvedValue({
+          ...issue,
+          status: 'Todo',
+        });
+        issueRepository.getAllIssues.mockResolvedValueOnce({
+          issues: [
+            {
+              ...issue,
+              itemId: body.projectItemId,
+              url: itemUrl,
+              isPr: kind === 'review',
+              status: 'Todo',
+            },
+          ],
+          project,
+          cacheUsed: false,
+        });
+        issueRepository.createCommentByUrl
+          .mockReset()
+          .mockRejectedValueOnce(new Error('elapsed comment rejected'))
+          .mockRejectedValueOnce(new Error('elapsed comment rejected'))
+          .mockResolvedValueOnce({
+            id: 1,
+            author: 'HiromiShikata',
+            body: '',
+            createdAt: new Date(0),
+          });
+        const actionId = `elapsed-comment-retry-${name}`;
+        const actionBody = { ...body, actionId };
+        const first =
+          kind === 'triage'
+            ? await handleTriage(context, actionBody)
+            : await handleReview(context, actionBody);
+        expect(
+          consoleActionResultStore.readConsoleActionRecords(
+            baseDir,
+            Date.now(),
+          )[actionId]?.body,
+        ).toMatchObject({ elapsedCommentFailed: true });
+        const second =
+          kind === 'triage'
+            ? await handleTriage(context, actionBody)
+            : await handleReview(context, actionBody);
+
+        expect(first.body).toMatchObject({
+          ok: true,
+          elapsedCommentFailed: true,
+        });
+        expect(second.body).toMatchObject({ ok: true });
+        expect(second.body).not.toHaveProperty('elapsedCommentFailed');
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(3);
+        expect(mainCallCount()).toBe(1);
+      },
+    );
+
     it('does not repost the close comment when close fails and the action is retried', async () => {
       const actionId = 'review-close-retry-1';
       issueRepository.closePullRequest

@@ -55,6 +55,7 @@ jest.mock('ky', () => ({
 import { RestIssueRepository } from './RestIssueRepository';
 import { LocalStorageRepository } from '../LocalStorageRepository';
 import { Issue } from '../../../domain/entities/Issue';
+import { GitHubRateLimitError } from './githubRateLimitRetry';
 
 const mockJsonResponse = <T>(data: T) => ({
   ok: true,
@@ -664,6 +665,44 @@ describe('RestIssueRepository', () => {
           headers: { Authorization: 'token dummy-token' },
         },
       );
+    });
+  });
+
+  describe('updateIssueTitle', () => {
+    it('sends only the title so the body, labels and assignees remain untouched', async () => {
+      const issue = buildIssue();
+
+      mockPatch.mockResolvedValue(undefined);
+
+      await restIssueRepository.updateIssueTitle(issue, 'renamed issue');
+
+      expect(mockPatch).toHaveBeenCalledTimes(1);
+      expect(mockPatch).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/issues/40',
+        {
+          json: { title: 'renamed issue' },
+          headers: { Authorization: 'token dummy-token' },
+        },
+      );
+    });
+
+    it('records a secondary rate limit and rethrows a rejected PATCH', async () => {
+      const issue = buildIssue();
+      const error = new MockHTTPError({
+        status: 403,
+        headers: new Headers({ 'retry-after': '60' }),
+        clone: () => ({
+          text: async () =>
+            'You have exceeded a secondary rate limit and have been temporarily blocked from content creation.',
+        }),
+      });
+      mockPatch.mockRejectedValue(error);
+
+      await expect(
+        restIssueRepository.updateIssueTitle(issue, 'renamed issue'),
+      ).rejects.toBeInstanceOf(GitHubRateLimitError);
+
+      expect(mockWriteSecondaryRateLimitState).toHaveBeenCalledTimes(1);
     });
   });
 
