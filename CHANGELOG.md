@@ -1,3 +1,10 @@
+## [2.238.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.0...v2.238.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** load opened item description and comments ahead of background reads ([#3919](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3919)) ([249f81a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/249f81a373a7b6773a8a3f7a053e311ae228ae1c))
+
 # [2.238.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.237.0...v2.238.0) (2026-12-05)
 
 
