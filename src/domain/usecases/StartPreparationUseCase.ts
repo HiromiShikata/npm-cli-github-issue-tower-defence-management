@@ -122,9 +122,8 @@ export class StartPreparationUseCase {
     private readonly takeOwnershipSpawnRepository: TakeOwnershipSpawnRepository,
     private readonly gitHubGraphqlRateLimitRepository: GitHubGraphqlRateLimitRepository,
     private readonly issueLatestSessionBranchRepository: IssueLatestSessionBranchRepository,
-    sleepOrPreviousDispatchOauthTokenRepository:
-      Sleep | PreviousDispatchOauthTokenRepository = realSleep,
-    agentDefinitionRepository: AgentDefinitionRepository = {
+    private readonly sleep: Sleep = realSleep,
+    private readonly agentDefinitionRepository: AgentDefinitionRepository = {
       getLlmModelName: async () => null,
     },
     private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository = {
@@ -136,20 +135,7 @@ export class StartPreparationUseCase {
       }),
       writeSelectedTokenFingerprint: () => null,
     },
-  ) {
-    if (typeof sleepOrPreviousDispatchOauthTokenRepository === 'function') {
-      this.sleep = sleepOrPreviousDispatchOauthTokenRepository;
-    } else {
-      this.sleep = realSleep;
-      this.previousDispatchOauthTokenRepository =
-        sleepOrPreviousDispatchOauthTokenRepository;
-    }
-    this.agentDefinitionRepository = agentDefinitionRepository;
-  }
-
-  private readonly sleep: Sleep;
-
-  private readonly agentDefinitionRepository: AgentDefinitionRepository;
+  ) {}
 
   private createCommentByUrlWithDedup = async (
     url: string,

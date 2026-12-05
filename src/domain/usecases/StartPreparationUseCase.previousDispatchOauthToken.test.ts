@@ -192,6 +192,8 @@ const createHarness = ({
       takeOwnershipSpawnRepository,
       gitHubGraphqlRateLimitRepository,
       { findBranchNameByIssue: async (): Promise<string | null> => null } satisfies IssueLatestSessionBranchRepository,
+      undefined,
+      undefined,
       previousDispatchOauthTokenRepository,
     ),
     localCommandRunner,
