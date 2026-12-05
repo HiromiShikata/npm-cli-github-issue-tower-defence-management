@@ -702,30 +702,6 @@ export const useConsoleActionQueue = (
           () => {
             persistenceSettled = true;
             persistenceFailed = true;
-            void Promise.resolve().then(() =>
-              Promise.resolve().then(() =>
-                Promise.resolve().then(() =>
-                  Promise.resolve().then(() => {
-                    const currentEntry = pendingEntriesRef.current.get(id);
-                    if (currentEntry !== undefined) {
-                      if (currentEntry.timer !== null) {
-                        clearInterval(currentEntry.timer);
-                      }
-                      pendingEntriesRef.current.delete(id);
-                      setPending((prev) =>
-                        prev.filter((pending) => pending.id !== id),
-                      );
-                      releaseReloadHoldFor(currentEntry.action);
-                    }
-                    releasePersistedConsoleActions(
-                      entryAction.offline?.map((payload) =>
-                        String(payload.id),
-                      ) ?? [],
-                    );
-                  }),
-                ),
-              ),
-            );
             setWriteState({ status: 'failed', attempt: attemptRef.current });
           },
         );
