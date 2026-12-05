@@ -7,12 +7,12 @@ import { MessageChannel, MessagePort } from 'node:worker_threads';
 (globalThis as { MessageChannel?: unknown }).MessageChannel = MessageChannel;
 
 import { Response as UndiciResponse } from 'undici';
+import {
+  type HeldAttachmentStore,
+  uploadHeldAttachmentsInText,
+} from '../hooks/heldAttachments';
 import { createAttachmentBlobStore } from '../lib/attachmentBlobStore';
 import { listItemChangeSignature } from '../lib/consoleItemDetailPrefetch';
-import {
-  uploadHeldAttachmentsInText,
-  type HeldAttachmentStore,
-} from '../hooks/heldAttachments';
 import { loadCommentDrafts, saveCommentDrafts } from './commentDraftStorage';
 
 describe('review finding characterization', () => {
