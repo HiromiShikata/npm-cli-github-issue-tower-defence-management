@@ -655,25 +655,28 @@ describe('consoleDuplicateSweep', () => {
       const writeRecord = jest
         .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
         .mockImplementationOnce(() => false);
+      try {
+        createSweeper().resume();
+        nowMs =
+          T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+        await fireArmedTimer();
 
-      createSweeper().resume();
-      nowMs =
-        T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
-      await fireArmedTimer();
+        expect(storedSweep(ACTION_ID)).toMatchObject({
+          keptIssueUrl: null,
+          sweepPending: true,
+        });
+        expect(activeTimers).toHaveLength(1);
 
-      expect(storedSweep(ACTION_ID)).toMatchObject({
-        keptIssueUrl: null,
-        sweepPending: true,
-      });
-      expect(activeTimers).toHaveLength(1);
+        nowMs += 60 * MINUTE_MS;
+        await fireArmedTimer();
 
-      nowMs += 60 * MINUTE_MS;
-      await fireArmedTimer();
-
-      expect(writeRecord).toHaveBeenCalled();
-      expect(storedSweep(ACTION_ID)).toMatchObject({
-        keptIssueUrl: ORIGINAL_URL,
-      });
+        expect(writeRecord).toHaveBeenCalled();
+        expect(storedSweep(ACTION_ID)).toMatchObject({
+          keptIssueUrl: ORIGINAL_URL,
+        });
+      } finally {
+        writeRecord.mockRestore();
+      }
     });
 
     it('re-arms the sweep and retains the record when both final-pass record writes fail', async () => {
@@ -684,17 +687,20 @@ describe('consoleDuplicateSweep', () => {
       issueRepository.listIssuesCreatedSince.mockResolvedValue([
         listedItem(KEPT_URL, ACTION_ID),
       ]);
-      jest
+      const writeRecord = jest
         .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
         .mockReturnValue(false);
+      try {
+        createSweeper().resume();
+        nowMs =
+          T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+        await fireArmedTimer();
 
-      createSweeper().resume();
-      nowMs =
-        T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
-      await fireArmedTimer();
-
-      expect(activeTimers).toHaveLength(1);
-      expect(storedSweep(ACTION_ID)).toBeDefined();
+        expect(activeTimers).toHaveLength(1);
+        expect(storedSweep(ACTION_ID)).toBeDefined();
+      } finally {
+        writeRecord.mockRestore();
+      }
     });
   });
 

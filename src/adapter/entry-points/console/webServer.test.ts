@@ -911,7 +911,13 @@ describe('webServer integration', () => {
       JSON.stringify({
         lastFetchedAt: '2026-06-26T12:05:00.000Z',
         project: { story: { stories: [] } },
-        issues: [{ status: 'Awaiting Owner' }],
+        issues: [
+          {
+            nameWithOwner: 'acme-labs/portal',
+            isClosed: false,
+            assignees: ['HiromiShikata'],
+          },
+        ],
       }),
     );
     const server = await startWebServer({
@@ -5487,7 +5493,7 @@ describe('webServer GET /api/projects', () => {
       path.join(cacheDir, 'latest.json'),
       JSON.stringify({
         lastFetchedAt: '2026-06-01T00:00:00Z',
-        issues: [{ nameWithOwner: 'o/r', isClosed: false }],
+        issues: [{ nameWithOwner: 'o/r', isClosed: false, assignees: ['me'] }],
       }),
     );
     const server = await startWebServer({
