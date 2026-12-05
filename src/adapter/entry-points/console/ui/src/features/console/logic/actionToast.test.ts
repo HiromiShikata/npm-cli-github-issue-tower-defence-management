@@ -31,10 +31,10 @@ describe('itemRepositoryLabel', () => {
   const labelTableCases: LabelTableCase[] = [
     {
       kind: 'Issue',
-      nameWithOwner: 'HiromiShikata/umino-corporait-operation',
+      nameWithOwner: 'HiromiShikata/test-operation-repo',
       itemNumber: 32994,
       isPr: false,
-      expectedLabel: 'HiromiShikata/umino-corporait-operation#32994',
+      expectedLabel: 'HiromiShikata/test-operation-repo#32994',
     },
     {
       kind: 'PR',
@@ -58,7 +58,7 @@ describe('itemRepositoryLabel', () => {
 
   it('produces distinct labels for the same item number across two different repositories', () => {
     const labelInRepoA = itemRepositoryLabel(
-      'HiromiShikata/umino-corporait-operation',
+      'HiromiShikata/test-operation-repo',
       851,
       false,
     );

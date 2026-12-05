@@ -13586,7 +13586,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateWorkflowIssue(
         issueRepository,
         {
-          nameWithOwner: 'HiromiShikata/secretary',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
           title: 'Fix the workflow pipeline',
         },
         () => true,
@@ -13594,11 +13594,12 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(200);
       expect(response.body).toMatchObject({
         ok: true,
-        issueUrl: 'https://github.com/HiromiShikata/secretary/issues/7',
+        issueUrl:
+          'https://github.com/HiromiShikata/test-secretary-repo/issues/7',
       });
       expect(issueRepository.createNewIssue).toHaveBeenCalledWith(
         'HiromiShikata',
-        'secretary',
+        'test-secretary-repo',
         'Fix the workflow pipeline',
         '',
         [],
@@ -13610,14 +13611,14 @@ describe('consoleOperationApi', () => {
       await handleCreateWorkflowIssue(
         issueRepository,
         {
-          nameWithOwner: 'HiromiShikata/secretary',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
           title: '  Trimmed title  ',
         },
         () => true,
       );
       expect(issueRepository.createNewIssue).toHaveBeenCalledWith(
         'HiromiShikata',
-        'secretary',
+        'test-secretary-repo',
         'Trimmed title',
         '',
         [],
@@ -13640,7 +13641,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateWorkflowIssue(
         issueRepository,
         {
-          nameWithOwner: 'HiromiShikata/secretary',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
         },
         () => true,
       );
@@ -13663,14 +13664,14 @@ describe('consoleOperationApi', () => {
       await handleCreateWorkflowIssue(
         issueRepository,
         {
-          nameWithOwner: 'HiromiShikata/secretary',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
           title: 'Fix the workflow pipeline',
         },
         () => true,
       );
       expect(issueRepository.createNewIssue).toHaveBeenCalledWith(
         'HiromiShikata',
-        'secretary',
+        'test-secretary-repo',
         'Fix the workflow pipeline',
         '',
         [],
@@ -13684,7 +13685,7 @@ describe('consoleOperationApi', () => {
       const response = await handleCreateWorkflowIssue(
         issueRepository,
         {
-          nameWithOwner: 'HiromiShikata/secretary',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
           title: 'Fix the workflow pipeline',
           body: preFormattedBody,
         },
@@ -13693,7 +13694,7 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(200);
       expect(issueRepository.createNewIssue).toHaveBeenCalledWith(
         'HiromiShikata',
-        'secretary',
+        'test-secretary-repo',
         'Fix the workflow pipeline',
         preFormattedBody,
         [],

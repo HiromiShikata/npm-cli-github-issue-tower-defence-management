@@ -921,7 +921,7 @@ describe('IssueCreateModalDialog', () => {
 
   it('renders fleet task create link when fleetTaskCreateUrl is provided', () => {
     const fleetUrl =
-      'https://github.com/HiromiShikata/umino-corporait-operation/issues/new';
+      'https://github.com/HiromiShikata/test-operation-repo/issues/new';
     render(
       <IssueCreateModalDialog {...baseProps} fleetTaskCreateUrl={fleetUrl} />,
     );

@@ -100,7 +100,7 @@ describe('useConsoleProjectList', () => {
       json: async () => ({
         pjcodes: ['acme'],
         nameWithOwnerByPjcode: {
-          acme: 'HiromiShikata/umino-corporait-operation',
+          acme: 'HiromiShikata/test-operation-repo',
         },
       }),
     })) as unknown as typeof fetch;
@@ -110,7 +110,7 @@ describe('useConsoleProjectList', () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(result.current.nameWithOwnerByPjcode).toEqual({
-      acme: 'HiromiShikata/umino-corporait-operation',
+      acme: 'HiromiShikata/test-operation-repo',
     });
     expect(result.current.error).toBeNull();
   });

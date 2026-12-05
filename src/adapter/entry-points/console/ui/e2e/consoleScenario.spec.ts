@@ -899,7 +899,8 @@ test('deletes all comments when the dangerous actions panel is opened and the de
 test('shows fleet task create button and creates issue via dialog when title is submitted', async ({
   browser,
 }) => {
-  const fleetUrl = 'https://github.com/HiromiShikata/secretary/issues/new';
+  const fleetUrl =
+    'https://github.com/HiromiShikata/test-secretary-repo/issues/new';
   const localHarness = await startConsoleE2eHarness({
     fleetTaskCreateUrl: fleetUrl,
   });
@@ -933,7 +934,7 @@ test('shows fleet task create button and creates issue via dialog when title is 
 
     const call = localHarness.createIssueCalls.at(-1);
     expect(call?.org).toBe('HiromiShikata');
-    expect(call?.repo).toBe('secretary');
+    expect(call?.repo).toBe('test-secretary-repo');
     expect(call?.title).toBe('My fleet task');
 
     await expect(
@@ -1854,7 +1855,8 @@ test('toggles a comment checkbox and persists the change through updateIssueComm
 test('creates a workflow improvement issue from a comment when the + button is clicked', async ({
   browser,
 }) => {
-  const fleetUrl = 'https://github.com/HiromiShikata/secretary/issues/new';
+  const fleetUrl =
+    'https://github.com/HiromiShikata/test-secretary-repo/issues/new';
   const localHarness = await startConsoleE2eHarness({
     fleetTaskCreateUrl: fleetUrl,
   });
@@ -1890,7 +1892,7 @@ test('creates a workflow improvement issue from a comment when the + button is c
 
     const call = localHarness.createIssueCalls.at(-1);
     expect(call?.org).toBe('HiromiShikata');
-    expect(call?.repo).toBe('secretary');
+    expect(call?.repo).toBe('test-secretary-repo');
     expect(call?.body).toContain(
       'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/720',
     );
