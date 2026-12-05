@@ -1,3 +1,10 @@
+## [2.238.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.4...v2.238.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** proxy and cache legacy github.com assets image URLs ([#3927](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3927)) ([7e75af6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7e75af6d385be9e8a4b7cfe713e508968a71bffc))
+
 ## [2.238.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.3...v2.238.4) (2026-12-05)
 
 
