@@ -9,6 +9,8 @@ import {
 } from './imageProxy';
 
 const itemUrl = 'https://github.com/example-owner/example-repo/issues/1';
+const legacyGitHubAssetsUrl =
+  'https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526';
 
 describe('isProxyableImageUrl', () => {
   it('matches github user-attachments urls', () => {
@@ -25,6 +27,21 @@ describe('isProxyableImageUrl', () => {
         'https://private-user-images.githubusercontent.com/1/2.png',
       ),
     ).toBe(true);
+  });
+
+  it('matches legacy github assets urls', () => {
+    expect(isProxyableImageUrl(legacyGitHubAssetsUrl)).toBe(true);
+  });
+
+  it.each([
+    'https://github.com/owner/repo/issues/1',
+    'https://github.com/owner/repo/assets/abc/x',
+    'https://github.com/owner/assets/1/x',
+    'https://github.com/owner/repo/assets/1/x/extra',
+    'https://github.com/owner/repo/assets/1/x/',
+    'http://github.com/owner/repo/assets/1/x',
+  ])('does not match github URL with a non-legacy path: %s', (url) => {
+    expect(isProxyableImageUrl(url)).toBe(false);
   });
 
   it('does not match arbitrary external hosts', () => {
@@ -65,6 +82,15 @@ describe('rewriteGitHubImageSources', () => {
     const html = `<img src="${githubSrc}" />`;
     const result = rewriteGitHubImageSources(html, buildProxyUrl);
     expect(result).toContain(`/api/img?url=${encodeURIComponent(githubSrc)}`);
+  });
+
+  it('rewrites a legacy github assets image src to the proxy url', () => {
+    const html = `<img src="${legacyGitHubAssetsUrl}" />`;
+    const result = rewriteGitHubImageSources(html, buildProxyUrl);
+    expect(result).toContain(
+      `/api/img?url=${encodeURIComponent(legacyGitHubAssetsUrl)}`,
+    );
+    expect(result).not.toContain(`src="${legacyGitHubAssetsUrl}"`);
   });
 
   it('leaves a non-matching image src unchanged', () => {

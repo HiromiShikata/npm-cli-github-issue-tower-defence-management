@@ -8,6 +8,9 @@ import {
   isImmutableImageUrl,
 } from './consoleImageProxy';
 
+const legacyGitHubAssetsUrl =
+  'https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526';
+
 describe('isAllowedImageUrl', () => {
   it('allows github user-attachments URLs', () => {
     expect(
@@ -25,14 +28,24 @@ describe('isAllowedImageUrl', () => {
     ).toBe(true);
   });
 
+  it('allows legacy github assets URLs', () => {
+    expect(isAllowedImageUrl(legacyGitHubAssetsUrl)).toBe(true);
+  });
+
   it('rejects arbitrary external hosts', () => {
     expect(isAllowedImageUrl('https://example.com/avatar.png')).toBe(false);
   });
 
-  it('rejects non-https github paths outside user-attachments', () => {
-    expect(isAllowedImageUrl('https://github.com/HiromiShikata/repo')).toBe(
-      false,
-    );
+  it.each([
+    'https://github.com/owner/repo/issues/1',
+    'https://github.com/owner/repo/assets/abc/x',
+    'https://github.com/owner/assets/1/x',
+    'https://github.com/owner/repo/assets/1/x/extra',
+    'https://github.com/owner/repo/assets/1/x/',
+    'https://github.com/owner/repo/assets/abc/x',
+    'http://github.com/owner/repo/assets/1/x',
+  ])('rejects github URL with a non-legacy path: %s', (url) => {
+    expect(isAllowedImageUrl(url)).toBe(false);
   });
 
   it('rejects a host that merely contains githubusercontent.com as a suffix trick', () => {
@@ -63,6 +76,27 @@ describe('fetchProxiedImage', () => {
       expect(result.contentType).toBe('image/png');
       expect(Array.from(result.body)).toEqual([0x89, 0x50, 0x4e, 0x47]);
     }
+  });
+
+  it('forwards a legacy github assets URL to the fetcher with the token', async () => {
+    const fetcher = jest.fn<ReturnType<ImageFetcher>, Parameters<ImageFetcher>>(
+      async () => ({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from([1]),
+      }),
+    );
+
+    await expect(
+      fetchProxiedImage(legacyGitHubAssetsUrl, 'gh-token-value', fetcher),
+    ).resolves.toEqual({
+      ok: true,
+      contentType: 'image/png',
+      body: Buffer.from([1]),
+    });
+    expect(fetcher).toHaveBeenCalledWith(legacyGitHubAssetsUrl, {
+      Authorization: 'token gh-token-value',
+    });
   });
 
   it.each([
@@ -225,6 +259,7 @@ describe('image cache contract', () => {
 
   it.each([
     ['https://github.com/user-attachments/assets/a', true],
+    [legacyGitHubAssetsUrl, true],
     ['https://user-images.githubusercontent.com/1/a.png', true],
     ['https://private-user-images.githubusercontent.com/1/a.png', true],
     ['https://raw.githubusercontent.com/o/r/main/a.png', false],

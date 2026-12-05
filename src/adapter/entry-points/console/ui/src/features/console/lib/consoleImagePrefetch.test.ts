@@ -16,6 +16,13 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://private-user-images.githubusercontent.com/1/two.png'],
     ],
     [
+      'legacy github assets image',
+      '![legacy](https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526)',
+      [
+        'https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526',
+      ],
+    ],
+    [
       'duplicates and non proxyable images',
       '![one](https://github.com/user-attachments/assets/one) ![same](https://github.com/user-attachments/assets/one) ![x](https://example.com/x.png) ![d](data:image/png;base64,x)',
       ['https://github.com/user-attachments/assets/one'],
