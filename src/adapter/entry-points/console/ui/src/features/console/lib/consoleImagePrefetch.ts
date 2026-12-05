@@ -42,7 +42,7 @@ export const createImagePrefetcher = (options: {
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
-  const gate = options.gate ?? sharedConsoleRequestPriorityGate;
+  const gate = options.gate;
   const running = new Set<{
     item: (typeof queue)[number];
     controller: AbortController;
@@ -51,7 +51,8 @@ export const createImagePrefetcher = (options: {
   }>();
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
-      const release = gate.tryStartBackground();
+      const release =
+        gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
       const item = queue.shift();
       if (item === undefined) {
@@ -72,37 +73,43 @@ export const createImagePrefetcher = (options: {
           options.buildProxyUrl(item.src, item.itemUrl),
           runningItem.controller.signal,
         )
-        .catch((error: unknown) => {
-          if (!runningItem.abortedByForeground) {
+        .then(
+          () => {
+            if (runningItem.abortedByForeground) return;
+            running.delete(runningItem);
+            inFlight -= 1;
+            runningItem.release();
+            pump();
+          },
+          (error: unknown) => {
+            if (runningItem.abortedByForeground) return;
+            running.delete(runningItem);
+            inFlight -= 1;
+            runningItem.release();
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
             );
-          }
-        })
-        .finally(() => {
-          running.delete(runningItem);
-          if (!runningItem.abortedByForeground) {
-            inFlight -= 1;
-            runningItem.release();
             pump();
-          }
-        });
+          },
+        );
     }
   };
-  gate.onForegroundStart(() => {
-    Array.from(running).forEach((runningItem) => {
-      runningItem.abortedByForeground = true;
-      running.delete(runningItem);
-      queue.unshift(runningItem.item);
-      queuedBySrc.set(runningItem.item.src, runningItem.item);
-      runningItem.controller.abort();
-      runningItem.release();
-      inFlight -= 1;
+  if (gate !== undefined) {
+    gate.onForegroundStart(() => {
+      Array.from(running).forEach((runningItem) => {
+        runningItem.abortedByForeground = true;
+        running.delete(runningItem);
+        queue.unshift(runningItem.item);
+        queuedBySrc.set(runningItem.item.src, runningItem.item);
+        runningItem.controller.abort();
+        runningItem.release();
+        inFlight -= 1;
+      });
+      pump();
     });
-    pump();
-  });
-  gate.onBackgroundMayStart(pump);
+    gate.onBackgroundMayStart(pump);
+  }
   const prioritizeQueuedItems = (itemUrl: string): void => {
     const prioritized = queue.filter((item) => item.itemUrls.has(itemUrl));
     const remaining = queue.filter((item) => !item.itemUrls.has(itemUrl));
@@ -139,6 +146,7 @@ export const createImagePrefetcher = (options: {
 
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
+  gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {

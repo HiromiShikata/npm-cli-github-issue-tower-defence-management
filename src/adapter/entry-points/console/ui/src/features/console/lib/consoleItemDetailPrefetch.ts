@@ -136,7 +136,7 @@ export const createItemDetailPrefetcher = (options: {
     onNetworkFailure,
     onMarkdownFetched,
     readLocalMarkdownSources,
-    gate = sharedConsoleRequestPriorityGate,
+    gate,
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
@@ -169,7 +169,8 @@ export const createItemDetailPrefetcher = (options: {
 
   const pump = (): void => {
     while (!paused && inFlight < concurrency && queue.length > 0) {
-      const release = gate.tryStartBackground();
+      const release =
+        gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
       const target = queue.shift();
       if (target === undefined) {
@@ -177,15 +178,22 @@ export const createItemDetailPrefetcher = (options: {
         return;
       }
       inFlight += 1;
-      void runTarget(target).finally(() => {
-        inFlight -= 1;
-        release();
-        pump();
-      });
+      void runTarget(target).then(
+        () => {
+          inFlight -= 1;
+          release();
+          pump();
+        },
+        () => {
+          inFlight -= 1;
+          release();
+          pump();
+        },
+      );
     }
   };
 
-  gate.onBackgroundMayStart(pump);
+  gate?.onBackgroundMayStart(pump);
 
   const needsFetch = async (
     target: ItemDetailPrefetchTarget,
@@ -264,6 +272,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   hasLocalCopy: (target) =>
     hasLocalCopyForKeys(consoleItemDetailCacheKeys(target.url, target.isPr)),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
+  gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
     networkFailureHandler?.();
   },
