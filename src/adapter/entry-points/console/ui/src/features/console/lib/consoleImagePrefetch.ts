@@ -36,6 +36,7 @@ export const createImagePrefetcher = (options: {
   const seen = new Set<string>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   let inFlight = 0;
+  let priorityItemUrl: string | undefined;
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
       const item = queue.shift();
@@ -55,18 +56,22 @@ export const createImagePrefetcher = (options: {
       );
     }
   };
-  const prioritize = (itemUrl: string): void => {
+  const prioritizeQueuedItems = (itemUrl: string): void => {
     const prioritized = queue.filter((item) => item.itemUrls.has(itemUrl));
-    if (prioritized.length === 0) return;
     const remaining = queue.filter((item) => !item.itemUrls.has(itemUrl));
     queue.splice(0, queue.length, ...prioritized, ...remaining);
+  };
+  const prioritize = (itemUrl: string): void => {
+    priorityItemUrl = itemUrl;
+    prioritizeQueuedItems(itemUrl);
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
       for (const markdown of markdownSources) {
         for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
           if (seen.has(src)) {
-            queuedBySrc.get(src)?.itemUrls.add(itemUrl);
+            const queuedItem = queuedBySrc.get(src);
+            queuedItem?.itemUrls.add(itemUrl);
             continue;
           }
           seen.add(src);
@@ -74,6 +79,9 @@ export const createImagePrefetcher = (options: {
           queue.push(item);
           queuedBySrc.set(src, item);
         }
+      }
+      if (priorityItemUrl !== undefined) {
+        prioritizeQueuedItems(priorityItemUrl);
       }
       pump();
     },
