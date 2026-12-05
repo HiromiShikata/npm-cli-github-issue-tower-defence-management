@@ -1,3 +1,10 @@
+## [2.235.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.3...v2.235.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **console:** withhold current token from previous-token holders and validate nameWithOwner ([#3916](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3916)) ([a3e0c33](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a3e0c33ea742ed6c47e27d6de36d9cbeb1846022))
+
 ## [2.235.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.2...v2.235.3) (2026-12-04)
 
 
