@@ -1,3 +1,7 @@
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 import { renderMarkdownToSafeHtml } from './markdown';
 
@@ -20,9 +24,10 @@ export const extractProxyableImageUrlsFromMarkdown = (
 };
 
 export const createImagePrefetcher = (options: {
-  fetchImage: (proxyUrl: string) => Promise<void>;
+  fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;
   buildProxyUrl: (src: string, itemUrl: string) => string;
   concurrency: number;
+  gate?: ConsoleRequestPriorityGate;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
@@ -37,25 +42,67 @@ export const createImagePrefetcher = (options: {
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
+  const gate = options.gate ?? sharedConsoleRequestPriorityGate;
+  const running = new Set<{
+    item: (typeof queue)[number];
+    controller: AbortController;
+    release: () => void;
+    abortedByForeground: boolean;
+  }>();
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
+      const release = gate.tryStartBackground();
+      if (release === null) return;
       const item = queue.shift();
-      if (item === undefined) return;
+      if (item === undefined) {
+        release();
+        return;
+      }
       queuedBySrc.delete(item.src);
       inFlight += 1;
-      options.fetchImage(options.buildProxyUrl(item.src, item.itemUrl)).then(
-        () => {
-          inFlight -= 1;
-          pump();
-        },
-        (error: unknown) => {
-          console.warn(`Failed to prefetch console image ${item.src}:`, error);
-          inFlight -= 1;
-          pump();
-        },
-      );
+      const runningItem = {
+        item,
+        controller: new AbortController(),
+        release,
+        abortedByForeground: false,
+      };
+      running.add(runningItem);
+      void options
+        .fetchImage(
+          options.buildProxyUrl(item.src, item.itemUrl),
+          runningItem.controller.signal,
+        )
+        .catch((error: unknown) => {
+          if (!runningItem.abortedByForeground) {
+            console.warn(
+              `Failed to prefetch console image ${item.src}:`,
+              error,
+            );
+          }
+        })
+        .finally(() => {
+          running.delete(runningItem);
+          if (!runningItem.abortedByForeground) {
+            inFlight -= 1;
+            runningItem.release();
+            pump();
+          }
+        });
     }
   };
+  gate.onForegroundStart(() => {
+    Array.from(running).forEach((runningItem) => {
+      runningItem.abortedByForeground = true;
+      running.delete(runningItem);
+      queue.unshift(runningItem.item);
+      queuedBySrc.set(runningItem.item.src, runningItem.item);
+      runningItem.controller.abort();
+      runningItem.release();
+      inFlight -= 1;
+    });
+    pump();
+  });
+  gate.onBackgroundMayStart(pump);
   const prioritizeQueuedItems = (itemUrl: string): void => {
     const prioritized = queue.filter((item) => item.itemUrls.has(itemUrl));
     const remaining = queue.filter((item) => !item.itemUrls.has(itemUrl));
@@ -93,8 +140,11 @@ export const createImagePrefetcher = (options: {
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   buildProxyUrl: buildImageProxyUrl,
-  fetchImage: async (proxyUrl) => {
-    const response = await fetch(proxyUrl, { credentials: 'same-origin' });
+  fetchImage: async (proxyUrl, signal) => {
+    const response = await fetch(proxyUrl, {
+      credentials: 'same-origin',
+      signal,
+    });
     if (!response.ok)
       throw new Error(`image prefetch responded ${response.status}`);
     await response.blob();

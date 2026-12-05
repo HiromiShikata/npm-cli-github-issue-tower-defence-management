@@ -8,6 +8,10 @@ import {
   readLocalItemMarkdownSources,
 } from './consoleApi';
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
@@ -122,6 +126,7 @@ export const createItemDetailPrefetcher = (options: {
   readLocalMarkdownSources?: (
     target: ItemDetailPrefetchTarget,
   ) => Promise<string[] | null>;
+  gate?: ConsoleRequestPriorityGate;
 }): ItemDetailPrefetcher => {
   const {
     client,
@@ -131,6 +136,7 @@ export const createItemDetailPrefetcher = (options: {
     onNetworkFailure,
     onMarkdownFetched,
     readLocalMarkdownSources,
+    gate = sharedConsoleRequestPriorityGate,
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
@@ -163,15 +169,23 @@ export const createItemDetailPrefetcher = (options: {
 
   const pump = (): void => {
     while (!paused && inFlight < concurrency && queue.length > 0) {
+      const release = gate.tryStartBackground();
+      if (release === null) return;
       const target = queue.shift();
-      if (target === undefined) return;
+      if (target === undefined) {
+        release();
+        return;
+      }
       inFlight += 1;
       void runTarget(target).finally(() => {
         inFlight -= 1;
+        release();
         pump();
       });
     }
   };
+
+  gate.onBackgroundMayStart(pump);
 
   const needsFetch = async (
     target: ItemDetailPrefetchTarget,
