@@ -60,6 +60,7 @@ import {
   FileSystemAgentDefinitionRepository,
   resolveAgentDefinitionsDirectoryPath,
 } from '../../repositories/FileSystemAgentDefinitionRepository';
+import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
 import { ProcTakeOwnershipSpawnRepository } from '../../repositories/ProcTakeOwnershipSpawnRepository';
 import { secretaryScopeLibPath } from '../../repositories/secretaryScopeLibPath';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
@@ -781,6 +782,9 @@ program
         resolveAgentDefinitionsDirectoryPath(
           config.agentDefinitionsDirectoryPath,
         ),
+      ),
+      new FileSystemPreviousDispatchOauthTokenRepository(
+        previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
     );
 

@@ -1,0 +1,15 @@
+export type PreviousDispatchTokenRecord = {
+  tokenFingerprint: string | null;
+  lastDispatchEndedAtEpochSeconds: number | null;
+  diagnostic: string | null;
+};
+
+export interface PreviousDispatchOauthTokenRepository {
+  fingerprintOfToken(token: string): string;
+  readPreviousDispatchRecord(sessionName: string): PreviousDispatchTokenRecord;
+  writeSelectedTokenFingerprint(
+    sessionName: string,
+    tokenFingerprint: string,
+    nowEpochSeconds: number,
+  ): string | null;
+}

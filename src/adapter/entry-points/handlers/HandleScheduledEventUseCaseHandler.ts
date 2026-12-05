@@ -71,6 +71,9 @@ import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparati
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
+import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
+import { resolveCacheDirectory } from './OauthTokenSelectHandler';
+import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import {
   FileSystemAgentDefinitionRepository,
   resolveAgentDefinitionsDirectoryPath,
@@ -598,6 +601,9 @@ export class HandleScheduledEventUseCaseHandler {
         resolveAgentDefinitionsDirectoryPath(
           mergedInput.startPreparation?.agentDefinitionsDirectoryPath,
         ),
+      ),
+      new FileSystemPreviousDispatchOauthTokenRepository(
+        previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
