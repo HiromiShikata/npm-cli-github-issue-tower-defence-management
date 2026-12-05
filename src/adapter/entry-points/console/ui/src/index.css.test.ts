@@ -258,7 +258,8 @@ describe('console CSS class contract', () => {
       )
       .map((rule) => rule.style.getPropertyValue('overflow-wrap'));
 
-    expect(overflowWraps).toEqual(expect.arrayContaining(['anywhere']));
+    expect(overflowWraps).toHaveLength(3);
+    expect(overflowWraps).toEqual(['anywhere', 'anywhere', 'anywhere']);
 
     style.remove();
     table.remove();

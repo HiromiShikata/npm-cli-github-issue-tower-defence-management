@@ -1062,6 +1062,25 @@ describe('ConsolePage', () => {
     installFetch();
   });
 
+  it('shows the timer settings save error returned by the real timer settings hook', async () => {
+    const saveError = new Error('timer settings unavailable');
+    jest
+      .spyOn(consoleApi, 'saveConsoleTimerSettings')
+      .mockRejectedValue(saveError);
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(view.getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Timer' }));
+    await waitFor(() => {
+      expect(view.getByRole('dialog', { name: 'Timer' })).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Save and Close' }));
+    expect(await view.findByRole('alert')).toHaveTextContent(
+      'timer settings unavailable',
+    );
+  });
+
   it('keeps typed text and the upload link in the originating task draft after navigation', async () => {
     let resolveUpload!: (response: unknown) => void;
     global.fetch = jest.fn(async (url: string) => {

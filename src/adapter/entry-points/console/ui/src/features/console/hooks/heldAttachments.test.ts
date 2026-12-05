@@ -172,6 +172,25 @@ describe('uploadOrHoldAttachments', () => {
 });
 
 describe('uploadHeldAttachmentsInText', () => {
+  it('replaces a held attachment placeholder when its filename contains a newline', async () => {
+    const file = new File(['x'], 'before\nafter.png', { type: 'image/png' });
+    const store: HeldAttachmentStore = {
+      putAttachments: jest.fn(),
+      loadAttachments: jest.fn(async () => [file]),
+      deleteAttachments: jest.fn(),
+    };
+    const result = await uploadHeldAttachmentsInText({
+      text: '![held upload before\nafter.png](held-attachment:id-1)',
+      store,
+      uploadFile: jest.fn(
+        async () => '![before-after.png](https://example.test/file)',
+      ),
+    });
+    expect(result.text).toBe('![before-after.png](https://example.test/file)');
+  });
+});
+
+describe('uploadHeldAttachmentsInText', () => {
   it('replaces every held placeholder with the uploaded markdown in order', async () => {
     const store = createFakeStore();
     const first = new File(['1'], 'first.png', { type: 'image/png' });

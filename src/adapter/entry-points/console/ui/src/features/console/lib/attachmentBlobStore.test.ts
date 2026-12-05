@@ -20,6 +20,46 @@ const readText = (file: File): Promise<string> =>
   });
 
 describe('attachmentBlobStore', () => {
+  it('retries IndexedDB opening after the first open fails', async () => {
+    let openCount = 0;
+    const factory = {
+      open: jest.fn(() => {
+        openCount += 1;
+        const request = {
+          error: new Error('first open failed'),
+          onerror: null,
+          onsuccess: null,
+          onupgradeneeded: null,
+          result: {
+            transaction: () => {
+              const transaction = {
+                error: null,
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                objectStore: () => ({ put: jest.fn() }),
+              } as unknown as IDBTransaction;
+              queueMicrotask(() =>
+                transaction.oncomplete?.(new Event('complete')),
+              );
+              return transaction;
+            },
+          } as unknown as IDBDatabase,
+        } as unknown as IDBOpenDBRequest;
+        queueMicrotask(() =>
+          openCount === 1
+            ? request.onerror?.(new Event('error'))
+            : request.onsuccess?.(new Event('success')),
+        );
+        return request;
+      }),
+    } as unknown as IDBFactory;
+    const store = createAttachmentBlobStore(() => factory);
+    await expect(store.putAttachments('retry', [])).rejects.toBeDefined();
+    await expect(store.putAttachments('retry', [])).resolves.toBeUndefined();
+    expect(openCount).toBe(2);
+  });
+
   it('stores attachments for an action and loads them back in index order with their names and types', async () => {
     const store = createAttachmentBlobStore(() => new IDBFactory());
     await store.putAttachments('action-1', [
