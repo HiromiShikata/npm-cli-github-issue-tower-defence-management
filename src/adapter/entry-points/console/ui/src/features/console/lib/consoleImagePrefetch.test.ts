@@ -114,16 +114,17 @@ describe('createImagePrefetcher', () => {
     }
     prioritize('item-b');
     release.shift()?.();
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     release.shift()?.();
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     release.shift()?.();
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     expect(calls).toEqual([
       'item-a:https://github.com/user-attachments/assets/one',
       'item-b:https://github.com/user-attachments/assets/three',
       'item-b:https://github.com/user-attachments/assets/four',
+      'item-a:https://github.com/user-attachments/assets/two',
     ]);
   });
 });

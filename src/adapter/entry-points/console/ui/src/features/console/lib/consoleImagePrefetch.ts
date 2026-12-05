@@ -31,14 +31,8 @@ export const createImagePrefetcher = (options: {
   const queue: Array<{ src: string; itemUrl: string }> = [];
   const seen = new Set<string>();
   let inFlight = 0;
-  const pump = (prioritizedItemUrl?: string): void => {
-    while (
-      (inFlight < options.concurrency ||
-        (prioritizedItemUrl !== undefined &&
-          inFlight > 0 &&
-          queue[0]?.itemUrl === prioritizedItemUrl)) &&
-      queue.length > 0
-    ) {
+  const pump = (): void => {
+    while (inFlight < options.concurrency && queue.length > 0) {
       const item = queue.shift();
       if (item === undefined) return;
       inFlight += 1;
@@ -60,7 +54,6 @@ export const createImagePrefetcher = (options: {
     if (prioritized.length === 0) return;
     const remaining = queue.filter((item) => item.itemUrl !== itemUrl);
     queue.splice(0, queue.length, ...prioritized, ...remaining);
-    pump(itemUrl);
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
