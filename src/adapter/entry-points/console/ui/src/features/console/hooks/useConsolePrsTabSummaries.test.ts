@@ -79,10 +79,9 @@ describe('useConsolePrsTabSummaries', () => {
   });
 
   it('limits background loads and resumes all rows after foreground work settles', async () => {
-    const visibleBackgroundLimit = 6;
     const gate = createConsoleRequestPriorityGate({
       backgroundLimit: 2,
-      visibleBackgroundLimit,
+      visibleBackgroundLimit: 2,
     });
     const items = Array.from({ length: 10 }, (_, index) =>
       makeItem(`id-${index}`, index + 1),
@@ -116,10 +115,8 @@ describe('useConsolePrsTabSummaries', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(0));
     resolveForeground();
     await foreground;
-    await waitFor(() =>
-      expect(fetcher).toHaveBeenCalledTimes(visibleBackgroundLimit),
-    );
-    expect(maxActive).toBeLessThanOrEqual(visibleBackgroundLimit);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(maxActive).toBeLessThanOrEqual(2);
     for (let iteration = 0; iteration < 100; iteration += 1) {
       await act(async () => {
         for (const resolve of pending.splice(0)) {
@@ -127,7 +124,7 @@ describe('useConsolePrsTabSummaries', () => {
         }
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      expect(maxActive).toBeLessThanOrEqual(visibleBackgroundLimit);
+      expect(maxActive).toBeLessThanOrEqual(2);
       if (Object.keys(result.current).length === 10) break;
     }
     await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
