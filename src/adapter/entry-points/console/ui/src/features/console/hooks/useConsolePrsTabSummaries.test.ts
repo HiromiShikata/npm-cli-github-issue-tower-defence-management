@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
@@ -74,9 +74,15 @@ describe('useConsolePrsTabSummaries', () => {
     await foreground;
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
     expect(maxActive).toBeLessThanOrEqual(2);
-    while (pending.length > 0) {
-      pending.shift()?.();
-      await Promise.resolve();
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        for (const resolve of pending.splice(0)) {
+          resolve();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(maxActive).toBeLessThanOrEqual(2);
+      if (Object.keys(result.current).length === 10) break;
     }
     await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
     expect(result.current['id-0']).toContain('タスクのゴール:');

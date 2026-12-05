@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleResource } from '../hooks/useConsoleResource';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
@@ -180,15 +180,18 @@ describe('opened item request priority', () => {
         ]),
       );
     });
+    expect(pending.length).toBeGreaterThan(0);
 
     for (let iteration = 0; iteration < 100; iteration += 1) {
-      for (const request of pending.splice(0)) {
-        request.resolve();
-      }
+      await act(async () => {
+        for (const request of pending.splice(0)) {
+          request.resolve();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       if (Object.keys(summaries.result.current).length === 76) {
         break;
       }
-      await Promise.resolve();
     }
     await waitFor(() =>
       expect(Object.keys(summaries.result.current)).toHaveLength(76),

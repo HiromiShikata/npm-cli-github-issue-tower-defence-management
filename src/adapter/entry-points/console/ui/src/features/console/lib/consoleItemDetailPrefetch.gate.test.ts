@@ -3,47 +3,13 @@ import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,
 } from './consoleItemDetailPrefetch';
-import type { ConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 const target = (url: string): ItemDetailPrefetchTarget => ({
   url,
   isPr: false,
   signature: url,
 });
-const createGate = (): ConsoleRequestPriorityGate => {
-  let foregroundPending = false;
-  const listeners = new Set<() => void>();
-  return {
-    runForeground: async <T>(task: () => Promise<T>) => {
-      foregroundPending = true;
-      try {
-        return await task();
-      } finally {
-        foregroundPending = false;
-        listeners.forEach((listener) => {
-          listener();
-        });
-      }
-    },
-    tryStartBackground: () => {
-      if (foregroundPending) return null;
-      let released = false;
-      return () => {
-        if (!released) {
-          released = true;
-          listeners.forEach((listener) => {
-            listener();
-          });
-        }
-      };
-    },
-    onForegroundStart: () => () => undefined,
-    onBackgroundMayStart: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-};
 const createClient = (release: Array<() => void>): ConsoleApiClient =>
   ({
     fetchItemBody: async () =>
@@ -78,23 +44,24 @@ describe('item detail prefetch priority gate integration', () => {
       onNetworkFailure,
     });
     await prefetcher.enqueue([target('item')]);
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onNetworkFailure).toHaveBeenCalledTimes(1);
     expect(prefetcher.pendingCount()).toBe(1);
   });
 
   it('does not start a target while foreground work is pending and resumes afterwards', async () => {
-    const gate = createGate();
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     const release: Array<() => void> = [];
     const client = createClient(release);
-    const prefetcher = createItemDetailPrefetcher({
+    const prefetcherOptions = {
       client,
-      gate,
       signatureStore: store(),
       hasLocalCopy: async () => true,
       concurrency: 1,
       onNetworkFailure: jest.fn(),
-    });
+    };
+    Object.assign(prefetcherOptions, { gate });
+    const prefetcher = createItemDetailPrefetcher(prefetcherOptions);
     let resolveForeground!: () => void;
     const foreground = gate.runForeground(
       () =>
@@ -106,7 +73,7 @@ describe('item detail prefetch priority gate integration', () => {
     expect(release).toHaveLength(0);
     resolveForeground();
     await foreground;
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(release).toHaveLength(1);
     release[0]();
   });
