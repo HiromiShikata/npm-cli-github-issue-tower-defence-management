@@ -36,6 +36,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const isOpenRef = useRef(false);
   const localSaveCountRef = useRef(0);
   const latestLocalSaveIdRef = useRef(0);
+  const pendingLocalSettingsRef = useRef<TimerSettings | null>(null);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -49,6 +50,17 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const refreshServerSettings = useCallback(async (): Promise<void> => {
+    if (pendingLocalSettingsRef.current !== null) {
+      const pending = pendingLocalSettingsRef.current;
+      try {
+        const serverSettings = await saveConsoleTimerSettings(pending);
+        pendingLocalSettingsRef.current = null;
+        applyServerSettings(serverSettings);
+      } catch {
+        return;
+      }
+      return;
+    }
     if (localSaveCountRef.current > 0) return;
     const serverSettings = await fetchConsoleTimerSettings();
     if (serverSettings !== null) {
@@ -112,6 +124,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
         })
         .catch((error: unknown) => {
           if (saveId === latestLocalSaveIdRef.current) {
+            pendingLocalSettingsRef.current = currentDraft;
             setError(error instanceof Error ? error.message : String(error));
             console.error('Failed to save console timer settings:', error);
           }

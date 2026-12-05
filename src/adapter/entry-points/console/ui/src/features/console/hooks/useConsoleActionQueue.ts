@@ -704,7 +704,14 @@ export const useConsoleActionQueue = (
           () => {
             persistenceSettled = true;
             persistenceFailed = true;
-            setWriteState({ status: 'failed', attempt: attemptRef.current });
+            for (const submit of persisted) {
+              removePersistedConsoleAction(submit.id, 'delivered');
+              releasePersistedConsoleActions([submit.id]);
+            }
+            if (undoneEntryIdsRef.current.delete(id)) return;
+            action.advance();
+            action.optimistic?.();
+            commitEntry(id);
           },
         );
       }

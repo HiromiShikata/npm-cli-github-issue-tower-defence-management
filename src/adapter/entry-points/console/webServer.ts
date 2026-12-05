@@ -962,6 +962,7 @@ const resolveWorkflowStoryAndAgentOptions = async (
 type ProjectActionableCounts = {
   todoByHumanCounts: Record<string, number>;
   awaitingOwnerCounts: Record<string, number>;
+  errors: Record<string, string>;
 };
 
 const buildActionableCounts = (
@@ -973,20 +974,23 @@ const buildActionableCounts = (
   }
   const todoByHumanCounts: Record<string, number> = {};
   const awaitingOwnerCounts: Record<string, number> = {};
+  const errors: Record<string, string> = {};
   for (const pjcode of options.dashboardProjectNames) {
     let row: ReturnType<typeof readProjectRowWithFreshness>['row'] = null;
     try {
       row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
     } catch (error) {
       console.error(
-        `[/api/projects] failed to read the dashboard row for "${pjcode}"; its counts will be 0:`,
+        `[/api/projects] failed to read the dashboard row for "${pjcode}":`,
         error,
       );
+      errors[pjcode] = error instanceof Error ? error.message : String(error);
+      continue;
     }
     todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
     awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
   }
-  return { todoByHumanCounts, awaitingOwnerCounts };
+  return { todoByHumanCounts, awaitingOwnerCounts, errors };
 };
 
 const handleReadApi = async (

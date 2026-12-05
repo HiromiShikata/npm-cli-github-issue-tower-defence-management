@@ -80,7 +80,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       state: string;
       pull_request?: unknown;
     }[] = [];
-    for (let page = 1; page <= 10; page += 1) {
+    for (let page = 1; ; page += 1) {
       const params = new URLSearchParams({
         creator: query.creator,
         state: 'all',

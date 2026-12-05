@@ -36,6 +36,9 @@ export type ConsoleListItem = {
   createdAt: string;
   updatedAt: string | null;
   bodyDigest: string;
+  commentCount?: number;
+  lastCommentId?: number | null;
+  lastCommentUpdatedAt?: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };
@@ -390,6 +393,14 @@ export class GenerateConsoleListsUseCase {
     updatedAt:
       issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
     bodyDigest: computeBodyDigest(issue.body),
+    commentCount: (issue as Issue & { commentCount?: number }).commentCount,
+    lastCommentId:
+      (issue as Issue & { lastCommentId?: number | null }).lastCommentId ??
+      null,
+    lastCommentUpdatedAt:
+      (
+        issue as Issue & { lastCommentUpdatedAt?: Date | null }
+      ).lastCommentUpdatedAt?.toISOString() ?? null,
     relatedOpenPullRequestUrls,
   });
 
