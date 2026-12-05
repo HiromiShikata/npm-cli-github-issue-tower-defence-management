@@ -101,23 +101,36 @@ const precacheAppShell = async () => {
   const bundleUrls = new Set(
     Array.from(html.matchAll(SHELL_BUNDLE_REFERENCE), (match) => match[1]),
   );
-  let bundles;
-  try {
-    bundles = await Promise.all(
-      Array.from(bundleUrls, async (url) => {
+  const bundleResults = await Promise.all(
+    Array.from(bundleUrls, async (url) => {
+      try {
         const bundle = await fetch(url, { cache: 'no-store' });
         if (!bundle.ok) {
           throw new Error(`${url} responded ${bundle.status}`);
         }
-        return [url, bundle];
-      }),
-    );
-  } catch (cause) {
-    console.warn('Shell bundle precache failed:', cause);
-    return;
+        return { url, bundle };
+      } catch (cause) {
+        console.warn('Shell bundle precache failed:', cause);
+        return { url, cause };
+      }
+    }),
+  );
+  const bundles = bundleResults.filter((result) => 'bundle' in result);
+  if (bundles.length !== bundleResults.length) {
+    const previousShell = await cache.match?.(SHELL_DOCUMENT_URL);
+    const hasPreviousShell =
+      previousShell !== undefined ||
+      (await cache.keys()).some(
+        (request) =>
+          new URL(request.url, self.location.origin).pathname ===
+          SHELL_DOCUMENT_URL,
+      );
+    if (hasPreviousShell) {
+      return;
+    }
   }
   await cache.put(SHELL_DOCUMENT_URL, response);
-  for (const [url, bundle] of bundles) {
+  for (const { url, bundle } of bundles) {
     await cache.put(url, bundle);
   }
   await pruneStaleHashedBundles(cache, bundleUrls);
