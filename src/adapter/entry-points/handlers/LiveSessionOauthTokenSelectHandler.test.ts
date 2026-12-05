@@ -12,6 +12,11 @@ import {
 import { SEVEN_DAY_SPEND_DEADLINE_HOURS } from '../../../domain/usecases/OauthTokenSelectUseCase';
 import { FABLE_LIMIT_TYPE, hashToken } from '../../proxy/RateLimitCache';
 import { LiveSessionOauthTokenSelectHandler } from './LiveSessionOauthTokenSelectHandler';
+import {
+  previousDispatchRecordPathOf,
+  readPreviousDispatchRecord,
+  tokenFingerprintOf,
+} from './previousDispatchOauthToken';
 
 const NOW = 2_000_000;
 const HOUR = 3600;
@@ -111,8 +116,31 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     );
   };
 
+  const writeRecord = (record: unknown): void => {
+    fs.writeFileSync(
+      previousDispatchRecordPathOf(cacheDirectory),
+      JSON.stringify(record),
+    );
+  };
+
+  const eligibleHeaders = (sevenDayReset: number): FakeHeaders => ({
+    fiveHourUtilization: 0.1,
+    fiveHourReset: NOW + HOUR,
+    sevenDayUtilization: 0.1,
+    sevenDayReset,
+  });
+
+  const runSelection = (sessionName: string | null) =>
+    buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName,
+    });
+
   const buildHandler = (
-    sessions: ClaudeLiveSession[],
+    sessions: ClaudeLiveSession[] = [],
   ): LiveSessionOauthTokenSelectHandler =>
     new LiveSessionOauthTokenSelectHandler(
       new LiveSessionOauthTokenSelectUseCase(),
@@ -593,5 +621,236 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
 
     expect(output.selectedName).toBe('active');
     expect(output.diagnostics.join('\n')).toContain('auth failure');
+  });
+
+  it.each([
+    {
+      description: 'at the inclusive one-hour boundary',
+      endTime: NOW - HOUR,
+      expected: 'previous',
+    },
+    {
+      description: 'one second beyond the one-hour boundary',
+      endTime: NOW - HOUR - 1,
+      expected: 'fallback',
+    },
+  ])('AC1/AC2 $description', ({ endTime, expected }) => {
+    writeTokenList([
+      { name: 'previous', token: 'fake-previous' },
+      { name: 'fallback', token: 'fake-fallback' },
+    ]);
+    writeCache('fake-previous', eligibleHeaders(NOW + 6 * DAY));
+    writeCache('fake-fallback', eligibleHeaders(NOW + DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf('fake-previous'),
+        selectedAtEpochSeconds: NOW - DAY,
+        lastDispatchEndedAtEpochSeconds: endTime,
+      },
+    });
+
+    const output = runSelection('session');
+
+    expect(output.selectedName).toBe(expected);
+    if (expected === 'previous') {
+      expect(output.diagnostics.join('\n')).toEqual(
+        expect.stringContaining('previous'),
+      );
+      expect(output.diagnostics.join('\n')).toEqual(
+        expect.stringContaining(tokenFingerprintOf('fake-previous')),
+      );
+    } else {
+      expect(output.diagnostics.join('\n')).not.toContain('Kept previous');
+    }
+  });
+
+  it.each([
+    {
+      description: 'when the preferred token has no concurrency headroom',
+      sessions: Array.from({ length: 10 }, (_value, index) => ({
+        token: 'fake-previous',
+        sessionKey: `session-${index}`,
+      })),
+      endTime: NOW - 1,
+    },
+    {
+      description: 'when the recorded dispatch end is stale',
+      sessions: [],
+      endTime: NOW - HOUR - 1,
+    },
+    {
+      description: 'when the record has no dispatch end',
+      sessions: [],
+      endTime: null,
+    },
+  ])(
+    'AC2 uses the existing selection order $description',
+    ({ sessions, endTime }) => {
+      writeTokenList([
+        { name: 'previous', token: 'fake-previous' },
+        { name: 'fallback', token: 'fake-fallback' },
+      ]);
+      writeCache('fake-previous', eligibleHeaders(NOW + 6 * DAY));
+      writeCache('fake-fallback', eligibleHeaders(NOW + DAY));
+      writeRecord({
+        session: {
+          tokenFingerprint: tokenFingerprintOf('fake-previous'),
+          selectedAtEpochSeconds: NOW,
+          ...(endTime === null
+            ? {}
+            : { lastDispatchEndedAtEpochSeconds: endTime }),
+        },
+      });
+
+      const output = buildHandler(sessions).handle({
+        tokenListJsonPath: tokenListPath,
+        cacheDirectory,
+        nowEpochSeconds: NOW,
+        selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+        sessionName: 'session',
+      });
+
+      expect(output.selectedName).toBe('fallback');
+    },
+  );
+
+  it('AC3 does not read or write a record when sessionName is null', () => {
+    writeTokenList([{ name: 'free', token: 'fake-free' }]);
+    writeCache('fake-free', eligibleHeaders(NOW + DAY));
+
+    const output = runSelection(null);
+
+    expect(output.selectedToken).toBe('fake-free');
+    expect(fs.existsSync(previousDispatchRecordPathOf(cacheDirectory))).toBe(
+      false,
+    );
+  });
+
+  it('continues selecting after an unreadable or corrupt record and reports its path', () => {
+    writeTokenList([{ name: 'free', token: 'fake-free' }]);
+    writeCache('fake-free', eligibleHeaders(NOW + DAY));
+    const recordPath = previousDispatchRecordPathOf(cacheDirectory);
+    fs.mkdirSync(recordPath);
+
+    const unreadableOutput = runSelection('session');
+    expect(unreadableOutput.selectedToken).toBe('fake-free');
+    expect(unreadableOutput.diagnostics.join('\n')).toContain(recordPath);
+
+    fs.rmSync(recordPath, { recursive: true });
+    fs.writeFileSync(recordPath, '{');
+    const corruptOutput = runSelection('session');
+    expect(corruptOutput.selectedToken).toBe('fake-free');
+    expect(corruptOutput.diagnostics.join('\n')).toContain(recordPath);
+  });
+
+  it('reports an unmatched fingerprint once and still returns the normal selection', () => {
+    writeTokenList([{ name: 'free', token: 'fake-free' }]);
+    writeCache('fake-free', eligibleHeaders(NOW + DAY));
+    const unmatchedFingerprint = tokenFingerprintOf('fake-unmatched');
+    writeRecord({
+      session: {
+        tokenFingerprint: unmatchedFingerprint,
+        selectedAtEpochSeconds: NOW,
+        lastDispatchEndedAtEpochSeconds: NOW - 1,
+      },
+    });
+
+    const output = runSelection('session');
+    const matchingDiagnostics = output.diagnostics.filter((line) =>
+      line.includes(unmatchedFingerprint),
+    );
+
+    expect(output.selectedToken).toBe('fake-free');
+    expect(matchingDiagnostics).toHaveLength(1);
+    expect(matchingDiagnostics[0]).toContain('no candidate');
+  });
+
+  it('reports a write failure and still returns the selected token', () => {
+    writeTokenList([{ name: 'free', token: 'fake-free' }]);
+    writeCache('fake-free', eligibleHeaders(NOW + DAY));
+    fs.mkdirSync(previousDispatchRecordPathOf(cacheDirectory));
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBe('fake-free');
+    expect(output.diagnostics.join('\n')).toContain('previous-dispatch-token');
+  });
+
+  it('keeps only the fingerprint when it writes the selected token', () => {
+    const token = 'token-value-that-must-not-be-recorded';
+    writeTokenList([{ name: 'selected', token }]);
+    writeCache(token, eligibleHeaders(NOW + DAY));
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBe(token);
+    expect(
+      fs.readFileSync(previousDispatchRecordPathOf(cacheDirectory), 'utf8'),
+    ).not.toContain(token);
+  });
+
+  it('clears a stale dispatch end and does not keep the new token on the next selection', () => {
+    const tokenA = 'fake-token-a';
+    const tokenB = 'fake-token-b';
+    writeTokenList([
+      { name: 'tokenA', token: tokenA },
+      { name: 'tokenB', token: tokenB },
+    ]);
+    writeCache(tokenA, eligibleHeaders(NOW + DAY));
+    writeCache(tokenB, eligibleHeaders(NOW + 2 * DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf(tokenA),
+        selectedAtEpochSeconds: NOW - 1200,
+        lastDispatchEndedAtEpochSeconds: NOW - 600,
+      },
+    });
+
+    const firstOutput = buildHandler(
+      Array.from({ length: 4 }, (_value, index) => ({
+        token: tokenA,
+        sessionKey: `occupied-${index}`,
+      })),
+    ).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName: 'session',
+    });
+
+    expect(firstOutput.selectedToken).toBe(tokenB);
+    expect(
+      readPreviousDispatchRecord(
+        previousDispatchRecordPathOf(cacheDirectory),
+        'session',
+      ).lastDispatchEndedAtEpochSeconds,
+    ).toBeNull();
+
+    const secondOutput = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      nowEpochSeconds: NOW + 100,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName: 'session',
+    });
+
+    expect(secondOutput.diagnostics.join('\n')).not.toContain(
+      'Kept previous dispatch token',
+    );
+    expect(secondOutput.selectedToken).toBe(tokenA);
+  });
+
+  it('reports exactly one diagnostic for an unreadable record during selection', () => {
+    writeTokenList([{ name: 'free', token: 'fake-free' }]);
+    writeCache('fake-free', eligibleHeaders(NOW + DAY));
+    const recordPath = previousDispatchRecordPathOf(cacheDirectory);
+    fs.mkdirSync(recordPath);
+
+    const output = runSelection('session');
+
+    expect(
+      output.diagnostics.filter((line) => line.includes(recordPath)),
+    ).toHaveLength(1);
   });
 });

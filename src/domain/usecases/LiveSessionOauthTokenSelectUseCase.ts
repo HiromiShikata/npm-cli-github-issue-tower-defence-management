@@ -37,6 +37,8 @@ export const DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS: LiveSessionOau
 const FIVE_HOUR_WINDOW_LENGTH_HOURS = 5;
 const SECONDS_PER_HOUR = 3600;
 
+export const PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS = 3600;
+
 export const fiveHourSustainableSessionCountOf = (
   fiveHourFreeRatio: number,
   hoursUntilFiveHourReset: number,
@@ -142,6 +144,7 @@ export const liveSessionOauthTokenCandidateMetricsInSelectionOrder = (
 export type LiveSessionOauthTokenSelectResult = {
   selected: OauthTokenCandidate | null;
   metrics: LiveSessionOauthTokenCandidateMetrics[];
+  preferredTokenKept: boolean;
 };
 
 export class LiveSessionOauthTokenSelectUseCase {
@@ -154,6 +157,7 @@ export class LiveSessionOauthTokenSelectUseCase {
     liveSessions: ClaudeLiveSession[],
     nowEpochSeconds: number,
     settings: LiveSessionOauthTokenSelectionSettings,
+    preferredToken: string | null = null,
   ): LiveSessionOauthTokenSelectResult => {
     const rateLimitResult = this.rateLimitSelectUseCase.run(
       candidates,
@@ -220,6 +224,22 @@ export class LiveSessionOauthTokenSelectUseCase {
         metrics.filter((metric) => metric.eligible),
       );
 
+    const preferredEntry = evaluated.find(
+      (entry) =>
+        entry.candidate.token === preferredToken &&
+        entry.metric.eligible &&
+        entry.metric.hasConcurrencyHeadroom &&
+        entry.metric.fiveHourFreeRatio >= settings.minFiveHourFreeRatio &&
+        entry.metric.sevenDayFreeRatio >= settings.minSevenDayFreeRatio,
+    );
+    if (preferredEntry !== undefined) {
+      return {
+        selected: preferredEntry.candidate,
+        metrics,
+        preferredTokenKept: true,
+      };
+    }
+
     if (eligibleMetricsInSelectionOrder.length === 0) {
       const fallbackEligible = evaluated.filter(
         (entry) =>
@@ -229,7 +249,7 @@ export class LiveSessionOauthTokenSelectUseCase {
       );
 
       if (fallbackEligible.length === 0) {
-        return { selected: null, metrics };
+        return { selected: null, metrics, preferredTokenKept: false };
       }
 
       const fallbackSelected = fallbackEligible.reduce(
@@ -252,7 +272,11 @@ export class LiveSessionOauthTokenSelectUseCase {
         },
       );
 
-      return { selected: fallbackSelected.candidate, metrics };
+      return {
+        selected: fallbackSelected.candidate,
+        metrics,
+        preferredTokenKept: false,
+      };
     }
 
     const selectedMetric =
@@ -277,6 +301,7 @@ export class LiveSessionOauthTokenSelectUseCase {
     return {
       selected: candidateByMetric.get(selectedMetric) ?? null,
       metrics,
+      preferredTokenKept: false,
     };
   };
 

@@ -2,6 +2,7 @@ import type { ClaudeLiveSessionRepository } from '../../../domain/usecases/adapt
 import {
   type LiveSessionOauthTokenSelectionSettings,
   type LiveSessionOauthTokenSelectResult,
+  PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS,
   LiveSessionOauthTokenSelectUseCase,
 } from '../../../domain/usecases/LiveSessionOauthTokenSelectUseCase';
 import {
@@ -16,12 +17,19 @@ import {
   resolveCacheDirectory,
   resolveTokenListJsonPath,
 } from './OauthTokenSelectHandler';
+import {
+  previousDispatchRecordPathOf,
+  readPreviousDispatchRecord,
+  tokenFingerprintOf,
+  writeSelectedTokenFingerprint,
+} from './previousDispatchOauthToken';
 
 export type LiveSessionOauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
   cacheDirectory: string | null;
   nowEpochSeconds: number;
   selectionSettings: LiveSessionOauthTokenSelectionSettings;
+  sessionName?: string | null;
 };
 
 export type LiveSessionOauthTokenSelectHandlerOutput = {
@@ -94,21 +102,74 @@ export class LiveSessionOauthTokenSelectHandler {
 
     const liveSessions = this.liveSessionRepository.listLiveSessions();
 
+    const sessionName = input.sessionName ?? null;
+    const diagnostics: string[] = [];
+    let preferredToken: string | null = null;
+    let preferredFingerprint: string | null = null;
+    let previousRecordDiagnostic: string | null = null;
+    if (sessionName !== null) {
+      const recordPath = previousDispatchRecordPathOf(cacheDirectory);
+      const record = readPreviousDispatchRecord(recordPath, sessionName);
+      previousRecordDiagnostic = record.diagnostic;
+      if (record.diagnostic !== null) diagnostics.push(record.diagnostic);
+      if (
+        record.tokenFingerprint !== null &&
+        record.lastDispatchEndedAtEpochSeconds !== null &&
+        input.nowEpochSeconds - record.lastDispatchEndedAtEpochSeconds <=
+          PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS
+      ) {
+        preferredFingerprint = record.tokenFingerprint;
+        const preferredCandidate = candidates.find(
+          (candidate) =>
+            tokenFingerprintOf(candidate.token) === record.tokenFingerprint,
+        );
+        if (preferredCandidate === undefined) {
+          diagnostics.push(
+            `Previous dispatch fingerprint ${record.tokenFingerprint} for session ${sessionName} matched no candidate token.`,
+          );
+        } else {
+          preferredToken = preferredCandidate.token;
+        }
+      }
+    }
+
     const result = this.useCase.run(
       candidates,
       liveSessions,
       input.nowEpochSeconds,
       input.selectionSettings,
+      preferredToken,
     );
+
+    if (sessionName !== null && result.selected !== null) {
+      const recordPath = previousDispatchRecordPathOf(cacheDirectory);
+      const writeDiagnostic = writeSelectedTokenFingerprint(
+        recordPath,
+        sessionName,
+        tokenFingerprintOf(result.selected.token),
+        input.nowEpochSeconds,
+      );
+      if (writeDiagnostic !== null && previousRecordDiagnostic === null) {
+        diagnostics.push(writeDiagnostic);
+      }
+    }
+    if (result.preferredTokenKept && preferredFingerprint !== null) {
+      diagnostics.push(
+        `Kept previous dispatch token for session ${sessionName} (${preferredFingerprint}).`,
+      );
+    }
 
     return {
       selectedToken: result.selected?.token ?? null,
       selectedName: result.selected?.name ?? null,
-      diagnostics: this.formatDiagnostics(
-        result,
-        input.nowEpochSeconds,
-        input.selectionSettings,
-      ),
+      diagnostics: [
+        ...diagnostics,
+        ...this.formatDiagnostics(
+          result,
+          input.nowEpochSeconds,
+          input.selectionSettings,
+        ),
+      ],
     };
   };
 
