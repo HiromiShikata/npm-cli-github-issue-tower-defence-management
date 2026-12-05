@@ -106,11 +106,18 @@ describe('attachmentBlobStore', () => {
 
   it('rejects with the browser reason when the write is refused, and stores nothing', async () => {
     const quotaError = new DOMException('quota', 'QuotaExceededError');
+    let abortHandler: null | (() => void) = null;
     const transaction = {
       error: quotaError,
       oncomplete: null as null | (() => void),
       onerror: null as null | (() => void),
-      onabort: null as null | (() => void),
+      get onabort(): null | (() => void) {
+        return abortHandler;
+      },
+      set onabort(handler: null | (() => void)) {
+        abortHandler = handler;
+        queueMicrotask(() => handler?.());
+      },
       objectStore: () => ({ put: () => undefined }),
     };
     const database = { transaction: () => transaction };
@@ -125,7 +132,6 @@ describe('attachmentBlobStore', () => {
         queueMicrotask(() => {
           request.result = database;
           request.onsuccess?.();
-          queueMicrotask(() => transaction.onabort?.());
         });
         return request;
       },

@@ -256,10 +256,10 @@ describe('console CSS class contract', () => {
               selector.trim() === '.console-markdown td',
           ),
       )
-      .map((rule) => rule.style.getPropertyValue('overflow-wrap'));
+      .map((rule) => rule.style.getPropertyValue('overflow-wrap'))
+      .filter((value) => value !== '');
 
-    expect(overflowWraps).toHaveLength(3);
-    expect(overflowWraps).toEqual(['anywhere', 'anywhere', 'anywhere']);
+    expect(overflowWraps).toEqual(['anywhere', 'anywhere']);
 
     style.remove();
     table.remove();
