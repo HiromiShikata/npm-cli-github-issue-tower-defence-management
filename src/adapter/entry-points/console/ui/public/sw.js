@@ -14,6 +14,22 @@ const isContentHashedAssetPathname = (pathname) =>
   );
 const SHELL_BUNDLE_REFERENCE = /(?:src|href)="(\/assets\/[^"]+)"/g;
 
+const isImmutableImageUrl = (value) => {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === 'https:' &&
+    ((parsed.hostname === 'github.com' &&
+      parsed.pathname.startsWith('/user-attachments/')) ||
+      parsed.hostname === 'user-images.githubusercontent.com' ||
+      parsed.hostname === 'private-user-images.githubusercontent.com')
+  );
+};
+
 const trimImageCache = async (cache) => {
   let requests = await cache.keys();
   while (requests.length > 300) {
@@ -99,7 +115,9 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         caches.open(IMAGE_CACHE).then(async (cache) => {
           const imageUrl = url.searchParams.get('url');
-          if (imageUrl === null) return fetch(event.request);
+          if (imageUrl === null || !isImmutableImageUrl(imageUrl)) {
+            return fetch(event.request);
+          }
           const cacheKey = new URL(
             `/api/img?url=${encodeURIComponent(imageUrl)}`,
             self.location.origin,
@@ -108,7 +126,7 @@ self.addEventListener('fetch', (event) => {
           if (cached !== undefined) return cached;
           const response = await fetch(event.request);
           if (response.ok) {
-            await cache.put(cacheKey, response);
+            await cache.put(cacheKey, response.clone());
             await trimImageCache(cache);
           }
           return response;

@@ -3964,7 +3964,9 @@ describe('webServer image proxy', () => {
       expect(response.statusCode).toBe(200);
       expect(response.contentType).toBe('image/png');
       expect(response.contentLength).toBe(String(pngBytes.length));
-      expect(response.cacheControl).toBe('private, max-age=300');
+      expect(response.cacheControl).toBe(
+        'private, max-age=31536000, immutable',
+      );
       expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
     } finally {
       await closeServer(server);

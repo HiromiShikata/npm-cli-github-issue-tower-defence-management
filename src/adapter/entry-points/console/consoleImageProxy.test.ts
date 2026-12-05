@@ -1,7 +1,11 @@
 import {
   type ImageFetcher,
+  type ProxiedImageResult,
+  computeImageEntityTag,
+  createImageByteCache,
   fetchProxiedImage,
   isAllowedImageUrl,
+  isImmutableImageUrl,
 } from './consoleImageProxy';
 
 describe('isAllowedImageUrl', () => {
@@ -140,10 +144,11 @@ describe('fetchProxiedImage', () => {
 });
 
 describe('image cache contract', () => {
-  const imageProxyModule = require('./consoleImageProxy') as Record<
-    string,
-    unknown
-  >;
+  const okResult = (text: string): ProxiedImageResult => ({
+    ok: true,
+    contentType: 'image/png',
+    body: Buffer.from(text),
+  });
 
   it.each([
     ['https://github.com/user-attachments/assets/a', true],
@@ -154,22 +159,10 @@ describe('image cache contract', () => {
     ['http://github.com/user-attachments/assets/a', false],
     ['garbage', false],
   ])('classifies immutable image URLs: %s', (url, expected) => {
-    const isImmutableImageUrl = imageProxyModule.isImmutableImageUrl as (
-      value: string,
-    ) => boolean;
     expect(isImmutableImageUrl(url)).toBe(expected);
   });
 
   it('shares concurrent loads and reuses successful results until their TTL expires', async () => {
-    const createImageByteCache = imageProxyModule.createImageByteCache as (
-      options: Record<string, unknown>,
-    ) => {
-      getOrLoad: (
-        key: string,
-        immutable: boolean,
-        load: () => Promise<unknown>,
-      ) => Promise<unknown>;
-    };
     let now = 100;
     let loads = 0;
     const cache = createImageByteCache({
@@ -179,9 +172,9 @@ describe('image cache contract', () => {
       mutableTtlMs: 1,
       now: () => now,
     });
-    const load = async () => {
+    const load = async (): Promise<ProxiedImageResult> => {
       loads += 1;
-      return { ok: true, contentType: 'image/png', body: Buffer.from('bytes') };
+      return okResult('bytes');
     };
     await Promise.all([
       cache.getOrLoad('same', true, load),
@@ -195,16 +188,30 @@ describe('image cache contract', () => {
     expect(loads).toBe(2);
   });
 
-  it('does not cache failures or entries larger than the entry budget', async () => {
-    const createImageByteCache = imageProxyModule.createImageByteCache as (
-      options: Record<string, unknown>,
-    ) => {
-      getOrLoad: (
-        key: string,
-        immutable: boolean,
-        load: () => Promise<unknown>,
-      ) => Promise<unknown>;
+  it('expires a mutable entry after the mutable TTL', async () => {
+    let now = 0;
+    let loads = 0;
+    const cache = createImageByteCache({
+      maxTotalBytes: 100,
+      maxEntryBytes: 100,
+      immutableTtlMs: 1000,
+      mutableTtlMs: 5,
+      now: () => now,
+    });
+    const load = async (): Promise<ProxiedImageResult> => {
+      loads += 1;
+      return okResult('bytes');
     };
+    await cache.getOrLoad('mutable', false, load);
+    now = 4;
+    await cache.getOrLoad('mutable', false, load);
+    expect(loads).toBe(1);
+    now = 6;
+    await cache.getOrLoad('mutable', false, load);
+    expect(loads).toBe(2);
+  });
+
+  it('does not cache failures or entries larger than the entry budget', async () => {
     const cache = createImageByteCache({
       maxTotalBytes: 10,
       maxEntryBytes: 2,
@@ -212,67 +219,121 @@ describe('image cache contract', () => {
       mutableTtlMs: 100,
     });
     let loads = 0;
-    const failure = async () => {
+    const failure = async (): Promise<ProxiedImageResult> => {
       loads += 1;
       return { ok: false, statusCode: 502, error: 'upstream 500' };
     };
     await cache.getOrLoad('failure', false, failure);
     await cache.getOrLoad('failure', false, failure);
     expect(loads).toBe(2);
-    const oversized = async () => {
+    const oversized = async (): Promise<ProxiedImageResult> => {
       loads += 1;
-      return { ok: true, contentType: 'image/png', body: Buffer.from('long') };
+      return okResult('long');
     };
     await cache.getOrLoad('large', false, oversized);
     await cache.getOrLoad('large', false, oversized);
     expect(loads).toBe(4);
   });
 
+  it('propagates a rejected load to every waiter and loads again next time', async () => {
+    const cache = createImageByteCache({
+      maxTotalBytes: 100,
+      maxEntryBytes: 100,
+      immutableTtlMs: 100,
+      mutableTtlMs: 100,
+    });
+    let loads = 0;
+    const rejecting = async (): Promise<ProxiedImageResult> => {
+      loads += 1;
+      throw new Error('boom');
+    };
+    const results = await Promise.allSettled([
+      cache.getOrLoad('rejects', true, rejecting),
+      cache.getOrLoad('rejects', true, rejecting),
+    ]);
+    expect(results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+    ]);
+    expect(loads).toBe(1);
+    const recovered = await cache.getOrLoad('rejects', true, async () =>
+      okResult('ok'),
+    );
+    expect(recovered.ok).toBe(true);
+  });
+
+  it('evicts the least recently used entries when the total budget is exceeded', async () => {
+    const cache = createImageByteCache({
+      maxTotalBytes: 6,
+      maxEntryBytes: 6,
+      immutableTtlMs: 1000,
+      mutableTtlMs: 1000,
+    });
+    const loads: Record<string, number> = {};
+    const loadOf = (key: string) => async (): Promise<ProxiedImageResult> => {
+      loads[key] = (loads[key] ?? 0) + 1;
+      return okResult('abc');
+    };
+    await cache.getOrLoad('a', true, loadOf('a'));
+    await cache.getOrLoad('b', true, loadOf('b'));
+    await cache.getOrLoad('a', true, loadOf('a'));
+    await cache.getOrLoad('c', true, loadOf('c'));
+    await cache.getOrLoad('a', true, loadOf('a'));
+    await cache.getOrLoad('b', true, loadOf('b'));
+    expect(loads).toEqual({ a: 1, b: 2, c: 1 });
+  });
+
   it('computes a quoted strong SHA-1 entity tag', () => {
-    const computeImageEntityTag = imageProxyModule.computeImageEntityTag as (
-      body: Buffer,
-    ) => string;
     expect(computeImageEntityTag(Buffer.from('bytes'))).toBe(
-      '"a17c9aaa61e80a1bf71d0d850af4e5baa9800bbd"',
+      '"daf529a73101c2be626b99fc6938163e7a27620b"',
     );
   });
 
   it('separates cached bytes by token while sharing an identical request', async () => {
-    const fetchProxiedImageWithCache = imageProxyModule.fetchProxiedImage as (
-      url: string,
-      token: string,
-      fetcher: ImageFetcher,
-      cache: unknown,
-    ) => Promise<unknown>;
-    const cache = {
-      getOrLoad: jest.fn(
-        async (
-          _key: string,
-          _immutable: boolean,
-          load: () => Promise<unknown>,
-        ) => load(),
-      ),
-    };
-    const fetcher: ImageFetcher = async (_url, headers) => ({
-      status: 200,
-      contentType: 'image/png',
-      body: Buffer.from(headers.Authorization),
+    const cache = createImageByteCache({
+      maxTotalBytes: 1000,
+      maxEntryBytes: 1000,
+      immutableTtlMs: 1000,
+      mutableTtlMs: 1000,
     });
-    await fetchProxiedImageWithCache(
-      'https://github.com/user-attachments/assets/a',
-      'token-a',
+    const fetcher = jest.fn<ReturnType<ImageFetcher>, Parameters<ImageFetcher>>(
+      async (_url, headers) => ({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(headers.Authorization),
+      }),
+    );
+    const url = 'https://github.com/user-attachments/assets/a';
+    const first = await fetchProxiedImage(url, 'token-a', fetcher, cache);
+    const sameToken = await fetchProxiedImage(url, 'token-a', fetcher, cache);
+    const otherToken = await fetchProxiedImage(url, 'token-b', fetcher, cache);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(first).toEqual(sameToken);
+    expect(otherToken.ok && otherToken.body.toString()).toBe('token token-b');
+  });
+
+  it('validates the URL before consulting the cache', async () => {
+    const cache = createImageByteCache({
+      maxTotalBytes: 1000,
+      maxEntryBytes: 1000,
+      immutableTtlMs: 1000,
+      mutableTtlMs: 1000,
+    });
+    const fetcher = jest.fn<
+      ReturnType<ImageFetcher>,
+      Parameters<ImageFetcher>
+    >();
+    const result = await fetchProxiedImage(
+      'https://example.com/a.png',
+      'token',
       fetcher,
       cache,
     );
-    await fetchProxiedImageWithCache(
-      'https://github.com/user-attachments/assets/a',
-      'token-b',
-      fetcher,
-      cache,
-    );
-    expect(cache.getOrLoad).toHaveBeenCalledTimes(2);
-    expect(cache.getOrLoad.mock.calls[0][0]).not.toBe(
-      cache.getOrLoad.mock.calls[1][0],
-    );
+    expect(result).toEqual({
+      ok: false,
+      statusCode: 400,
+      error: 'url not in allowed domain',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

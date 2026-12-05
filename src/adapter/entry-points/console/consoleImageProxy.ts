@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 const GITHUBUSERCONTENT_HOST_SUFFIX = '.githubusercontent.com';
 
 const isAllowedHost = (hostname: string): boolean => {
@@ -87,7 +89,7 @@ export const createImageByteCache = (options: {
   let totalBytes = 0;
   const evict = (): void => {
     while (totalBytes > options.maxTotalBytes) {
-      const oldest = entries.keys().next().value as string | undefined;
+      const oldest = entries.keys().next().value;
       if (oldest === undefined) break;
       const entry = entries.get(oldest);
       entries.delete(oldest);
@@ -197,7 +199,6 @@ export const fetchProxiedImage = async (
     .digest('hex');
   return cache.getOrLoad(key, isImmutableImageUrl(allowedUrl.toString()), load);
 };
-import { createHash } from 'crypto';
 
 export const computeImageEntityTag = (body: Buffer): string =>
   `"${createHash('sha1').update(body).digest('hex')}"`;

@@ -244,16 +244,19 @@ describe('sw.js image proxy cache', () => {
     );
     await flushMicrotasks();
     const imageCache = harness.getCacheEntry('console-image-v1');
-    expect(imageCache.store.has(`${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}`)).toBe(true);
+    expect(
+      imageCache.store.has(
+        `${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}`,
+      ),
+    ).toBe(true);
 
     const secondRequest = {
       ...request,
       url: `${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/a')}&itemUrl=two&k=other`,
     };
     const secondEvent = dispatchFetchEvent(harness, secondRequest);
-    await expect(secondEvent.respondWith.mock.calls[0][0]).resolves.toBe(
-      networkResponse,
-    );
+    const cachedResponse = await secondEvent.respondWith.mock.calls[0][0];
+    await expect(cachedResponse.text()).resolves.toBe('image');
     expect(harness.mockFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -264,14 +267,37 @@ describe('sw.js image proxy cache', () => {
       url: `${ORIGIN}/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fbad`,
       mode: 'cors',
     };
-    harness.mockFetch.mockResolvedValue(new UndiciResponse('bad', { status: 502 }));
+    harness.mockFetch.mockResolvedValue(
+      new UndiciResponse('bad', { status: 502 }),
+    );
     const failureEvent = dispatchFetchEvent(harness, request);
-    await expect(failureEvent.respondWith.mock.calls[0][0]).resolves.toHaveProperty('status', 502);
+    await expect(
+      failureEvent.respondWith.mock.calls[0][0],
+    ).resolves.toHaveProperty('status', 502);
     expect(harness.getCacheEntry('console-image-v1').store.size).toBe(0);
 
     harness.mockFetch.mockRejectedValue(new Error('offline'));
     const rejectedEvent = dispatchFetchEvent(harness, request);
-    await expect(rejectedEvent.respondWith.mock.calls[0][0]).rejects.toThrow('offline');
+    await expect(rejectedEvent.respondWith.mock.calls[0][0]).rejects.toThrow(
+      'offline',
+    );
+    expect(harness.getCacheEntry('console-image-v1').store.size).toBe(0);
+  });
+
+  it('leaves a mutable image URL to the network without caching it', async () => {
+    const harness = createSwHarness();
+    const request: FakeFetchRequest = {
+      method: 'GET',
+      url: `${ORIGIN}/api/img?url=${encodeURIComponent('https://raw.githubusercontent.com/acme/repo/main/a.png')}`,
+      mode: 'cors',
+    };
+    const networkResponse = new UndiciResponse('image');
+    harness.mockFetch.mockResolvedValue(networkResponse);
+    const event = dispatchFetchEvent(harness, request);
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+    await flushMicrotasks();
     expect(harness.getCacheEntry('console-image-v1').store.size).toBe(0);
   });
 
@@ -279,12 +305,15 @@ describe('sw.js image proxy cache', () => {
     const harness = createSwHarness();
     const imageCache = harness.getCacheEntry('console-image-v1');
     for (let index = 0; index < 300; index += 1) {
-      imageCache.store.set(`${ORIGIN}/api/img?url=old-${index}`, new UndiciResponse(String(index)));
+      imageCache.store.set(
+        `${ORIGIN}/api/img?url=old-${index}`,
+        new UndiciResponse(String(index)),
+      );
     }
     harness.mockFetch.mockResolvedValue(new UndiciResponse('new'));
     const request: FakeFetchRequest = {
       method: 'GET',
-      url: `${ORIGIN}/api/img?url=new-image`,
+      url: `${ORIGIN}/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/new-image')}`,
       mode: 'cors',
     };
     const event = dispatchFetchEvent(harness, request);
