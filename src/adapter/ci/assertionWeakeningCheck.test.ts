@@ -455,7 +455,7 @@ index abc..def 100644
       const result = runCheck({
         diffContent: diffWithDeletedAssertion,
         prBody:
-          'This PR changes behavior.\n\nCloses HiromiShikata/secretary#7041',
+          'This PR changes behavior.\n\nCloses HiromiShikata/test-secretary-repo#7041',
         issueBody: issueBodyWithSuccessCriteria,
       });
       expect(result.exitStatus).toBe(0);
@@ -465,7 +465,7 @@ index abc..def 100644
     it('fails when the PR body has a cross-repo closing ref but the issue lacks criteria', () => {
       const result = runCheck({
         diffContent: diffWithDeletedAssertion,
-        prBody: 'Closes HiromiShikata/secretary#7041',
+        prBody: 'Closes HiromiShikata/test-secretary-repo#7041',
         issueBody: issueBodyWithoutAcceptanceCriteria,
       });
       expect(result.exitStatus).toBe(1);
@@ -497,7 +497,7 @@ index abc..def 100644
       const result = runCheck({
         diffContent: diffWithDeletedAssertion,
         prBody:
-          'Closes HiromiShikata/secretary#1\nCloses HiromiShikata/secretary#2',
+          'Closes HiromiShikata/test-secretary-repo#1\nCloses HiromiShikata/test-secretary-repo#2',
         issueBody: issueBodyWithoutAcceptanceCriteria,
       });
       expect(result.exitStatus).toBe(1);
@@ -567,7 +567,8 @@ index abc..def 100644
     it('passes when the PR body has a full-URL pull request closing reference and the issue has criteria', () => {
       const result = runCheck({
         diffContent: diffWithDeletedAssertion,
-        prBody: 'Fixes https://github.com/HiromiShikata/secretary/pull/7041',
+        prBody:
+          'Fixes https://github.com/HiromiShikata/test-secretary-repo/pull/7041',
         issueBody: issueBodyWithAcceptanceCriteria,
       });
       expect(result.exitStatus).toBe(0);

@@ -465,10 +465,10 @@ program
 
 program
   .command('schedule', { isDefault: true })
-  .description('Handle scheduled events (trigger: issue or schedule)')
+  .description('Handle scheduled events (trigger: schedule)')
   .requiredOption(
     '-t, --trigger <type>',
-    'Trigger type: issue or schedule',
+    'Trigger type: schedule (issue is accepted but not implemented and exits with code 1)',
     /^(issue|schedule)$/i,
   )
   .requiredOption('-c, --config <path>', 'Path to config YAML file')
@@ -479,11 +479,18 @@ program
     'Comma-separated project names, in display order, for the in-tmux-by-human session list. When omitted, falls back to the inTmuxProjectOrder value in the config file.',
   )
   .action(async (options: ScheduleOptions) => {
-    if (options.trigger === 'issue' && !options.issue) {
+    const trigger = options.trigger.toLowerCase();
+    if (trigger === 'issue' && !options.issue) {
       console.error('Issue URL is required when trigger type is "issue"');
       process.exit(1);
     }
-    if (options.trigger === 'schedule') {
+    if (trigger === 'issue') {
+      console.error(
+        'Trigger type "issue" is not implemented. Use "-t schedule" instead.',
+      );
+      process.exit(1);
+    }
+    if (trigger === 'schedule') {
       const scheduleFleetConfigFilePath = resolveFleetConfigFilePath(null);
       let scheduleErrorReportingRepository: string | null;
       try {
@@ -1440,8 +1447,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       config.consoleProjects ?? null,
     ),
   );
-  const resolveProjectName = createConsoleRepositoryProjectNameResolver(
+  const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
+    projectName,
+    projectUrl,
     config.consoleProjects ?? null,
+  );
+  const resolveProjectName = createConsoleRepositoryProjectNameResolver(
+    pjcodeToProjectUrl,
     projectRepositoryListsByPjcodeLoad(
       config.consoleProjectConfigDirectory ?? null,
       config.consoleProjects ?? null,
@@ -1529,11 +1541,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubTokenByProjectUrl,
     );
 
-  const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
-    projectName,
-    projectUrl,
-    config.consoleProjects ?? null,
-  );
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
   const resolvePjcodeForProjectUrl =
     createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);

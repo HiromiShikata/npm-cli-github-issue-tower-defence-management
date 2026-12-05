@@ -5103,7 +5103,7 @@ describe('webServer GET /api/projects', () => {
         stories: [],
         storyOrder: [],
         storyColors: {},
-        defaultNameWithOwner: 'HiromiShikata/umino-corporait-operation',
+        defaultNameWithOwner: 'HiromiShikata/test-operation-repo',
       }),
     );
     const server = await startWebServer({
@@ -5128,7 +5128,7 @@ describe('webServer GET /api/projects', () => {
         projectUrls: null,
         fleetTaskCreateUrl: null,
         nameWithOwnerByPjcode: {
-          alpha: 'HiromiShikata/umino-corporait-operation',
+          alpha: 'HiromiShikata/test-operation-repo',
         },
         disabledPjcodes: [],
         workflowStoryEntries: null,

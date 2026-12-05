@@ -1743,7 +1743,7 @@
 
 ### Bug Fixes
 
-* **console-ui:** stop force-committing queued actions and stack toasts independently ([#3404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3404)) ([c1daf78](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c1daf78975d25ea423933db33f9749ccf21b2651)), closes [HiromiShikata/umino-corporait-operation#33368](https://github.com/HiromiShikata/umino-corporait-operation/issues/33368)
+* **console-ui:** stop force-committing queued actions and stack toasts independently ([#3404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3404)) ([c1daf78](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c1daf78975d25ea423933db33f9749ccf21b2651))
 
 ## [2.169.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.169.0...v2.169.1) (2026-10-15)
 
@@ -2100,7 +2100,7 @@
 
 ### Bug Fixes
 
-* **console:** make GFM task-list checkboxes interactive and persist toggles ([#3159](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3159)) ([dad7653](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dad76531f6e336689817010b84cf22d7f0ea9966)), closes [HiromiShikata/umino-corporait-operation#32946](https://github.com/HiromiShikata/umino-corporait-operation/issues/32946)
+* **console:** make GFM task-list checkboxes interactive and persist toggles ([#3159](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3159)) ([dad7653](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dad76531f6e336689817010b84cf22d7f0ea9966))
 
 ## [2.162.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.162.1...v2.162.2) (2026-10-03)
 
@@ -2994,21 +2994,21 @@
 
 ### Bug Fixes
 
-* **StartPreparationUseCase:** re-fetch issue before spawning to prevent race condition ([#2578](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2578)) ([0f798ac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0f798ac1d2dc63a7dae984c9717b2b090869bba6)), closes [HiromiShikata/secretary#7058](https://github.com/HiromiShikata/secretary/issues/7058)
+* **StartPreparationUseCase:** re-fetch issue before spawning to prevent race condition ([#2578](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2578)) ([0f798ac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0f798ac1d2dc63a7dae984c9717b2b090869bba6))
 
 # [2.145.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.144.5...v2.145.0) (2026-09-24)
 
 
 ### Features
 
-* **ci:** fail CI when a pull request deletes or weakens an existing test assertion ([#2577](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2577)) ([6c55cba](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6c55cba9da5a0c2672a846f7bf6b6f9469c4289a)), closes [HiromiShikata/secretary#7041](https://github.com/HiromiShikata/secretary/issues/7041)
+* **ci:** fail CI when a pull request deletes or weakens an existing test assertion ([#2577](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2577)) ([6c55cba](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6c55cba9da5a0c2672a846f7bf6b6f9469c4289a))
 
 ## [2.144.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.144.4...v2.144.5) (2026-09-24)
 
 
 ### Bug Fixes
 
-* **ConsoleCommentList:** include comment body and source url in task-create dialog body ([#2576](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2576)) ([fc02a76](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fc02a76fb85c98170239be8c3201dfd916e8cb5b)), closes [#2504](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2504) [HiromiShikata/umino-corporait-operation#32613](https://github.com/HiromiShikata/umino-corporait-operation/issues/32613)
+* **ConsoleCommentList:** include comment body and source url in task-create dialog body ([#2576](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2576)) ([fc02a76](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fc02a76fb85c98170239be8c3201dfd916e8cb5b)), closes [#2504](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2504)
 
 ## [2.144.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.144.3...v2.144.4) (2026-09-24)
 
@@ -3059,7 +3059,7 @@
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** escalate to Failed Preparation after N consecutive no-report dispatches ([#2564](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2564)) ([cbcd098](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cbcd09816dc29609f229e7e29cec775d100a4536)), closes [HiromiShikata/secretary#6908](https://github.com/HiromiShikata/secretary/issues/6908)
+* **NotifyFinishedIssuePreparationUseCase:** escalate to Failed Preparation after N consecutive no-report dispatches ([#2564](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2564)) ([cbcd098](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cbcd09816dc29609f229e7e29cec775d100a4536))
 
 # [2.143.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.142.3...v2.143.0) (2026-09-24)
 
@@ -3087,14 +3087,14 @@
 
 ### Bug Fixes
 
-* **HandleScheduledEventUseCase:** treat stale story option ID error as transient ([#2561](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2561)) ([5095baf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5095baf2a6c213a209df5895841cc3dc92d8638d)), closes [HiromiShikata/secretary#6900](https://github.com/HiromiShikata/secretary/issues/6900)
+* **HandleScheduledEventUseCase:** treat stale story option ID error as transient ([#2561](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2561)) ([5095baf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5095baf2a6c213a209df5895841cc3dc92d8638d))
 
 # [2.142.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.141.2...v2.142.0) (2026-09-24)
 
 
 ### Features
 
-* **console:** add OK & Close button to the left of Comment & Close ([#2559](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2559)) ([6f3dfb4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f3dfb4a7c0a9761b26a2a644e6a62388615a2cb)), closes [HiromiShikata/umino-corporait-operation#32554](https://github.com/HiromiShikata/umino-corporait-operation/issues/32554)
+* **console:** add OK & Close button to the left of Comment & Close ([#2559](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2559)) ([6f3dfb4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f3dfb4a7c0a9761b26a2a644e6a62388615a2cb))
 
 ## [2.141.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.141.1...v2.141.2) (2026-09-24)
 
@@ -3115,7 +3115,7 @@
 
 ### Features
 
-* **ApiV3CheerioRestIssueRepository:** log issueUrl and date in updateNextActionDate ([#2557](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2557)) ([3156f2f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3156f2f96cabe20c3e74bc2987530e46c8b2e2b6)), closes [HiromiShikata/secretary#6881](https://github.com/HiromiShikata/secretary/issues/6881)
+* **ApiV3CheerioRestIssueRepository:** log issueUrl and date in updateNextActionDate ([#2557](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2557)) ([3156f2f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3156f2f96cabe20c3e74bc2987530e46c8b2e2b6))
 
 ## [2.140.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.140.4...v2.140.5) (2026-09-24)
 
@@ -3144,7 +3144,7 @@
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** route non-developer agents to Awaiting Workspace on empty completion ([#2537](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2537)) ([ccb2187](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ccb2187f38841ce611aad308e0bcfd026a233f79)), closes [HiromiShikata/secretary#6841](https://github.com/HiromiShikata/secretary/issues/6841)
+* **NotifyFinishedIssuePreparationUseCase:** route non-developer agents to Awaiting Workspace on empty completion ([#2537](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2537)) ([ccb2187](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ccb2187f38841ce611aad308e0bcfd026a233f79))
 
 ## [2.140.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.140.0...v2.140.1) (2026-09-23)
 
@@ -3219,14 +3219,14 @@
 
 ### Bug Fixes
 
-* **RestIssueRepository:** remove state field from updateIssue PATCH to prevent reopening closed issues ([#2525](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2525)) ([f250443](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f250443eab58200632cbf3269b1108f7b882b54c)), closes [HiromiShikata/secretary#6837](https://github.com/HiromiShikata/secretary/issues/6837)
+* **RestIssueRepository:** remove state field from updateIssue PATCH to prevent reopening closed issues ([#2525](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2525)) ([f250443](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f250443eab58200632cbf3269b1108f7b882b54c))
 
 ## [2.135.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.135.10...v2.135.11) (2026-09-23)
 
 
 ### Bug Fixes
 
-* **console:** trigger background project refresh on tab switch ([#2523](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2523)) ([4182a15](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4182a15a7edcbdfc711a41fc2f9a66e9a0f5f13c)), closes [HiromiShikata/umino-corporait-operation#32170](https://github.com/HiromiShikata/umino-corporait-operation/issues/32170)
+* **console:** trigger background project refresh on tab switch ([#2523](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2523)) ([4182a15](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4182a15a7edcbdfc711a41fc2f9a66e9a0f5f13c))
 
 ## [2.135.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.135.9...v2.135.10) (2026-09-23)
 
@@ -3283,7 +3283,7 @@
 
 ### Bug Fixes
 
-* **ConsolePage:** keep overlay-hidden items hidden after snapshot refresh ([#2511](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2511)) ([fdedb1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fdedb1d713ea5317355f5403e43bc112dd7c6d33)), closes [HiromiShikata/umino-corporait-operation#32083](https://github.com/HiromiShikata/umino-corporait-operation/issues/32083)
+* **ConsolePage:** keep overlay-hidden items hidden after snapshot refresh ([#2511](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2511)) ([fdedb1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fdedb1d713ea5317355f5403e43bc112dd7c6d33))
 
 ## [2.135.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.135.1...v2.135.2) (2026-09-21)
 
@@ -3304,7 +3304,7 @@
 
 ### Features
 
-* **console:** show dialog instead of new tab for fleet task create button ([#2445](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2445)) ([2c2ba9e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c2ba9e953bada2117223bd87f4bb5ed2187b3ba)), closes [HiromiShikata/umino-corporait-operation#31964](https://github.com/HiromiShikata/umino-corporait-operation/issues/31964)
+* **console:** show dialog instead of new tab for fleet task create button ([#2445](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2445)) ([2c2ba9e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c2ba9e953bada2117223bd87f4bb5ed2187b3ba))
 
 ## [2.134.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.134.0...v2.134.1) (2026-09-20)
 
@@ -3318,7 +3318,7 @@
 
 ### Bug Fixes
 
-* **console:** fix workflow issue dialog title pre-fill, add source URL and title to body ([#2504](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2504)) ([52ad758](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/52ad758c1f130bc353c20a76353904d63ad1e2c7)), closes [HiromiShikata/umino-corporait-operation#32059](https://github.com/HiromiShikata/umino-corporait-operation/issues/32059)
+* **console:** fix workflow issue dialog title pre-fill, add source URL and title to body ([#2504](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2504)) ([52ad758](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/52ad758c1f130bc353c20a76353904d63ad1e2c7))
 
 
 ### Features
@@ -3344,7 +3344,7 @@
 
 ### Bug Fixes
 
-* **console:** apply overlay patches immediately on enqueue instead of after 5-second commit delay ([#2496](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2496)) ([5405091](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5405091b8b8184571c1a2fd7272a2530f7d032c3)), closes [HiromiShikata/umino-corporait-operation#32050](https://github.com/HiromiShikata/umino-corporait-operation/issues/32050)
+* **console:** apply overlay patches immediately on enqueue instead of after 5-second commit delay ([#2496](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2496)) ([5405091](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5405091b8b8184571c1a2fd7272a2530f7d032c3))
 
 ## [2.133.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.133.3...v2.133.4) (2026-09-20)
 
@@ -3353,7 +3353,7 @@
 
 * **console:** restore url tab when items arrive after all-zeros transient state ([#2492](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2492)) ([c686d2c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c686d2c062faba7155384eb07e98cfe5825c5d13))
 * remove dead code in escalateReportingLoop, route escalations to Failed Preparation, fix storyUnset scope ([#2495](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2495)) ([129db7d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/129db7d4e9feb3e1bf27fbf28a430e62d63c857c))
-* **revert-orphaned-preparation:** advance to Done when Awaiting Owner status is absent ([#2494](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2494)) ([e556406](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e556406f3c0343ee8bc451ec35756afd5d5b643b)), closes [HiromiShikata/secretary#6682](https://github.com/HiromiShikata/secretary/issues/6682)
+* **revert-orphaned-preparation:** advance to Done when Awaiting Owner status is absent ([#2494](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2494)) ([e556406](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e556406f3c0343ee8bc451ec35756afd5d5b643b))
 
 ## [2.133.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.133.2...v2.133.3) (2026-09-20)
 
@@ -3361,8 +3361,8 @@
 ### Bug Fixes
 
 * **console:** remove accidental display:flex from .console-list-row to restore card layout ([#2490](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2490)) ([8cea756](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8cea756aa4a5fd9535fb5b5952d29976cb58ebdd)), closes [#2449](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2449) [#2488](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2488)
-* **console:** restore Comment & Close button to right of Close button ([#2489](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2489)) ([82aae16](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/82aae1678fbcda4cab54af900779e413f717d549)), closes [HiromiShikata/umino-corporait-operation#32038](https://github.com/HiromiShikata/umino-corporait-operation/issues/32038)
-* **console:** treat unconfigured projects as 15-min default, include tab in timer nav URLs, prevent premature tab switch on empty url tab ([#2485](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2485)) ([10cf5e0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/10cf5e0e601575ab5a92318653f35dd6dac9fc74)), closes [HiromiShikata/umino-corporait-operation#32027](https://github.com/HiromiShikata/umino-corporait-operation/issues/32027)
+* **console:** restore Comment & Close button to right of Close button ([#2489](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2489)) ([82aae16](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/82aae1678fbcda4cab54af900779e413f717d549))
+* **console:** treat unconfigured projects as 15-min default, include tab in timer nav URLs, prevent premature tab switch on empty url tab ([#2485](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2485)) ([10cf5e0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/10cf5e0e601575ab5a92318653f35dd6dac9fc74))
 
 ## [2.133.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.133.1...v2.133.2) (2026-09-20)
 
@@ -3376,7 +3376,7 @@
 
 ### Bug Fixes
 
-* **console:** move Comment & Close into ConsoleCommentComposer to eliminate extra step and UI breakage ([#2484](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2484)) ([3e76ae6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e76ae6fdc7b05ca85aa46c737c2d4b94100c23b)), closes [HiromiShikata/umino-corporait-operation#32029](https://github.com/HiromiShikata/umino-corporait-operation/issues/32029)
+* **console:** move Comment & Close into ConsoleCommentComposer to eliminate extra step and UI breakage ([#2484](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2484)) ([3e76ae6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e76ae6fdc7b05ca85aa46c737c2d4b94100c23b))
 
 # [2.133.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.13...v2.133.0) (2026-09-20)
 
@@ -3384,7 +3384,7 @@
 ### Features
 
 * **console:** change 1h/3h/5h close event count display to exponential moving average ([#2483](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2483)) ([838a75b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/838a75bf374d647bb9f3320739a0ea9cc0415d48)), closes [#2479](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2479)
-* **StartPreparationUseCase:** move authorNotAllowed Awaiting Workspace issues to Todo by human with comment ([#2477](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2477)) ([55fe5a1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/55fe5a152fc2185aca59fa387c65c83d68ba5cc1)), closes [HiromiShikata/umino-corporait-operation#32023](https://github.com/HiromiShikata/umino-corporait-operation/issues/32023)
+* **StartPreparationUseCase:** move authorNotAllowed Awaiting Workspace issues to Todo by human with comment ([#2477](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2477)) ([55fe5a1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/55fe5a152fc2185aca59fa387c65c83d68ba5cc1))
 
 ## [2.132.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.12...v2.132.13) (2026-09-20)
 
@@ -3405,7 +3405,7 @@
 
 ### Bug Fixes
 
-* **console:** convert story list inline forms to modal dialogs ([#2475](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2475)) ([2576741](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2576741b111d9fec1cdabc1b71e66556a190aba6)), closes [HiromiShikata/umino-corporait-operation#32016](https://github.com/HiromiShikata/umino-corporait-operation/issues/32016)
+* **console:** convert story list inline forms to modal dialogs ([#2475](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2475)) ([2576741](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2576741b111d9fec1cdabc1b71e66556a190aba6))
 
 ## [2.132.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.9...v2.132.10) (2026-09-20)
 
@@ -3419,14 +3419,14 @@
 
 ### Bug Fixes
 
-* **fleetConfig:** append assignees[]= owner to fleet task create URL ([#2476](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2476)) ([78820a8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/78820a875a05960e2a4b6a36beb5bab66b0c5eb9)), closes [HiromiShikata/umino-corporait-operation#32021](https://github.com/HiromiShikata/umino-corporait-operation/issues/32021)
+* **fleetConfig:** append assignees[]= owner to fleet task create URL ([#2476](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2476)) ([78820a8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/78820a875a05960e2a4b6a36beb5bab66b0c5eb9))
 
 ## [2.132.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.7...v2.132.8) (2026-09-20)
 
 
 ### Bug Fixes
 
-* **console:** add missing CSS rules for story list rows to fix readability ([#2472](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2472)) ([0154c00](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0154c00484fb17fa11b1fe527be70ea7ca2c10f8)), closes [HiromiShikata/umino-corporait-operation#32015](https://github.com/HiromiShikata/umino-corporait-operation/issues/32015)
+* **console:** add missing CSS rules for story list rows to fix readability ([#2472](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2472)) ([0154c00](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0154c00484fb17fa11b1fe527be70ea7ca2c10f8))
 
 ## [2.132.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.6...v2.132.7) (2026-09-20)
 
@@ -3469,7 +3469,7 @@
 
 ### Bug Fixes
 
-* **console:** Fix TDPM console comment workflow-issue create button: add confirmation dialog and submission guard ([#2456](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2456)) ([81f5822](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/81f582236ab173068752fbe9d6fa92e3d9f1d2c7)), closes [HiromiShikata/umino-corporait-operation#31989](https://github.com/HiromiShikata/umino-corporait-operation/issues/31989)
+* **console:** Fix TDPM console comment workflow-issue create button: add confirmation dialog and submission guard ([#2456](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2456)) ([81f5822](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/81f582236ab173068752fbe9d6fa92e3d9f1d2c7))
 
 ## [2.132.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.132.0...v2.132.1) (2026-09-19)
 
@@ -3510,7 +3510,7 @@
 
 ### Features
 
-* **console:** refresh background project tabs in timer mode ([#2443](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2443)) ([b13533f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b13533f72511994872235ee73295f39bdf31c845)), closes [HiromiShikata/umino-corporait-operation#31963](https://github.com/HiromiShikata/umino-corporait-operation/issues/31963)
+* **console:** refresh background project tabs in timer mode ([#2443](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2443)) ([b13533f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b13533f72511994872235ee73295f39bdf31c845))
 
 # [2.130.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.129.0...v2.130.0) (2026-09-19)
 
@@ -3523,14 +3523,14 @@
 
 ### Features
 
-* **console:** add create workflow issue button to TDPM console comments ([#2438](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2438)) ([a187aac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a187aacdd220ed303455ded8b9802d5e778b1462)), closes [HiromiShikata/umino-corporait-operation#31957](https://github.com/HiromiShikata/umino-corporait-operation/issues/31957)
+* **console:** add create workflow issue button to TDPM console comments ([#2438](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2438)) ([a187aac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a187aacdd220ed303455ded8b9802d5e778b1462))
 
 # [2.129.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.128.0...v2.129.0) (2026-09-19)
 
 
 ### Features
 
-* **console:** shorten snooze button labels to single-row abbreviated units ([#2439](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2439)) ([0d05a59](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0d05a593018589dab38bbc05bd84895cdef7283a)), closes [HiromiShikata/umino-corporait-operation#31959](https://github.com/HiromiShikata/umino-corporait-operation/issues/31959)
+* **console:** shorten snooze button labels to single-row abbreviated units ([#2439](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2439)) ([0d05a59](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0d05a593018589dab38bbc05bd84895cdef7283a))
 
 # [2.128.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.127.0...v2.128.0) (2026-09-19)
 
@@ -3551,7 +3551,7 @@
 
 ### Bug Fixes
 
-* **rest-issue-repository:** use error.data fallback when clone() throws in archived-repo detection ([#2432](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2432)) ([a990c1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a990c1d59eb88a03df528c4ff94b46364fe4fd3e)), closes [HiromiShikata/secretary#6510](https://github.com/HiromiShikata/secretary/issues/6510)
+* **rest-issue-repository:** use error.data fallback when clone() throws in archived-repo detection ([#2432](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2432)) ([a990c1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a990c1d59eb88a03df528c4ff94b46364fe4fd3e))
 
 
 ### Features
@@ -3564,7 +3564,7 @@
 ### Bug Fixes
 
 * **domain:** make isNoStory parameter required in resolveNextStepAgentDispatchRepetition ([#2427](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2427)) ([0137f8b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0137f8bce1a32a4fea595a199774c61f9203bc7b)), closes [#2420](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2420)
-* **notifyFinishedIssuePreparation:** skip gracefully when issue status is Disabled ([#2431](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2431)) ([39db1b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/39db1b8ce8d4ed33178155ca8f7c60040a424b62)), closes [HiromiShikata/secretary#6511](https://github.com/HiromiShikata/secretary/issues/6511)
+* **notifyFinishedIssuePreparation:** skip gracefully when issue status is Disabled ([#2431](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2431)) ([39db1b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/39db1b8ce8d4ed33178155ca8f7c60040a424b62))
 
 # [2.125.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.124.0...v2.125.0) (2026-09-19)
 
@@ -3577,28 +3577,28 @@
 ### Features
 
 * **console:** replace task-create button + text with SquarePen SVG icon ([#2426](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2426)) ([89285ae](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/89285ae5c85defff5ddedff6b5e80cdc2d517209)), closes [#2424](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2424)
-* **handleDeleteStory:** add option to keep or delete child tasks on story deletion ([#2418](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2418)) ([f1d9270](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1d927099760acad1c88abbd0ed28e10aaa87ffb)), closes [HiromiShikata/secretary#6492](https://github.com/HiromiShikata/secretary/issues/6492)
+* **handleDeleteStory:** add option to keep or delete child tasks on story deletion ([#2418](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2418)) ([f1d9270](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1d927099760acad1c88abbd0ed28e10aaa87ffb))
 
 # [2.124.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.123.2...v2.124.0) (2026-09-19)
 
 
 ### Features
 
-* **console:** auto-open first task when navigating to project in timer mode ([#2414](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2414)) ([41ac091](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/41ac091a608d6ebb9b57fd67f7b5b08b36a7f1ea)), closes [HiromiShikata/umino-corporait-operation#31935](https://github.com/HiromiShikata/umino-corporait-operation/issues/31935)
+* **console:** auto-open first task when navigating to project in timer mode ([#2414](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2414)) ([41ac091](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/41ac091a608d6ebb9b57fd67f7b5b08b36a7f1ea))
 
 ## [2.123.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.123.1...v2.123.2) (2026-09-19)
 
 
 ### Bug Fixes
 
-* **notify-finished-preparation:** skip gracefully when issue repo is archived ([#2415](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2415)) ([2cd4b1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2cd4b1d7e0111d2a69059bb71c93720a70ea3d41)), closes [HiromiShikata/secretary#6467](https://github.com/HiromiShikata/secretary/issues/6467)
+* **notify-finished-preparation:** skip gracefully when issue repo is archived ([#2415](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2415)) ([2cd4b1d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2cd4b1d7e0111d2a69059bb71c93720a70ea3d41))
 
 ## [2.123.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.123.0...v2.123.1) (2026-09-19)
 
 
 ### Bug Fixes
 
-* **IssueCreateModalDialog:** close dialog when clicking overlay ([#2407](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2407)) ([c7f5e81](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7f5e81f608683abdeac6a494bc26de7530effbc)), closes [HiromiShikata/umino-corporait-operation#31901](https://github.com/HiromiShikata/umino-corporait-operation/issues/31901)
+* **IssueCreateModalDialog:** close dialog when clicking overlay ([#2407](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2407)) ([c7f5e81](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7f5e81f608683abdeac6a494bc26de7530effbc))
 
 # [2.123.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.122.1...v2.123.0) (2026-09-19)
 
@@ -3619,7 +3619,7 @@
 
 ### Features
 
-* **console-ui:** enlarge tap area of header icon buttons ([#2408](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2408)) ([2c4ee93](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c4ee931f7dfa444ada29791e2f731212e2d099c)), closes [HiromiShikata/umino-corporait-operation#31899](https://github.com/HiromiShikata/umino-corporait-operation/issues/31899)
+* **console-ui:** enlarge tap area of header icon buttons ([#2408](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2408)) ([2c4ee93](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c4ee931f7dfa444ada29791e2f731212e2d099c))
 
 ## [2.121.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.121.1...v2.121.2) (2026-09-19)
 
@@ -3633,14 +3633,14 @@
 
 ### Bug Fixes
 
-* **resolveNextStepAgentDispatchRepetition:** skip escalation for nextStepAgent self-reference ([#2402](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2402)) ([8481526](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8481526bbe02f7d6d27ab6919d86dcfef6597beb)), closes [HiromiShikata/secretary#6444](https://github.com/HiromiShikata/secretary/issues/6444)
+* **resolveNextStepAgentDispatchRepetition:** skip escalation for nextStepAgent self-reference ([#2402](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2402)) ([8481526](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8481526bbe02f7d6d27ab6919d86dcfef6597beb))
 
 # [2.121.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.120.1...v2.121.0) (2026-09-18)
 
 
 ### Features
 
-* **console:** add inline title editing to task detail page ([#2405](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2405)) ([5c0159c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5c0159cf0717b79826c592e74f97d12a8cf63e73)), closes [HiromiShikata/umino-corporait-operation#31891](https://github.com/HiromiShikata/umino-corporait-operation/issues/31891)
+* **console:** add inline title editing to task detail page ([#2405](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2405)) ([5c0159c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5c0159cf0717b79826c592e74f97d12a8cf63e73))
 
 ## [2.120.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.120.0...v2.120.1) (2026-09-18)
 
@@ -3654,7 +3654,7 @@
 
 ### Features
 
-* **ConsoleTimerSettingsModalDialog:** add increment/decrement buttons for project minutes ([#2403](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2403)) ([5ae31c4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ae31c47bad0dd4311f5feb25975d1ed4b6fadc0)), closes [HiromiShikata/umino-corporait-operation#31888](https://github.com/HiromiShikata/umino-corporait-operation/issues/31888)
+* **ConsoleTimerSettingsModalDialog:** add increment/decrement buttons for project minutes ([#2403](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2403)) ([5ae31c4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ae31c47bad0dd4311f5feb25975d1ed4b6fadc0))
 
 ## [2.119.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.119.4...v2.119.5) (2026-09-18)
 
@@ -3668,7 +3668,7 @@
 
 ### Bug Fixes
 
-* **useConsoleActionQueue:** commit pending action on component unmount ([#2399](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2399)) ([4a316ec](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a316ec94884af56a6d14d9d4d615f8b18e4df77)), closes [HiromiShikata/umino-corporait-operation#31876](https://github.com/HiromiShikata/umino-corporait-operation/issues/31876)
+* **useConsoleActionQueue:** commit pending action on component unmount ([#2399](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2399)) ([4a316ec](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a316ec94884af56a6d14d9d4d615f8b18e4df77))
 
 ## [2.119.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.119.2...v2.119.3) (2026-09-18)
 
@@ -3682,14 +3682,14 @@
 
 ### Bug Fixes
 
-* **ClearDependedIssueURLUseCase:** preserve not-found depended issue when iterationsExhausted true ([#2396](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2396)) ([a9ce9d7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a9ce9d70297ed5147d954f6da8960af855a1a1a3)), closes [HiromiShikata/secretary#6399](https://github.com/HiromiShikata/secretary/issues/6399)
+* **ClearDependedIssueURLUseCase:** preserve not-found depended issue when iterationsExhausted true ([#2396](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2396)) ([a9ce9d7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a9ce9d70297ed5147d954f6da8960af855a1a1a3))
 
 ## [2.119.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.119.0...v2.119.1) (2026-09-17)
 
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** skip gracefully when issue is already Awaiting Owner ([#2395](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2395)) ([cec8961](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cec89618538ba18a925d95fdc4794ce7bd79e931)), closes [HiromiShikata/secretary#6373](https://github.com/HiromiShikata/secretary/issues/6373)
+* **NotifyFinishedIssuePreparationUseCase:** skip gracefully when issue is already Awaiting Owner ([#2395](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2395)) ([cec8961](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cec89618538ba18a925d95fdc4794ce7bd79e931))
 
 # [2.119.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.118.7...v2.119.0) (2026-09-17)
 
@@ -3703,7 +3703,7 @@
 
 ### Bug Fixes
 
-* **RevertOrphanedPreparationUseCase:** skip orphaned issue when last report has waitingForOwner true ([#2394](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2394)) ([a1c8a45](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a1c8a4591aba482032e83b96095ef689fe479943)), closes [HiromiShikata/secretary#6357](https://github.com/HiromiShikata/secretary/issues/6357)
+* **RevertOrphanedPreparationUseCase:** skip orphaned issue when last report has waitingForOwner true ([#2394](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2394)) ([a1c8a45](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a1c8a4591aba482032e83b96095ef689fe479943))
 
 ## [2.118.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.118.5...v2.118.6) (2026-09-17)
 
@@ -3731,21 +3731,21 @@
 
 ### Bug Fixes
 
-* **githubGraphqlClient:** catch SyntaxError from ky json() and rethrow with context ([#2387](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2387)) ([0cdd975](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0cdd975ff0b9fb891d8fd1f53cad176e43013eb3)), closes [HiromiShikata/secretary#6332](https://github.com/HiromiShikata/secretary/issues/6332)
+* **githubGraphqlClient:** catch SyntaxError from ky json() and rethrow with context ([#2387](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2387)) ([0cdd975](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0cdd975ff0b9fb891d8fd1f53cad176e43013eb3))
 
 ## [2.118.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.118.1...v2.118.2) (2026-09-15)
 
 
 ### Bug Fixes
 
-* **conflict-revert:** prefix conflict notification comment with Auto Status Check ([#2385](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2385)) ([e021e21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e021e21c604661d27b07acfe36f888b9c5f29195)), closes [HiromiShikata/umino-corporait-operation#31792](https://github.com/HiromiShikata/umino-corporait-operation/issues/31792)
+* **conflict-revert:** prefix conflict notification comment with Auto Status Check ([#2385](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2385)) ([e021e21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e021e21c604661d27b07acfe36f888b9c5f29195))
 
 ## [2.118.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.118.0...v2.118.1) (2026-09-15)
 
 
 ### Bug Fixes
 
-* **live-session-select:** restore earliest-reset preference in live session token selection ([#2386](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2386)) ([7959535](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/795953554ac4c7698ec1c8ae27956f2abd9018a8)), closes [#1982](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1982) [HiromiShikata/umino-corporait-operation#31793](https://github.com/HiromiShikata/umino-corporait-operation/issues/31793)
+* **live-session-select:** restore earliest-reset preference in live session token selection ([#2386](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2386)) ([7959535](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/795953554ac4c7698ec1c8ae27956f2abd9018a8)), closes [#1982](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1982)
 
 # [2.118.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.117.0...v2.118.0) (2026-09-15)
 
@@ -3780,7 +3780,7 @@
 
 ### Bug Fixes
 
-* **token-selection:** increase weekly spend deadline from 24 to 48 hours ([#2379](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2379)) ([f1c5e64](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1c5e64903be8d619f17222ca54f4705379f1dbd)), closes [HiromiShikata/umino-corporait-operation#31770](https://github.com/HiromiShikata/umino-corporait-operation/issues/31770)
+* **token-selection:** increase weekly spend deadline from 24 to 48 hours ([#2379](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2379)) ([f1c5e64](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1c5e64903be8d619f17222ca54f4705379f1dbd))
 
 ## [2.116.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.116.0...v2.116.1) (2026-09-14)
 
@@ -3808,7 +3808,7 @@
 
 ### Bug Fixes
 
-* show undo toast when creating workflow improvement task ([#2374](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2374)) ([4a90fe7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a90fe7c31124a877e64d0b3e3602bfb25538429)), closes [HiromiShikata/umino-corporait-operation#31764](https://github.com/HiromiShikata/umino-corporait-operation/issues/31764)
+* show undo toast when creating workflow improvement task ([#2374](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2374)) ([4a90fe7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a90fe7c31124a877e64d0b3e3602bfb25538429))
 
 ## [2.115.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.115.0...v2.115.1) (2026-09-14)
 
@@ -3851,7 +3851,7 @@
 
 ### Bug Fixes
 
-* **console:** move workflow improvement task button before create-task button in project header ([#2363](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2363)) ([97b85a7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97b85a7daf06f5a4951fe5c906ac2b068423d537)), closes [HiromiShikata/umino-corporait-operation#31753](https://github.com/HiromiShikata/umino-corporait-operation/issues/31753)
+* **console:** move workflow improvement task button before create-task button in project header ([#2363](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2363)) ([97b85a7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97b85a7daf06f5a4951fe5c906ac2b068423d537))
 
 ## [2.113.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.113.1...v2.113.2) (2026-09-14)
 
@@ -3865,14 +3865,14 @@
 
 ### Bug Fixes
 
-* **console:** add agent selection, body, and file upload to create task dialog ([#2354](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2354)) ([12b9969](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/12b9969a9109e287014dadea435372923ae85b7a)), closes [HiromiShikata/umino-corporait-operation#31741](https://github.com/HiromiShikata/umino-corporait-operation/issues/31741) [#2357](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2357) [#2356](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2356)
+* **console:** add agent selection, body, and file upload to create task dialog ([#2354](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2354)) ([12b9969](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/12b9969a9109e287014dadea435372923ae85b7a)), closes [#2357](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2357), [#2356](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2356)
 
 # [2.113.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.112.1...v2.113.0) (2026-09-14)
 
 
 ### Features
 
-* **console:** clear open comment state after action undo window expires ([#2353](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2353)) ([cf11e2c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf11e2c9d9d1da06a92c7e4e3fb8d83cbf2e31a3)), closes [HiromiShikata/umino-corporait-operation#31740](https://github.com/HiromiShikata/umino-corporait-operation/issues/31740)
+* **console:** clear open comment state after action undo window expires ([#2353](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2353)) ([cf11e2c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf11e2c9d9d1da06a92c7e4e3fb8d83cbf2e31a3))
 
 ## [2.112.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.112.0...v2.112.1) (2026-09-14)
 
@@ -3907,7 +3907,7 @@
 
 ### Bug Fixes
 
-* **console-undo-toast:** move undo and error toast to bottom-left corner ([#2345](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2345)) ([6a5367b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6a5367be932f436602d69556cac975187c8d7946)), closes [HiromiShikata/umino-corporait-operation#31720](https://github.com/HiromiShikata/umino-corporait-operation/issues/31720)
+* **console-undo-toast:** move undo and error toast to bottom-left corner ([#2345](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2345)) ([6a5367b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6a5367be932f436602d69556cac975187c8d7946))
 
 ## [2.111.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.111.3...v2.111.4) (2026-09-13)
 
@@ -3951,7 +3951,7 @@
 
 ### Features
 
-* **console:** auto-skip empty projects in timer mode ([#2337](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2337)) ([f4d1e71](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f4d1e713abc7c8ac99ff552303f4f78d048d10aa)), closes [HiromiShikata/umino-corporait-operation#31710](https://github.com/HiromiShikata/umino-corporait-operation/issues/31710)
+* **console:** auto-skip empty projects in timer mode ([#2337](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2337)) ([f4d1e71](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f4d1e713abc7c8ac99ff552303f4f78d048d10aa))
 
 ## [2.110.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.110.1...v2.110.2) (2026-09-13)
 
@@ -3966,14 +3966,14 @@
 
 ### Bug Fixes
 
-* **rotationOrderFileWriter:** prevent ENOENT race on concurrent schedule invocations ([#2327](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2327)) ([1151d2e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1151d2eeb6df38d2f4ee617a50d0102072b9116a)), closes [HiromiShikata/secretary#6087](https://github.com/HiromiShikata/secretary/issues/6087)
+* **rotationOrderFileWriter:** prevent ENOENT race on concurrent schedule invocations ([#2327](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2327)) ([1151d2e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1151d2eeb6df38d2f4ee617a50d0102072b9116a))
 
 # [2.110.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.109.0...v2.110.0) (2026-09-13)
 
 
 ### Features
 
-* **console:** add workflow task creation to TDPM console ([#2273](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2273)) ([6d3fb3b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6d3fb3b8b090159e6adef41de2f700b20df85771)), closes [HiromiShikata/umino-corporait-operation#31595](https://github.com/HiromiShikata/umino-corporait-operation/issues/31595)
+* **console:** add workflow task creation to TDPM console ([#2273](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2273)) ([6d3fb3b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6d3fb3b8b090159e6adef41de2f700b20df85771))
 
 # [2.109.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.108.1...v2.109.0) (2026-09-13)
 
@@ -3994,7 +3994,7 @@
 
 ### Features
 
-* **console:** add left margin to project selector equal to its own approximate width ([#2324](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2324)) ([403b297](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/403b2972a71ca264bdd2af386621c4fa615da844)), closes [HiromiShikata/umino-corporait-operation#31702](https://github.com/HiromiShikata/umino-corporait-operation/issues/31702)
+* **console:** add left margin to project selector equal to its own approximate width ([#2324](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2324)) ([403b297](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/403b2972a71ca264bdd2af386621c4fa615da844))
 
 ## [2.107.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.107.6...v2.107.7) (2026-09-13)
 
@@ -4022,7 +4022,7 @@
 
 ### Bug Fixes
 
-* prevent spurious timer navigation during stale-to-fresh cache transition ([#2298](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2298)) ([76a12b9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76a12b917721de2df0de21595b2a4e25c1f48a3f)), closes [HiromiShikata/umino-corporait-operation#31657](https://github.com/HiromiShikata/umino-corporait-operation/issues/31657)
+* prevent spurious timer navigation during stale-to-fresh cache transition ([#2298](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2298)) ([76a12b9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76a12b917721de2df0de21595b2a4e25c1f48a3f))
 
 ## [2.107.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.107.2...v2.107.3) (2026-09-11)
 
@@ -4043,7 +4043,7 @@
 
 ### Bug Fixes
 
-* **consoleTabData:** defer loading state to async cache check to prevent loading flash on project switch ([#2300](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2300)) ([74520d1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/74520d16f24bcdc990257671672dad5e26c3ac83)), closes [HiromiShikata/umino-corporait-operation#31665](https://github.com/HiromiShikata/umino-corporait-operation/issues/31665)
+* **consoleTabData:** defer loading state to async cache check to prevent loading flash on project switch ([#2300](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2300)) ([74520d1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/74520d16f24bcdc990257671672dad5e26c3ac83))
 
 # [2.107.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.106.1...v2.107.0) (2026-09-11)
 
@@ -4071,28 +4071,28 @@
 
 ### Features
 
-* **console:** clear comment expanded states when switching projects ([#2287](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2287)) ([2e3fa86](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2e3fa8698e864a0199faf66c73145f8b4422041e)), closes [HiromiShikata/umino-corporait-operation#31646](https://github.com/HiromiShikata/umino-corporait-operation/issues/31646)
+* **console:** clear comment expanded states when switching projects ([#2287](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2287)) ([2e3fa86](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2e3fa8698e864a0199faf66c73145f8b4422041e))
 
 ## [2.104.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.104.0...v2.104.1) (2026-09-11)
 
 
 ### Bug Fixes
 
-* **console-ui:** Create new task dialog cannot scroll in landscape orientation ([#2286](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2286)) ([3169d80](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3169d80360a457b30c2f1cfc499db0519a4a5fdc)), closes [HiromiShikata/umino-corporait-operation#31644](https://github.com/HiromiShikata/umino-corporait-operation/issues/31644)
+* **console-ui:** Create new task dialog cannot scroll in landscape orientation ([#2286](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2286)) ([3169d80](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3169d80360a457b30c2f1cfc499db0519a4a5fdc))
 
 # [2.104.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.103.0...v2.104.0) (2026-09-11)
 
 
 ### Features
 
-* **console:** make max settings cross-project and always visible ([#2283](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2283)) ([8852b5c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8852b5c74353eedcebadcd243c4efaf384cde393)), closes [HiromiShikata/umino-corporait-operation#31637](https://github.com/HiromiShikata/umino-corporait-operation/issues/31637)
+* **console:** make max settings cross-project and always visible ([#2283](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2283)) ([8852b5c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8852b5c74353eedcebadcd243c4efaf384cde393))
 
 # [2.103.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.102.4...v2.103.0) (2026-09-11)
 
 
 ### Features
 
-* **ConsoleTimerSettingsModalDialog:** move timer mode toggle above save button and display empty for 0-minute inputs ([#2284](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2284)) ([796724c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/796724c5e57826ee36172dc16e0f5b79f0af5f0d)), closes [HiromiShikata/umino-corporait-operation#31635](https://github.com/HiromiShikata/umino-corporait-operation/issues/31635)
+* **ConsoleTimerSettingsModalDialog:** move timer mode toggle above save button and display empty for 0-minute inputs ([#2284](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2284)) ([796724c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/796724c5e57826ee36172dc16e0f5b79f0af5f0d))
 
 ## [2.102.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.102.3...v2.102.4) (2026-09-11)
 
@@ -4106,7 +4106,7 @@
 
 ### Bug Fixes
 
-* **AgentDesignationLabelAdoptUseCase:** set default agent on issues with no agent label ([#2282](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2282)) ([a708b5c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a708b5c594f83096eaf601abc54d83d308b03ba1)), closes [HiromiShikata/umino-corporait-operation#31634](https://github.com/HiromiShikata/umino-corporait-operation/issues/31634)
+* **AgentDesignationLabelAdoptUseCase:** set default agent on issues with no agent label ([#2282](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2282)) ([a708b5c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a708b5c594f83096eaf601abc54d83d308b03ba1))
 
 ## [2.102.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.102.1...v2.102.2) (2026-09-11)
 
@@ -4127,7 +4127,7 @@
 
 ### Features
 
-* **console:** preserve create-new-task dialog draft and prevent backdrop dismiss ([#2278](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2278)) ([77644ac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/77644ac0397fe88a30ef11694e3849d5193158bb)), closes [HiromiShikata/umino-corporait-operation#31621](https://github.com/HiromiShikata/umino-corporait-operation/issues/31621)
+* **console:** preserve create-new-task dialog draft and prevent backdrop dismiss ([#2278](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2278)) ([77644ac](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/77644ac0397fe88a30ef11694e3849d5193158bb))
 
 ## [2.101.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.101.0...v2.101.1) (2026-09-11)
 
@@ -4146,50 +4146,50 @@
 
 ### Features
 
-* **IssueCreateModalDialog:** add open-in-new-tab link to left of close button in Create New Task dialog ([#2276](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2276)) ([1039ecd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1039ecde130015307979158a1e4fddd2530bf246)), closes [HiromiShikata/umino-corporait-operation#31619](https://github.com/HiromiShikata/umino-corporait-operation/issues/31619)
+* **IssueCreateModalDialog:** add open-in-new-tab link to left of close button in Create New Task dialog ([#2276](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2276)) ([1039ecd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1039ecde130015307979158a1e4fddd2530bf246))
 
 ## [2.100.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.100.1...v2.100.2) (2026-09-10)
 
 
 ### Bug Fixes
 
-* **useConsoleAwaitingOwnerTimerNavigation:** prevent spurious navigation after project selector navigation ([#2275](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2275)) ([2d12213](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2d12213ac18ef2d4f936ab03b58b2758951b2b98)), closes [HiromiShikata/umino-corporait-operation#31616](https://github.com/HiromiShikata/umino-corporait-operation/issues/31616)
+* **useConsoleAwaitingOwnerTimerNavigation:** prevent spurious navigation after project selector navigation ([#2275](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2275)) ([2d12213](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2d12213ac18ef2d4f936ab03b58b2758951b2b98))
 
 ## [2.100.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.100.0...v2.100.1) (2026-09-10)
 
 
 ### Bug Fixes
 
-* **RevertNotReadyReviewQueueIssueUseCase:** prevent redispatch of waitingForOwner issues when PR not found ([#2274](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2274)) ([8d7ab31](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8d7ab3166b1a0a6918bbce0bebd1dd577de88ba9)), closes [HiromiShikata/secretary#5992](https://github.com/HiromiShikata/secretary/issues/5992)
+* **RevertNotReadyReviewQueueIssueUseCase:** prevent redispatch of waitingForOwner issues when PR not found ([#2274](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2274)) ([8d7ab31](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8d7ab3166b1a0a6918bbce0bebd1dd577de88ba9))
 
 # [2.100.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.99.0...v2.100.0) (2026-09-10)
 
 
 ### Features
 
-* run issue setup (addIssueToProject, updateStory) in background after createNewIssue ([#2272](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2272)) ([065861b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/065861b29a6a89b5aa8461e71a4b676fad04d3a4)), closes [HiromiShikata/umino-corporait-operation#31596](https://github.com/HiromiShikata/umino-corporait-operation/issues/31596)
+* run issue setup (addIssueToProject, updateStory) in background after createNewIssue ([#2272](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2272)) ([065861b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/065861b29a6a89b5aa8461e71a4b676fad04d3a4))
 
 # [2.99.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.98.2...v2.99.0) (2026-09-10)
 
 
 ### Features
 
-* **console:** add safe-area padding, highlight current project, show snapshot as relative time ([#2270](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2270)) ([da3a02e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/da3a02e06a7f5eb74621b57673b3e63f15bed510)), closes [#e6edf3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/e6edf3) [HiromiShikata/umino-corporait-operation#31594](https://github.com/HiromiShikata/umino-corporait-operation/issues/31594)
-* **console:** move file attachments below body in task creation dialog ([#2271](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2271)) ([d7e8962](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d7e89625b3d25d08596cce4a36ca828c20f5eb7f)), closes [HiromiShikata/umino-corporait-operation#31597](https://github.com/HiromiShikata/umino-corporait-operation/issues/31597)
+* **console:** add safe-area padding, highlight current project, show snapshot as relative time ([#2270](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2270)) ([da3a02e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/da3a02e06a7f5eb74621b57673b3e63f15bed510)), closes [#e6edf3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/e6edf3)
+* **console:** move file attachments below body in task creation dialog ([#2271](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2271)) ([d7e8962](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d7e89625b3d25d08596cce4a36ca828c20f5eb7f))
 
 ## [2.98.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.98.1...v2.98.2) (2026-09-10)
 
 
 ### Bug Fixes
 
-* use fresh ProjectV2 field IDs when creating TDPM console tasks ([#2269](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2269)) ([09b75f1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/09b75f13ead2f5e957c4334e7822df9d5616d5f6)), closes [HiromiShikata/umino-corporait-operation#31590](https://github.com/HiromiShikata/umino-corporait-operation/issues/31590)
+* use fresh ProjectV2 field IDs when creating TDPM console tasks ([#2269](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2269)) ([09b75f1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/09b75f13ead2f5e957c4334e7822df9d5616d5f6))
 
 ## [2.98.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.98.0...v2.98.1) (2026-09-10)
 
 
 ### Bug Fixes
 
-* **ConsoleTabList:** increase project selector item padding for mobile touch targets ([#2268](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2268)) ([b4d7373](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b4d7373155a20ba4a001530982c82d74ef600f15)), closes [HiromiShikata/umino-corporait-operation#31589](https://github.com/HiromiShikata/umino-corporait-operation/issues/31589)
+* **ConsoleTabList:** increase project selector item padding for mobile touch targets ([#2268](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2268)) ([b4d7373](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b4d7373155a20ba4a001530982c82d74ef600f15))
 
 # [2.98.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.97.2...v2.98.0) (2026-09-10)
 
@@ -4210,7 +4210,7 @@
 
 ### Bug Fixes
 
-* **handleTriage:** retry set_story with fresh project data on stale field id ([#2263](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2263)) ([9d076dc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9d076dc8f9d3ca623f37747e967964466d83d8ae)), closes [HiromiShikata/umino-corporait-operation#31580](https://github.com/HiromiShikata/umino-corporait-operation/issues/31580)
+* **handleTriage:** retry set_story with fresh project data on stale field id ([#2263](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2263)) ([9d076dc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9d076dc8f9d3ca623f37747e967964466d83d8ae))
 
 # [2.97.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.96.1...v2.97.0) (2026-09-09)
 
@@ -4224,7 +4224,7 @@
 
 ### Bug Fixes
 
-* **handleCreateIssue:** resolve story option by name using fresh GitHub data ([#2262](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2262)) ([56ebe74](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/56ebe74159820fe4a1ade49b99846518f93cc570)), closes [HiromiShikata/umino-corporait-operation#31577](https://github.com/HiromiShikata/umino-corporait-operation/issues/31577)
+* **handleCreateIssue:** resolve story option by name using fresh GitHub data ([#2262](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2262)) ([56ebe74](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/56ebe74159820fe4a1ade49b99846518f93cc570))
 
 # [2.96.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.95.0...v2.96.0) (2026-09-09)
 
@@ -4232,7 +4232,7 @@
 ### Bug Fixes
 
 * **console:** prevent attachment upload failure for newly created issue URLs ([#2261](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2261)) ([5bc2b6d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5bc2b6d97bf5c26b76a9d54f0221d4fe67c29c70))
-* **dashboard:** restore single-line rendering for configured disks when they fit within budget ([#2260](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2260)) ([b3cab73](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b3cab734a2e8f49c4a729b66faf567e1ff7dcdb7)), closes [#2192](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2192) [#2211](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2211) [#2192](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2192) [HiromiShikata/umino-corporait-operation#31575](https://github.com/HiromiShikata/umino-corporait-operation/issues/31575)
+* **dashboard:** restore single-line rendering for configured disks when they fit within budget ([#2260](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2260)) ([b3cab73](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b3cab734a2e8f49c4a729b66faf567e1ff7dcdb7)), closes [#2192](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2192), [#2211](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2211), [#2192](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2192)
 
 
 ### Features
@@ -4244,35 +4244,35 @@
 
 ### Features
 
-* **cli:** remove doraMetrics command and report task generation ([#2258](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2258)) ([a3103e0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a3103e0ecd5982d0102e4b7cc9fe41738a16348e)), closes [HiromiShikata/umino-corporait-operation#31570](https://github.com/HiromiShikata/umino-corporait-operation/issues/31570)
+* **cli:** remove doraMetrics command and report task generation ([#2258](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2258)) ([a3103e0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a3103e0ecd5982d0102e4b7cc9fe41738a16348e))
 
 ## [2.94.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.94.0...v2.94.1) (2026-09-09)
 
 
 ### Bug Fixes
 
-* **console:** clear stale snapshots immediately when pjcode changes ([#2257](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2257)) ([874a88d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/874a88d3ae811dbdac4c97846ff19b84ca685b5d)), closes [#2233](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2233) [HiromiShikata/umino-corporait-operation#31565](https://github.com/HiromiShikata/umino-corporait-operation/issues/31565)
+* **console:** clear stale snapshots immediately when pjcode changes ([#2257](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2257)) ([874a88d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/874a88d3ae811dbdac4c97846ff19b84ca685b5d)), closes [#2233](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2233)
 
 # [2.94.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.93.0...v2.94.0) (2026-09-09)
 
 
 ### Features
 
-* **console:** replace timer mode checkbox with toggle switch UI ([#2255](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2255)) ([0c57d22](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c57d22494f5381d8c963592add47793f091ff6d)), closes [HiromiShikata/umino-corporait-operation#31566](https://github.com/HiromiShikata/umino-corporait-operation/issues/31566)
+* **console:** replace timer mode checkbox with toggle switch UI ([#2255](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2255)) ([0c57d22](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c57d22494f5381d8c963592add47793f091ff6d))
 
 # [2.93.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.92.0...v2.93.0) (2026-09-09)
 
 
 ### Features
 
-* **console:** add body textarea to task creation dialog and fix story option overflow ([#2253](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2253)) ([4ac30a2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4ac30a2fd8daebc4cd51f78102c56551263c2ba6)), closes [HiromiShikata/umino-corporait-operation#31559](https://github.com/HiromiShikata/umino-corporait-operation/issues/31559) [#31559](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/31559)
+* **console:** add body textarea to task creation dialog and fix story option overflow ([#2253](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2253)) ([4ac30a2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4ac30a2fd8daebc4cd51f78102c56551263c2ba6)), closes [#31559](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/31559)
 
 # [2.92.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.91.4...v2.92.0) (2026-09-09)
 
 
 ### Features
 
-* add GitHub project URL links to TDPM console project switcher ([#2254](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2254)) ([269428b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/269428b93974b8f1383ac320b80952116382b302)), closes [HiromiShikata/umino-corporait-operation#31562](https://github.com/HiromiShikata/umino-corporait-operation/issues/31562)
+* add GitHub project URL links to TDPM console project switcher ([#2254](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2254)) ([269428b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/269428b93974b8f1383ac320b80952116382b302))
 
 ## [2.91.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.91.3...v2.91.4) (2026-09-09)
 
@@ -4286,9 +4286,9 @@
 
 ### Bug Fixes
 
-* **GraphqlProjectItemRepository:** return existing item id when issue already in project ([#2249](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2249)) ([2ec6721](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2ec6721c3abeab434e9b65a68f3083da4cb9d77b)), closes [HiromiShikata/secretary#5920](https://github.com/HiromiShikata/secretary/issues/5920)
+* **GraphqlProjectItemRepository:** return existing item id when issue already in project ([#2249](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2249)) ([2ec6721](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2ec6721c3abeab434e9b65a68f3083da4cb9d77b))
 * **handleReorderStory:** return 400 when target option deleted server-side ([#1967](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1967)) ([d6be774](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d6be7745f2e85d76b7666cb5eebf9156d185fe1b))
-* **HandleScheduledEventUseCase:** stop story issue recreation loop when closed issue exists ([#2251](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2251)) ([342cc21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/342cc21d73fdc76ff7f54110dc17e1cca8552f8d)), closes [HiromiShikata/secretary#5914](https://github.com/HiromiShikata/secretary/issues/5914)
+* **HandleScheduledEventUseCase:** stop story issue recreation loop when closed issue exists ([#2251](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2251)) ([342cc21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/342cc21d73fdc76ff7f54110dc17e1cca8552f8d))
 
 ## [2.91.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.91.1...v2.91.2) (2026-09-09)
 
@@ -4302,7 +4302,7 @@
 
 ### Bug Fixes
 
-* **console:** add missing CSS for IssueCreateModalDialog overlay and form ([#2247](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2247)) ([8ce39c4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8ce39c42c382eff7efdae0d84c3ef13bab40e628)), closes [#2231](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2231) [HiromiShikata/umino-corporait-operation#31552](https://github.com/HiromiShikata/umino-corporait-operation/issues/31552)
+* **console:** add missing CSS for IssueCreateModalDialog overlay and form ([#2247](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2247)) ([8ce39c4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8ce39c42c382eff7efdae0d84c3ef13bab40e628)), closes [#2231](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2231)
 
 # [2.91.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.90.0...v2.91.0) (2026-09-09)
 
@@ -4316,16 +4316,16 @@
 
 ### Bug Fixes
 
-* **console:** clamp timer settings dialog position to stay within viewport ([#2240](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2240)) ([7c4cd1e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c4cd1e60d84d2d5bb3d646c98f50560d2ee6f76)), closes [HiromiShikata/umino-corporait-operation#31545](https://github.com/HiromiShikata/umino-corporait-operation/issues/31545)
-* **graphql-client:** retry on transient GitHub GraphQL errors ([#2245](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2245)) ([c5f1f65](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c5f1f65f0bf9e3d67f7e7e0a265e7b2e39aa237f)), closes [HiromiShikata/secretary#5901](https://github.com/HiromiShikata/secretary/issues/5901)
-* retry transient GitHub GraphQL internal errors in updateProjectField ([#2243](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2243)) ([7431b1a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7431b1a312833fa0afd3aa9f8c02fc3eb0d88c9b)), closes [HiromiShikata/umino-corporait-operation#31549](https://github.com/HiromiShikata/umino-corporait-operation/issues/31549)
-* **updateBranch:** return false on HTTP 5xx instead of throwing ([#2244](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2244)) ([3cd14d0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3cd14d063b1762e90e569700ee5809ea19298f3c)), closes [HiromiShikata/secretary#5903](https://github.com/HiromiShikata/secretary/issues/5903) [HiromiShikata/secretary#5903](https://github.com/HiromiShikata/secretary/issues/5903)
-* **updateProjectField:** remove redundant transient retry duplicated by postGithubGraphqlJson ([#2246](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2246)) ([2c2abbb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c2abbb74934b767c41db0a8f579092b1dc0ff12)), closes [#2243](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2243) [#2245](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2245) [HiromiShikata/secretary#5904](https://github.com/HiromiShikata/secretary/issues/5904)
+* **console:** clamp timer settings dialog position to stay within viewport ([#2240](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2240)) ([7c4cd1e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c4cd1e60d84d2d5bb3d646c98f50560d2ee6f76))
+* **graphql-client:** retry on transient GitHub GraphQL errors ([#2245](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2245)) ([c5f1f65](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c5f1f65f0bf9e3d67f7e7e0a265e7b2e39aa237f))
+* retry transient GitHub GraphQL internal errors in updateProjectField ([#2243](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2243)) ([7431b1a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7431b1a312833fa0afd3aa9f8c02fc3eb0d88c9b))
+* **updateBranch:** return false on HTTP 5xx instead of throwing ([#2244](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2244)) ([3cd14d0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3cd14d063b1762e90e569700ee5809ea19298f3c))
+* **updateProjectField:** remove redundant transient retry duplicated by postGithubGraphqlJson ([#2246](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2246)) ([2c2abbb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c2abbb74934b767c41db0a8f579092b1dc0ff12)), closes [#2243](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2243), [#2245](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2245)
 
 
 ### Features
 
-* **console:** rebuild Story tab with description field and status column ([#2242](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2242)) ([9a7067b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9a7067b25148000e43d0187e27bc77a207ceb7ac)), closes [HiromiShikata/umino-corporait-operation#31548](https://github.com/HiromiShikata/umino-corporait-operation/issues/31548)
+* **console:** rebuild Story tab with description field and status column ([#2242](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2242)) ([9a7067b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9a7067b25148000e43d0187e27bc77a207ceb7ac))
 
 ## [2.89.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.89.0...v2.89.1) (2026-09-09)
 
@@ -4339,7 +4339,7 @@
 
 ### Features
 
-* add fleet task create link to console tab bar ([#2237](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2237)) ([1f5bab0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f5bab040e6e6ec53ce11b0221f95658f4223e04)), closes [HiromiShikata/umino-corporait-operation#31541](https://github.com/HiromiShikata/umino-corporait-operation/issues/31541)
+* add fleet task create link to console tab bar ([#2237](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2237)) ([1f5bab0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f5bab040e6e6ec53ce11b0221f95658f4223e04))
 
 ## [2.88.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.88.0...v2.88.1) (2026-09-08)
 
@@ -4353,33 +4353,33 @@
 
 ### Bug Fixes
 
-* **console:** switch projects without page reload in timer mode ([#2233](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2233)) ([f6c9434](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f6c94345e659dcccb4301a67eb66383f2f038b5c)), closes [HiromiShikata/umino-corporait-operation#31533](https://github.com/HiromiShikata/umino-corporait-operation/issues/31533)
+* **console:** switch projects without page reload in timer mode ([#2233](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2233)) ([f6c9434](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f6c94345e659dcccb4301a67eb66383f2f038b5c))
 
 
 ### Features
 
-* **console:** move workflow-blocker tab to the right of todo-by-human ([#2232](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2232)) ([8bb3c25](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8bb3c2589c7bada8b66b71506635c9997fbf425c)), closes [HiromiShikata/umino-corporait-operation#31532](https://github.com/HiromiShikata/umino-corporait-operation/issues/31532)
+* **console:** move workflow-blocker tab to the right of todo-by-human ([#2232](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2232)) ([8bb3c25](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8bb3c2589c7bada8b66b71506635c9997fbf425c))
 
 # [2.87.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.86.0...v2.87.0) (2026-09-08)
 
 
 ### Features
 
-* **console:** replace inline task create form with large modal dialog ([#2231](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2231)) ([e7fc17e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e7fc17e206fa415daa9fa119d2ef519165579108)), closes [HiromiShikata/umino-corporait-operation#31535](https://github.com/HiromiShikata/umino-corporait-operation/issues/31535)
+* **console:** replace inline task create form with large modal dialog ([#2231](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2231)) ([e7fc17e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e7fc17e206fa415daa9fa119d2ef519165579108))
 
 # [2.86.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.85.0...v2.86.0) (2026-09-08)
 
 
 ### Features
 
-* **console:** change timer settings button from gear to timer icon with active state indicator ([#2229](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2229)) ([f0fdb8f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f0fdb8f759bf20080eaa1805680b37b4e3e4ad0f)), closes [HiromiShikata/umino-corporait-operation#31530](https://github.com/HiromiShikata/umino-corporait-operation/issues/31530)
+* **console:** change timer settings button from gear to timer icon with active state indicator ([#2229](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2229)) ([f0fdb8f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f0fdb8f759bf20080eaa1805680b37b4e3e4ad0f))
 
 # [2.85.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.84.0...v2.85.0) (2026-09-08)
 
 
 ### Features
 
-* **console:** add per-project new task creation button to console header ([#2228](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2228)) ([0bafb4a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0bafb4a929ed4c020c4fc8f4ebfb88dd1894ba69)), closes [HiromiShikata/umino-corporait-operation#31529](https://github.com/HiromiShikata/umino-corporait-operation/issues/31529)
+* **console:** add per-project new task creation button to console header ([#2228](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2228)) ([0bafb4a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0bafb4a929ed4c020c4fc8f4ebfb88dd1894ba69))
 
 # [2.84.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.83.0...v2.84.0) (2026-09-08)
 
@@ -4393,21 +4393,21 @@
 
 ### Features
 
-* **console:** split header into top row (controls) and bottom row (tabs) ([#2226](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2226)) ([0025c04](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0025c044a2134a93d6e5cde350495492bf699d1c)), closes [HiromiShikata/umino-corporait-operation#31526](https://github.com/HiromiShikata/umino-corporait-operation/issues/31526)
+* **console:** split header into top row (controls) and bottom row (tabs) ([#2226](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2226)) ([0025c04](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0025c044a2134a93d6e5cde350495492bf699d1c))
 
 ## [2.82.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.82.2...v2.82.3) (2026-09-08)
 
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparation:** skip Icebox status instead of throwing ([3067f69](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3067f69a217f097ce1bac76206c26947a527ce44)), closes [HiromiShikata/secretary#5835](https://github.com/HiromiShikata/secretary/issues/5835)
+* **NotifyFinishedIssuePreparation:** skip Icebox status instead of throwing ([3067f69](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3067f69a217f097ce1bac76206c26947a527ce44))
 
 ## [2.82.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.82.1...v2.82.2) (2026-09-08)
 
 
 ### Bug Fixes
 
-* **LiveSessionOauthTokenSelectUseCase:** add fallback selection when no token meets live session thresholds ([#2224](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2224)) ([9a54142](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9a541428c285294a2041425c8649060b1e6c2bb4)), closes [HiromiShikata/secretary#5836](https://github.com/HiromiShikata/secretary/issues/5836)
+* **LiveSessionOauthTokenSelectUseCase:** add fallback selection when no token meets live session thresholds ([#2224](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2224)) ([9a54142](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9a541428c285294a2041425c8649060b1e6c2bb4))
 
 ## [2.82.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.82.0...v2.82.1) (2026-09-08)
 
@@ -4442,14 +4442,14 @@
 
 ### Features
 
-* **console:** clear comment expand/collapse state on console tab switch ([#2216](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2216)) ([5d16ca6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5d16ca67f52198c2f4cda3397a14e734bc67d9af)), closes [HiromiShikata/umino-corporait-operation#31503](https://github.com/HiromiShikata/umino-corporait-operation/issues/31503)
+* **console:** clear comment expand/collapse state on console tab switch ([#2216](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2216)) ([5d16ca6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5d16ca67f52198c2f4cda3397a14e734bc67d9af))
 
 ## [2.78.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.78.2...v2.78.3) (2026-09-07)
 
 
 ### Bug Fixes
 
-* add hour 0 to Next Action Hour options and reconcile existing projects ([#2215](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2215)) ([d069107](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d069107e2369affda297636edc07eb3f5cc2f277)), closes [HiromiShikata/umino-corporait-operation#31498](https://github.com/HiromiShikata/umino-corporait-operation/issues/31498)
+* add hour 0 to Next Action Hour options and reconcile existing projects ([#2215](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2215)) ([d069107](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d069107e2369affda297636edc07eb3f5cc2f277))
 
 ## [2.78.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.78.1...v2.78.2) (2026-09-07)
 
@@ -4463,14 +4463,14 @@
 
 ### Bug Fixes
 
-* **HandleScheduledEventUseCase:** use addIssueToProject to get authoritative itemId for updateStoryByProjectItemId ([#2210](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2210)) ([49fa70a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/49fa70a121526b3f634a531a091eb95f2a60f136)), closes [HiromiShikata/secretary#5769](https://github.com/HiromiShikata/secretary/issues/5769)
+* **HandleScheduledEventUseCase:** use addIssueToProject to get authoritative itemId for updateStoryByProjectItemId ([#2210](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2210)) ([49fa70a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/49fa70a121526b3f634a531a091eb95f2a60f136))
 
 # [2.78.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.77.0...v2.78.0) (2026-09-07)
 
 
 ### Features
 
-* **dashboard:** collapse configured-disk machine metrics onto one line ([#2211](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2211)) ([8846d33](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8846d33930d09aa944ae9967214c5381d28b96f1)), closes [HiromiShikata/umino-corporait-operation#31494](https://github.com/HiromiShikata/umino-corporait-operation/issues/31494)
+* **dashboard:** collapse configured-disk machine metrics onto one line ([#2211](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2211)) ([8846d33](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8846d33930d09aa944ae9967214c5381d28b96f1))
 
 # [2.77.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.76.2...v2.77.0) (2026-09-07)
 
@@ -4484,7 +4484,7 @@
 
 ### Bug Fixes
 
-* **useConsoleSwipeNavigation:** allow swipe when touching wide code block at scroll position zero ([#2207](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2207)) ([853bc38](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/853bc38785d16ac4cb8cb29e861edf4691d60b60)), closes [HiromiShikata/umino-corporait-operation#31491](https://github.com/HiromiShikata/umino-corporait-operation/issues/31491)
+* **useConsoleSwipeNavigation:** allow swipe when touching wide code block at scroll position zero ([#2207](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2207)) ([853bc38](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/853bc38785d16ac4cb8cb29e861edf4691d60b60))
 
 ## [2.76.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.76.0...v2.76.1) (2026-09-07)
 
@@ -4505,21 +4505,21 @@
 
 ### Bug Fixes
 
-* **dashboard:** align header, rename qc to ao, fix close columns, pad prep ([#2204](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2204)) ([518719c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/518719ce82277e1402d36cdc0fed32b94d001135)), closes [HiromiShikata/umino-corporait-operation#31484](https://github.com/HiromiShikata/umino-corporait-operation/issues/31484)
+* **dashboard:** align header, rename qc to ao, fix close columns, pad prep ([#2204](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2204)) ([518719c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/518719ce82277e1402d36cdc0fed32b94d001135))
 
 ## [2.75.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.75.2...v2.75.3) (2026-09-07)
 
 
 ### Bug Fixes
 
-* **console:** expand all comments when Show all is clicked ([#2203](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2203)) ([cd60b14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cd60b1420a23c8aeb6f29aec67a2bcb12abb27c1)), closes [HiromiShikata/umino-corporait-operation#31474](https://github.com/HiromiShikata/umino-corporait-operation/issues/31474)
+* **console:** expand all comments when Show all is clicked ([#2203](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2203)) ([cd60b14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cd60b1420a23c8aeb6f29aec67a2bcb12abb27c1))
 
 ## [2.75.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.75.1...v2.75.2) (2026-09-07)
 
 
 ### Bug Fixes
 
-* **queued-tab:** exclude Awaiting Owner issues from the queued tab ([#2202](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2202)) ([e620ab6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e620ab6d71a6b6333c76c60d3d62e85b9fbc6ed4)), closes [HiromiShikata/umino-corporait-operation#31473](https://github.com/HiromiShikata/umino-corporait-operation/issues/31473) [HiromiShikata/umino-corporait-operation#31473](https://github.com/HiromiShikata/umino-corporait-operation/issues/31473)
+* **queued-tab:** exclude Awaiting Owner issues from the queued tab ([#2202](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2202)) ([e620ab6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e620ab6d71a6b6333c76c60d3d62e85b9fbc6ed4))
 
 ## [2.75.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.75.0...v2.75.1) (2026-09-07)
 
@@ -4554,21 +4554,21 @@
 
 ### Bug Fixes
 
-* **handleDeleteStory:** remove closed story tasks from console list.json files immediately ([#2195](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2195)) ([15f03e7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/15f03e79c9829b545a46d093b8ae2c5a4b7173fa)), closes [HiromiShikata/umino-corporait-operation#31466](https://github.com/HiromiShikata/umino-corporait-operation/issues/31466)
+* **handleDeleteStory:** remove closed story tasks from console list.json files immediately ([#2195](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2195)) ([15f03e7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/15f03e79c9829b545a46d093b8ae2c5a4b7173fa))
 
 ## [2.73.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.73.4...v2.73.5) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **IssueRejectionEvaluator:** exclude developer-agent labels from pull request exemption ([#2193](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2193)) ([627808c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/627808c1956940f7ead5da978ea0ea3caddd9c70)), closes [HiromiShikata/umino-corporait-operation#31467](https://github.com/HiromiShikata/umino-corporait-operation/issues/31467)
+* **IssueRejectionEvaluator:** exclude developer-agent labels from pull request exemption ([#2193](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2193)) ([627808c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/627808c1956940f7ead5da978ea0ea3caddd9c70))
 
 ## [2.73.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.73.3...v2.73.4) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **dashboard:** cap token prep and hum counts at 99 to prevent layout overflow ([#2189](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2189)) ([e5ab2d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e5ab2d97c808ab3dc88dd157066bc4c8605c74b8)), closes [HiromiShikata/umino-corporait-operation#31463](https://github.com/HiromiShikata/umino-corporait-operation/issues/31463)
+* **dashboard:** cap token prep and hum counts at 99 to prevent layout overflow ([#2189](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2189)) ([e5ab2d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e5ab2d97c808ab3dc88dd157066bc4c8605c74b8))
 
 ## [2.73.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.73.2...v2.73.3) (2026-09-06)
 
@@ -4582,7 +4582,7 @@
 
 ### Bug Fixes
 
-* route owner-blocked tasks to Awaiting Owner instead of Failed Preparation ([#2176](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2176)) ([ebe1b6e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ebe1b6ebce59e41205e74a8a92b832e6f502fe31)), closes [HiromiShikata/secretary#5626](https://github.com/HiromiShikata/secretary/issues/5626)
+* route owner-blocked tasks to Awaiting Owner instead of Failed Preparation ([#2176](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2176)) ([ebe1b6e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ebe1b6ebce59e41205e74a8a92b832e6f502fe31))
 * **test:** correct Awaiting Owner status assertion in RevertOrphanedPreparationUseCase ([#2191](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2191)) ([5a0653a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5a0653a78ab29d6f7fb99b4b937486551f45d1c1)), closes [#2176](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2176) [HiromiShikata/npm-cli-github-issue-tower-defence-management#2190](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2190)
 
 ## [2.73.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.73.0...v2.73.1) (2026-09-06)
@@ -4590,14 +4590,14 @@
 
 ### Bug Fixes
 
-* **tdpm-cli:** restore Awaiting Owner as required status and remove AWAITING_OWNER_REVERTED migration ([#2186](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2186)) ([275d3d7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/275d3d7d56021b640a62bb38b17566fc2a294a37)), closes [HiromiShikata/secretary#5636](https://github.com/HiromiShikata/secretary/issues/5636)
+* **tdpm-cli:** restore Awaiting Owner as required status and remove AWAITING_OWNER_REVERTED migration ([#2186](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2186)) ([275d3d7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/275d3d7d56021b640a62bb38b17566fc2a294a37))
 
 # [2.73.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.72.5...v2.73.0) (2026-09-06)
 
 
 ### Features
 
-* **console:** persist comment expanded state across task navigation ([#2184](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2184)) ([30b7471](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/30b7471af98fd28b18da9697bf4e3d0c64fe15fd)), closes [HiromiShikata/umino-corporait-operation#31460](https://github.com/HiromiShikata/umino-corporait-operation/issues/31460)
+* **console:** persist comment expanded state across task navigation ([#2184](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2184)) ([30b7471](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/30b7471af98fd28b18da9697bf4e3d0c64fe15fd))
 
 ## [2.72.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.72.4...v2.72.5) (2026-09-06)
 
@@ -4613,23 +4613,23 @@
 ### Bug Fixes
 
 * **notify:** stop posting Auto Status Check: AWAITING_OWNER comment ([#2182](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2182)) ([3571083](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/357108382dbc0ba86c5b4fc7be197ba863c16f9a))
-* **preparation:** do not escalate to Failed Preparation when story is unset ([#2174](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2174)) ([25253de](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/25253deb135a94b95ce0a16322b174be3f1a7e13)), closes [HiromiShikata/secretary#5623](https://github.com/HiromiShikata/secretary/issues/5623)
+* **preparation:** do not escalate to Failed Preparation when story is unset ([#2174](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2174)) ([25253de](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/25253deb135a94b95ce0a16322b174be3f1a7e13))
 
 ## [2.72.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.72.2...v2.72.3) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **rest-project:** set 120-second timeout on REST GitHub API calls ([#2179](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2179)) ([81b1749](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/81b1749b1652a4db3ee48c60d72dba7c4c379853)), closes [HiromiShikata/secretary#5633](https://github.com/HiromiShikata/secretary/issues/5633)
+* **rest-project:** set 120-second timeout on REST GitHub API calls ([#2179](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2179)) ([81b1749](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/81b1749b1652a4db3ee48c60d72dba7c4c379853))
 
 ## [2.72.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.72.1...v2.72.2) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **console:** auto-expand latest comment and fix expanded layout overflow ([#2168](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2168)) ([726ced1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/726ced17a465b15c648dd436689f59589dc23c21)), closes [HiromiShikata/umino-corporait-operation#31446](https://github.com/HiromiShikata/umino-corporait-operation/issues/31446) [#2167](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2167)
+* **console:** auto-expand latest comment and fix expanded layout overflow ([#2168](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2168)) ([726ced1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/726ced17a465b15c648dd436689f59589dc23c21)), closes [#2167](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2167)
 * **dashboard:** return per-hour rates in close event count columns ([#2175](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2175)) ([26e37fe](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/26e37fed38f354674b75dae1aab84dff72006861))
-* **tdpm-cli:** address pr-reviewer L3 findings from PR [#2173](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2173) ([#2177](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2177)) ([f6437e3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f6437e31e81bee2b6ac7f78e3aba4c59529d7d80)), closes [HiromiShikata/umino-corporait-operation#31456](https://github.com/HiromiShikata/umino-corporait-operation/issues/31456)
+* **tdpm-cli:** address pr-reviewer L3 findings from PR [#2173](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2173) ([#2177](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2177)) ([f6437e3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f6437e31e81bee2b6ac7f78e3aba4c59529d7d80))
 
 ## [2.72.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.72.0...v2.72.1) (2026-09-06)
 
@@ -4649,7 +4649,7 @@
 
 ### Features
 
-* **console:** render markdown images in expanded comments ([#2166](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2166)) ([e8ee96c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e8ee96c68deff450cb4bf706597d88202d2503fb)), closes [HiromiShikata/umino-corporait-operation#31448](https://github.com/HiromiShikata/umino-corporait-operation/issues/31448)
+* **console:** render markdown images in expanded comments ([#2166](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2166)) ([e8ee96c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e8ee96c68deff450cb4bf706597d88202d2503fb))
 
 ## [2.71.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.71.2...v2.71.3) (2026-09-06)
 
@@ -4663,14 +4663,14 @@
 
 ### Bug Fixes
 
-* **console-comment-list:** wrap expanded body to full-width row to remove left-margin indentation ([#2167](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2167)) ([ae1444d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ae1444dba0ae963f9e672ce5cf8fb615ff49ad7b)), closes [HiromiShikata/umino-corporait-operation#31447](https://github.com/HiromiShikata/umino-corporait-operation/issues/31447)
+* **console-comment-list:** wrap expanded body to full-width row to remove left-margin indentation ([#2167](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2167)) ([ae1444d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ae1444dba0ae963f9e672ce5cf8fb615ff49ad7b))
 
 ## [2.71.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.71.0...v2.71.1) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **rest-issue-repository:** guard clone() sync throw in updateIssue rate-limit handler ([#2165](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2165)) ([3621ac1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3621ac188db4f4e2fe015cff29e70ba0dbeae45b)), closes [HiromiShikata/secretary#5604](https://github.com/HiromiShikata/secretary/issues/5604)
+* **rest-issue-repository:** guard clone() sync throw in updateIssue rate-limit handler ([#2165](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2165)) ([3621ac1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3621ac188db4f4e2fe015cff29e70ba0dbeae45b))
 
 # [2.71.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.70.4...v2.71.0) (2026-09-06)
 
@@ -4684,7 +4684,7 @@
 
 ### Bug Fixes
 
-* **console:** make individual comments clickable in summary mode to expand full text ([#2164](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2164)) ([f1aad01](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1aad015bfa36c67aa82b5df3bb9033b55c97028)), closes [HiromiShikata/umino-corporait-operation#31444](https://github.com/HiromiShikata/umino-corporait-operation/issues/31444)
+* **console:** make individual comments clickable in summary mode to expand full text ([#2164](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2164)) ([f1aad01](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1aad015bfa36c67aa82b5df3bb9033b55c97028))
 
 ## [2.70.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.70.2...v2.70.3) (2026-09-06)
 
@@ -4705,14 +4705,14 @@
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** suppress PULL_REQUEST_NOT_FOUND for known non-developer agents ([#2159](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2159)) ([85408b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/85408b34a1968130cde504ed59ddf7bddaaebf93)), closes [#2095](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2095) [HiromiShikata/secretary#5576](https://github.com/HiromiShikata/secretary/issues/5576)
+* **NotifyFinishedIssuePreparationUseCase:** suppress PULL_REQUEST_NOT_FOUND for known non-developer agents ([#2159](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2159)) ([85408b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/85408b34a1968130cde504ed59ddf7bddaaebf93)), closes [#2095](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2095)
 
 # [2.70.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.69.6...v2.70.0) (2026-09-06)
 
 
 ### Features
 
-* **tdpm-cli:** add Awaiting Owner status and waitingForOwner routing ([#2158](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2158)) ([d67157d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d67157dc2db822e684005f99e71f37a47f55cd3f)), closes [HiromiShikata/secretary#5580](https://github.com/HiromiShikata/secretary/issues/5580)
+* **tdpm-cli:** add Awaiting Owner status and waitingForOwner routing ([#2158](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2158)) ([d67157d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d67157dc2db822e684005f99e71f37a47f55cd3f))
 
 ## [2.69.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.69.5...v2.69.6) (2026-09-06)
 
@@ -4748,7 +4748,7 @@
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** warn and skip when issue not on project ([#2146](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2146)) ([f0ce70c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f0ce70c4465fd3abff4033c85c99481c35770077)), closes [HiromiShikata/secretary#5562](https://github.com/HiromiShikata/secretary/issues/5562)
+* **NotifyFinishedIssuePreparationUseCase:** warn and skip when issue not on project ([#2146](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2146)) ([f0ce70c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f0ce70c4465fd3abff4033c85c99481c35770077))
 
 ## [2.69.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.69.0...v2.69.1) (2026-09-06)
 
@@ -4763,12 +4763,12 @@
 
 ### Bug Fixes
 
-* **notifyFinishedIssuePreparation:** skip gracefully when issue status is Todo by human ([#2145](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2145)) ([5061a86](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5061a8620e361909b6842d90aecdcb1518b5e23d)), closes [HiromiShikata/secretary#5559](https://github.com/HiromiShikata/secretary/issues/5559)
+* **notifyFinishedIssuePreparation:** skip gracefully when issue status is Todo by human ([#2145](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2145)) ([5061a86](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5061a8620e361909b6842d90aecdcb1518b5e23d))
 
 
 ### Features
 
-* **projectConfig:** add TTL cache for fetchProjectReadme to reduce GraphQL load ([#2131](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2131)) ([6b271e4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6b271e48acc3224b1d0ceb1c9b560b28e24de1e1)), closes [HiromiShikata/secretary#5550](https://github.com/HiromiShikata/secretary/issues/5550)
+* **projectConfig:** add TTL cache for fetchProjectReadme to reduce GraphQL load ([#2131](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2131)) ([6b271e4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6b271e48acc3224b1d0ceb1c9b560b28e24de1e1))
 
 ## [2.68.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.68.2...v2.68.3) (2026-09-06)
 
@@ -4789,7 +4789,7 @@
 
 ### Bug Fixes
 
-* **console:** expand comments panel for PR items and show last comment as compact inline line ([#2127](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2127)) ([aec1659](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aec165923c9136bfd7e435c6be5baf0d816b87a6)), closes [HiromiShikata/umino-corporait-operation#31439](https://github.com/HiromiShikata/umino-corporait-operation/issues/31439)
+* **console:** expand comments panel for PR items and show last comment as compact inline line ([#2127](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2127)) ([aec1659](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aec165923c9136bfd7e435c6be5baf0d816b87a6))
 
 # [2.68.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.67.1...v2.68.0) (2026-09-06)
 
@@ -4859,14 +4859,14 @@
 
 * **HandleScheduledEventUseCaseHandler:** pass cache repository to GitHubIssueCommentRepository ([#2107](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2107)) ([59f78f0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/59f78f060508cc4f3960c820ad001ec125cd7671))
 * **NotifyFinishedIssuePreparationUseCase:** remove conflicting skip for In Tmux by agent and correct error message ([#2108](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2108)) ([5d3aa0a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5d3aa0aec479d6685ed5832d271bda1830599a8d)), closes [#2105](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2105)
-* **rest-quota:** add disk cache to getRequiredCheckNames and If-None-Match to combined status ([#2106](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2106)) ([3e511e4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e511e495b9f3d9230ca097902a71d6860f8fe38)), closes [HiromiShikata/secretary#5523](https://github.com/HiromiShikata/secretary/issues/5523)
+* **rest-quota:** add disk cache to getRequiredCheckNames and If-None-Match to combined status ([#2106](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2106)) ([3e511e4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e511e495b9f3d9230ca097902a71d6860f8fe38))
 
 ## [2.63.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.63.5...v2.63.6) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **GitHubIssueCommentRepository:** migrate to per-page ETag caching to prevent missed comments on 304 ([#2109](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2109)) ([5ea8570](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ea8570629ad3e9ecdad3ec997889caa78ec4a9d)), closes [HiromiShikata/secretary#5525](https://github.com/HiromiShikata/secretary/issues/5525)
+* **GitHubIssueCommentRepository:** migrate to per-page ETag caching to prevent missed comments on 304 ([#2109](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2109)) ([5ea8570](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ea8570629ad3e9ecdad3ec997889caa78ec4a9d))
 
 ## [2.63.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.63.4...v2.63.5) (2026-09-06)
 
@@ -4905,7 +4905,7 @@
 
 ### Bug Fixes
 
-* **reviewDecision:** revert issue when PR reviewDecision is CHANGES_REQUESTED ([#2090](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2090)) ([6d073eb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6d073ebbcd7aad7ce4def6c0a91f7fa6c72b0dee)), closes [HiromiShikata/secretary#5510](https://github.com/HiromiShikata/secretary/issues/5510)
+* **reviewDecision:** revert issue when PR reviewDecision is CHANGES_REQUESTED ([#2090](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2090)) ([6d073eb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6d073ebbcd7aad7ce4def6c0a91f7fa6c72b0dee))
 
 # [2.63.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.62.8...v2.63.0) (2026-09-06)
 
@@ -4917,29 +4917,29 @@
 
 ### Features
 
-* **console:** show last comment body or its executive summary in list view ([#1985](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1985)) ([3c8bf71](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3c8bf71e70f3d14dc253ad12d16630eb2bede140)), closes [HiromiShikata/umino-corporait-operation#31347](https://github.com/HiromiShikata/umino-corporait-operation/issues/31347)
+* **console:** show last comment body or its executive summary in list view ([#1985](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1985)) ([3c8bf71](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3c8bf71e70f3d14dc253ad12d16630eb2bede140))
 
 ## [2.62.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.62.7...v2.62.8) (2026-09-06)
 
 
 ### Bug Fixes
 
-* **dispatch-repetition:** reset silent-redispatch count after an escalation comment ([#2063](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2063)) ([1d12132](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1d1213219170eca5c9a744ae0b6612d6677b7e7c)), closes [HiromiShikata/umino-corporait-operation#31425](https://github.com/HiromiShikata/umino-corporait-operation/issues/31425)
-* **notifyFinishedIssuePreparation:** handle GitHub secondary rate limit 403 in updateIssue ([#2084](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2084)) ([6defd91](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6defd9148e5345bbff7d08e44b5520b5e7f24c11)), closes [HiromiShikata/secretary#5502](https://github.com/HiromiShikata/secretary/issues/5502)
+* **dispatch-repetition:** reset silent-redispatch count after an escalation comment ([#2063](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2063)) ([1d12132](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1d1213219170eca5c9a744ae0b6612d6677b7e7c))
+* **notifyFinishedIssuePreparation:** handle GitHub secondary rate limit 403 in updateIssue ([#2084](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2084)) ([6defd91](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6defd9148e5345bbff7d08e44b5520b5e7f24c11))
 
 ## [2.62.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.62.6...v2.62.7) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **graphql-project:** retry GetProjectV2 node query with write token when read token lacks Projects V2 access ([#2087](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2087)) ([86d55ce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/86d55ce2d2c543df81ca58cee9addf1bdd395641)), closes [HiromiShikata/secretary#5499](https://github.com/HiromiShikata/secretary/issues/5499)
+* **graphql-project:** retry GetProjectV2 node query with write token when read token lacks Projects V2 access ([#2087](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2087)) ([86d55ce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/86d55ce2d2c543df81ca58cee9addf1bdd395641))
 
 ## [2.62.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.62.5...v2.62.6) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **console:** resolve github token per project org for max preparing count update ([#2081](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2081)) ([75546cf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/75546cfd05c06a6e62e21ca52b390e9f092b74c6)), closes [HiromiShikata/umino-corporait-operation#31433](https://github.com/HiromiShikata/umino-corporait-operation/issues/31433)
+* **console:** resolve github token per project org for max preparing count update ([#2081](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2081)) ([75546cf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/75546cfd05c06a6e62e21ca52b390e9f092b74c6))
 * **notify-finished-issue-preparation:** remove waitingForOwnerApproval mechanism ([#2085](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2085)) ([2fdb001](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2fdb0019fe632fd7b3d35f24057fceecdc657a67))
 * **RevertOrphanedPreparationUseCase:** stop pushing closed Awaiting Workspace issues to Awaiting Quality Check ([#2083](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2083)) ([896cfd8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/896cfd8a334792ab81e222fe69be09e339b626b6))
 
@@ -4962,7 +4962,7 @@
 
 ### Bug Fixes
 
-* **NotifyFinishedIssuePreparationUseCase:** skip silently when status is Awaiting Workspace ([#2077](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2077)) ([4462adf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4462adff8ce181b2433acd5eedd7a82f5698bf2f)), closes [HiromiShikata/secretary#5492](https://github.com/HiromiShikata/secretary/issues/5492)
+* **NotifyFinishedIssuePreparationUseCase:** skip silently when status is Awaiting Workspace ([#2077](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2077)) ([4462adf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4462adff8ce181b2433acd5eedd7a82f5698bf2f))
 
 ## [2.62.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.62.1...v2.62.2) (2026-09-05)
 
@@ -4976,7 +4976,7 @@
 
 ### Bug Fixes
 
-* **notifyFinishedPreparation:** skip gracefully when issue is already Done ([2f7a166](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2f7a166b7f5ad333e3cec4ac5b03793344c27cc2)), closes [HiromiShikata/secretary#5486](https://github.com/HiromiShikata/secretary/issues/5486)
+* **notifyFinishedPreparation:** skip gracefully when issue is already Done ([2f7a166](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2f7a166b7f5ad333e3cec4ac5b03793344c27cc2))
 
 # [2.62.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.61.1...v2.62.0) (2026-09-05)
 
@@ -5010,7 +5010,7 @@
 ### Bug Fixes
 
 * **console:** handleComment propagates upstream 403 blocking status change; relatedprs returns 502 for PR URLs ([#2061](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2061)) ([f72144d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f72144d558b8767162ef920dae9b013f6550f3e0)), closes [#2060](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2060)
-* **preparation:** escalate immediately when reporting agent cannot advance after re-dispatch ([#2064](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2064)) ([e58d37e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e58d37e1e50dafa180022e94c4f1fa2c5b1993e7)), closes [HiromiShikata/secretary#5470](https://github.com/HiromiShikata/secretary/issues/5470)
+* **preparation:** escalate immediately when reporting agent cannot advance after re-dispatch ([#2064](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2064)) ([e58d37e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e58d37e1e50dafa180022e94c4f1fa2c5b1993e7))
 
 
 ### Performance Improvements
@@ -5022,7 +5022,7 @@
 
 ### Features
 
-* **console:** show all comments as first-line summaries when not expanded ([#2057](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2057)) ([092b503](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/092b50311096a345d7aacc985f5c5bd224519757)), closes [HiromiShikata/umino-corporait-operation#31422](https://github.com/HiromiShikata/umino-corporait-operation/issues/31422)
+* **console:** show all comments as first-line summaries when not expanded ([#2057](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2057)) ([092b503](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/092b50311096a345d7aacc985f5c5bd224519757))
 
 ## [2.59.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.59.2...v2.59.3) (2026-09-05)
 
@@ -5050,7 +5050,7 @@
 
 ### Features
 
-* **console:** add toggle button to show/hide agent and story dropdowns ([#2050](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2050)) ([ffd2c75](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ffd2c750dea42fe584523e9960146c96ffb76129)), closes [HiromiShikata/umino-corporait-operation#31418](https://github.com/HiromiShikata/umino-corporait-operation/issues/31418)
+* **console:** add toggle button to show/hide agent and story dropdowns ([#2050](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2050)) ([ffd2c75](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ffd2c750dea42fe584523e9960146c96ffb76129))
 
 # [2.58.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.57.0...v2.58.0) (2026-09-05)
 
@@ -5096,14 +5096,14 @@
 
 ### Bug Fixes
 
-* **intmux:** detect live claude session by process command line only ([#2036](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2036)) ([05adf2f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/05adf2f2305a6c52e4152ad1e55a98c1a02e82b1)), closes [HiromiShikata/umino-corporait-operation#31343](https://github.com/HiromiShikata/umino-corporait-operation/issues/31343)
+* **intmux:** detect live claude session by process command line only ([#2036](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2036)) ([05adf2f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/05adf2f2305a6c52e4152ad1e55a98c1a02e82b1))
 
 # [2.56.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.55.3...v2.56.0) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **rate-limit:** skip FORBIDDEN item content errors in fetchProjectItems and cache commit CI contexts by SHA ([#1973](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1973)) ([f505210](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f50521016aca4c4e99e62e339672ed6da2c1f758)), closes [HiromiShikata/secretary#5219](https://github.com/HiromiShikata/secretary/issues/5219)
+* **rate-limit:** skip FORBIDDEN item content errors in fetchProjectItems and cache commit CI contexts by SHA ([#1973](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1973)) ([f505210](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f50521016aca4c4e99e62e339672ed6da2c1f758))
 
 
 ### Features
@@ -5130,7 +5130,7 @@
 
 ### Bug Fixes
 
-* **executiveSummary:** stop extraction at next ## heading for new comment format ([#2024](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2024)) ([bcf1155](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bcf11552c8dc3c55dba37e2ab37286553e16d051)), closes [HiromiShikata/umino-corporait-operation#31399](https://github.com/HiromiShikata/umino-corporait-operation/issues/31399)
+* **executiveSummary:** stop extraction at next ## heading for new comment format ([#2024](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2024)) ([bcf1155](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bcf11552c8dc3c55dba37e2ab37286553e16d051))
 
 # [2.55.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.54.0...v2.55.0) (2026-09-05)
 
@@ -5151,7 +5151,7 @@
 
 ### Bug Fixes
 
-* **console:** add missing CSS styles for ConsoleOfflinePendingActionsPanel ([#2005](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2005)) ([3747feb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3747febdf4718b3fca21c36dc7764fe26b2fc5ab)), closes [HiromiShikata/umino-corporait-operation#31377](https://github.com/HiromiShikata/umino-corporait-operation/issues/31377)
+* **console:** add missing CSS styles for ConsoleOfflinePendingActionsPanel ([#2005](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2005)) ([3747feb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3747febdf4718b3fca21c36dc7764fe26b2fc5ab))
 
 # [2.53.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.52.0...v2.53.0) (2026-09-05)
 
@@ -5172,7 +5172,7 @@
 
 ### Features
 
-* **dashboard:** add 1h/3h/5h task close counts per project to dashboard ([#2009](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2009)) ([4acbb8a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4acbb8a8895985d86e8f2a1af7c63c6c3b504676)), closes [HiromiShikata/umino-corporait-operation#31381](https://github.com/HiromiShikata/umino-corporait-operation/issues/31381)
+* **dashboard:** add 1h/3h/5h task close counts per project to dashboard ([#2009](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2009)) ([4acbb8a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4acbb8a8895985d86e8f2a1af7c63c6c3b504676))
 
 # [2.50.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.49.1...v2.50.0) (2026-09-05)
 
@@ -5191,7 +5191,7 @@
 
 ### Bug Fixes
 
-* **console:** immediately refresh queued tab after moving item to Awaiting Workspace ([#2006](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2006)) ([4d5a0de](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4d5a0de323aefecaab25feaaa848983ee47581ae)), closes [HiromiShikata/umino-corporait-operation#31356](https://github.com/HiromiShikata/umino-corporait-operation/issues/31356)
+* **console:** immediately refresh queued tab after moving item to Awaiting Workspace ([#2006](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2006)) ([4d5a0de](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4d5a0de323aefecaab25feaaa848983ee47581ae))
 
 # [2.49.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.48.1...v2.49.0) (2026-09-05)
 
@@ -5203,7 +5203,7 @@
 
 ### Features
 
-* **console:** constrain queued task title to left third and reserve right third for actions ([#1999](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1999)) ([7ad762d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7ad762de5a24f243e2003afa35e5246a80a6f8bb)), closes [HiromiShikata/umino-corporait-operation#31370](https://github.com/HiromiShikata/umino-corporait-operation/issues/31370)
+* **console:** constrain queued task title to left third and reserve right third for actions ([#1999](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1999)) ([7ad762d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7ad762de5a24f243e2003afa35e5246a80a6f8bb))
 
 ## [2.48.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.48.0...v2.48.1) (2026-09-05)
 
@@ -5217,21 +5217,21 @@
 
 ### Features
 
-* **live-session:** prefer token with most remaining seven day capacity ([#1982](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1982)) ([9272362](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9272362fff686ed46c94aa2379a78bb50ab0ba57)), closes [HiromiShikata/umino-corporait-operation#31332](https://github.com/HiromiShikata/umino-corporait-operation/issues/31332)
+* **live-session:** prefer token with most remaining seven day capacity ([#1982](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1982)) ([9272362](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9272362fff686ed46c94aa2379a78bb50ab0ba57))
 
 ## [2.47.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.47.1...v2.47.2) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **dashboard:** combine seven-day aggregate percentage with session total on same line ([#2003](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2003)) ([836bdb8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/836bdb8445097636dfc0945617cdd1c49cd7f790)), closes [HiromiShikata/umino-corporait-operation#31376](https://github.com/HiromiShikata/umino-corporait-operation/issues/31376)
+* **dashboard:** combine seven-day aggregate percentage with session total on same line ([#2003](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2003)) ([836bdb8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/836bdb8445097636dfc0945617cdd1c49cd7f790))
 
 ## [2.47.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.47.0...v2.47.1) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **console:** navigate to next task immediately on Comment & Awaiting Workspace without waiting for server ([#1992](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1992)) ([f138f83](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f138f831c29ab5f110d39a83a241c96b19feb481)), closes [HiromiShikata/umino-corporait-operation#31367](https://github.com/HiromiShikata/umino-corporait-operation/issues/31367)
+* **console:** navigate to next task immediately on Comment & Awaiting Workspace without waiting for server ([#1992](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1992)) ([f138f83](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f138f831c29ab5f110d39a83a241c96b19feb481))
 * honor pullRequestRequired false in preparation auto status check ([#2007](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/2007)) ([e080720](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e080720b70d37e0b6db0e7369763179d1bfc994e))
 
 # [2.47.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.13...v2.47.0) (2026-09-05)
@@ -5239,13 +5239,13 @@
 
 ### Bug Fixes
 
-* **console:** close open tasks when their story is deleted ([#1981](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1981)) ([48d5da6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/48d5da64b11065b6aae78aa59b7f007c464d7331)), closes [HiromiShikata/umino-corporait-operation#31338](https://github.com/HiromiShikata/umino-corporait-operation/issues/31338)
+* **console:** close open tasks when their story is deleted ([#1981](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1981)) ([48d5da6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/48d5da64b11065b6aae78aa59b7f007c464d7331))
 
 
 ### Features
 
 * **console:** collapse description panel when comments exist ([#1989](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1989)) ([c45a768](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c45a768dc0f0cf000a20f09dc02e338b8ffaf888)), closes [#31348](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/31348)
-* **console:** report errors to fleet-wide problem report issue on console errors ([#1994](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1994)) ([3875f75](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3875f755bafa114eba71e5477f0536f2b9dd6fd3)), closes [HiromiShikata/umino-corporait-operation#31360](https://github.com/HiromiShikata/umino-corporait-operation/issues/31360)
+* **console:** report errors to fleet-wide problem report issue on console errors ([#1994](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1994)) ([3875f75](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3875f755bafa114eba71e5477f0536f2b9dd6fd3))
 
 ## [2.46.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.12...v2.46.13) (2026-09-05)
 
@@ -5259,14 +5259,14 @@
 
 ### Bug Fixes
 
-* **dispatch:** prevent silent redispatch counter from resetting after triager re-routing ([#1984](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1984)) ([2775755](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2775755524567dcd9ac1f93e151a772f59726c79)), closes [HiromiShikata/umino-corporait-operation#31340](https://github.com/HiromiShikata/umino-corporait-operation/issues/31340)
+* **dispatch:** prevent silent redispatch counter from resetting after triager re-routing ([#1984](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1984)) ([2775755](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2775755524567dcd9ac1f93e151a772f59726c79))
 
 ## [2.46.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.10...v2.46.11) (2026-09-05)
 
 
 ### Bug Fixes
 
-* **console:** Todo by human に移すtdpmコンソールのボタンがなくなった ([#1983](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1983)) ([b0ab065](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b0ab065878e64f145d4dc1e6ba12040cf800e6d3)), closes [HiromiShikata/umino-corporait-operation#31327](https://github.com/HiromiShikata/umino-corporait-operation/issues/31327)
+* **console:** Todo by human に移すtdpmコンソールのボタンがなくなった ([#1983](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1983)) ([b0ab065](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b0ab065878e64f145d4dc1e6ba12040cf800e6d3))
 
 ## [2.46.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.9...v2.46.10) (2026-09-04)
 
@@ -5301,22 +5301,22 @@
 
 ### Bug Fixes
 
-* **console:** handle 403 workflow scope error in approve-and-merge ([#1969](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1969)) ([891eba7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/891eba7b28d07ed53441d3bcc63a080d0a7a6b86)), closes [HiromiShikata/umino-corporait-operation#31306](https://github.com/HiromiShikata/umino-corporait-operation/issues/31306)
-* **rate-limit:** persist findRelatedOpenPRs cache across daemon cycles ([#1968](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1968)) ([1d1cae1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1d1cae116d02dea536ae5a41c0f6139215d38296)), closes [#1965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1965) [HiromiShikata/secretary#5195](https://github.com/HiromiShikata/secretary/issues/5195)
+* **console:** handle 403 workflow scope error in approve-and-merge ([#1969](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1969)) ([891eba7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/891eba7b28d07ed53441d3bcc63a080d0a7a6b86))
+* **rate-limit:** persist findRelatedOpenPRs cache across daemon cycles ([#1968](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1968)) ([1d1cae1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1d1cae116d02dea536ae5a41c0f6139215d38296)), closes [#1965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1965)
 
 ## [2.46.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.4...v2.46.5) (2026-09-03)
 
 
 ### Bug Fixes
 
-* **console-ui:** remove list item immediately on ok & Awaiting Workspace click ([#1966](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1966)) ([c2a8a5e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2a8a5edeca1c7aeada60437ddec7aecd3b9583a)), closes [HiromiShikata/umino-corporait-operation#31294](https://github.com/HiromiShikata/umino-corporait-operation/issues/31294)
+* **console-ui:** remove list item immediately on ok & Awaiting Workspace click ([#1966](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1966)) ([c2a8a5e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2a8a5edeca1c7aeada60437ddec7aecd3b9583a))
 
 ## [2.46.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.3...v2.46.4) (2026-09-03)
 
 
 ### Bug Fixes
 
-* **rate-limit:** add 10-minute TTL cache for findRelatedOpenPRs to reduce GraphQL consumption ([#1965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1965)) ([97a3481](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97a348120cd2e1a9b62bb6e50d96eb9877ea1c61)), closes [HiromiShikata/secretary#5169](https://github.com/HiromiShikata/secretary/issues/5169)
+* **rate-limit:** add 10-minute TTL cache for findRelatedOpenPRs to reduce GraphQL consumption ([#1965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1965)) ([97a3481](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97a348120cd2e1a9b62bb6e50d96eb9877ea1c61))
 
 ## [2.46.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.46.2...v2.46.3) (2026-09-02)
 
@@ -5344,28 +5344,28 @@
 
 ### Features
 
-* **dashboard:** add warning and danger color indicators to machine metrics ([#1959](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1959)) ([3699e8b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3699e8b87a41b228989e571a9609823496c6d8c8)), closes [HiromiShikata/umino-corporait-operation#31281](https://github.com/HiromiShikata/umino-corporait-operation/issues/31281)
+* **dashboard:** add warning and danger color indicators to machine metrics ([#1959](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1959)) ([3699e8b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3699e8b87a41b228989e571a9609823496c6d8c8))
 
 ## [2.45.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.45.3...v2.45.4) (2026-09-02)
 
 
 ### Bug Fixes
 
-* allow saving project settings when README is null and reset stale input on reopen ([#1954](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1954)) ([3e111bd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e111bdc3d43bb6e6fd0d3c281002f0ef3c05a84)), closes [HiromiShikata/umino-corporait-operation#31260](https://github.com/HiromiShikata/umino-corporait-operation/issues/31260)
+* allow saving project settings when README is null and reset stale input on reopen ([#1954](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1954)) ([3e111bd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3e111bdc3d43bb6e6fd0d3c281002f0ef3c05a84))
 
 ## [2.45.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.45.2...v2.45.3) (2026-09-02)
 
 
 ### Bug Fixes
 
-* **console:** stay on list when ok & Awaiting Workspace is clicked from PR list ([#1956](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1956)) ([4960a2d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4960a2d822204612194583102a0ac1dd7dfebe26)), closes [HiromiShikata/umino-corporait-operation#31272](https://github.com/HiromiShikata/umino-corporait-operation/issues/31272)
+* **console:** stay on list when ok & Awaiting Workspace is clicked from PR list ([#1956](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1956)) ([4960a2d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4960a2d822204612194583102a0ac1dd7dfebe26))
 
 ## [2.45.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.45.1...v2.45.2) (2026-09-02)
 
 
 ### Bug Fixes
 
-* **usecase:** post comment before auto-closing stale pull requests ([#1957](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1957)) ([975b619](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/975b6196da61a3e39051a97504494762b5b14634)), closes [HiromiShikata/secretary#5127](https://github.com/HiromiShikata/secretary/issues/5127)
+* **usecase:** post comment before auto-closing stale pull requests ([#1957](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1957)) ([975b619](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/975b6196da61a3e39051a97504494762b5b14634))
 
 ## [2.45.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.45.0...v2.45.1) (2026-09-02)
 
@@ -5386,7 +5386,7 @@
 
 ### Features
 
-* **console-ui:** reflect project settings modal open state in URL hash ([#1951](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1951)) ([a6e9c13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a6e9c132ba91ab49c91641de49dab4e45e24bc41)), closes [#settings](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/settings) [HiromiShikata/umino-corporait-operation#31261](https://github.com/HiromiShikata/umino-corporait-operation/issues/31261) [#settings](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/settings)
+* **console-ui:** reflect project settings modal open state in URL hash ([#1951](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1951)) ([a6e9c13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a6e9c132ba91ab49c91641de49dab4e45e24bc41)), closes [#settings](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/settings), [#settings](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/settings)
 
 ## [2.43.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.43.1...v2.43.2) (2026-09-02)
 
@@ -5414,21 +5414,21 @@
 
 ### Features
 
-* **console:** add story deletion to Danger Zone when detail page is a story ([#1926](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1926)) ([9e3694d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9e3694dac20a8ef9d69dee7b4a21fe822dd26be9)), closes [HiromiShikata/umino-corporait-operation#31160](https://github.com/HiromiShikata/umino-corporait-operation/issues/31160)
+* **console:** add story deletion to Danger Zone when detail page is a story ([#1926](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1926)) ([9e3694d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9e3694dac20a8ef9d69dee7b4a21fe822dd26be9))
 
 # [2.41.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.40.2...v2.41.0) (2026-09-01)
 
 
 ### Features
 
-* **console:** remove story from list card and move status inline with opened date ([#1931](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1931)) ([54f4d9a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/54f4d9aac583af668232d3313fed909779f06c4e)), closes [HiromiShikata/umino-corporait-operation#31203](https://github.com/HiromiShikata/umino-corporait-operation/issues/31203)
+* **console:** remove story from list card and move status inline with opened date ([#1931](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1931)) ([54f4d9a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/54f4d9aac583af668232d3313fed909779f06c4e))
 
 ## [2.40.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.40.1...v2.40.2) (2026-09-01)
 
 
 ### Bug Fixes
 
-* **console:** fetch related PRs for prs-tab items regardless of board hint ([#1943](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1943)) ([93dba33](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/93dba33d1ddbb1e2a69c0aa12117e6d5b5050b30)), closes [HiromiShikata/umino-corporait-operation#31246](https://github.com/HiromiShikata/umino-corporait-operation/issues/31246)
+* **console:** fetch related PRs for prs-tab items regardless of board hint ([#1943](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1943)) ([93dba33](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/93dba33d1ddbb1e2a69c0aa12117e6d5b5050b30))
 
 ## [2.40.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.40.0...v2.40.1) (2026-09-01)
 
@@ -5442,42 +5442,42 @@
 
 ### Features
 
-* **silent-session-notifier:** remove main-session silence reminder ([#1940](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1940)) ([567b31d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/567b31d5cf4b4344329adb4e074eea12f667eb4d)), closes [HiromiShikata/umino-corporait-operation#31226](https://github.com/HiromiShikata/umino-corporait-operation/issues/31226)
+* **silent-session-notifier:** remove main-session silence reminder ([#1940](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1940)) ([567b31d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/567b31d5cf4b4344329adb4e074eea12f667eb4d))
 
 # [2.39.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.38.1...v2.39.0) (2026-09-01)
 
 
 ### Features
 
-* **console:** move depended issue setter to left side of bottom row ([#1939](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1939)) ([de42fcb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/de42fcb06d70ad309e7fdb1764c7150687ee10c0)), closes [HiromiShikata/umino-corporait-operation#31200](https://github.com/HiromiShikata/umino-corporait-operation/issues/31200)
+* **console:** move depended issue setter to left side of bottom row ([#1939](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1939)) ([de42fcb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/de42fcb06d70ad309e7fdb1764c7150687ee10c0))
 
 ## [2.38.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.38.0...v2.38.1) (2026-09-01)
 
 
 ### Bug Fixes
 
-* **revert-not-ready-review-queue:** revert AQC issues with pending reactivation trigger to Awaiting Workspace ([#1930](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1930)) ([bce200c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bce200c4d259c3d49c438648bea27b9231bbd4be)), closes [HiromiShikata/umino-corporait-operation#31197](https://github.com/HiromiShikata/umino-corporait-operation/issues/31197)
+* **revert-not-ready-review-queue:** revert AQC issues with pending reactivation trigger to Awaiting Workspace ([#1930](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1930)) ([bce200c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bce200c4d259c3d49c438648bea27b9231bbd4be))
 
 # [2.38.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.37.4...v2.38.0) (2026-09-01)
 
 
 ### Features
 
-* **console:** add agent filter select box to prs tab ([#1929](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1929)) ([33b8c55](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/33b8c554dbdce4a0f3a07c22402220e2bfc4c81b)), closes [HiromiShikata/umino-corporait-operation#31217](https://github.com/HiromiShikata/umino-corporait-operation/issues/31217)
+* **console:** add agent filter select box to prs tab ([#1929](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1929)) ([33b8c55](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/33b8c554dbdce4a0f3a07c22402220e2bfc4c81b))
 
 ## [2.37.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.37.3...v2.37.4) (2026-09-01)
 
 
 ### Bug Fixes
 
-* **prs-tab:** show awaiting quality check items regardless of reactivation trigger ([#1934](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1934)) ([eb87640](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eb87640faa834b2498a94039566071f4efaa37ed)), closes [HiromiShikata/umino-corporait-operation#31225](https://github.com/HiromiShikata/umino-corporait-operation/issues/31225)
+* **prs-tab:** show awaiting quality check items regardless of reactivation trigger ([#1934](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1934)) ([eb87640](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eb87640faa834b2498a94039566071f4efaa37ed))
 
 ## [2.37.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.37.2...v2.37.3) (2026-09-01)
 
 
 ### Bug Fixes
 
-* **console:** scan all comments backward to find executive summary ([#1935](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1935)) ([3f0aa05](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3f0aa0578c969cbec06c4284d83e396e00e292d8)), closes [HiromiShikata/umino-corporait-operation#31228](https://github.com/HiromiShikata/umino-corporait-operation/issues/31228)
+* **console:** scan all comments backward to find executive summary ([#1935](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1935)) ([3f0aa05](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3f0aa0578c969cbec06c4284d83e396e00e292d8))
 
 ## [2.37.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.37.1...v2.37.2) (2026-09-01)
 
@@ -5498,7 +5498,7 @@
 
 ### Features
 
-* **console-ui:** show ok & Awaiting Workspace button and executive summary in prs tab list ([#1927](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1927)) ([1f3b773](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f3b773c3cc1e578d1dd0c438f410648dbe32626)), closes [HiromiShikata/umino-corporait-operation#31204](https://github.com/HiromiShikata/umino-corporait-operation/issues/31204)
+* **console-ui:** show ok & Awaiting Workspace button and executive summary in prs tab list ([#1927](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1927)) ([1f3b773](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f3b773c3cc1e578d1dd0c438f410648dbe32626))
 
 ## [2.36.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.36.3...v2.36.4) (2026-08-31)
 
@@ -5512,14 +5512,14 @@
 
 ### Bug Fixes
 
-* **GraphqlProjectItemRepository:** return issue content when projectItems empty without projectId ([#1923](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1923)) ([46e233d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/46e233db9d45d940ca2ca663c2b0334d8e4068fb)), closes [HiromiShikata/secretary#4941](https://github.com/HiromiShikata/secretary/issues/4941)
+* **GraphqlProjectItemRepository:** return issue content when projectItems empty without projectId ([#1923](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1923)) ([46e233d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/46e233db9d45d940ca2ca663c2b0334d8e4068fb))
 
 ## [2.36.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.36.1...v2.36.2) (2026-08-31)
 
 
 ### Bug Fixes
 
-* **console:** remove In Tmux by agent and Todo by agent status action buttons ([#1924](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1924)) ([dd51208](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dd51208b9e50bd1ffe9f9ec3c8a13cf86ff94d72)), closes [HiromiShikata/umino-corporait-operation#31169](https://github.com/HiromiShikata/umino-corporait-operation/issues/31169)
+* **console:** remove In Tmux by agent and Todo by agent status action buttons ([#1924](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1924)) ([dd51208](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dd51208b9e50bd1ffe9f9ec3c8a13cf86ff94d72))
 
 ## [2.36.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.36.0...v2.36.1) (2026-08-31)
 
@@ -5533,27 +5533,27 @@
 
 ### Features
 
-* add story rename capability to TDPM console story tab ([#1922](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1922)) ([4805792](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4805792ce33f2d27a9db845c68d2681aa9367775)), closes [HiromiShikata/umino-corporait-operation#31152](https://github.com/HiromiShikata/umino-corporait-operation/issues/31152)
+* add story rename capability to TDPM console story tab ([#1922](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1922)) ([4805792](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4805792ce33f2d27a9db845c68d2681aa9367775))
 
 # [2.35.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.34.0...v2.35.0) (2026-08-31)
 
 
 ### Bug Fixes
 
-* **CheckIssueReviewReadiness:** skip PULL_REQUEST_NOT_FOUND when last report is from triager ([#1918](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1918)) ([b2fac84](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b2fac84a02cc66ec72cddf11e6af01ca0c6401a2)), closes [HiromiShikata/umino-corporait-operation#31167](https://github.com/HiromiShikata/umino-corporait-operation/issues/31167)
-* **console:** close story issue when deleting a story option ([#1915](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1915)) ([9eb3c68](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9eb3c6892de9e7d2757497829d51917f3854294a)), closes [HiromiShikata/umino-corporait-operation#31161](https://github.com/HiromiShikata/umino-corporait-operation/issues/31161)
+* **CheckIssueReviewReadiness:** skip PULL_REQUEST_NOT_FOUND when last report is from triager ([#1918](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1918)) ([b2fac84](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b2fac84a02cc66ec72cddf11e6af01ca0c6401a2))
+* **console:** close story issue when deleting a story option ([#1915](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1915)) ([9eb3c68](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9eb3c6892de9e7d2757497829d51917f3854294a))
 
 
 ### Features
 
-* **console-ui:** disable Comment buttons when draft is empty ([#1911](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1911)) ([7c4a573](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c4a573fa4c9b7aff472a0be0da62512018d3699)), closes [HiromiShikata/umino-corporait-operation#31147](https://github.com/HiromiShikata/umino-corporait-operation/issues/31147)
+* **console-ui:** disable Comment buttons when draft is empty ([#1911](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1911)) ([7c4a573](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c4a573fa4c9b7aff472a0be0da62512018d3699))
 
 # [2.34.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.33.1...v2.34.0) (2026-08-31)
 
 
 ### Features
 
-* **fleet-config:** add silentNotificationEnabled fleet-config setting ([#1908](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1908)) ([413cbb9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/413cbb9ed2c7147da62a80cddab8b1cd7177510b)), closes [HiromiShikata/umino-corporait-operation#31135](https://github.com/HiromiShikata/umino-corporait-operation/issues/31135)
+* **fleet-config:** add silentNotificationEnabled fleet-config setting ([#1908](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1908)) ([413cbb9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/413cbb9ed2c7147da62a80cddab8b1cd7177510b))
 
 ## [2.33.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.33.0...v2.33.1) (2026-08-31)
 
@@ -5574,49 +5574,49 @@
 
 ### Features
 
-* **console:** show issue number alongside rendered title in reference links ([#1910](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1910)) ([38c444c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/38c444c8223ab0db3ac0d5a5e9ec4411d360d02f)), closes [HiromiShikata/umino-corporait-operation#31143](https://github.com/HiromiShikata/umino-corporait-operation/issues/31143)
+* **console:** show issue number alongside rendered title in reference links ([#1910](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1910)) ([38c444c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/38c444c8223ab0db3ac0d5a5e9ec4411d360d02f))
 
 # [2.31.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.30.0...v2.31.0) (2026-08-31)
 
 
 ### Features
 
-* **schedule:** add agentDesignationLabelsToKeep to skip label removal ([#1909](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1909)) ([36e7ad0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/36e7ad0b30329abf79d3e0309880e42ed9cb97fe)), closes [HiromiShikata/umino-corporait-operation#31138](https://github.com/HiromiShikata/umino-corporait-operation/issues/31138)
+* **schedule:** add agentDesignationLabelsToKeep to skip label removal ([#1909](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1909)) ([36e7ad0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/36e7ad0b30329abf79d3e0309880e42ed9cb97fe))
 
 # [2.30.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.29.0...v2.30.0) (2026-08-31)
 
 
 ### Features
 
-* **console:** add rarely-used depended issue URL setter behind toggle ([#1907](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1907)) ([34f7e25](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/34f7e251d4432c07d1d56ba86c2e6fb32e2fdff0)), closes [HiromiShikata/umino-corporait-operation#31131](https://github.com/HiromiShikata/umino-corporait-operation/issues/31131)
+* **console:** add rarely-used depended issue URL setter behind toggle ([#1907](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1907)) ([34f7e25](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/34f7e251d4432c07d1d56ba86c2e6fb32e2fdff0))
 
 # [2.29.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.28.0...v2.29.0) (2026-08-30)
 
 
 ### Features
 
-* **startPreparation:** add skipAgentAuthoredIssues option to exclude bot-authored issues ([#1906](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1906)) ([d207efd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d207efdb7ad9d2523884f4b53132195a8ef88580)), closes [HiromiShikata/secretary#4875](https://github.com/HiromiShikata/secretary/issues/4875)
+* **startPreparation:** add skipAgentAuthoredIssues option to exclude bot-authored issues ([#1906](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1906)) ([d207efd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d207efdb7ad9d2523884f4b53132195a8ef88580))
 
 # [2.28.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.27.1...v2.28.0) (2026-08-30)
 
 
 ### Features
 
-* **console-ui:** sticky detail header and remove duplicate type labels in subbar ([#1889](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1889)) ([10edeef](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/10edeef57de651c775b3d1d9244c77edb819092a)), closes [HiromiShikata/umino-corporait-operation#31114](https://github.com/HiromiShikata/umino-corporait-operation/issues/31114)
+* **console-ui:** sticky detail header and remove duplicate type labels in subbar ([#1889](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1889)) ([10edeef](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/10edeef57de651c775b3d1d9244c77edb819092a))
 
 ## [2.27.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.27.0...v2.27.1) (2026-08-30)
 
 
 ### Bug Fixes
 
-* **console:** move danger zone button to bottom-left row with close actions ([#1905](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1905)) ([fb25717](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fb25717906807022881c6e86874e3c4ab9a8d041)), closes [HiromiShikata/umino-corporait-operation#31129](https://github.com/HiromiShikata/umino-corporait-operation/issues/31129)
+* **console:** move danger zone button to bottom-left row with close actions ([#1905](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1905)) ([fb25717](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fb25717906807022881c6e86874e3c4ab9a8d041))
 
 # [2.27.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.26.0...v2.27.0) (2026-08-30)
 
 
 ### Features
 
-* allow dependency URLs from fleet problem reporting repo to persist ([#1903](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1903)) ([27cf300](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/27cf3005391fd10a359cc212779ba0694f2c3440)), closes [HiromiShikata/umino-corporait-operation#31127](https://github.com/HiromiShikata/umino-corporait-operation/issues/31127)
+* allow dependency URLs from fleet problem reporting repo to persist ([#1903](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1903)) ([27cf300](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/27cf3005391fd10a359cc212779ba0694f2c3440))
 
 # [2.26.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.25.2...v2.26.0) (2026-08-30)
 
@@ -5637,14 +5637,14 @@
 
 ### Bug Fixes
 
-* remove From: :robot: prefix from non-agent use-case issue bodies ([#1900](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1900)) ([f980282](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f9802821000214f244c9a9016d79ce66d93986a3)), closes [HiromiShikata/umino-corporait-operation#31123](https://github.com/HiromiShikata/umino-corporait-operation/issues/31123)
+* remove From: :robot: prefix from non-agent use-case issue bodies ([#1900](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1900)) ([f980282](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f9802821000214f244c9a9016d79ce66d93986a3))
 
 # [2.25.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.24.1...v2.25.0) (2026-08-30)
 
 
 ### Features
 
-* auto-create workflow issue for silent redispatch escalation ([#1899](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1899)) ([4ca9798](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4ca9798bdb8bd471ab0d53e5682877342d741683)), closes [HiromiShikata/umino-corporait-operation#31121](https://github.com/HiromiShikata/umino-corporait-operation/issues/31121)
+* auto-create workflow issue for silent redispatch escalation ([#1899](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1899)) ([4ca9798](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4ca9798bdb8bd471ab0d53e5682877342d741683))
 
 ## [2.24.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.24.0...v2.24.1) (2026-08-30)
 
@@ -5665,14 +5665,14 @@
 
 ### Features
 
-* add project timer progress bar to TDPM console ([#1881](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1881)) ([76fed4f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76fed4fa061ead52f83a6694d2c17f8b6d781f35)), closes [#1879](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1879) [HiromiShikata/umino-corporait-operation#31102](https://github.com/HiromiShikata/umino-corporait-operation/issues/31102)
+* add project timer progress bar to TDPM console ([#1881](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1881)) ([76fed4f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76fed4fa061ead52f83a6694d2c17f8b6d781f35)), closes [#1879](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1879)
 
 # [2.22.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.21.0...v2.22.0) (2026-08-30)
 
 
 ### Features
 
-* **dashboard:** slim dashboard width ([#1895](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1895)) ([79d0b46](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/79d0b46a0b73280987099d73ee9420fde454a138)), closes [HiromiShikata/umino-corporait-operation#31148](https://github.com/HiromiShikata/umino-corporait-operation/issues/31148)
+* **dashboard:** slim dashboard width ([#1895](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1895)) ([79d0b46](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/79d0b46a0b73280987099d73ee9420fde454a138))
 * **oauth-token-select:** consume tokens within 24h of 7d reset and 1h of 5h reset ([#1894](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1894)) ([4a32e34](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a32e3495b328bab4e5ba9f3ced3e62b72825d61))
 
 # [2.21.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.20.0...v2.21.0) (2026-08-30)
@@ -5687,21 +5687,21 @@
 
 ### Features
 
-* **dashboard:** add story color signal circles to project row ([#1891](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1891)) ([0c210a1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c210a164c70f9741f00e92a1a8973d716e0ca05)), closes [HiromiShikata/umino-corporait-operation#31109](https://github.com/HiromiShikata/umino-corporait-operation/issues/31109)
+* **dashboard:** add story color signal circles to project row ([#1891](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1891)) ([0c210a1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c210a164c70f9741f00e92a1a8973d716e0ca05))
 
 ## [2.19.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.19.3...v2.19.4) (2026-08-30)
 
 
 ### Bug Fixes
 
-* **console:** show failed-preparation items regardless of depended issue urls ([#1890](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1890)) ([2270536](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2270536e08d4e612596c8a8b505cd9454d6f69b5)), closes [HiromiShikata/umino-corporait-operation#31132](https://github.com/HiromiShikata/umino-corporait-operation/issues/31132)
+* **console:** show failed-preparation items regardless of depended issue urls ([#1890](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1890)) ([2270536](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2270536e08d4e612596c8a8b505cd9454d6f69b5))
 
 ## [2.19.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.19.2...v2.19.3) (2026-08-30)
 
 
 ### Performance Improvements
 
-* **console:** return created comment from POST response to eliminate extra fetch ([#1888](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1888)) ([d92fb4e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d92fb4e7b90237c3154bbad701254e46d9ba3c97)), closes [HiromiShikata/umino-corporait-operation#31115](https://github.com/HiromiShikata/umino-corporait-operation/issues/31115)
+* **console:** return created comment from POST response to eliminate extra fetch ([#1888](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1888)) ([d92fb4e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d92fb4e7b90237c3154bbad701254e46d9ba3c97))
 
 ## [2.19.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.19.1...v2.19.2) (2026-08-30)
 
@@ -5715,56 +5715,56 @@
 
 ### Bug Fixes
 
-* **token-select:** lower 7d min free ratio to prevent wasting expiring budget ([#1885](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1885)) ([2f8783c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2f8783cd799dc52b694dd17a9643a1cd38014693)), closes [HiromiShikata/umino-corporait-operation#31116](https://github.com/HiromiShikata/umino-corporait-operation/issues/31116)
+* **token-select:** lower 7d min free ratio to prevent wasting expiring budget ([#1885](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1885)) ([2f8783c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2f8783cd799dc52b694dd17a9643a1cd38014693))
 
 # [2.19.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.18.0...v2.19.0) (2026-08-30)
 
 
 ### Features
 
-* **console:** add dangerous actions panel with delete-all-comments operation ([#1851](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1851)) ([7b0712f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7b0712fad866ee3b71b996c2222f9a2798b0cea6)), closes [HiromiShikata/umino-corporait-operation#31013](https://github.com/HiromiShikata/umino-corporait-operation/issues/31013)
+* **console:** add dangerous actions panel with delete-all-comments operation ([#1851](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1851)) ([7b0712f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7b0712fad866ee3b71b996c2222f9a2798b0cea6))
 
 # [2.18.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.17.0...v2.18.0) (2026-08-30)
 
 
 ### Features
 
-* **console-ui:** move ok & Awaiting Workspace button between Comment buttons ([#1883](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1883)) ([eded335](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eded335d0007da2be189296d5ab3c44f36d17acc)), closes [HiromiShikata/umino-corporait-operation#31107](https://github.com/HiromiShikata/umino-corporait-operation/issues/31107)
+* **console-ui:** move ok & Awaiting Workspace button between Comment buttons ([#1883](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1883)) ([eded335](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eded335d0007da2be189296d5ab3c44f36d17acc))
 
 # [2.17.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.16.0...v2.17.0) (2026-08-30)
 
 
 ### Features
 
-* **console:** add workflowImprovementIssueUrl to fleet config and console tab bar ([#1877](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1877)) ([9d39711](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9d39711f466d0249b85544cf52b7c42018761295)), closes [HiromiShikata/umino-corporait-operation#31098](https://github.com/HiromiShikata/umino-corporait-operation/issues/31098)
+* **console:** add workflowImprovementIssueUrl to fleet config and console tab bar ([#1877](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1877)) ([9d39711](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9d39711f466d0249b85544cf52b7c42018761295))
 
 # [2.16.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.15.0...v2.16.0) (2026-08-30)
 
 
 ### Features
 
-* **console-ui:** move project-switcher select box to left end of tab bar ([#1880](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1880)) ([b299c8e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b299c8eefc862c9d3426d21e059fae6314ae2a87)), closes [HiromiShikata/umino-corporait-operation#31101](https://github.com/HiromiShikata/umino-corporait-operation/issues/31101)
+* **console-ui:** move project-switcher select box to left end of tab bar ([#1880](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1880)) ([b299c8e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b299c8eefc862c9d3426d21e059fae6314ae2a87))
 
 # [2.15.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.14.1...v2.15.0) (2026-08-30)
 
 
 ### Features
 
-* **console:** move opened-time and labels into detail subbar row ([#1879](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1879)) ([29b4368](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/29b4368367e11fa96a63c2c8359156d1bf10f7bb)), closes [HiromiShikata/umino-corporait-operation#31102](https://github.com/HiromiShikata/umino-corporait-operation/issues/31102)
+* **console:** move opened-time and labels into detail subbar row ([#1879](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1879)) ([29b4368](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/29b4368367e11fa96a63c2c8359156d1bf10f7bb))
 
 ## [2.14.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.14.0...v2.14.1) (2026-08-30)
 
 
 ### Bug Fixes
 
-* **issue-repository:** return empty array when issue does not exist in GraphQL timeline fetch ([#1882](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1882)) ([360b383](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/360b383ada39129653b71b9a23a42842bf75caa2)), closes [HiromiShikata/secretary#4828](https://github.com/HiromiShikata/secretary/issues/4828)
+* **issue-repository:** return empty array when issue does not exist in GraphQL timeline fetch ([#1882](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1882)) ([360b383](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/360b383ada39129653b71b9a23a42842bf75caa2))
 
 # [2.14.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.13.0...v2.14.0) (2026-08-30)
 
 
 ### Features
 
-* **use-cases:** add From: :robot: prefix to all agent-created issue bodies ([#1878](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1878)) ([910b8f9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/910b8f9832b9187fe3c03da96ecba205b5af525a)), closes [HiromiShikata/umino-corporait-operation#31094](https://github.com/HiromiShikata/umino-corporait-operation/issues/31094)
+* **use-cases:** add From: :robot: prefix to all agent-created issue bodies ([#1878](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1878)) ([910b8f9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/910b8f9832b9187fe3c03da96ecba205b5af525a))
 
 # [2.13.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.12.1...v2.13.0) (2026-08-30)
 
@@ -5778,14 +5778,14 @@
 
 ### Bug Fixes
 
-* **console:** apply green approve style to ok & Awaiting Workspace button ([#1876](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1876)) ([248b997](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/248b997a613e16f5c6990aec67885a1d4ebfa79e)), closes [HiromiShikata/umino-corporait-operation#31087](https://github.com/HiromiShikata/umino-corporait-operation/issues/31087)
+* **console:** apply green approve style to ok & Awaiting Workspace button ([#1876](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1876)) ([248b997](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/248b997a613e16f5c6990aec67885a1d4ebfa79e))
 
 # [2.12.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.11.0...v2.12.0) (2026-08-30)
 
 
 ### Features
 
-* add Queued tab to TDPM console with colored status badges ([#1853](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1853)) ([3a0a37e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3a0a37e60f34d8b1b50c41dc3ecf6d53e431035d)), closes [HiromiShikata/umino-corporait-operation#31009](https://github.com/HiromiShikata/umino-corporait-operation/issues/31009)
+* add Queued tab to TDPM console with colored status badges ([#1853](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1853)) ([3a0a37e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3a0a37e60f34d8b1b50c41dc3ecf6d53e431035d))
 
 # [2.11.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.10.2...v2.11.0) (2026-08-29)
 
@@ -5813,14 +5813,14 @@
 
 ### Features
 
-* **IssueRejectionEvaluator:** accept array of developer agent names for PR evaluation ([#1871](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1871)) ([dd18fdd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dd18fdd7d4271331126b39e07e293fc0f1fc7f14)), closes [HiromiShikata/umino-corporait-operation#31053](https://github.com/HiromiShikata/umino-corporait-operation/issues/31053)
+* **IssueRejectionEvaluator:** accept array of developer agent names for PR evaluation ([#1871](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1871)) ([dd18fdd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dd18fdd7d4271331126b39e07e293fc0f1fc7f14))
 
 # [2.9.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.8.0...v2.9.0) (2026-08-29)
 
 
 ### Features
 
-* **console:** add +1 hour and +3 hours snooze buttons to TDPM console ([#1847](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1847)) ([cf49dce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf49dcecccfdae69736a7c457bc9175cf84aa0bc)), closes [HiromiShikata/umino-corporait-operation#31006](https://github.com/HiromiShikata/umino-corporait-operation/issues/31006)
+* **console:** add +1 hour and +3 hours snooze buttons to TDPM console ([#1847](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1847)) ([cf49dce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf49dcecccfdae69736a7c457bc9175cf84aa0bc))
 
 # [2.8.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.7.0...v2.8.0) (2026-08-29)
 
@@ -5855,7 +5855,7 @@
 
 ### Bug Fixes
 
-* **console:** update overlay before API call for immediate UI response ([#1863](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1863)) ([85944a0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/85944a012423726f7291196a81e7a37d33ae7e01)), closes [HiromiShikata/umino-corporait-operation#31039](https://github.com/HiromiShikata/umino-corporait-operation/issues/31039)
+* **console:** update overlay before API call for immediate UI response ([#1863](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1863)) ([85944a0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/85944a012423726f7291196a81e7a37d33ae7e01))
 
 # [2.5.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.4.0...v2.5.0) (2026-08-29)
 
@@ -5867,7 +5867,7 @@
 
 ### Features
 
-* remove story progress task auto-generation processing ([#1865](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1865)) ([4e6b66a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4e6b66a9941600c6517b08fa31359b93949b0603)), closes [HiromiShikata/umino-corporait-operation#31051](https://github.com/HiromiShikata/umino-corporait-operation/issues/31051)
+* remove story progress task auto-generation processing ([#1865](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1865)) ([4e6b66a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4e6b66a9941600c6517b08fa31359b93949b0603))
 * **token:** create a manager-side task when a token's Claude subscription is found disabled ([#1864](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1864)) ([bce80d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bce80d9b9367e3070a17f0c752b37b8c8af6fb1a)), closes [#1840](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1840)
 
 # [2.4.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.3.0...v2.4.0) (2026-08-29)
@@ -5889,7 +5889,7 @@
 
 ### Features
 
-* **startDaemon:** make per-token concurrent limit configurable via fleet config ([#1860](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1860)) ([c7e16e1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7e16e1f3937a54fdf173deaa0ad117f302b1fa5)), closes [HiromiShikata/secretary#4657](https://github.com/HiromiShikata/secretary/issues/4657)
+* **startDaemon:** make per-token concurrent limit configurable via fleet config ([#1860](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1860)) ([c7e16e1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7e16e1f3937a54fdf173deaa0ad117f302b1fa5))
 
 ## [2.1.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.1.1...v2.1.2) (2026-08-29)
 
@@ -5903,7 +5903,7 @@
 
 ### Bug Fixes
 
-* **RevertOrphanedPreparation:** reject unregistered nextStepAgent before re-dispatch ([#1857](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1857)) ([3bccb73](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3bccb7392a3ae8557c9a9cc1fb06b8e458938563)), closes [HiromiShikata/secretary#4626](https://github.com/HiromiShikata/secretary/issues/4626)
+* **RevertOrphanedPreparation:** reject unregistered nextStepAgent before re-dispatch ([#1857](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1857)) ([3bccb73](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3bccb7392a3ae8557c9a9cc1fb06b8e458938563))
 
 # [2.1.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.0.0...v2.1.0) (2026-08-29)
 
@@ -5917,7 +5917,7 @@
 
 ### Bug Fixes
 
-* **security:** unify author trust check to fail-closed and validate nextStepAgent against agents list ([#1815](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1815)) ([ee32b17](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ee32b17b969b4c8884b553cf9008012bd8d12522)), closes [HiromiShikata/secretary#4412](https://github.com/HiromiShikata/secretary/issues/4412) [#1837](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1837)
+* **security:** unify author trust check to fail-closed and validate nextStepAgent against agents list ([#1815](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1815)) ([ee32b17](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ee32b17b969b4c8884b553cf9008012bd8d12522)), closes [#1837](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1837)
 
 
 ### BREAKING CHANGES
@@ -5964,7 +5964,7 @@ usernames to preserve the previous behavior.
 
 ### Features
 
-* **select-token:** apply stricter token selection thresholds for CL scripts ([#1826](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1826)) ([6301773](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/63017733898c6336b8d0776fd2b7846b778d91bb)), closes [HiromiShikata/umino-corporait-operation#30998](https://github.com/HiromiShikata/umino-corporait-operation/issues/30998)
+* **select-token:** apply stricter token selection thresholds for CL scripts ([#1826](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1826)) ([6301773](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/63017733898c6336b8d0776fd2b7846b778d91bb))
 
 # [1.195.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.194.2...v1.195.0) (2026-08-29)
 
@@ -6025,7 +6025,7 @@ usernames to preserve the previous behavior.
 
 ### Features
 
-* support waitingForOwnerApproval flag to cycle tasks through owner-approval wait ([#1813](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1813)) ([fcd3335](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fcd3335ed0116c9c78f5ef2cd69772a97a3d1fee)), closes [HiromiShikata/secretary#4290](https://github.com/HiromiShikata/secretary/issues/4290)
+* support waitingForOwnerApproval flag to cycle tasks through owner-approval wait ([#1813](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1813)) ([fcd3335](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fcd3335ed0116c9c78f5ef2cd69772a97a3d1fee))
 
 # [1.190.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.189.2...v1.190.0) (2026-08-28)
 
@@ -6046,7 +6046,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **console:** move issue to Awaiting workspace on Totally Wrong close ([#1818](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1818)) ([c18c996](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c18c996ac897ecb958397df6b1949bf9ea578acc)), closes [HiromiShikata/umino-corporait-operation#30924](https://github.com/HiromiShikata/umino-corporait-operation/issues/30924)
+* **console:** move issue to Awaiting workspace on Totally Wrong close ([#1818](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1818)) ([c18c996](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c18c996ac897ecb958397df6b1949bf9ea578acc))
 
 # [1.189.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.188.1...v1.189.0) (2026-08-28)
 
@@ -6075,7 +6075,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **ProjectRequiredFieldCreateUseCase:** remove extra agents and enforce config order in reconcileAgentOptions ([#1811](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1811)) ([aaa1e24](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aaa1e24827ca28128bfc1f2a86833e7e007c8858)), closes [HiromiShikata/umino-corporait-operation#30999](https://github.com/HiromiShikata/umino-corporait-operation/issues/30999)
+* **ProjectRequiredFieldCreateUseCase:** remove extra agents and enforce config order in reconcileAgentOptions ([#1811](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1811)) ([aaa1e24](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aaa1e24827ca28128bfc1f2a86833e7e007c8858))
 
 ## [1.187.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.187.1...v1.187.2) (2026-08-28)
 
@@ -6096,7 +6096,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **RevertOrphanedPreparationUseCase:** detect conflicting PRs for non-developer agent issues ([#1804](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1804)) ([780af57](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/780af57eecb9110664c849014b3a7b96291fa89b)), closes [HiromiShikata/umino-corporait-operation#30914](https://github.com/HiromiShikata/umino-corporait-operation/issues/30914)
+* **RevertOrphanedPreparationUseCase:** detect conflicting PRs for non-developer agent issues ([#1804](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1804)) ([780af57](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/780af57eecb9110664c849014b3a7b96291fa89b))
 
 
 ### Features
@@ -6117,7 +6117,7 @@ usernames to preserve the previous behavior.
 
 * **console:** add color-change palette button to story rows ([#1712](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1712)) ([e688704](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e68870446423dec1d89bba6b909812b397c35d28)), closes [#1707](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1707)
 * **issue:** add stateReason field and ReopenedDoneIssueRevertUseCase ([#1771](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1771)) ([db38ee2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/db38ee255945a639de035b2eefb087cf393a4ba6)), closes [#1765](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1765)
-* **IssueNoStatusUpdateUseCase:** add IssueNoStatusUpdateUseCase to auto-set null-status issues to Awaiting Workspace ([#1769](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1769)) ([7e1865f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7e1865f8688c57eec0d85bd0675686126ee14f9c)), closes [HiromiShikata/umino-corporait-operation#30897](https://github.com/HiromiShikata/umino-corporait-operation/issues/30897)
+* **IssueNoStatusUpdateUseCase:** add IssueNoStatusUpdateUseCase to auto-set null-status issues to Awaiting Workspace ([#1769](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1769)) ([7e1865f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7e1865f8688c57eec0d85bd0675686126ee14f9c))
 * **IssueRejectionEvaluator:** detect conflicts on non-developer-agent issues and revert to Awaiting Workspace ([#1767](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1767)) ([a4d378f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a4d378f5af825ffb52b303be31b73487efc2a5c0)), closes [#1763](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1763)
 
 ## [1.185.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.185.0...v1.185.1) (2026-08-28)
@@ -6139,7 +6139,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **board-ingestion:** fall back to allowedIssueAuthors when autoAssignManagerAuthors is absent ([#1801](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1801)) ([1945d89](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1945d898ff3e7419ca8baf2312b4df2eb74d5125)), closes [HiromiShikata/secretary#4406](https://github.com/HiromiShikata/secretary/issues/4406)
+* **board-ingestion:** fall back to allowedIssueAuthors when autoAssignManagerAuthors is absent ([#1801](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1801)) ([1945d89](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1945d898ff3e7419ca8baf2312b4df2eb74d5125))
 
 # [1.184.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.183.0...v1.184.0) (2026-08-27)
 
@@ -6239,7 +6239,7 @@ usernames to preserve the previous behavior.
 ### Bug Fixes
 
 * **console:** apply snapshot freshness check to overlay story entries in resolveItemStory ([#1732](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1732)) ([44268bc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/44268bcea8f0dd9068504aeb673d6a6def1a4187)), closes [#1730](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1730)
-* **SetupTowerDefenceProjectUseCase:** move open issues with Done or null status to Awaiting Workspace ([#1736](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1736)) ([5afbcf1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5afbcf17167981683b78ef9e42c40701b203e3d5)), closes [HiromiShikata/umino-corporait-operation#30853](https://github.com/HiromiShikata/umino-corporait-operation/issues/30853)
+* **SetupTowerDefenceProjectUseCase:** move open issues with Done or null status to Awaiting Workspace ([#1736](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1736)) ([5afbcf1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5afbcf17167981683b78ef9e42c40701b203e3d5))
 
 
 ### Features
@@ -6265,7 +6265,7 @@ usernames to preserve the previous behavior.
 
 ### Features
 
-* remove Unread status and make Awaiting Workspace the default status ([#1723](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1723)) ([0d25f46](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0d25f4680c9ea9fbbcb7807e7208671862b6827e)), closes [HiromiShikata/umino-corporait-operation#30821](https://github.com/HiromiShikata/umino-corporait-operation/issues/30821)
+* remove Unread status and make Awaiting Workspace the default status ([#1723](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1723)) ([0d25f46](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0d25f4680c9ea9fbbcb7807e7208671862b6827e))
 
 ## [1.174.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.174.2...v1.174.3) (2026-08-24)
 
@@ -6307,7 +6307,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **TranscriptSessionSubAgentActivityRepository:** drop ghost subagents from reminder when liveness file absent ([#1683](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1683)) ([ec8ada5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ec8ada5e905e4ae989a82036c54aa1e21b0bf82d)), closes [HiromiShikata/secretary#4161](https://github.com/HiromiShikata/secretary/issues/4161)
+* **TranscriptSessionSubAgentActivityRepository:** drop ghost subagents from reminder when liveness file absent ([#1683](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1683)) ([ec8ada5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ec8ada5e905e4ae989a82036c54aa1e21b0bf82d))
 
 ## [1.173.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.173.1...v1.173.2) (2026-08-23)
 
@@ -6356,7 +6356,7 @@ usernames to preserve the previous behavior.
 
 ### Features
 
-* **console:** display agent field next to status in console list and detail ([#1676](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1676)) ([c2ef148](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2ef148cf5914be8e91a0c58bbf431fc29ed9cd4)), closes [HiromiShikata/umino-corporait-operation#30777](https://github.com/HiromiShikata/umino-corporait-operation/issues/30777) [#1609](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1609)
+* **console:** display agent field next to status in console list and detail ([#1676](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1676)) ([c2ef148](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2ef148cf5914be8e91a0c58bbf431fc29ed9cd4)), closes [#1609](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1609)
 
 ## [1.170.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.170.0...v1.170.1) (2026-08-23)
 
@@ -6410,21 +6410,21 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* switch PR requirement checks from llm-agent labels to agent project field ([#1659](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1659)) ([b42cea9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b42cea974abb5fae2e7eb2091a2945105d74366b)), closes [HiromiShikata/umino-corporait-operation#30715](https://github.com/HiromiShikata/umino-corporait-operation/issues/30715)
+* switch PR requirement checks from llm-agent labels to agent project field ([#1659](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1659)) ([b42cea9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b42cea974abb5fae2e7eb2091a2945105d74366b))
 
 ## [1.168.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.168.1...v1.168.2) (2026-08-21)
 
 
 ### Bug Fixes
 
-* **console-ui:** sort story groups by storyOrder definition order ([#1650](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1650)) ([b40629e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b40629eff2a2cfb37ce5fd3a5aef7a30ce48da3f)), closes [HiromiShikata/umino-corporait-operation#30700](https://github.com/HiromiShikata/umino-corporait-operation/issues/30700)
+* **console-ui:** sort story groups by storyOrder definition order ([#1650](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1650)) ([b40629e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b40629eff2a2cfb37ce5fd3a5aef7a30ce48da3f))
 
 ## [1.168.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.168.0...v1.168.1) (2026-08-21)
 
 
 ### Bug Fixes
 
-* **notify-preparation:** stop adding labels when nextStepAgent is specified ([#1657](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1657)) ([6e7a5fd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6e7a5fde2c780d70039b0fec44771a0641f11edf)), closes [HiromiShikata/umino-corporait-operation#30712](https://github.com/HiromiShikata/umino-corporait-operation/issues/30712)
+* **notify-preparation:** stop adding labels when nextStepAgent is specified ([#1657](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1657)) ([6e7a5fd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6e7a5fde2c780d70039b0fec44771a0641f11edf))
 
 # [1.168.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.167.0...v1.168.0) (2026-08-21)
 
@@ -6432,7 +6432,7 @@ usernames to preserve the previous behavior.
 ### Bug Fixes
 
 * **ci:** bound the console-ui Playwright browser installation so an apt stall cannot hold the check pending for hours ([#1641](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1641)) ([8c0fa06](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8c0fa061139f6fd1ae190003dacba7bc57287559)), closes [#1634](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1634)
-* group unknown-story items contiguously in sortByStoryOrder ([#1642](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1642)) ([8f56eea](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8f56eeaa0d08065ccbba9b7bf12482e28b802f47)), closes [HiromiShikata/umino-corporait-operation#30663](https://github.com/HiromiShikata/umino-corporait-operation/issues/30663)
+* group unknown-story items contiguously in sortByStoryOrder ([#1642](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1642)) ([8f56eea](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8f56eeaa0d08065ccbba9b7bf12482e28b802f47))
 
 
 ### Features
@@ -6458,7 +6458,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **preparation:** remove redundant next-step-agent comment ([#1651](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1651)) ([90b52f9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/90b52f9ba062ce5f65f8662b940db3886e23efef)), closes [HiromiShikata/umino-corporait-operation#30713](https://github.com/HiromiShikata/umino-corporait-operation/issues/30713)
+* **preparation:** remove redundant next-step-agent comment ([#1651](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1651)) ([90b52f9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/90b52f9ba062ce5f65f8662b940db3886e23efef))
 
 ## [1.166.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.166.3...v1.166.4) (2026-08-21)
 
@@ -6472,7 +6472,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **ApiV3CheerioRestIssueRepository:** fall back to check-suites when commits/{sha}/check-runs returns 404 ([#1610](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1610)) ([f3682af](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f3682afc870c0c24564bf2baee63eca2855751f7)), closes [HiromiShikata/secretary#4003](https://github.com/HiromiShikata/secretary/issues/4003)
+* **ApiV3CheerioRestIssueRepository:** fall back to check-suites when commits/{sha}/check-runs returns 404 ([#1610](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1610)) ([f3682af](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f3682afc870c0c24564bf2baee63eca2855751f7))
 
 ## [1.166.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.166.1...v1.166.2) (2026-08-21)
 
@@ -6507,12 +6507,12 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **mergePullRequest:** fall back to squash or rebase when repository disallows merge commits ([#1645](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1645)) ([d9c4e13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d9c4e138e3c8e086e5ff0488dd86ec0581053ae4)), closes [HiromiShikata/umino-corporait-operation#30690](https://github.com/HiromiShikata/umino-corporait-operation/issues/30690)
+* **mergePullRequest:** fall back to squash or rebase when repository disallows merge commits ([#1645](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1645)) ([d9c4e13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d9c4e138e3c8e086e5ff0488dd86ec0581053ae4))
 
 
 ### Features
 
-* **project:** use GitHub Project V2 agent field instead of labels for agent designation ([#1644](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1644)) ([1e96121](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1e9612104744fa9fc5030b0c6c8e31e8a882464b)), closes [HiromiShikata/umino-corporait-operation#30679](https://github.com/HiromiShikata/umino-corporait-operation/issues/30679)
+* **project:** use GitHub Project V2 agent field instead of labels for agent designation ([#1644](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1644)) ([1e96121](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1e9612104744fa9fc5030b0c6c8e31e8a882464b))
 
 # [1.164.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.163.0...v1.164.0) (2026-08-20)
 
@@ -6524,7 +6524,7 @@ usernames to preserve the previous behavior.
 
 ### Features
 
-* **NotifyFinishedIssuePreparationUseCase:** agentからのレポートにネクストステップ追加 ([#1643](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1643)) ([9fa9446](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9fa94469457433590e1347177a04a8fd03ce30b3)), closes [HiromiShikata/umino-corporait-operation#30678](https://github.com/HiromiShikata/umino-corporait-operation/issues/30678)
+* **NotifyFinishedIssuePreparationUseCase:** agentからのレポートにネクストステップ追加 ([#1643](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1643)) ([9fa9446](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9fa94469457433590e1347177a04a8fd03ce30b3))
 
 # [1.163.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.162.5...v1.163.0) (2026-08-19)
 
@@ -6926,7 +6926,7 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **IssueRejectionEvaluator:** skip PR check when body declares pullRequestRequired false ([#1495](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1495)) ([cf3ae14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf3ae141023fd932562994ca0b2820517ede23ad)), closes [HiromiShikata/secretary#3550](https://github.com/HiromiShikata/secretary/issues/3550)
+* **IssueRejectionEvaluator:** skip PR check when body declares pullRequestRequired false ([#1495](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1495)) ([cf3ae14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf3ae141023fd932562994ca0b2820517ede23ad))
 
 ## [1.148.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.148.12...v1.148.13) (2026-08-10)
 
@@ -7150,14 +7150,14 @@ usernames to preserve the previous behavior.
 
 ### Bug Fixes
 
-* **aqc:** fall back to findRelatedOpenPRs when linked PR is absent from allIssues cache ([#1428](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1428)) ([f9546c1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f9546c1545c28707020df541d535de9b99427c0f)), closes [HiromiShikata/secretary#3487](https://github.com/HiromiShikata/secretary/issues/3487)
+* **aqc:** fall back to findRelatedOpenPRs when linked PR is absent from allIssues cache ([#1428](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1428)) ([f9546c1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f9546c1545c28707020df541d535de9b99427c0f))
 
 ## [1.146.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.146.8...v1.146.9) (2026-08-08)
 
 
 ### Bug Fixes
 
-* **cli:** use parseAsync so async action handlers are awaited ([#1291](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1291)) ([9bb797a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9bb797ad1c71d398fbf6964ed682189f8fd02082)), closes [HiromiShikata/secretary#2238](https://github.com/HiromiShikata/secretary/issues/2238)
+* **cli:** use parseAsync so async action handlers are awaited ([#1291](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/1291)) ([9bb797a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9bb797ad1c71d398fbf6964ed682189f8fd02082))
 
 ## [1.146.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v1.146.7...v1.146.8) (2026-08-08)
 

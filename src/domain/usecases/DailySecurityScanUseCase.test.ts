@@ -144,6 +144,77 @@ describe('DailySecurityScanUseCase', () => {
       );
     });
 
+    it('files the findings in the full repository name when it contains a dot and no repository list is given', async () => {
+      const { useCase, mockLocalCommandRunner, mockIssueRepository } =
+        buildUseCase();
+
+      mockIssueRepository.searchIssue.mockResolvedValue([]);
+
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program, args) => {
+          if (program === 'find') {
+            return {
+              stdout: '/repos/example-org/app.web/.git\n',
+              stderr: '',
+              exitCode: 0,
+            };
+          }
+          if (program === 'mktemp') {
+            return {
+              stdout: `/tmp/${args[args.length - 1].replace('XXXXXX', 'abc123')}\n`,
+              stderr: '',
+              exitCode: 0,
+            };
+          }
+          if (program === 'git') {
+            return {
+              stdout: 'git@github.com:example-org/app.web.git\n',
+              stderr: '',
+              exitCode: 0,
+            };
+          }
+          if (program === 'osv-scanner') {
+            return {
+              stdout: 'vulnerability detected in ' + args[args.length - 1],
+              stderr: '',
+              exitCode: 1,
+            };
+          }
+          return { stdout: '', stderr: '', exitCode: 0 };
+        },
+      );
+
+      await useCase.run({
+        targetDates: [new Date('2024-01-02T05:00:00Z')],
+        org: 'example-org',
+        manager: 'manager-name',
+        dailySecurityScan: {
+          scanBaseDirectory: '/repos',
+          targetHourUtc: 5,
+        },
+      });
+
+      expect(mockIssueRepository.createNewIssue.mock.calls).toHaveLength(1);
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][0]).toBe(
+        'example-org',
+      );
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][1]).toBe(
+        'app.web',
+      );
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][2]).toBe(
+        'Daily security scan findings',
+      );
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][4]).toEqual([
+        'manager-name',
+      ]);
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][3]).not.toContain(
+        'From: :robot:',
+      );
+      expect(mockIssueRepository.createNewIssue.mock.calls[0][3]).toContain(
+        '## OSV-Scanner findings',
+      );
+    });
+
     const buildDefaultBranchScanRunner = () => {
       const scannerFindings = JSON.stringify({
         results: [

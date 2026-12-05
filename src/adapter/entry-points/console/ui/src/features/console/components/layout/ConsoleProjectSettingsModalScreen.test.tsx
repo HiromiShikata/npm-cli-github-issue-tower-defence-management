@@ -198,7 +198,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
       <ConsoleProjectSettingsModalScreen
         {...baseProps}
         nameWithOwnerByPjcode={{
-          acme: 'HiromiShikata/umino-corporait-operation',
+          acme: 'HiromiShikata/test-operation-repo',
         }}
       />,
     );
@@ -206,7 +206,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute(
       'href',
-      'https://github.com/HiromiShikata/umino-corporait-operation/issues/new',
+      'https://github.com/HiromiShikata/test-operation-repo/issues/new',
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noreferrer');
@@ -227,7 +227,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
       <ConsoleProjectSettingsModalScreen
         {...baseProps}
         nameWithOwnerByPjcode={{
-          acme: 'HiromiShikata/umino-corporait-operation',
+          acme: 'HiromiShikata/test-operation-repo',
         }}
       />,
     );

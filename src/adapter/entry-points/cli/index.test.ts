@@ -486,6 +486,78 @@ describe('CLI', () => {
     });
   });
 
+  describe('schedule issue trigger', () => {
+    it('exits with code 1 and runs nothing because the issue trigger is not implemented', async () => {
+      const processExitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        await runCliProgram(
+          [
+            'node',
+            'test',
+            'schedule',
+            '-t',
+            'issue',
+            '-c',
+            configFilePath,
+            '-i',
+            'https://github.com/user/repo/issues/1',
+          ],
+          jest.fn(),
+        );
+
+        expect(processExitSpy).toHaveBeenCalledWith(1);
+        expect(
+          consoleErrorSpy.mock.calls.flat().map(String).join(''),
+        ).toContain('not implemented');
+        expect(mockScheduleHandle).not.toHaveBeenCalled();
+      } finally {
+        processExitSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('exits with code 1 for an upper-case issue trigger too', async () => {
+      const processExitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        await runCliProgram(
+          [
+            'node',
+            'test',
+            'schedule',
+            '-t',
+            'ISSUE',
+            '-c',
+            configFilePath,
+            '-i',
+            'https://github.com/user/repo/issues/1',
+          ],
+          jest.fn(),
+        );
+
+        expect(processExitSpy).toHaveBeenCalledWith(1);
+        expect(
+          consoleErrorSpy.mock.calls.flat().map(String).join(''),
+        ).toContain('not implemented');
+        expect(mockScheduleHandle).not.toHaveBeenCalled();
+      } finally {
+        processExitSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+    });
+  });
+
   describe('schedule handler error guard', () => {
     it('writes the error to stderr and exits 1 without calling the global fatal error handler when handler.handle rejects with a validation-style error', async () => {
       const validationErrorMessage =
@@ -5017,6 +5089,26 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       },
     );
 
+    it('should treat a repository owned by the configured project as configured when consoleProjects is omitted', async () => {
+      writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme',
+      ]);
+
+      const callArg = mockStartWebServer.mock.calls[0][0];
+      expect(callArg.isRepositoryConfigured?.('test', 'some-repo')).toBe(true);
+      expect(callArg.isRepositoryConfigured?.('stranger', 'some-repo')).toBe(
+        false,
+      );
+    });
+
     it('should exit with error when --dashboardProjectNames is omitted', async () => {
       writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
       const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
@@ -6485,9 +6577,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
     it('extracts owner and repo from a GitHub issue URL', () => {
       expect(
         extractOwnerRepoFromGithubUrl(
-          'https://github.com/HiromiShikata/secretary/issues/4700',
+          'https://github.com/HiromiShikata/test-secretary-repo/issues/4700',
         ),
-      ).toEqual({ owner: 'HiromiShikata', repo: 'secretary' });
+      ).toEqual({ owner: 'HiromiShikata', repo: 'test-secretary-repo' });
     });
 
     it('extracts owner and repo from a GitHub pull request URL', () => {

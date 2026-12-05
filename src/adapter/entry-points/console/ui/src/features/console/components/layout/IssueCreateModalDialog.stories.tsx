@@ -86,7 +86,7 @@ export const NoAgentOptions: Story = {
 export const WithFleetTaskCreateUrl: Story = {
   args: {
     fleetTaskCreateUrl:
-      'https://github.com/HiromiShikata/umino-corporait-operation/issues/new',
+      'https://github.com/HiromiShikata/test-operation-repo/issues/new',
   },
 };
 

@@ -167,6 +167,46 @@ describe('findLatestCodexSevenDayRateLimit', () => {
     expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
   });
 
+  it('skips a trailing line cut off mid-write and returns the earlier observation', () => {
+    const lines = [
+      tokenCountLine(
+        '2026-11-18T01:00:00.000Z',
+        rateLimits(window(10080, 10, 1795004568), null),
+      ),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+    ];
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        'incomplete trailing Codex rollout line',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('rethrows the parse failure when no earlier line carries an observation', () => {
+    const lines = [
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } }),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+    ];
+    expect(() => findLatestCodexSevenDayRateLimit(lines)).toThrow(SyntaxError);
+  });
+
+  it('rethrows a parse failure on a line that is not the last one', () => {
+    const lines = [
+      tokenCountLine(
+        '2026-11-18T01:00:00.000Z',
+        rateLimits(window(10080, 10, 1795004568), null),
+      ),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } }),
+    ];
+    expect(() => findLatestCodexSevenDayRateLimit(lines)).toThrow(SyntaxError);
+  });
+
   it('returns null when no line carries a 7-day window', () => {
     expect(
       findLatestCodexSevenDayRateLimit([

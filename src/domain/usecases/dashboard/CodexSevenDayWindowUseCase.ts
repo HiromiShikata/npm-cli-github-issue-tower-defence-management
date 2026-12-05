@@ -75,11 +75,33 @@ export const parseCodexRateLimitLine = (
 export const findLatestCodexSevenDayRateLimit = (
   lines: string[],
 ): CodexSevenDayRateLimitObservation | null => {
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const observation = parseCodexRateLimitLine(lines[index] ?? '');
+  let lastNonEmptyIndex = lines.length - 1;
+  while (lastNonEmptyIndex >= 0 && (lines[lastNonEmptyIndex] ?? '') === '') {
+    lastNonEmptyIndex -= 1;
+  }
+  let trailingSyntaxError: SyntaxError | null = null;
+  for (let index = lastNonEmptyIndex; index >= 0; index -= 1) {
+    let observation: CodexSevenDayRateLimitObservation | null;
+    try {
+      observation = parseCodexRateLimitLine(lines[index] ?? '');
+    } catch (error) {
+      if (index === lastNonEmptyIndex && error instanceof SyntaxError) {
+        trailingSyntaxError = error;
+        continue;
+      }
+      throw error;
+    }
     if (observation !== null) {
+      if (trailingSyntaxError !== null) {
+        console.warn(
+          `Skipping an incomplete trailing Codex rollout line: ${trailingSyntaxError.message}`,
+        );
+      }
       return observation;
     }
+  }
+  if (trailingSyntaxError !== null) {
+    throw trailingSyntaxError;
   }
   return null;
 };

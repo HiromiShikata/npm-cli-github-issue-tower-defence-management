@@ -319,7 +319,7 @@ describe('projectLocationFromUrl', () => {
   it('should return null for a url that is not a project url', () => {
     expect(
       projectLocationFromUrl(
-        'https://github.com/HiromiShikata/secretary/issues/1',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/1',
       ),
     ).toBeNull();
   });

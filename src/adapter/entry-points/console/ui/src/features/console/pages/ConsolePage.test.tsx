@@ -10278,7 +10278,8 @@ describe('ConsolePage workflow issue creation', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            issueUrl: 'https://github.com/HiromiShikata/secretary/issues/100',
+            issueUrl:
+              'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
           }),
         };
       }
@@ -10325,7 +10326,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('renders the create workflow issue button on a comment when fleetTaskCreateUrl is non-null', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByText, getAllByTitle } = render(<ConsolePage />);
     await waitFor(() => {
@@ -10342,7 +10343,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('pre-populates the comment-triggered create-task dialog with empty title and comment body as blockquote prefixed by item url and title', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
       <ConsolePage />,
@@ -10374,7 +10375,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const {
         getByText,
@@ -10419,7 +10420,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
@@ -10461,7 +10462,9 @@ describe('ConsolePage workflow issue creation', () => {
       const requestBody = JSON.parse(
         (createIssueCalls[0][1] as RequestInit).body as string,
       ) as Record<string, unknown>;
-      expect(requestBody.nameWithOwner).toBe('HiromiShikata/secretary');
+      expect(requestBody.nameWithOwner).toBe(
+        'HiromiShikata/test-secretary-repo',
+      );
     } finally {
       jest.useRealTimers();
     }
@@ -10471,7 +10474,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
         false,
       );
       const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
@@ -10531,7 +10534,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
@@ -10587,7 +10590,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const { getByRole, queryByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -10615,7 +10618,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByRole } = render(<ConsolePage />);
@@ -10647,7 +10650,9 @@ describe('ConsolePage workflow issue creation', () => {
       const requestBody = JSON.parse(
         (createIssueCalls[0][1] as RequestInit).body as string,
       ) as Record<string, unknown>;
-      expect(requestBody.nameWithOwner).toBe('HiromiShikata/secretary');
+      expect(requestBody.nameWithOwner).toBe(
+        'HiromiShikata/test-secretary-repo',
+      );
       expect(requestBody.title).toBe('My fleet task');
       expect(requestBody.storyName).toBe('');
     } finally {
@@ -10659,7 +10664,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
         false,
       );
       const { getByRole } = render(<ConsolePage />);
@@ -10805,7 +10810,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const baseFetch = global.fetch as unknown as jest.Mock;
       const requestBodies: Array<{ actionId?: string }> = [];
@@ -10936,7 +10941,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('preserves the draft title when the fleet task dialog is closed without creating', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByRole, queryByRole } = render(<ConsolePage />);
     await waitFor(() => {
@@ -10968,7 +10973,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const { getByRole, queryByRole } = render(<ConsolePage />);
       await waitFor(() => {
@@ -11001,7 +11006,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByRole } = render(<ConsolePage />);
@@ -11067,7 +11072,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('opens the "Create new task" dialog with Project selected as the destination when a workflow repository is configured', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByRole } = render(<ConsolePage />);
     await waitFor(() => {
@@ -11105,7 +11110,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('opens the "Create fleet task" dialog with Workflow selected as the destination', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByRole } = render(<ConsolePage />);
     await waitFor(() => {
@@ -11129,7 +11134,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByRole } = render(<ConsolePage />);
@@ -11162,7 +11167,9 @@ describe('ConsolePage workflow issue creation', () => {
       const requestBody = JSON.parse(
         (createIssueCalls[0][1] as RequestInit).body as string,
       ) as Record<string, unknown>;
-      expect(requestBody.nameWithOwner).toBe('HiromiShikata/secretary');
+      expect(requestBody.nameWithOwner).toBe(
+        'HiromiShikata/test-secretary-repo',
+      );
       expect(requestBody.title).toBe('Switched to workflow task');
     } finally {
       jest.useRealTimers();
@@ -11173,7 +11180,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const fetchSpy = global.fetch as jest.Mock;
       const { getByRole } = render(<ConsolePage />);
@@ -11215,7 +11222,7 @@ describe('ConsolePage workflow issue creation', () => {
 
   it('renders both header task-creation buttons when a workflow repository is configured, and only the "Create new task" button when it is not', async () => {
     installFetchWithFleetUrl(
-      'https://github.com/HiromiShikata/secretary/issues/new',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
     );
     const { getByRole, unmount } = render(<ConsolePage />);
     await waitFor(() => {
@@ -11243,7 +11250,7 @@ describe('ConsolePage workflow issue creation', () => {
     jest.useFakeTimers();
     try {
       installFetchWithFleetUrl(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
         true,
         {
           workflowStoryEntries: [
@@ -11708,7 +11715,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
     jest.useFakeTimers();
     try {
       installFetchForNavigatedAwayFailure(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const { getByRole, container } = render(<ConsolePage />);
 
@@ -11773,7 +11780,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
     jest.useFakeTimers();
     try {
       const fetchMock = installFetchForNavigatedAwayFailure(
-        'https://github.com/HiromiShikata/secretary/issues/new',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
       );
       const { getByRole, container } = render(<ConsolePage />);
 
@@ -11841,7 +11848,9 @@ describe('ConsolePage task-creation failure toast after navigating away before t
         createIssueCalls[1][1].body as string,
       ) as Record<string, unknown>;
       expect(retriedRequestBody.pjcode).toBe('acme');
-      expect(retriedRequestBody.nameWithOwner).toBe('HiromiShikata/secretary');
+      expect(retriedRequestBody.nameWithOwner).toBe(
+        'HiromiShikata/test-secretary-repo',
+      );
       expect(retriedRequestBody.title).toBe('Retried fleet task');
       expect(retriedRequestBody.body).toBe('Body for the retried fleet task');
       expect(
@@ -16790,7 +16799,7 @@ describe('ConsolePage create-task idempotent retry', () => {
 
 describe('ConsolePage create dialog draft per dialog instance', () => {
   const FLEET_TASK_CREATE_URL =
-    'https://github.com/HiromiShikata/secretary/issues/new';
+    'https://github.com/HiromiShikata/test-secretary-repo/issues/new';
 
   const installFetch = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
@@ -16974,7 +16983,7 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
 
 describe('ConsolePage create dialog draft isolation between instances', () => {
   const FLEET_TASK_CREATE_URL =
-    'https://github.com/HiromiShikata/secretary/issues/new';
+    'https://github.com/HiromiShikata/test-secretary-repo/issues/new';
 
   beforeEach(() => {
     localStorage.clear();
@@ -17137,7 +17146,7 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
           json: async () => ({
             pjcodes: ['acme'],
             fleetTaskCreateUrl:
-              'https://github.com/HiromiShikata/secretary/issues/new',
+              'https://github.com/HiromiShikata/test-secretary-repo/issues/new',
           }),
         };
       }

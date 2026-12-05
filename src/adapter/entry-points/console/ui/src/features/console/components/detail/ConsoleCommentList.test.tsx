@@ -385,7 +385,7 @@ describe('ConsoleCommentList', () => {
         isLoading={false}
         error={null}
         now={now}
-        repoContext={{ owner: 'HiromiShikata', repo: 'secretary' }}
+        repoContext={{ owner: 'HiromiShikata', repo: 'test-secretary-repo' }}
       />,
     );
     const article = container.querySelector('.console-comment');
@@ -393,7 +393,7 @@ describe('ConsoleCommentList', () => {
     if (!article) throw new Error('article not found');
     fireEvent.click(article);
     const link = container.querySelector(
-      'a[href="https://github.com/HiromiShikata/secretary/issues/42"]',
+      'a[href="https://github.com/HiromiShikata/test-secretary-repo/issues/42"]',
     );
     expect(link).not.toBeNull();
   });
@@ -402,7 +402,7 @@ describe('ConsoleCommentList', () => {
     const comment = {
       id: 1,
       author: 'agent',
-      body: '[secretary #42](https://github.com/HiromiShikata/secretary/issues/42)',
+      body: '[secretary #42](https://github.com/HiromiShikata/test-secretary-repo/issues/42)',
       createdAt: '2026-09-06T12:00:00.000Z',
     };
     const mockRenderer = (href: string) => (
@@ -424,7 +424,7 @@ describe('ConsoleCommentList', () => {
     const ref = container.querySelector('[data-testid="custom-reference"]');
     expect(ref).not.toBeNull();
     expect(ref?.getAttribute('data-href')).toBe(
-      'https://github.com/HiromiShikata/secretary/issues/42',
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/42',
     );
   });
 
@@ -1022,7 +1022,7 @@ describe('ConsoleCommentList checkbox-toggle callback DOM stability regression (
 
   it('keeps the decorated reference-link host DOM node stable across a rerender where only now changes and comments/onCommentCheckboxToggle stay the same reference (SC-003)', () => {
     const comment = buildComment(
-      '[secretary #42](https://github.com/HiromiShikata/secretary/issues/42)',
+      '[secretary #42](https://github.com/HiromiShikata/test-secretary-repo/issues/42)',
     );
     const comments = [comment];
     const mockRenderer = (href: string) => (
@@ -1135,7 +1135,7 @@ describe('ConsoleCommentList checkbox-toggle callback DOM stability regression (
     expect(codeBlockAfterSecondRender).toBe(codeBlockAfterFirstRender);
 
     const referenceLinkComment = buildComment(
-      '[secretary #42](https://github.com/HiromiShikata/secretary/issues/42)',
+      '[secretary #42](https://github.com/HiromiShikata/test-secretary-repo/issues/42)',
     );
     const referenceLinkComments = [referenceLinkComment];
     const mockRenderer = (href: string) => (

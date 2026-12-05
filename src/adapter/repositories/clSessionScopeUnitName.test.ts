@@ -4,7 +4,7 @@ import { clSessionScopeUnitName } from './clSessionScopeUnitName';
 import { secretaryScopeLibPath } from './secretaryScopeLibPath';
 
 const issueUrls = [
-  'https://github.com/HiromiShikata/secretary/issues/1261',
+  'https://github.com/HiromiShikata/test-secretary-repo/issues/1261',
   'https://github.com/owner/repo/issues/9',
   'https://github.com/owner/repo/pull/42',
 ];
