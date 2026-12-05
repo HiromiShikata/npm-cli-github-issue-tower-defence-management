@@ -1,0 +1,451 @@
+import { mock, MockProxy } from 'jest-mock-extended';
+import type { ClaudeTokenUsage } from '../entities/ClaudeTokenUsage';
+import type { Issue } from '../entities/Issue';
+import type { Project } from '../entities/Project';
+import type { StoryObjectMap } from '../entities/StoryObjectMap';
+import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
+import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
+import type { IssueLatestSessionBranchRepository } from './adapter-interfaces/IssueLatestSessionBranchRepository';
+import type { IssueRepository } from './adapter-interfaces/IssueRepository';
+import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import type { PreviousDispatchOauthTokenRepository } from './adapter-interfaces/PreviousDispatchOauthTokenRepository';
+import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
+import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
+import { StartPreparationUseCase } from './StartPreparationUseCase';
+
+type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
+type ReserveTokenLaunchSlotArguments = Parameters<
+  ClaudeTokenUsageRepository['reserveTokenLaunchSlot']
+>[0];
+
+const ISSUE_URL = 'https://github.com/user/repo/issues/1';
+const PROJECT_URL = 'https://github.com/users/user/projects/1';
+const PROXY_BASE_URL = 'http://127.0.0.1:8787';
+const AGENT_NAME = 'agent1';
+const TOKEN_A = 'token-a';
+const TOKEN_B = 'token-b';
+const FINGERPRINT_BY_TOKEN: Record<string, string> = {
+  [TOKEN_A]: 'fingerprint-a',
+  [TOKEN_B]: 'fingerprint-b',
+};
+const NOW = new Date('2026-12-05T00:00:00.000Z');
+const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
+const SESSION_NAME = `${ISSUE_URL}/${AGENT_NAME}`;
+
+const createIssue = (): Issue => ({
+  nameWithOwner: 'user/repo',
+  number: 1,
+  title: 'Test Issue',
+  state: 'OPEN',
+  status: 'Awaiting Workspace',
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: ISSUE_URL,
+  assignees: ['manager-user'],
+  labels: ['category:impl'],
+  org: 'user',
+  repo: 'repo',
+  body: '',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2020-01-01T00:00:00Z'),
+  author: 'testuser',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+});
+
+const createProject = (): Project => ({
+  id: 'project-1',
+  url: PROJECT_URL,
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'status-field-id',
+    statuses: [
+      { id: '1', name: 'Awaiting Workspace', color: 'GRAY', description: '' },
+      { id: '2', name: 'Preparation', color: 'YELLOW', description: '' },
+    ],
+  },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+});
+
+const createUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
+  name: token,
+  token,
+  fiveHourUtilization: 0,
+  sevenDayUtilization: 0,
+  blocked: false,
+  rejected: false,
+  fiveHourRejected: false,
+  blockedUntilEpoch: 0,
+  modelWeeklyLimits: { seven_day: { rejected: false, resetsAt } },
+});
+
+const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
+  const map: StoryObjectMap = new Map();
+  map.set('Default Story', {
+    story: {
+      id: 'story-1',
+      name: 'Default Story',
+      color: 'BLUE',
+      description: '',
+    },
+    storyIssue: null,
+    issues: [{ ...issue, story: 'Default Story' }],
+  });
+  return map;
+};
+
+const createHarness = ({
+  previousRecord,
+  inFlightCounts = {},
+  reservationResults = [true],
+}: {
+  previousRecord: {
+    tokenFingerprint: string | null;
+    lastDispatchEndedAtEpochSeconds: number | null;
+    diagnostic: string | null;
+  };
+  inFlightCounts?: Record<string, number>;
+  reservationResults?: boolean[];
+}) => {
+  const issue = createIssue();
+  const projectRepository: Mocked<
+    Pick<ProjectRepository, 'getByUrl' | 'createField' | 'updateAgentList'>
+  > = {
+    getByUrl: jest.fn().mockResolvedValue(createProject()),
+    createField: jest.fn().mockResolvedValue(undefined),
+    updateAgentList: jest.fn().mockResolvedValue([]),
+  };
+  const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
+  issueRepository.getStoryObjectMap.mockResolvedValue(
+    createStoryObjectMap(issue),
+  );
+  issueRepository.getAllOpened.mockResolvedValue([]);
+  issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+  issueRepository.getOpenPullRequest.mockResolvedValue(null);
+  issueRepository.closePullRequest.mockResolvedValue(undefined);
+  issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
+  issueRepository.createCommentByUrl.mockResolvedValue({
+    id: 1,
+    author: '',
+    body: '',
+    createdAt: new Date(0),
+  });
+  issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+  issueRepository.setIssueAgentField.mockResolvedValue('applied');
+  issueRepository.removeLabel.mockResolvedValue(undefined);
+  issueRepository.getIssueByUrl.mockResolvedValue(issue);
+  issueRepository.get.mockResolvedValue(issue);
+  issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
+  issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
+  const localCommandRunner: Mocked<LocalCommandRunner> = {
+    runCommand: jest
+      .fn()
+      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    spawnInteractive: jest.fn(),
+  };
+  const reserveTokenLaunchSlot = jest
+    .fn<Promise<boolean>, [ReserveTokenLaunchSlotArguments]>()
+    .mockImplementation(async () => reservationResults.shift() ?? false);
+  const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
+    ensureObservable: jest.fn().mockResolvedValue(undefined),
+    getAvailableTokenUsages: jest
+      .fn()
+      .mockResolvedValue([
+        createUsage(TOKEN_A, NOW_EPOCH_SECONDS + 100),
+        createUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200),
+      ]),
+    getTokenInFlightCounts: jest.fn().mockResolvedValue(inFlightCounts),
+    proxyBaseUrl: jest.fn().mockReturnValue(PROXY_BASE_URL),
+    reserveTokenLaunchSlot,
+  };
+  const writeSelectedTokenFingerprint = jest.fn().mockReturnValue(null);
+  const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> =
+    {
+      fingerprintOfToken: jest.fn(
+        (token: string) => FINGERPRINT_BY_TOKEN[token],
+      ),
+      readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
+      writeSelectedTokenFingerprint,
+    };
+  const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
+    listSpawns: jest.fn().mockReturnValue([]),
+    listRunningIssueUrls: jest.fn().mockReturnValue([]),
+  };
+  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> =
+    {
+      getRemainingRequestCount: jest.fn().mockResolvedValue(null),
+    };
+  return {
+    useCase: new StartPreparationUseCase(
+      projectRepository,
+      issueRepository,
+      localCommandRunner,
+      claudeTokenUsageRepository,
+      takeOwnershipSpawnRepository,
+      gitHubGraphqlRateLimitRepository,
+      {
+        findBranchNameByIssue: async (): Promise<string | null> => null,
+      } satisfies IssueLatestSessionBranchRepository,
+      undefined,
+      undefined,
+      previousDispatchOauthTokenRepository,
+    ),
+    localCommandRunner,
+    previousDispatchOauthTokenRepository,
+    writeSelectedTokenFingerprint,
+    reserveTokenLaunchSlot,
+  };
+};
+
+const runPreparation = (useCase: StartPreparationUseCase) =>
+  useCase.run({
+    projectUrl: PROJECT_URL,
+    defaultAgentName: AGENT_NAME,
+    defaultLlmModelName: 'claude-opus',
+    defaultLlmAgentName: null,
+    configFilePath: '/path/to/config.yml',
+    maximumPreparingIssuesCount: null,
+    allowedIssueAuthors: ['testuser'],
+    manager: 'manager-user',
+    codexHomeCandidates: null,
+    labelsAsLlmAgentName: null,
+    normalConcurrentLimit: 6,
+  });
+
+describe('StartPreparationUseCase previous dispatch OAuth token preference', () => {
+  let consoleLog: jest.SpyInstance<void, unknown[]>;
+  let consoleError: jest.SpyInstance<void, unknown[]>;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(NOW);
+    consoleLog = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    consoleLog.mockRestore();
+    consoleError.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it.each([
+    {
+      title: 'keeps the token at exactly 3600 seconds',
+      lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+      expectedToken: TOKEN_B,
+    },
+    {
+      title: 'falls back after 3601 seconds',
+      lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3601,
+      expectedToken: TOKEN_A,
+    },
+    {
+      title: 'falls back when the previous dispatch has not ended',
+      lastDispatchEndedAtEpochSeconds: null,
+      expectedToken: TOKEN_A,
+    },
+  ])('$title', async ({ lastDispatchEndedAtEpochSeconds, expectedToken }) => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: expectedToken }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: expectedToken },
+    });
+  });
+
+  it('reserves only the kept token when its reservation succeeds', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+      reservationResults: [true, true],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledTimes(1);
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_B }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_B },
+    });
+  });
+
+  it('falls back when the previous token has no remaining slot', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+      inFlightCounts: { [TOKEN_B]: 6 },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
+  });
+
+  it('falls back when reservation of the previous token is denied', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+      reservationResults: [false, true],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(
+      harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => call.token),
+    ).toEqual([TOKEN_B, TOKEN_A]);
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_A },
+    });
+  });
+
+  it('falls back when the previous token is not a current candidate', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: 'fp-token-not-current',
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
+  });
+
+  it('writes the selected token fingerprint after selection', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    const { writeSelectedTokenFingerprint } = harness;
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledTimes(1);
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledWith(
+      SESSION_NAME,
+      FINGERPRINT_BY_TOKEN[TOKEN_A],
+      NOW_EPOCH_SECONDS,
+    );
+  });
+
+  it('logs the diagnostic and proceeds with the existing choice when reading the record fails', async () => {
+    const diagnostic = 'record-reader: unavailable';
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining(diagnostic),
+    );
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
+  });
+
+  it('logs the fingerprint when the previous token is kept', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(consoleLog).toHaveBeenCalledWith(
+      `Kept previous dispatch token for ${SESSION_NAME} (${FINGERPRINT_BY_TOKEN[TOKEN_B]}).`,
+    );
+  });
+
+  it('never logs or writes the raw token value', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    const consoleArguments = [
+      ...consoleLog.mock.calls,
+      ...consoleError.mock.calls,
+    ].flat();
+    expect(
+      consoleArguments.some((value) => String(value).includes(TOKEN_B)),
+    ).toBe(false);
+    const { writeSelectedTokenFingerprint } = harness;
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledWith(
+      SESSION_NAME,
+      FINGERPRINT_BY_TOKEN[TOKEN_B],
+      NOW_EPOCH_SECONDS,
+    );
+    expect(writeSelectedTokenFingerprint).not.toHaveBeenCalledWith(
+      expect.anything(),
+      TOKEN_B,
+      expect.anything(),
+    );
+  });
+});

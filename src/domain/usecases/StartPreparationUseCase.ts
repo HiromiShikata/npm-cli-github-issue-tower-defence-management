@@ -33,6 +33,7 @@ import type {
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
+import type { PreviousDispatchOauthTokenRepository } from './adapter-interfaces/PreviousDispatchOauthTokenRepository';
 import {
   CanonicalPullRequestSelection,
   canonicalPullRequestSelect,
@@ -47,6 +48,7 @@ import {
   oauthTokenFillTargetSelect,
   windowFreeRatioOfUtilization,
 } from './OauthTokenSelectUseCase';
+import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
 
 export const NORMAL_CONCURRENT_LIMIT = 30;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
@@ -123,6 +125,15 @@ export class StartPreparationUseCase {
     private readonly sleep: Sleep = realSleep,
     private readonly agentDefinitionRepository: AgentDefinitionRepository = {
       getLlmModelName: async () => null,
+    },
+    private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository = {
+      fingerprintOfToken: () => '',
+      readPreviousDispatchRecord: () => ({
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic: null,
+      }),
+      writeSelectedTokenFingerprint: () => null,
     },
   ) {}
 
@@ -1139,6 +1150,15 @@ export class StartPreparationUseCase {
           tokenInFlightCountsLoaded = true;
         }
         const tokensDeniedThisAttempt = new Set<string>();
+        const nowEpochSeconds = Math.floor(Date.now() / 1000);
+        const sessionName = `${issue.url}/${agent}`;
+        const previous =
+          this.previousDispatchOauthTokenRepository.readPreviousDispatchRecord(
+            sessionName,
+          );
+        if (previous.diagnostic !== null) {
+          console.error(previous.diagnostic);
+        }
         const tokenToFillOf = (): {
           token: string;
           model: string;
@@ -1158,7 +1178,48 @@ export class StartPreparationUseCase {
           );
         let reservedTokenToFill: { token: string; model: string } | null = null;
         let reservationFailureReason: string | null = null;
-        for (;;) {
+        const previousTokenToKeep =
+          previous.diagnostic === null &&
+          previous.tokenFingerprint !== null &&
+          previous.lastDispatchEndedAtEpochSeconds !== null &&
+          nowEpochSeconds - previous.lastDispatchEndedAtEpochSeconds <=
+            PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS
+            ? selectedTokensWithLimits.find(
+                (candidate) =>
+                  this.previousDispatchOauthTokenRepository.fingerprintOfToken(
+                    candidate.token,
+                  ) === previous.tokenFingerprint &&
+                  candidate.limit -
+                    (tokenInFlightCounts[candidate.token] ?? 0) -
+                    (spawnedInThisRunByToken[candidate.token] ?? 0) >
+                    0,
+              )
+            : undefined;
+        if (previousTokenToKeep !== undefined) {
+          let reserved: boolean;
+          try {
+            reserved =
+              await this.claudeTokenUsageRepository.reserveTokenLaunchSlot({
+                token: previousTokenToKeep.token,
+                concurrentLimit: previousTokenToKeep.limit,
+                issueUrl: issue.url,
+              });
+          } catch (error) {
+            console.error(
+              `Token launch slot reservation failed for ${issue.url}: ${String(error)}`,
+            );
+            reserved = false;
+          }
+          if (reserved) {
+            reservedTokenToFill = previousTokenToKeep;
+            console.log(
+              `Kept previous dispatch token for ${sessionName} (${previous.tokenFingerprint}).`,
+            );
+          } else {
+            tokensDeniedThisAttempt.add(previousTokenToKeep.token);
+          }
+        }
+        while (reservedTokenToFill === null) {
           let candidate = tokenToFillOf();
           if (candidate === null && !tokenInFlightCountsRefreshed) {
             tokenInFlightCountsRefreshed = true;
@@ -1208,6 +1269,17 @@ export class StartPreparationUseCase {
         const selected = reservedTokenToFill.token;
         routedModelName = reservedTokenToFill.model;
         selectedTokenName = selected;
+        const writeDiagnostic =
+          this.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint(
+            sessionName,
+            this.previousDispatchOauthTokenRepository.fingerprintOfToken(
+              selected,
+            ),
+            nowEpochSeconds,
+          );
+        if (writeDiagnostic !== null) {
+          console.error(writeDiagnostic);
+        }
         spawnEnv = {
           CLAUDE_CODE_OAUTH_TOKEN: selected,
           ANTHROPIC_BASE_URL: proxyBaseUrl,
