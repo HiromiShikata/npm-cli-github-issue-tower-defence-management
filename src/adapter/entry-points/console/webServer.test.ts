@@ -875,8 +875,8 @@ describe('webServer integration', () => {
         blocker: 0,
         humanPendingRed: 0,
         humanPendingYellow: 0,
-        consoleTodoByHumanCount: 0,
-        consoleAwaitingOwnerCount: 0,
+        consoleTodoByHumanCount: 3,
+        consoleAwaitingOwnerCount: 2,
       }),
     );
     fs.writeFileSync(
@@ -903,7 +903,10 @@ describe('webServer integration', () => {
         `/api/projects?k=${testToken}`,
       );
       expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).actionableCounts).toEqual({ acme: 1 });
+      expect(JSON.parse(response.body).actionableCounts).toEqual({
+        awaitingOwnerCounts: { acme: 2 },
+        todoByHumanCounts: { acme: 3 },
+      });
     } finally {
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -5424,7 +5427,7 @@ describe('webServer GET /api/projects', () => {
     });
   });
 
-  it('keeps /api/projects at 200 when one project cache makes its row computation throw', async () => {
+  it('falls back to the stored row counts when one project cache makes its row computation throw', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const dataDir = path.join(tmpDir, 'data');
     const projectsDir = path.join(dataDir, 'projects');
@@ -5479,8 +5482,8 @@ describe('webServer GET /api/projects', () => {
       expect(JSON.parse(response.body)).toMatchObject({
         pjcodes: ['alpha'],
         actionableCounts: {
-          todoByHumanCounts: { alpha: 0 },
-          awaitingOwnerCounts: { alpha: 0 },
+          todoByHumanCounts: { alpha: 5 },
+          awaitingOwnerCounts: { alpha: 3 },
         },
       });
     } finally {

@@ -66,6 +66,7 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       sort: 'created',
       direction: 'desc',
       per_page: '100',
+      page: '1',
     });
   });
 

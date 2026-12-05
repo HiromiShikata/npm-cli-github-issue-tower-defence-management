@@ -344,6 +344,11 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         status: 'ToDo',
       };
 
+      beforeEach(() => {
+        staleIssue.status = 'ToDo';
+        okIssue.status = 'ToDo';
+      });
+
       it('skips an issue whose updateStatus call fails with StaleProjectItemError, logging it via console.warn with the issue url and stale item id, while the other issue in the same run is still processed', async () => {
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')
@@ -362,8 +367,8 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         });
 
         expect(mockIssueRepository.updateStatus.mock.calls).toEqual([
-          [basicProject, staleIssue, 'status2'],
-          [basicProject, okIssue, 'status3'],
+          [basicProject, { ...staleIssue, status: 'ToDo' }, 'status2'],
+          [basicProject, { ...okIssue, status: 'Icebox' }, 'status3'],
         ]);
         expect(mockIssueRepository.removeLabel.mock.calls).toEqual([
           [okIssue, 'status:Icebox'],
@@ -409,8 +414,8 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         expect(caughtError.message).toContain(staleIssue.url);
         expect(caughtError.message).toContain(underlyingError.message);
         expect(mockIssueRepository.updateStatus.mock.calls).toEqual([
-          [basicProject, staleIssue, 'status2'],
-          [basicProject, okIssue, 'status3'],
+          [basicProject, { ...staleIssue, status: 'ToDo' }, 'status2'],
+          [basicProject, { ...okIssue, status: 'Icebox' }, 'status3'],
         ]);
         expect(mockIssueRepository.removeLabel.mock.calls).toEqual([
           [okIssue, 'status:Icebox'],
