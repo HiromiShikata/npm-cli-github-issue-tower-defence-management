@@ -32,6 +32,9 @@ const isRasterImageResponse = (response) => {
   );
 };
 
+const LEGACY_GITHUB_ASSETS_PATH =
+  /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
+
 const isImmutableImageUrl = (value) => {
   let parsed;
   try {
@@ -42,7 +45,8 @@ const isImmutableImageUrl = (value) => {
   return (
     parsed.protocol === 'https:' &&
     ((parsed.hostname === 'github.com' &&
-      parsed.pathname.startsWith('/user-attachments/')) ||
+      (parsed.pathname.startsWith('/user-attachments/') ||
+        LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname))) ||
       parsed.hostname === 'user-images.githubusercontent.com' ||
       parsed.hostname === 'private-user-images.githubusercontent.com')
   );
