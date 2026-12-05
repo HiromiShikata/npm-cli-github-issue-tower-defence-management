@@ -2,7 +2,9 @@ import { mock } from 'jest-mock-extended';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import {
   type ConsoleOperationContext,
+  handleCreateIssue,
   handleCreateTaskStatus,
+  handleCreateWorkflowIssue,
 } from './consoleOperationApi';
 
 const ACTION_ID = 'create-status-action-1';
@@ -159,4 +161,44 @@ describe('handleCreateTaskStatus', () => {
       });
     },
   );
+
+  it.each([
+    'Owner/a/issues/1/../../../../Other/Repo',
+    'a/b/c',
+    '/b',
+    'a/',
+    'a b/c',
+    'a/b?x',
+    '',
+  ])(
+    'rejects invalid nameWithOwner %s in every creation handler',
+    async (nameWithOwner) => {
+      const taskStatusResponse = await run(statusBody({ nameWithOwner }));
+      expect(taskStatusResponse.statusCode).toBe(400);
+
+      const createIssueResponse = await handleCreateIssue(context, {
+        actionId: ACTION_ID,
+        nameWithOwner,
+        title: 'New issue title',
+        storyName: '',
+        pjcode: 'acme',
+      });
+      expect(createIssueResponse.statusCode).toBe(400);
+
+      const createWorkflowIssueResponse = await handleCreateWorkflowIssue(
+        issueRepository,
+        { nameWithOwner, title: 'New workflow issue' },
+        () => true,
+      );
+      expect(createWorkflowIssueResponse.statusCode).toBe(400);
+    },
+  );
+
+  it('accepts the specified nameWithOwner format', async () => {
+    const response = await run(
+      statusBody({ nameWithOwner: 'Owner/repo.name-1_x' }),
+    );
+
+    expect(response.statusCode).toBe(200);
+  });
 });

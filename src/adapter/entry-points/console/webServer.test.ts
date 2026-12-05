@@ -415,6 +415,8 @@ describe('previous console access token web server behavior', () => {
     const response = mock<TestServerResponse>();
     return response;
   };
+  const responseMockCalls = (value: unknown): unknown =>
+    (value as jest.Mock).mock.calls;
 
   const optionsFor = (
     overrides: Partial<{
@@ -461,7 +463,7 @@ describe('previous console access token web server behavior', () => {
     },
   );
 
-  it('authorizes a previous token on HTTPS and refreshes the cookie to the current token', async () => {
+  it('authorizes a previous token on HTTPS without returning the current token', async () => {
     const staticDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'dashboard-static-'),
     );
@@ -481,7 +483,7 @@ describe('previous console access token web server behavior', () => {
       expect(response.writeHead).toHaveBeenCalledWith(
         200,
         expect.objectContaining({
-          'Set-Cookie': buildTokenCookie(currentToken, true),
+          'Set-Cookie': buildTokenCookie(previousToken, true),
         }),
       );
     } finally {
@@ -490,7 +492,7 @@ describe('previous console access token web server behavior', () => {
   });
 
   it.each([{ pathname: '/data/situation.json' }, { pathname: '/api/review' }])(
-    'authorizes the previous token for $pathname and refreshes the cookie and log',
+    'authorizes the previous token for $pathname without returning the current token and logs',
     async ({ pathname }) => {
       const consoleInfoSpy = jest
         .spyOn(console, 'info')
@@ -511,7 +513,7 @@ describe('previous console access token web server behavior', () => {
         );
         expect(response.setHeader).toHaveBeenCalledWith(
           'Set-Cookie',
-          buildTokenCookie(currentToken, true),
+          buildTokenCookie(previousToken, true),
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
@@ -594,7 +596,7 @@ describe('previous console access token web server behavior', () => {
     {
       name: 'previous token',
       token: previousToken,
-      expectedCookie: currentToken,
+      expectedCookie: previousToken,
     },
     {
       name: 'current token',
@@ -674,6 +676,137 @@ describe('previous console access token web server behavior', () => {
       consoleInfoSpy.mockRestore();
       fs.rmSync(staticDir, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    {
+      name: 'dashboard header',
+      pathname: '/tdpm.txt',
+      headers: { [CONSOLE_TOKEN_HEADER]: previousToken } as Record<
+        string,
+        string
+      >,
+    },
+    {
+      name: 'dashboard cookie',
+      pathname: '/tdpm.txt',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${previousToken}`,
+      } as Record<string, string>,
+    },
+    {
+      name: 'api header',
+      pathname: '/api/timersettings',
+      headers: { [CONSOLE_TOKEN_HEADER]: previousToken } as Record<
+        string,
+        string
+      >,
+    },
+    {
+      name: 'api cookie',
+      pathname: '/api/timersettings',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${previousToken}`,
+      } as Record<string, string>,
+    },
+  ])(
+    'accepts a previous token through the $name without returning the current token',
+    async ({ pathname, headers }) => {
+      const staticDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'dashboard-static-'),
+      );
+      fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+      const response = responseFor();
+      try {
+        await handleWebRequest(
+          optionsFor({ dashboardDir: staticDir }),
+          requestFor(pathname, headers),
+          response,
+          true,
+        );
+
+        const responseCalls = JSON.stringify({
+          writeHead: responseMockCalls(response.writeHead),
+          setHeader: responseMockCalls(response.setHeader),
+          write: responseMockCalls(response.write),
+          end: responseMockCalls(response.end),
+        });
+        expect(responseCalls).not.toContain(currentToken);
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          401,
+          expect.anything(),
+        );
+      } finally {
+        fs.rmSync(staticDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('rejects an expired previous token', async () => {
+    const response = responseFor();
+
+    await handleWebRequest(
+      optionsFor({
+        previousAccessToken: {
+          token: previousToken,
+          expiresAt: new Date('2000-01-01T00:00:00.000Z'),
+        },
+      }),
+      requestFor('/api/timersettings', {
+        [CONSOLE_TOKEN_HEADER]: previousToken,
+      }),
+      response,
+      true,
+    );
+
+    expect(response.writeHead).toHaveBeenCalledWith(
+      401,
+      expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
+  });
+
+  it('keeps current-token behavior when no previous token is configured', async () => {
+    const currentResponse = responseFor();
+    await handleWebRequest(
+      optionsFor({ previousAccessToken: null }),
+      requestFor('/?k=' + currentToken),
+      currentResponse,
+      true,
+    );
+    expect(currentResponse.writeHead).toHaveBeenCalledWith(
+      302,
+      expect.objectContaining({
+        'Set-Cookie': buildTokenCookie(currentToken, true),
+      }),
+    );
+
+    const acceptedResponse = responseFor();
+    await handleWebRequest(
+      optionsFor({ previousAccessToken: null }),
+      requestFor('/api/timersettings', {
+        [CONSOLE_TOKEN_HEADER]: currentToken,
+      }),
+      acceptedResponse,
+      true,
+    );
+    expect(acceptedResponse.writeHead).not.toHaveBeenCalledWith(
+      401,
+      expect.anything(),
+    );
+
+    const rejectedResponse = responseFor();
+    await handleWebRequest(
+      optionsFor({ previousAccessToken: null }),
+      requestFor('/api/timersettings', {
+        [CONSOLE_TOKEN_HEADER]: previousToken,
+      }),
+      rejectedResponse,
+      true,
+    );
+    expect(rejectedResponse.writeHead).toHaveBeenCalledWith(
+      401,
+      expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
   });
 });
 
