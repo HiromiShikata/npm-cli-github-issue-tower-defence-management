@@ -167,4 +167,149 @@ describe('createImagePrefetcher', () => {
       'item-a:https://github.com/user-attachments/assets/tail',
     ]);
   });
+
+  it('prioritizes entries enqueued after selecting an item', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![blocking](https://github.com/user-attachments/assets/select-blocking)',
+    ]);
+    prefetcher.enqueue('item-c', [
+      '![queued](https://github.com/user-attachments/assets/select-queued)',
+    ]);
+    prefetcher.prioritize('item-b');
+    prefetcher.enqueue('item-b', [
+      '![new](https://github.com/user-attachments/assets/select-new)',
+    ]);
+
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/select-blocking',
+      'item-b:https://github.com/user-attachments/assets/select-new',
+      'item-c:https://github.com/user-attachments/assets/select-queued',
+    ]);
+  });
+
+  it('replaces the current priority item', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![blocking](https://github.com/user-attachments/assets/replace-blocking)',
+    ]);
+    prefetcher.prioritize('item-b');
+    prefetcher.prioritize('item-c');
+    prefetcher.enqueue('item-b', [
+      '![old](https://github.com/user-attachments/assets/replace-old)',
+    ]);
+    prefetcher.enqueue('item-c', [
+      '![current](https://github.com/user-attachments/assets/replace-current)',
+    ]);
+
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/replace-blocking',
+      'item-c:https://github.com/user-attachments/assets/replace-current',
+      'item-b:https://github.com/user-attachments/assets/replace-old',
+    ]);
+  });
+
+  it('prioritizes an item selected before anything is queued', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![blocking](https://github.com/user-attachments/assets/empty-blocking)',
+    ]);
+    prefetcher.prioritize('item-b');
+    prefetcher.enqueue('item-c', [
+      '![queued](https://github.com/user-attachments/assets/empty-queued)',
+    ]);
+    prefetcher.enqueue('item-b', [
+      '![selected](https://github.com/user-attachments/assets/empty-selected)',
+    ]);
+
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/empty-blocking',
+      'item-b:https://github.com/user-attachments/assets/empty-selected',
+      'item-c:https://github.com/user-attachments/assets/empty-queued',
+    ]);
+  });
+
+  it('appends entries for other items after the priority item entries', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![blocking](https://github.com/user-attachments/assets/back-blocking)',
+    ]);
+    prefetcher.enqueue('item-c', [
+      '![queued](https://github.com/user-attachments/assets/back-queued)',
+    ]);
+    prefetcher.prioritize('item-b');
+    prefetcher.enqueue('item-b', [
+      '![priority](https://github.com/user-attachments/assets/back-priority)',
+    ]);
+    prefetcher.enqueue('item-d', [
+      '![other](https://github.com/user-attachments/assets/back-other)',
+    ]);
+
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/back-blocking',
+      'item-b:https://github.com/user-attachments/assets/back-priority',
+      'item-c:https://github.com/user-attachments/assets/back-queued',
+      'item-d:https://github.com/user-attachments/assets/back-other',
+    ]);
+  });
 });
