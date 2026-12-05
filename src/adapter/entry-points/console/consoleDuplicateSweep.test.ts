@@ -352,6 +352,37 @@ describe('consoleDuplicateSweep', () => {
   });
 
   describe('expiry', () => {
+    it('keeps an unknown creation outcome armed after the final scheduled check when no issue is listed', async () => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+
+      for (const delayMs of DUPLICATE_SWEEP_DELAYS_MS) {
+        nowMs = T0 + delayMs;
+        await fireArmedTimer();
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: null,
+        sweepPending: true,
+      });
+      expect(activeTimers).toHaveLength(1);
+    });
+
+    it('keeps the sweep armed when the final duplicate listing fails', async () => {
+      issueRepository.listIssuesCreatedSince.mockRejectedValue(
+        new Error('listing unavailable'),
+      );
+      createSweeper().schedule(registration);
+
+      for (const delayMs of DUPLICATE_SWEEP_DELAYS_MS) {
+        nowMs = T0 + delayMs;
+        await fireArmedTimer();
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({ sweepPending: true });
+      expect(activeTimers).toHaveLength(1);
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+    });
+
     it('deletes the record after one last duplicate listing when the run happens after the 24 hour expiry', async () => {
       createSweeper().schedule(registration);
 

@@ -84,6 +84,18 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
   });
 
   describe('run', () => {
+    it('updates the issue status in memory after the repository status update succeeds', async () => {
+      const issue = {
+        ...mock<Issue>(),
+        labels: ['status:In Progress'],
+        status: 'ToDo',
+      };
+
+      await useCase.run({ project: basicProject, issues: [issue] });
+
+      expect(issue.status).toBe('In Progress');
+    });
+
     const testCases: {
       name: string;
       issues: Issue[];

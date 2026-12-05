@@ -13711,7 +13711,7 @@ describe('consoleOperationApi', () => {
         title: 'Old title',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
-      issueRepository.updateIssue.mockResolvedValue(undefined);
+      issueRepository.updateIssueTitle.mockResolvedValue(undefined);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         newTitle: 'New title',
@@ -13719,9 +13719,11 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(
         'https://github.com/o/r/issues/42',
       );
-      expect(issueRepository.updateIssue).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'New title' }),
+      expect(issueRepository.updateIssueTitle).toHaveBeenCalledWith(
+        issueToRename,
+        'New title',
       );
+      expect(issueRepository.updateIssue).not.toHaveBeenCalled();
       expect(response.statusCode).toBe(200);
     });
 
@@ -13748,13 +13750,13 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(400);
     });
 
-    it('propagates an error from updateIssue (resulting in 502 from webServer)', async () => {
+    it('propagates an error from updateIssueTitle (resulting in 502 from webServer)', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/42',
         title: 'Old title',
       });
-      issueRepository.updateIssue.mockRejectedValue(new Error('API failure'));
+      issueRepository.updateIssueTitle.mockRejectedValue(new Error('API failure'));
       await expect(
         handleIssueRename(context, {
           issueUrl: 'https://github.com/o/r/issues/42',

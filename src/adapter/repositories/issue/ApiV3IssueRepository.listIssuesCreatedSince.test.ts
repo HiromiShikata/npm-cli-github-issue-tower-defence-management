@@ -140,4 +140,31 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       expect(result.map((issue) => issue.state)).toEqual([expectedState]);
     },
   );
+
+  test('continues through pages until a short page and accumulates matching issues', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      listedItem({ number: index + 1, html_url: `https://github.com/some-owner/some-repo/issues/${index + 1}` }),
+    );
+    const secondPage = [listedItem({ number: 101, html_url: 'https://github.com/some-owner/some-repo/issues/101' })];
+    mockGet
+      .mockReturnValueOnce(mockJsonResponse(firstPage))
+      .mockReturnValueOnce(mockJsonResponse(secondPage));
+
+    const result = await repository.listIssuesCreatedSince(listingQuery());
+
+    expect(result).toHaveLength(101);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(new URL(mockGet.mock.calls[1][0]).searchParams.get('page')).toBe('2');
+  });
+
+  test('caps pagination at ten pages when every page is full', async () => {
+    mockGet.mockImplementation(() => mockJsonResponse(
+      Array.from({ length: 100 }, (_, index) => listedItem({ number: index + 1 })),
+    ));
+
+    await repository.listIssuesCreatedSince(listingQuery());
+
+    expect(mockGet).toHaveBeenCalledTimes(10);
+    expect(new URL(mockGet.mock.calls[9][0]).searchParams.get('page')).toBe('10');
+  });
 });
