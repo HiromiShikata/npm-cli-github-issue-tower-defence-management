@@ -48,6 +48,30 @@ describe('ResourceCache', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('starts a fresh load immediately after aborting a signaled load', async () => {
+    let resolveFirstFetch: (value: string) => void = () => {};
+    const controller = new AbortController();
+    const fetcher = jest
+      .fn<Promise<string>, [string, AbortSignal | undefined]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFirstFetch = resolve;
+          }),
+      )
+      .mockResolvedValueOnce('fresh');
+    const cache = new ResourceCache(fetcher);
+
+    const abortedLoad = cache.load('k', 'u', controller.signal);
+    controller.abort();
+    const freshLoad = cache.load('k', 'u');
+    resolveFirstFetch('stale');
+
+    await expect(abortedLoad).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(freshLoad).resolves.toBe('fresh');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('allows a retry after a failed fetch', async () => {
     const fetcher = jest
       .fn<Promise<string>, [string]>()

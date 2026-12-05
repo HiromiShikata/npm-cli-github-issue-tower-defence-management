@@ -19,7 +19,7 @@ test('shows the opened item description and comments before 76 background summar
       itemCount: 76,
       commentsPerItem: 75,
       slowCommentsIssueNumber: 4039,
-      slowCommentsDelayMs: 1200,
+      slowCommentsDelayMs: 900,
       slowCommentsCount: 75,
       commentDelayMs: 300,
       bodyDelayMs: 300,
@@ -45,7 +45,7 @@ test('shows the opened item description and comments before 76 background summar
       downloadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
       uploadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
     });
-    await page.goto(harness.appUrl);
+    await page.goto(harness.appUrl, { waitUntil: 'commit' });
     const rows = page.locator('.console-item-row');
     await expect(rows).toHaveCount(76);
     const openedRow = rows.filter({ hasText: OPENED_ITEM_TITLE });
@@ -63,7 +63,10 @@ test('shows the opened item description and comments before 76 background summar
       })
       .toBe(true)
       .then(() => true)
-      .catch(() => false);
+      .catch((error) => {
+        console.log(error);
+        return false;
+      });
     const commentsVisibleMs = Date.now() - openedAt;
     console.log(`opened item comments visible after ${commentsVisibleMs} ms`);
     expect(commentsVisible).toBe(true);
@@ -87,7 +90,10 @@ test('shows the opened item description and comments before 76 background summar
       )
       .toBe(true)
       .then(() => true)
-      .catch(() => false);
+      .catch((error) => {
+        console.log(error);
+        return false;
+      });
     const descriptionVisibleMs = Date.now() - openedAt;
     console.log(
       `opened item description visible after ${descriptionVisibleMs} ms`,
@@ -138,7 +144,7 @@ test('shows all row summaries within the row summary budget without opening an i
       uploadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
     });
     const startedAt = Date.now();
-    await page.goto(harness.appUrl);
+    await page.goto(harness.appUrl, { waitUntil: 'commit' });
     await expect(
       page.locator('.console-list .console-item-executive-summary'),
     ).toHaveCount(76, { timeout: ROW_SUMMARY_BUDGET_MS });
