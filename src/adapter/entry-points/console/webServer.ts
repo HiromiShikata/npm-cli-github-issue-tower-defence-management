@@ -1712,9 +1712,12 @@ export const handleWebRequest = async (
     return;
   }
   const requestPath = requestUrl.pathname;
-  const tokenForCookie = (authorization: ConsoleRequestAuthorization): string => {
+  const tokenForCookie = (
+    authorization: ConsoleRequestAuthorization,
+  ): string => {
     if (authorization.outcome !== 'previous') return options.accessToken;
-    if (authorization.via === 'query') return requestUrl.searchParams.get('k') ?? '';
+    if (authorization.via === 'query')
+      return requestUrl.searchParams.get('k') ?? '';
     if (authorization.via === 'header') {
       return typeof request.headers[CONSOLE_TOKEN_HEADER] === 'string'
         ? request.headers[CONSOLE_TOKEN_HEADER]
@@ -1770,7 +1773,9 @@ export const handleWebRequest = async (
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
       ...(authorization.outcome === 'previous'
-        ? { 'Set-Cookie': buildTokenCookie(tokenForCookie(authorization), true) }
+        ? {
+            'Set-Cookie': buildTokenCookie(tokenForCookie(authorization), true),
+          }
         : {}),
     });
     response.end(dashboardContent);

@@ -416,7 +416,7 @@ describe('previous console access token web server behavior', () => {
     return response;
   };
   const responseMockCalls = (value: unknown): unknown =>
-    (value as jest.Mock).mock.calls;
+    jest.isMockFunction(value) ? value.mock.calls : [];
 
   const optionsFor = (
     overrides: Partial<{
@@ -678,36 +678,34 @@ describe('previous console access token web server behavior', () => {
     }
   });
 
-  it.each([
+  it.each<{
+    name: string;
+    pathname: string;
+    headers: Record<string, string>;
+  }>([
     {
       name: 'dashboard header',
       pathname: '/tdpm.txt',
-      headers: { [CONSOLE_TOKEN_HEADER]: previousToken } as Record<
-        string,
-        string
-      >,
+      headers: { [CONSOLE_TOKEN_HEADER]: previousToken },
     },
     {
       name: 'dashboard cookie',
       pathname: '/tdpm.txt',
       headers: {
         cookie: `${CONSOLE_TOKEN_COOKIE}=${previousToken}`,
-      } as Record<string, string>,
+      },
     },
     {
       name: 'api header',
       pathname: '/api/timersettings',
-      headers: { [CONSOLE_TOKEN_HEADER]: previousToken } as Record<
-        string,
-        string
-      >,
+      headers: { [CONSOLE_TOKEN_HEADER]: previousToken },
     },
     {
       name: 'api cookie',
       pathname: '/api/timersettings',
       headers: {
         cookie: `${CONSOLE_TOKEN_COOKIE}=${previousToken}`,
-      } as Record<string, string>,
+      },
     },
   ])(
     'accepts a previous token through the $name without returning the current token',

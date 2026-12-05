@@ -604,13 +604,16 @@ export class RestIssueRepository
       if (e instanceof HTTPError && e.response.status === 404) {
         this.checkBreakerOrThrow();
         try {
-          await ky.post(`https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/labels`, {
-            json: { name: labelName, color: 'ededed' },
-            headers: {
-              Authorization: `token ${this.ghToken}`,
-              Accept: 'application/vnd.github.v3+json',
+          await ky.post(
+            `https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/labels`,
+            {
+              json: { name: labelName, color: 'ededed' },
+              headers: {
+                Authorization: `token ${this.ghToken}`,
+                Accept: 'application/vnd.github.v3+json',
+              },
             },
-          });
+          );
         } catch (postErr) {
           await this.detectAndRecordSecondaryRateLimit(postErr);
           throw postErr;
@@ -645,9 +648,12 @@ export class RestIssueRepository
     repo: string,
   ): Promise<boolean> => {
     const response = await ky
-      .get(`https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}`, {
-        headers: { Authorization: `token ${this.selectReadToken()}` },
-      })
+      .get(
+        `https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}`,
+        {
+          headers: { Authorization: `token ${this.selectReadToken()}` },
+        },
+      )
       .json<{ archived: boolean }>();
     return response.archived;
   };
