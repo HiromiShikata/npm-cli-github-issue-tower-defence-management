@@ -413,6 +413,27 @@ describe('sw.js image proxy cache', () => {
     expect(harness.getCacheEntry('console-image-v1').store.size).toBe(1);
   });
 
+  it('caches a legacy github assets PNG response on a cache miss', async () => {
+    const harness = createSwHarness();
+    const imageUrl =
+      'https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526';
+    const networkResponse = new UndiciResponse('png', {
+      headers: { 'content-type': 'image/png' },
+    });
+    harness.mockFetch.mockResolvedValue(networkResponse);
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/api/img?url=${encodeURIComponent(imageUrl)}&itemUrl=https%3A%2F%2Fgithub.com%2Facme%2Frepo%2Fissues%2F1`,
+      mode: 'cors',
+    });
+
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+    await flushMicrotasks();
+    expect(harness.getCacheEntry('console-image-v1').store.size).toBe(1);
+  });
+
   it('leaves a mutable image URL to the network without caching it', async () => {
     const harness = createSwHarness();
     const request: FakeFetchRequest = {

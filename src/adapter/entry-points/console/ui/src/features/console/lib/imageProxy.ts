@@ -1,3 +1,5 @@
+const LEGACY_GITHUB_ASSETS_PATH =
+  /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
 const ALLOWED_IMAGE_URL =
   /^https:\/\/github\.com\/user-attachments\/|^https:\/\/[a-z0-9][a-z0-9.-]*\.githubusercontent\.com\//;
 
@@ -10,7 +12,13 @@ export const isProxyableImageUrl = (src: string): boolean => {
   } catch {
     return false;
   }
-  return ALLOWED_IMAGE_URL.test(canonical);
+  const parsed = new URL(canonical);
+  return (
+    ALLOWED_IMAGE_URL.test(canonical) ||
+    (parsed.protocol === 'https:' &&
+      parsed.hostname === 'github.com' &&
+      LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname))
+  );
 };
 
 export type ImageProxyUrlBuilder = (src: string) => string;
