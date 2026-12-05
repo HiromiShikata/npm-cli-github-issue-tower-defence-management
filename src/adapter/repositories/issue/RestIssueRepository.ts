@@ -305,7 +305,7 @@ export class RestIssueRepository
     try {
       result = await ky
         .post(
-          `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments`,
+          `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/comments`,
           {
             json: { body: comment },
             headers: { Authorization: `token ${this.ghToken}` },
@@ -368,7 +368,7 @@ export class RestIssueRepository
         `Invalid owner or repo name: owner=${owner} repo=${repo}`,
       );
     }
-    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/issues`;
     const response = await fetchWithGitHubRateLimitRetry(
       () =>
         fetch(url, {
@@ -418,7 +418,7 @@ export class RestIssueRepository
     const { owner, repo, issueNumber } = this.extractIssueFromUrl(issueUrl);
     const response = await ky
       .get(
-        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`,
+        `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}`,
         {
           headers: {
             Authorization: `token ${this.selectReadToken()}`,
@@ -449,7 +449,7 @@ export class RestIssueRepository
     this.checkBreakerOrThrow();
     try {
       await ky.patch(
-        `https://api.github.com/repos/${encodeURIComponent(issue.org)}/${encodeURIComponent(issue.repo)}/issues/${issue.number}`,
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}`,
         {
           json: {
             title: issue.title,
@@ -498,7 +498,7 @@ export class RestIssueRepository
     this.checkBreakerOrThrow();
     try {
       await ky.patch(
-        `https://api.github.com/repos/${encodeURIComponent(issue.org)}/${encodeURIComponent(issue.repo)}/issues/${issue.number}`,
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}`,
         {
           json: { body },
           headers: { Authorization: `token ${this.ghToken}` },
@@ -518,7 +518,7 @@ export class RestIssueRepository
     let response: KyResponse;
     try {
       response = await ky.patch(
-        `https://api.github.com/repos/${encodeURIComponent(comment.org)}/${encodeURIComponent(comment.repo)}/issues/comments/${comment.commentId}`,
+        `https://api.github.com/repos/${comment.org}/${comment.repo}/issues/comments/${comment.commentId}`,
         {
           json: { body },
           headers: { Authorization: `token ${this.ghToken}` },
@@ -548,7 +548,7 @@ export class RestIssueRepository
     this.checkBreakerOrThrow();
     try {
       await ky.put(
-        `https://api.github.com/repos/${encodeURIComponent(issue.org)}/${encodeURIComponent(issue.repo)}/issues/${issue.number}/labels`,
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}/labels`,
         {
           json: { labels },
           headers: {
@@ -568,7 +568,7 @@ export class RestIssueRepository
     this.checkBreakerOrThrow();
     try {
       await ky.delete(
-        `https://api.github.com/repos/${encodeURIComponent(issue.org)}/${encodeURIComponent(issue.repo)}/issues/${issue.number}/labels/${encodeURIComponent(label)}`,
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}/labels/${encodeURIComponent(label)}`,
         {
           headers: {
             Authorization: `token ${this.ghToken}`,
@@ -592,7 +592,7 @@ export class RestIssueRepository
   ): Promise<void> => {
     try {
       await ky.get(
-        `https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/labels/${encodeURIComponent(labelName)}`,
+        `https://api.github.com/repos/${org}/${repo}/labels/${encodeURIComponent(labelName)}`,
         {
           headers: {
             Authorization: `token ${this.selectReadToken()}`,
@@ -604,16 +604,13 @@ export class RestIssueRepository
       if (e instanceof HTTPError && e.response.status === 404) {
         this.checkBreakerOrThrow();
         try {
-          await ky.post(
-            `https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}/labels`,
-            {
-              json: { name: labelName, color: 'ededed' },
-              headers: {
-                Authorization: `token ${this.ghToken}`,
-                Accept: 'application/vnd.github.v3+json',
-              },
+          await ky.post(`https://api.github.com/repos/${org}/${repo}/labels`, {
+            json: { name: labelName, color: 'ededed' },
+            headers: {
+              Authorization: `token ${this.ghToken}`,
+              Accept: 'application/vnd.github.v3+json',
             },
-          );
+          });
         } catch (postErr) {
           await this.detectAndRecordSecondaryRateLimit(postErr);
           throw postErr;
@@ -631,7 +628,7 @@ export class RestIssueRepository
     this.checkBreakerOrThrow();
     try {
       await ky.patch(
-        `https://api.github.com/repos/${encodeURIComponent(issue.org)}/${encodeURIComponent(issue.repo)}/issues/${issue.number}`,
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}`,
         {
           json: { assignees: assigneeList },
           headers: { Authorization: `token ${this.ghToken}` },
@@ -648,12 +645,9 @@ export class RestIssueRepository
     repo: string,
   ): Promise<boolean> => {
     const response = await ky
-      .get(
-        `https://api.github.com/repos/${encodeURIComponent(org)}/${encodeURIComponent(repo)}`,
-        {
-          headers: { Authorization: `token ${this.selectReadToken()}` },
-        },
-      )
+      .get(`https://api.github.com/repos/${org}/${repo}`, {
+        headers: { Authorization: `token ${this.selectReadToken()}` },
+      })
       .json<{ archived: boolean }>();
     return response.archived;
   };
