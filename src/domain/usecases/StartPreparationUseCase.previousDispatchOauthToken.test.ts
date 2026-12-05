@@ -81,10 +81,7 @@ const createProject = (): Project => ({
   agent: null,
 });
 
-const createUsage = (
-  token: string,
-  resetsAt: number,
-): ClaudeTokenUsage => ({
+const createUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
   name: token,
   token,
   fiveHourUtilization: 0,
@@ -133,7 +130,9 @@ const createHarness = ({
     updateAgentList: jest.fn().mockResolvedValue([]),
   };
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
-  issueRepository.getStoryObjectMap.mockResolvedValue(createStoryObjectMap(issue));
+  issueRepository.getStoryObjectMap.mockResolvedValue(
+    createStoryObjectMap(issue),
+  );
   issueRepository.getAllOpened.mockResolvedValue([]);
   issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
   issueRepository.getOpenPullRequest.mockResolvedValue(null);
@@ -153,7 +152,9 @@ const createHarness = ({
   issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    runCommand: jest
+      .fn()
+      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
     spawnInteractive: jest.fn(),
   };
   const reserveTokenLaunchSlot = jest
@@ -171,18 +172,22 @@ const createHarness = ({
     proxyBaseUrl: jest.fn().mockReturnValue(PROXY_BASE_URL),
     reserveTokenLaunchSlot,
   };
-  const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> = {
-    fingerprintOfToken: jest.fn((token: string) => FINGERPRINT_BY_TOKEN[token]),
-    readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
-    writeSelectedTokenFingerprint: jest.fn().mockReturnValue(null),
-  };
+  const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> =
+    {
+      fingerprintOfToken: jest.fn(
+        (token: string) => FINGERPRINT_BY_TOKEN[token],
+      ),
+      readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
+      writeSelectedTokenFingerprint: jest.fn().mockReturnValue(null),
+    };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
     listSpawns: jest.fn().mockReturnValue([]),
     listRunningIssueUrls: jest.fn().mockReturnValue([]),
   };
-  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> = {
-    getRemainingRequestCount: jest.fn().mockResolvedValue(null),
-  };
+  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> =
+    {
+      getRemainingRequestCount: jest.fn().mockResolvedValue(null),
+    };
   return {
     useCase: new StartPreparationUseCase(
       projectRepository,
@@ -191,7 +196,9 @@ const createHarness = ({
       claudeTokenUsageRepository,
       takeOwnershipSpawnRepository,
       gitHubGraphqlRateLimitRepository,
-      { findBranchNameByIssue: async (): Promise<string | null> => null } satisfies IssueLatestSessionBranchRepository,
+      {
+        findBranchNameByIssue: async (): Promise<string | null> => null,
+      } satisfies IssueLatestSessionBranchRepository,
       undefined,
       undefined,
       previousDispatchOauthTokenRepository,
@@ -224,7 +231,9 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(NOW);
     consoleLog = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -249,27 +258,26 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       lastDispatchEndedAtEpochSeconds: null,
       expectedToken: TOKEN_A,
     },
-  ])(
-    '$title',
-    async ({ lastDispatchEndedAtEpochSeconds, expectedToken }) => {
-      const harness = createHarness({
-        previousRecord: {
-          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
-          lastDispatchEndedAtEpochSeconds,
-          diagnostic: null,
-        },
-      });
+  ])('$title', async ({ lastDispatchEndedAtEpochSeconds, expectedToken }) => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds,
+        diagnostic: null,
+      },
+    });
 
-      await runPreparation(harness.useCase);
+    await runPreparation(harness.useCase);
 
-      expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
-        expect.objectContaining({ token: expectedToken }),
-      );
-      expect(harness.localCommandRunner.runCommand.mock.calls[0][2]).toMatchObject({
-        env: { CLAUDE_CODE_OAUTH_TOKEN: expectedToken },
-      });
-    },
-  );
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: expectedToken }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: expectedToken },
+    });
+  });
 
   it('falls back when the previous token has no remaining slot', async () => {
     const harness = createHarness({
@@ -300,11 +308,12 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
 
     await runPreparation(harness.useCase);
 
-    expect(harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => call.token)).toEqual([
-      TOKEN_B,
-      TOKEN_A,
-    ]);
-    expect(harness.localCommandRunner.runCommand.mock.calls[0][2]).toMatchObject({
+    expect(
+      harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => call.token),
+    ).toEqual([TOKEN_B, TOKEN_A]);
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_A },
     });
   });
@@ -336,8 +345,14 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
 
     await runPreparation(harness.useCase);
 
-    expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledTimes(1);
-    expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledWith(
+    expect(
+      harness.previousDispatchOauthTokenRepository
+        .writeSelectedTokenFingerprint,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      harness.previousDispatchOauthTokenRepository
+        .writeSelectedTokenFingerprint,
+    ).toHaveBeenCalledWith(
       SESSION_NAME,
       FINGERPRINT_BY_TOKEN[TOKEN_A],
       NOW_EPOCH_SECONDS,
@@ -356,7 +371,9 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
 
     await runPreparation(harness.useCase);
 
-    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(diagnostic));
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining(diagnostic),
+    );
     expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
       expect.objectContaining({ token: TOKEN_A }),
     );
@@ -389,17 +406,24 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
 
     await runPreparation(harness.useCase);
 
-    const consoleArguments = [...consoleLog.mock.calls, ...consoleError.mock.calls].flat();
-    expect(consoleArguments.some((value) => String(value).includes(TOKEN_B))).toBe(false);
-    expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).toHaveBeenCalledWith(
+    const consoleArguments = [
+      ...consoleLog.mock.calls,
+      ...consoleError.mock.calls,
+    ].flat();
+    expect(
+      consoleArguments.some((value) => String(value).includes(TOKEN_B)),
+    ).toBe(false);
+    expect(
+      harness.previousDispatchOauthTokenRepository
+        .writeSelectedTokenFingerprint,
+    ).toHaveBeenCalledWith(
       SESSION_NAME,
       FINGERPRINT_BY_TOKEN[TOKEN_B],
       NOW_EPOCH_SECONDS,
     );
-    expect(harness.previousDispatchOauthTokenRepository.writeSelectedTokenFingerprint).not.toHaveBeenCalledWith(
-      expect.anything(),
-      TOKEN_B,
-      expect.anything(),
-    );
+    expect(
+      harness.previousDispatchOauthTokenRepository
+        .writeSelectedTokenFingerprint,
+    ).not.toHaveBeenCalledWith(expect.anything(), TOKEN_B, expect.anything());
   });
 });

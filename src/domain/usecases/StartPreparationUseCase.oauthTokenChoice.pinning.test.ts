@@ -70,10 +70,7 @@ const createProject = (): Project => ({
   agent: null,
 });
 
-const createUsage = (
-  token: string,
-  resetsAt: number,
-): ClaudeTokenUsage => ({
+const createUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
   name: token,
   token,
   fiveHourUtilization: 0,
@@ -114,7 +111,9 @@ const createHarness = (
     updateAgentList: jest.fn().mockResolvedValue([]),
   };
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
-  issueRepository.getStoryObjectMap.mockResolvedValue(createStoryObjectMap(issue));
+  issueRepository.getStoryObjectMap.mockResolvedValue(
+    createStoryObjectMap(issue),
+  );
   issueRepository.getAllOpened.mockResolvedValue([]);
   issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
   issueRepository.getOpenPullRequest.mockResolvedValue(null);
@@ -134,7 +133,9 @@ const createHarness = (
   issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest.fn().mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    runCommand: jest
+      .fn()
+      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
     spawnInteractive: jest.fn(),
   };
   const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
@@ -148,9 +149,10 @@ const createHarness = (
     listSpawns: jest.fn().mockReturnValue([]),
     listRunningIssueUrls: jest.fn().mockReturnValue([]),
   };
-  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> = {
-    getRemainingRequestCount: jest.fn().mockResolvedValue(null),
-  };
+  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> =
+    {
+      getRemainingRequestCount: jest.fn().mockResolvedValue(null),
+    };
   return {
     useCase: new StartPreparationUseCase(
       projectRepository,
@@ -159,7 +161,9 @@ const createHarness = (
       claudeTokenUsageRepository,
       takeOwnershipSpawnRepository,
       gitHubGraphqlRateLimitRepository,
-      { findBranchNameByIssue: async (): Promise<string | null> => null } satisfies IssueLatestSessionBranchRepository,
+      {
+        findBranchNameByIssue: async (): Promise<string | null> => null,
+      } satisfies IssueLatestSessionBranchRepository,
     ),
     issueRepository,
     localCommandRunner,
@@ -231,7 +235,9 @@ describe('StartPreparationUseCase current OAuth token choice', () => {
 
     await runPreparation(harness.useCase);
 
-    expect(harness.localCommandRunner.runCommand.mock.calls[0][2]).toMatchObject({
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-a' },
     });
   });
