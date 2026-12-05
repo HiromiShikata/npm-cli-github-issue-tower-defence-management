@@ -65,6 +65,46 @@ describe('fetchProxiedImage', () => {
     }
   });
 
+  it.each([
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/avif',
+    'IMAGE/PNG; charset=binary',
+  ])('accepts raster content type %s', async (contentType) => {
+    const result = await fetchProxiedImage(
+      'https://github.com/user-attachments/assets/abc',
+      'gh-token-value',
+      async () => ({ status: 200, contentType, body: Buffer.from([1]) }),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      contentType,
+      body: Buffer.from([1]),
+    });
+  });
+
+  it.each<string | null>([
+    'image/svg+xml',
+    'text/html; charset=utf-8',
+    'application/octet-stream',
+    null,
+  ])('rejects %s upstream content type', async (contentType) => {
+    const result = await fetchProxiedImage(
+      'https://github.com/user-attachments/assets/abc',
+      'gh-token-value',
+      async () => ({ status: 200, contentType, body: Buffer.from([1]) }),
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      statusCode: 415,
+      error: 'unsupported image content type',
+    });
+  });
+
   it('rejects a missing url with status 400', async () => {
     const result = await fetchProxiedImage(
       '',
@@ -125,7 +165,39 @@ describe('fetchProxiedImage', () => {
     });
   });
 
-  it('falls back to octet-stream content type when upstream omits it', async () => {
+  it('does not cache a rejected content type', async () => {
+    const cache = createImageByteCache({
+      maxTotalBytes: 100,
+      maxEntryBytes: 100,
+      immutableTtlMs: 100,
+      mutableTtlMs: 100,
+    });
+    const fetcher = jest.fn<ReturnType<ImageFetcher>, Parameters<ImageFetcher>>(
+      async () => ({
+        status: 200,
+        contentType: 'image/svg+xml',
+        body: Buffer.from('<svg />'),
+      }),
+    );
+
+    const first = await fetchProxiedImage(
+      'https://github.com/user-attachments/assets/abc',
+      'gh-token-value',
+      fetcher,
+      cache,
+    );
+    const second = await fetchProxiedImage(
+      'https://github.com/user-attachments/assets/abc',
+      'gh-token-value',
+      fetcher,
+      cache,
+    );
+
+    expect(first).toEqual(second);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects an upstream response that omits content type', async () => {
     const noContentTypeFetcher: ImageFetcher = async () => ({
       status: 200,
       contentType: null,
@@ -136,10 +208,11 @@ describe('fetchProxiedImage', () => {
       'gh-token-value',
       noContentTypeFetcher,
     );
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.contentType).toBe('application/octet-stream');
-    }
+    expect(result).toEqual({
+      ok: false,
+      statusCode: 415,
+      error: 'unsupported image content type',
+    });
   });
 });
 

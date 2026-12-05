@@ -3903,6 +3903,9 @@ describe('webServer image proxy', () => {
     contentLength: string | undefined;
     cacheControl: string | undefined;
     etag: string | undefined;
+    contentSecurityPolicy: string | string[] | undefined;
+    contentTypeOptions: string | string[] | undefined;
+    contentDisposition: string | string[] | undefined;
     body: Buffer;
   }> => {
     const address = server.address();
@@ -3923,6 +3926,10 @@ describe('webServer image proxy', () => {
               contentLength: response.headers['content-length'],
               cacheControl: response.headers['cache-control'],
               etag: response.headers.etag,
+              contentSecurityPolicy:
+                response.headers['content-security-policy'],
+              contentTypeOptions: response.headers['x-content-type-options'],
+              contentDisposition: response.headers['content-disposition'],
               body: Buffer.concat(chunks),
             });
           });
@@ -3965,6 +3972,11 @@ describe('webServer image proxy', () => {
       expect(response.contentType).toBe('image/png');
       expect(response.contentLength).toBe(String(pngBytes.length));
       expect(response.cacheControl).toBe('private, max-age=300');
+      expect(response.contentSecurityPolicy).toBe(
+        "default-src 'none'; sandbox",
+      );
+      expect(response.contentTypeOptions).toBe('nosniff');
+      expect(response.contentDisposition).toBe('inline');
       expect(Array.from(response.body)).toEqual(Array.from(pngBytes));
     } finally {
       await closeServer(server);
@@ -4017,6 +4029,37 @@ describe('webServer image proxy', () => {
       expect(notModified.statusCode).toBe(304);
       expect(notModified.body).toHaveLength(0);
       expect(notModified.etag).toBe(first.etag);
+      expect(notModified.contentSecurityPolicy).toBe(
+        "default-src 'none'; sandbox",
+      );
+      expect(notModified.contentTypeOptions).toBe('nosniff');
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['image/svg+xml', '<svg></svg>'],
+    ['text/html; charset=utf-8', '<script>alert(1)</script>'],
+  ])('rejects %s upstream responses with 415', async (contentType, body) => {
+    const fetcher: ImageFetcher = async () => ({
+      status: 200,
+      contentType,
+      body: Buffer.from(body),
+    });
+    const { server, tmpDir } = await startProxyServer(fetcher);
+    try {
+      const response = await requestImage(
+        server,
+        `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(415);
+      expect(response.contentType).toBe('application/json; charset=utf-8');
+      expect(response.contentType).not.toMatch(/^image\//);
+      expect(response.body.toString('utf-8')).toContain(
+        'unsupported image content type',
+      );
     } finally {
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
