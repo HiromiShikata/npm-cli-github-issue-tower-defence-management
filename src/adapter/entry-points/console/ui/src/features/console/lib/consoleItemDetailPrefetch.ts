@@ -94,10 +94,8 @@ const fetchItemDetail = async (
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
 ): Promise<void> => {
-  const [body, comments] = await Promise.all([
-    client.fetchItemBody(target.url),
-    client.fetchComments(target.url),
-  ]);
+  const body = await client.fetchItemBody(target.url);
+  const comments = await client.fetchComments(target.url);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
