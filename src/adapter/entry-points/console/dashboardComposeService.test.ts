@@ -49,10 +49,14 @@ describe('buildComposeDashboardInput', () => {
         }),
       );
 
-      expect(readProjectRowWithFreshness(dataDir, 'acme')).toEqual({
-        row: expect.objectContaining({ todo: 1, blocker: 7 }),
-        capturedAt: '2026-06-26T12:00:00.000Z',
-      });
+      const result = readProjectRowWithFreshness(dataDir, 'acme');
+      expect(result).not.toBeNull();
+      if (result === null) throw new Error('expected a stored project row');
+      if (result.row === null)
+        throw new Error('expected a stored dashboard row');
+      expect(result.row.todo).toBe(1);
+      expect(result.row.blocker).toBe(7);
+      expect(result.capturedAt).toBe('2026-06-26T12:00:00.000Z');
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
       fs.rmSync(cacheDir, { recursive: true, force: true });

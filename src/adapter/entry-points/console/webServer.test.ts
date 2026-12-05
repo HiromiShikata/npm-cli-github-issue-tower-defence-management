@@ -22,8 +22,37 @@ const listeningPort = (address: string | net.AddressInfo | null): number => {
   return address.port;
 };
 
+const listeningAddress = (address: string | net.AddressInfo | null): string => {
+  if (address === null || typeof address === 'string') {
+    throw new Error('server is not listening on a TCP port');
+  }
+  return address.address;
+};
+
 const toUnknown = <T>(value: T): unknown => value;
 const parseJsonBody = (text: string): unknown => toUnknown(JSON.parse(text));
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isNumberRecord = (value: unknown): value is Record<string, number> =>
+  isRecord(value) &&
+  Object.values(value).every((entry) => typeof entry === 'number');
+
+const isActionableCountsResponse = (
+  value: unknown,
+): value is {
+  actionableCounts: {
+    awaitingOwnerCounts: Record<string, number>;
+    todoByHumanCounts: Record<string, number>;
+  };
+} => {
+  if (!isRecord(value) || !isRecord(value.actionableCounts)) return false;
+  return (
+    isNumberRecord(value.actionableCounts.awaitingOwnerCounts) &&
+    isNumberRecord(value.actionableCounts.todoByHumanCounts)
+  );
+};
 
 import { mock } from 'jest-mock-extended';
 import { parseAllDocuments } from 'yaml';
@@ -826,7 +855,7 @@ describe('webServer integration', () => {
         port: 0,
         listenHost: '127.0.0.1',
       });
-      expect((explicit.address() as net.AddressInfo).address).toBe('127.0.0.1');
+      expect(listeningAddress(explicit.address())).toBe('127.0.0.1');
       await closeServer(explicit);
 
       process.env.TDPM_CONSOLE_LISTEN_HOST = '127.0.0.1';
@@ -841,9 +870,7 @@ describe('webServer integration', () => {
         port: 0,
       });
       try {
-        expect((fromEnv.address() as net.AddressInfo).address).toBe(
-          '127.0.0.1',
-        );
+        expect(listeningAddress(fromEnv.address())).toBe('127.0.0.1');
       } finally {
         await closeServer(fromEnv);
       }
@@ -903,7 +930,11 @@ describe('webServer integration', () => {
         `/api/projects?k=${testToken}`,
       );
       expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).actionableCounts).toEqual({
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts).toEqual({
         awaitingOwnerCounts: { acme: 2 },
         todoByHumanCounts: { acme: 3 },
       });
