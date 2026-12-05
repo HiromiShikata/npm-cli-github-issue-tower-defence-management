@@ -1992,6 +1992,7 @@ export const runConsoleOperationOnce = async (
     context.consoleDataOutputDir === null
       ? (inMemoryActionRecords.get(actionId) ?? null)
       : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+  let automaticElapsedRetryCount = 0;
   const recordActionResult = (response: {
     statusCode: number;
     body: unknown;
@@ -2023,6 +2024,19 @@ export const runConsoleOperationOnce = async (
         )
       ) {
         inMemoryActionRecords.set(actionId, record);
+      }
+      if (body.elapsedCommentFailed === true) {
+        const retry = readElapsedCommentRetry(body);
+        if (retry !== null && automaticElapsedRetryCount < 3) {
+          automaticElapsedRetryCount += 1;
+          setTimeout(() => {
+            void successAfterElapsedTimeComment(
+              context.resolveIssueRepository(retry.itemUrl),
+              retry.itemUrl,
+              retry.elapsedAction,
+            ).then(recordActionResult);
+          }, 1_000);
+        }
       }
     }
   };
