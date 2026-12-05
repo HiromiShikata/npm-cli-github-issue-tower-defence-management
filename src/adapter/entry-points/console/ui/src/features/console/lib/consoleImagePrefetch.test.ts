@@ -127,4 +127,44 @@ describe('createImagePrefetcher', () => {
       'item-a:https://github.com/user-attachments/assets/two',
     ]);
   });
+
+  it('prioritizes a queued image shared by the selected item and keeps its first proxy URL', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [
+      '![blocking](https://github.com/user-attachments/assets/blocking)',
+    ]);
+    prefetcher.enqueue('item-a', [
+      '![shared](https://github.com/user-attachments/assets/shared)',
+      '![tail](https://github.com/user-attachments/assets/tail)',
+    ]);
+    prefetcher.enqueue('item-b', [
+      '![shared](https://github.com/user-attachments/assets/shared)',
+      '![selected](https://github.com/user-attachments/assets/selected)',
+    ]);
+    prefetcher.prioritize('item-b');
+
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release.shift()?.();
+
+    expect(calls).toEqual([
+      'item-a:https://github.com/user-attachments/assets/blocking',
+      'item-a:https://github.com/user-attachments/assets/shared',
+      'item-b:https://github.com/user-attachments/assets/selected',
+      'item-a:https://github.com/user-attachments/assets/tail',
+    ]);
+  });
 });
