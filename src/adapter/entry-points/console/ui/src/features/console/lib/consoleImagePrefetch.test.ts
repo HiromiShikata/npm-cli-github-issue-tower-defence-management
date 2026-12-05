@@ -304,6 +304,7 @@ describe('createImagePrefetcher', () => {
     release.shift()?.();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     release.shift()?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     expect(calls).toEqual([
       'item-a:https://github.com/user-attachments/assets/back-blocking',
