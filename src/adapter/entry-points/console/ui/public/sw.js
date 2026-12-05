@@ -7,7 +7,7 @@ const PRESERVED_CACHES = [
   IMAGE_CACHE,
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
-const SHELL_DOCUMENT_URL = '/index.html';
+const SHELL_DOCUMENT_URL = '/';
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
     pathname,
@@ -94,7 +94,7 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
 const precacheAppShell = async () => {
   const cache = await caches.open(SHELL_CACHE);
   const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
-  if (response.ok === false) {
+  if (!response.ok) {
     throw new Error(`shell document responded ${response.status}`);
   }
   const html = await response.clone().text();
