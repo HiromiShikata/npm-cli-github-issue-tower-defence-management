@@ -1,3 +1,10 @@
+# [2.236.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.4...v2.236.0) (2026-12-05)
+
+
+### Features
+
+* **select-live-session-oauth-token:** keep the previous dispatch token within 60 minutes ([#3915](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3915)) ([d44c5f4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d44c5f4c8966c94dadc70e4fc320e3e95b60dce4))
+
 ## [2.235.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.235.3...v2.235.4) (2026-12-05)
 
 
