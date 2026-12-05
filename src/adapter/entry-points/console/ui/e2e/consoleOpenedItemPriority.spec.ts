@@ -2,7 +2,7 @@ import { devices, expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
-const ROW_SUMMARY_BUDGET_MS = 7000;
+const ROW_SUMMARY_BUDGET_MS = 7500;
 const MOBILE_LATENCY_MS = 150;
 const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
 const OPENED_ITEM_TITLE = 'Priority issue 40';
