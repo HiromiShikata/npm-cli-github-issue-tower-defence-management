@@ -23,13 +23,43 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
-    const promise = this.fetcher(url, signal)
+    const fetchPromise = this.fetcher(url, signal);
+    let promise: Promise<T>;
+    if (signal === undefined) {
+      promise = fetchPromise;
+    } else {
+      promise = new Promise<T>((resolve, reject) => {
+        const abort = (): void => {
+          const error = new Error('The resource load was aborted');
+          error.name = 'AbortError';
+          reject(error);
+        };
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener('abort', abort, { once: true });
+        fetchPromise.then(
+          (value) => {
+            signal.removeEventListener('abort', abort);
+            resolve(value);
+          },
+          (cause: unknown) => {
+            signal.removeEventListener('abort', abort);
+            reject(cause);
+          },
+        );
+      });
+    }
+    promise = promise
       .then((value) => {
         this.cache.set(key, value);
         return value;
       })
       .finally(() => {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === promise) {
+          this.inFlight.delete(key);
+        }
       });
     this.inFlight.set(key, promise);
     return promise;

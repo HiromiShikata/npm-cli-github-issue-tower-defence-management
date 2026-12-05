@@ -74,7 +74,7 @@ export const useConsolePrsTabSummaries = (
         const controller = new AbortController();
         active.set(key, { item, controller, release });
         const settle = (): void => {
-          if (!active.has(key)) return;
+          if (active.get(key)?.controller !== controller) return;
           active.delete(key);
           release();
           inFlight -= 1;
@@ -116,15 +116,20 @@ export const useConsolePrsTabSummaries = (
 
     if (pendingItems.length > 0) {
       unsubscribeForeground = priorityGate.onForegroundStart(() => {
-        for (const { item, controller } of active.values()) {
+        const interrupted = [...active.values()];
+        for (const { controller } of interrupted) {
           controller.abort();
+        }
+        for (const { item } of interrupted.reverse()) {
           pendingItems.unshift(item);
         }
-        for (const [key, entry] of active) {
+        for (const [key] of active) {
           active.delete(key);
-          entry.release();
           inFlight -= 1;
         }
+        interrupted.forEach(({ release }) => {
+          release();
+        });
         startPending();
       });
       unsubscribe = priorityGate.onBackgroundMayStart(startPending, 'visible');

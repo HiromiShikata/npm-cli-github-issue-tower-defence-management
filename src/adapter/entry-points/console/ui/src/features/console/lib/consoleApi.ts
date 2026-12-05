@@ -197,7 +197,9 @@ export const fetchResponseOrNetworkError = async (
   signal?: AbortSignal,
 ): Promise<Response> => {
   try {
-    return await fetch(url, { signal });
+    return signal === undefined
+      ? await fetch(url)
+      : await fetch(url, { signal });
   } catch (cause: unknown) {
     if (cause instanceof Error && cause.name === 'AbortError') throw cause;
     throw new ConsoleNetworkError(
