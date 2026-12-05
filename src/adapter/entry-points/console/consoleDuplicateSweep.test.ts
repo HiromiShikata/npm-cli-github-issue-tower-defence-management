@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
+import * as consoleActionResultStore from './consoleActionResultStore';
 import {
   ACTION_RESULTS_FILE_NAME,
   deleteConsoleActionRecord,
@@ -99,9 +100,14 @@ describe('consoleDuplicateSweep', () => {
   const seedSweepRecord = (seed: {
     createdAtMs: number;
     nextDelayIndex: number;
+    keptIssueUrl?: string | null;
   }): void => {
     const record: DuplicateSweepRecord = {
       ...registration,
+      keptIssueUrl:
+        seed.keptIssueUrl === undefined
+          ? registration.keptIssueUrl
+          : seed.keptIssueUrl,
       createdAtMs: seed.createdAtMs,
       nextDelayIndex: seed.nextDelayIndex,
     };
@@ -352,6 +358,37 @@ describe('consoleDuplicateSweep', () => {
   });
 
   describe('expiry', () => {
+    it('keeps an unknown creation outcome armed after the final scheduled check when no issue is listed', async () => {
+      createSweeper().schedule({ ...registration, keptIssueUrl: null });
+
+      for (const delayMs of DUPLICATE_SWEEP_DELAYS_MS) {
+        nowMs = T0 + delayMs;
+        await fireArmedTimer();
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: null,
+        sweepPending: true,
+      });
+      expect(activeTimers).toHaveLength(1);
+    });
+
+    it('keeps the sweep armed when the final duplicate listing fails', async () => {
+      issueRepository.listIssuesCreatedSince.mockRejectedValue(
+        new Error('listing unavailable'),
+      );
+      createSweeper().schedule(registration);
+
+      for (const delayMs of DUPLICATE_SWEEP_DELAYS_MS) {
+        nowMs = T0 + delayMs;
+        await fireArmedTimer();
+      }
+
+      expect(storedSweep(ACTION_ID)).toMatchObject({ sweepPending: true });
+      expect(activeTimers).toHaveLength(1);
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+    });
+
     it('deletes the record after one last duplicate listing when the run happens after the 24 hour expiry', async () => {
       createSweeper().schedule(registration);
 
@@ -602,6 +639,91 @@ describe('consoleDuplicateSweep', () => {
       );
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
       expect(storedSweep(ACTION_ID)).toMatchObject({ keptIssueUrl: null });
+    });
+  });
+
+  describe('persistence failures at the final scheduled delay', () => {
+    it('keeps an adoption sweep armed when recording the adopted issue fails, then adopts it on a later pass', async () => {
+      seedSweepRecord({
+        createdAtMs: T0,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length - 1,
+        keptIssueUrl: null,
+      });
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(ORIGINAL_URL, ACTION_ID),
+      ]);
+      const writeRecord = jest
+        .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+        .mockImplementationOnce(() => false);
+      try {
+        createSweeper().resume();
+        nowMs =
+          T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+        await fireArmedTimer();
+
+        expect(storedSweep(ACTION_ID)).toMatchObject({
+          keptIssueUrl: null,
+          sweepPending: true,
+        });
+        expect(activeTimers).toHaveLength(1);
+
+        nowMs += 60 * MINUTE_MS;
+        await fireArmedTimer();
+
+        expect(writeRecord).toHaveBeenCalled();
+        expect(storedSweep(ACTION_ID)).toMatchObject({
+          keptIssueUrl: ORIGINAL_URL,
+        });
+      } finally {
+        writeRecord.mockRestore();
+      }
+    });
+
+    it('keeps the sweep armed at the final delay while the known kept issue is not yet listed', async () => {
+      seedSweepRecord({
+        createdAtMs: T0,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length - 1,
+      });
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      createSweeper().resume();
+      nowMs =
+        T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+
+      await fireArmedTimer();
+
+      expect(activeTimers).toHaveLength(1);
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: KEPT_URL,
+        sweepPending: true,
+      });
+    });
+
+    it('re-arms the sweep and retains the record when both final-pass record writes fail', async () => {
+      seedSweepRecord({
+        createdAtMs: T0,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length - 1,
+      });
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([
+        listedItem(KEPT_URL, ACTION_ID),
+      ]);
+      const writeRecord = jest
+        .spyOn(consoleActionResultStore, 'writeConsoleActionRecord')
+        .mockReturnValue(false);
+      try {
+        createSweeper().resume();
+        nowMs =
+          T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+        await fireArmedTimer();
+
+        expect(activeTimers).toHaveLength(1);
+        expect(storedSweep(ACTION_ID)).toBeDefined();
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[duplicateSweep] record write failed twice, keeping the stored record for the next pass:',
+          { actionId: ACTION_ID },
+        );
+      } finally {
+        writeRecord.mockRestore();
+      }
     });
   });
 

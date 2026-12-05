@@ -1003,6 +1003,7 @@ export class ApiV3CheerioRestIssueRepository
       RestIssueRepository,
       | 'createNewIssue'
       | 'updateIssue'
+      | 'updateIssueTitle'
       | 'updateIssueBody'
       | 'updateIssueCommentBody'
       | 'createComment'
@@ -1060,6 +1061,11 @@ export class ApiV3CheerioRestIssueRepository
   private readonly getAllIssuesInFlight = new Map<
     Project['id'],
     Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }>
+  >();
+
+  private readonly refreshGenerationByProjectId = new Map<
+    Project['id'],
+    number
   >();
 
   private readonly lastIssuesFetchedAtByProjectId = new Map<
@@ -1373,6 +1379,11 @@ export class ApiV3CheerioRestIssueRepository
     project: Project;
     cacheUsed: boolean;
   }> => {
+    let generation = this.refreshGenerationByProjectId.get(projectId) ?? 0;
+    if (options?.refresh) {
+      generation += 1;
+      this.refreshGenerationByProjectId.set(projectId, generation);
+    }
     const memoized = options?.refresh
       ? undefined
       : this.getAllIssuesRefreshMemo.get(projectId);
@@ -1385,10 +1396,18 @@ export class ApiV3CheerioRestIssueRepository
     if (inFlight) {
       return inFlight;
     }
-    const refresh = this.refreshAllIssues(projectId);
+    const refresh = this.refreshAllIssues(projectId, generation);
     this.getAllIssuesInFlight.set(projectId, refresh);
     try {
       const result = await refresh;
+      if (
+        generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+      ) {
+        const current = this.getAllIssuesRefreshMemo.get(projectId);
+        if (current !== undefined) return current;
+        const newer = this.getAllIssuesInFlight.get(projectId);
+        if (newer !== undefined && newer !== refresh) return await newer;
+      }
       this.getAllIssuesRefreshMemo.set(projectId, result);
       return result;
     } finally {
@@ -1463,6 +1482,7 @@ export class ApiV3CheerioRestIssueRepository
 
   private refreshAllIssues = async (
     projectId: Project['id'],
+    generation: number,
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => {
     const now = await this.dateRepository.now();
     const cache = await this.readCachedProjectIssues(projectId);
@@ -1557,6 +1577,15 @@ export class ApiV3CheerioRestIssueRepository
           projectId,
           async () => {
             const freshCache = await this.readCachedProjectIssues(projectId);
+            if (
+              generation !==
+              (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+            ) {
+              return {
+                mergedIssues: freshCache?.issues ?? [],
+                mergedProject: freshCache?.project ?? project,
+              };
+            }
             const mergedIssues =
               this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
                 freshCache?.issues ?? [],
@@ -1598,7 +1627,11 @@ export class ApiV3CheerioRestIssueRepository
             return { mergedIssues: reconciledIssues, mergedProject };
           },
         );
-      this.lastIssuesFetchedAtByProjectId.set(projectId, nowIso);
+      if (
+        generation === (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+      ) {
+        this.lastIssuesFetchedAtByProjectId.set(projectId, nowIso);
+      }
       return {
         issues,
         project: mergedProject,
@@ -1640,6 +1673,14 @@ export class ApiV3CheerioRestIssueRepository
     const { mergedIssues: issues, mergedProject } =
       await this.projectIssuesCacheRepository.withLock(projectId, async () => {
         const freshCache = await this.readCachedProjectIssues(projectId);
+        if (
+          generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+        ) {
+          return {
+            mergedIssues: freshCache?.issues ?? cache.issues,
+            mergedProject: freshCache?.project ?? project,
+          };
+        }
         const mergedIssues =
           this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
             (freshCache ?? cache).issues,
@@ -1672,7 +1713,11 @@ export class ApiV3CheerioRestIssueRepository
         });
         return { mergedIssues, mergedProject };
       });
-    this.lastIssuesFetchedAtByProjectId.set(projectId, nowIso);
+    if (
+      generation === (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+    ) {
+      this.lastIssuesFetchedAtByProjectId.set(projectId, nowIso);
+    }
     return { issues, project: mergedProject, cacheUsed: true };
   };
   createNewIssue = async (
@@ -1766,6 +1811,9 @@ export class ApiV3CheerioRestIssueRepository
   };
   updateIssue = async (issue: Issue): Promise<void> => {
     await this.restIssueRepository.updateIssue(issue);
+  };
+  updateIssueTitle = async (issue: Issue, title: string): Promise<void> => {
+    await this.restIssueRepository.updateIssueTitle(issue, title);
   };
   updateIssueBody = async (
     issue: Pick<Issue, 'org' | 'repo' | 'number'>,

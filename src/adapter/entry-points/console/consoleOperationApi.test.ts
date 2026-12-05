@@ -39,6 +39,7 @@ import {
   handleReorderStory,
   handleReview,
   handleReviewComment,
+  runConsoleOperationOnce,
   handleSetDependedIssueUrl,
   handleStoryAdd,
   handleStoryColor,
@@ -453,6 +454,287 @@ describe('consoleOperationApi', () => {
   };
 
   describe('handleReview', () => {
+    it('retries a failed elapsed comment and retries only that comment on resend', async () => {
+      const actionId = 'elapsed-comment-retry-1';
+      issueRepository.createCommentByUrl
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValueOnce({
+          id: 1,
+          author: 'HiromiShikata',
+          body: '',
+          createdAt: new Date(0),
+        });
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_elapsed_totally_wrong',
+        openedToActionMs: 192_000,
+        elapsedAction: 'totally_wrong',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.body).toMatchObject({
+        ok: true,
+        elapsedCommentFailed: true,
+      });
+      expect(second?.body).toMatchObject({ ok: true });
+      expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(3);
+      expect(issueRepository.createCommentByUrl).toHaveBeenLastCalledWith(
+        'https://github.com/HiromiShikata/r/pull/1',
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'totally_wrong',
+        }),
+      );
+    });
+
+    it.each([
+      {
+        name: 'triage close',
+        kind: 'triage',
+        body: {
+          pjcode: 'acme',
+          action: 'close',
+          issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
+          projectItemId: 'PVTI_close',
+          elapsedAction: 'close',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/1',
+        mainCallCount: (): number =>
+          issueRepository.closeIssueByUrl.mock.calls.length,
+      },
+      {
+        name: 'triage set_status',
+        kind: 'triage',
+        body: {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl: 'https://github.com/HiromiShikata/r/issues/1',
+          projectItemId: 'PVTI_status_only',
+          statusName: 'Awaiting workspace',
+          elapsedAction: 'set_status',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/1',
+        mainCallCount: (): number =>
+          issueRepository.updateStatus.mock.calls.length,
+      },
+      {
+        name: 'review close',
+        kind: 'review',
+        body: {
+          pjcode: 'acme',
+          action: 'close',
+          prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+          projectItemId: 'PVTI_c',
+          elapsedAction: 'close',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        mainCallCount: (): number =>
+          issueRepository.closePullRequest.mock.calls.length,
+      },
+      {
+        name: 'review approve_and_merge',
+        kind: 'review',
+        body: {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+          projectItemId: 'PVTI_a',
+          elapsedAction: 'approve_and_merge',
+          openedToActionMs: 192_000,
+        },
+        itemUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        mainCallCount: (): number =>
+          issueRepository.mergePullRequest.mock.calls.length,
+      },
+    ])(
+      '$name retries only the elapsed comment after the first request fails twice',
+      async ({ name, kind, body, itemUrl, mainCallCount }) => {
+        jest.clearAllMocks();
+        issueRepository.getIssueByUrl.mockResolvedValue({
+          ...issue,
+          status: 'Todo',
+        });
+        issueRepository.getAllIssues.mockResolvedValueOnce({
+          issues: [
+            {
+              ...issue,
+              itemId: body.projectItemId,
+              url: itemUrl,
+              isPr: kind === 'review',
+              status: 'Todo',
+            },
+          ],
+          project,
+          cacheUsed: false,
+        });
+        issueRepository.createCommentByUrl
+          .mockReset()
+          .mockRejectedValueOnce(new Error('elapsed comment rejected'))
+          .mockRejectedValueOnce(new Error('elapsed comment rejected'))
+          .mockResolvedValueOnce({
+            id: 1,
+            author: 'HiromiShikata',
+            body: '',
+            createdAt: new Date(0),
+          });
+        const actionId = `elapsed-comment-retry-${name}`;
+        const actionBody = { ...body, actionId };
+        const first =
+          kind === 'triage'
+            ? await handleTriage(context, actionBody)
+            : await handleReview(context, actionBody);
+        expect(
+          consoleActionResultStore.readConsoleActionRecords(
+            baseDir,
+            Date.now(),
+          )[actionId]?.body,
+        ).toMatchObject({ elapsedCommentFailed: true });
+        const second =
+          kind === 'triage'
+            ? await handleTriage(context, actionBody)
+            : await handleReview(context, actionBody);
+
+        expect(first.body).toMatchObject({
+          ok: true,
+          elapsedCommentFailed: true,
+        });
+        expect(second.body).toMatchObject({ ok: true });
+        expect(second.body).not.toHaveProperty('elapsedCommentFailed');
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(3);
+        expect(mainCallCount()).toBe(1);
+      },
+    );
+
+    it('re-posts the elapsed comment on resend for a stored record flagged elapsedCommentFailed without retry data', async () => {
+      const actionId = 'legacy-elapsed-comment-failed-1';
+      expect(
+        consoleActionResultStore.writeConsoleActionRecord(
+          baseDir,
+          actionId,
+          {
+            recordedAtMs: Date.now(),
+            statusCode: 200,
+            body: { ok: true, elapsedCommentFailed: true },
+          },
+          Date.now(),
+        ),
+      ).toBe(true);
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        status: 'Todo',
+      });
+      issueRepository.getAllIssues.mockResolvedValueOnce({
+        issues: [
+          {
+            ...issue,
+            itemId: 'PVTI_c',
+            url: 'https://github.com/HiromiShikata/r/pull/1',
+            isPr: true,
+            status: 'Todo',
+          },
+        ],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.createCommentByUrl.mockReset().mockResolvedValue({
+        id: 1,
+        author: 'HiromiShikata',
+        body: '',
+        createdAt: new Date(0),
+      });
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_c',
+        openedToActionMs: 192_000,
+        elapsedAction: 'close',
+      });
+
+      expect(response.body).toMatchObject({ ok: true });
+      expect(response.body).not.toHaveProperty('duplicate');
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        'https://github.com/HiromiShikata/r/pull/1',
+        formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action: 'close',
+        }),
+      );
+    });
+
+    it('does not repost the close comment when close fails and the action is retried', async () => {
+      const actionId = 'review-close-retry-1';
+      issueRepository.closePullRequest
+        .mockRejectedValueOnce(new Error('close failed'))
+        .mockResolvedValueOnce(undefined);
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_c',
+        commentBody: 'closing',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.statusCode).not.toBe(200);
+      expect(first?.body).toMatchObject({ commentPosted: true });
+      expect(second?.statusCode).toBe(200);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not approve or merge again when status update fails after merge', async () => {
+      const actionId = 'review-merge-retry-1';
+      issueRepository.updateStatus
+        .mockRejectedValueOnce(new Error('status failed'))
+        .mockResolvedValueOnce(undefined);
+      const body = {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId,
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_a',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleReview(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.statusCode).not.toBe(200);
+      expect(first?.body).toMatchObject({ merged: true });
+      expect(second?.statusCode).toBe(200);
+      expect(issueRepository.approvePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledTimes(1);
+      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(2);
+    });
     const reviewProjectItemIds = [
       'PVTI_a',
       'PVTI_b',
@@ -13711,7 +13993,7 @@ describe('consoleOperationApi', () => {
         title: 'Old title',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
-      issueRepository.updateIssue.mockResolvedValue(undefined);
+      issueRepository.updateIssueTitle.mockResolvedValue(undefined);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         newTitle: 'New title',
@@ -13719,9 +14001,11 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(
         'https://github.com/o/r/issues/42',
       );
-      expect(issueRepository.updateIssue).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'New title' }),
+      expect(issueRepository.updateIssueTitle).toHaveBeenCalledWith(
+        issueToRename,
+        'New title',
       );
+      expect(issueRepository.updateIssue).not.toHaveBeenCalled();
       expect(response.statusCode).toBe(200);
     });
 
@@ -13748,13 +14032,15 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(400);
     });
 
-    it('propagates an error from updateIssue (resulting in 502 from webServer)', async () => {
+    it('propagates an error from updateIssueTitle (resulting in 502 from webServer)', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/42',
         title: 'Old title',
       });
-      issueRepository.updateIssue.mockRejectedValue(new Error('API failure'));
+      issueRepository.updateIssueTitle.mockRejectedValue(
+        new Error('API failure'),
+      );
       await expect(
         handleIssueRename(context, {
           issueUrl: 'https://github.com/o/r/issues/42',

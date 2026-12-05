@@ -84,6 +84,18 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
   });
 
   describe('run', () => {
+    it('updates the issue status in memory after the repository status update succeeds', async () => {
+      const issue = {
+        ...mock<Issue>(),
+        labels: ['status:In Progress'],
+        status: 'ToDo',
+      };
+
+      await useCase.run({ project: basicProject, issues: [issue] });
+
+      expect(issue.status).toBe('In Progress');
+    });
+
     const testCases: {
       name: string;
       issues: Issue[];
@@ -332,6 +344,11 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         status: 'ToDo',
       };
 
+      beforeEach(() => {
+        staleIssue.status = 'ToDo';
+        okIssue.status = 'ToDo';
+      });
+
       it('skips an issue whose updateStatus call fails with StaleProjectItemError, logging it via console.warn with the issue url and stale item id, while the other issue in the same run is still processed', async () => {
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')
@@ -350,8 +367,8 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         });
 
         expect(mockIssueRepository.updateStatus.mock.calls).toEqual([
-          [basicProject, staleIssue, 'status2'],
-          [basicProject, okIssue, 'status3'],
+          [basicProject, { ...staleIssue, status: 'ToDo' }, 'status2'],
+          [basicProject, { ...okIssue, status: 'Icebox' }, 'status3'],
         ]);
         expect(mockIssueRepository.removeLabel.mock.calls).toEqual([
           [okIssue, 'status:Icebox'],
@@ -397,8 +414,8 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         expect(caughtError.message).toContain(staleIssue.url);
         expect(caughtError.message).toContain(underlyingError.message);
         expect(mockIssueRepository.updateStatus.mock.calls).toEqual([
-          [basicProject, staleIssue, 'status2'],
-          [basicProject, okIssue, 'status3'],
+          [basicProject, { ...staleIssue, status: 'ToDo' }, 'status2'],
+          [basicProject, { ...okIssue, status: 'Icebox' }, 'status3'],
         ]);
         expect(mockIssueRepository.removeLabel.mock.calls).toEqual([
           [okIssue, 'status:Icebox'],

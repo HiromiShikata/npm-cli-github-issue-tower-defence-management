@@ -22,8 +22,37 @@ const listeningPort = (address: string | net.AddressInfo | null): number => {
   return address.port;
 };
 
+const listeningAddress = (address: string | net.AddressInfo | null): string => {
+  if (address === null || typeof address === 'string') {
+    throw new Error('server is not listening on a TCP port');
+  }
+  return address.address;
+};
+
 const toUnknown = <T>(value: T): unknown => value;
 const parseJsonBody = (text: string): unknown => toUnknown(JSON.parse(text));
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isNumberRecord = (value: unknown): value is Record<string, number> =>
+  isRecord(value) &&
+  Object.values(value).every((entry) => typeof entry === 'number');
+
+const isActionableCountsResponse = (
+  value: unknown,
+): value is {
+  actionableCounts: {
+    awaitingOwnerCounts: Record<string, number>;
+    todoByHumanCounts: Record<string, number>;
+  };
+} => {
+  if (!isRecord(value) || !isRecord(value.actionableCounts)) return false;
+  return (
+    isNumberRecord(value.actionableCounts.awaitingOwnerCounts) &&
+    isNumberRecord(value.actionableCounts.todoByHumanCounts)
+  );
+};
 
 import { mock } from 'jest-mock-extended';
 import { parseAllDocuments } from 'yaml';
@@ -810,6 +839,116 @@ describe('previous console access token web server behavior', () => {
 
 describe('webServer integration', () => {
   const testToken = 'integration-test-token-value';
+
+  it('binds HTTP to listenHost and the environment fallback', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-host-'));
+    const previous = process.env.TDPM_CONSOLE_LISTEN_HOST;
+    try {
+      const explicit = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        port: 0,
+        listenHost: '127.0.0.1',
+      });
+      expect(listeningAddress(explicit.address())).toBe('127.0.0.1');
+      await closeServer(explicit);
+
+      process.env.TDPM_CONSOLE_LISTEN_HOST = '127.0.0.1';
+      const fromEnv = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        port: 0,
+      });
+      try {
+        expect(listeningAddress(fromEnv.address())).toBe('127.0.0.1');
+      } finally {
+        await closeServer(fromEnv);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TDPM_CONSOLE_LISTEN_HOST;
+      else process.env.TDPM_CONSOLE_LISTEN_HOST = previous;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the stored dashboard row in /api/projects when fresh recomputation fails', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
+    const dashboardDataDir = path.join(tmpDir, 'dashboard');
+    const cacheDir = path.join(tmpDir, 'cache');
+    fs.mkdirSync(path.join(dashboardDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dashboardDataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'HiromiShikata',
+        allIssuesCacheDir: cacheDir,
+        todo: 1,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        humanPendingRed: 0,
+        humanPendingYellow: 0,
+        consoleTodoByHumanCount: 3,
+        consoleAwaitingOwnerCount: 2,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'latest.json'),
+      JSON.stringify({
+        lastFetchedAt: '2026-06-26T12:05:00.000Z',
+        project: { story: { stories: [] } },
+        issues: [
+          {
+            nameWithOwner: 'acme-labs/portal',
+            isClosed: false,
+            assignees: ['HiromiShikata'],
+          },
+        ],
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: ['acme'],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts).toEqual({
+        awaitingOwnerCounts: { acme: 2 },
+        todoByHumanCounts: { acme: 3 },
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
   const requestServer = (
     server: http.Server,
@@ -5325,7 +5464,7 @@ describe('webServer GET /api/projects', () => {
     });
   });
 
-  it('keeps /api/projects at 200 when one project cache makes its row computation throw', async () => {
+  it('falls back to the stored row counts when one project cache makes its row computation throw', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const dataDir = path.join(tmpDir, 'data');
     const projectsDir = path.join(dataDir, 'projects');
@@ -5354,7 +5493,7 @@ describe('webServer GET /api/projects', () => {
       path.join(cacheDir, 'latest.json'),
       JSON.stringify({
         lastFetchedAt: '2026-06-01T00:00:00Z',
-        issues: [{ nameWithOwner: 'o/r', isClosed: false }],
+        issues: [{ nameWithOwner: 'o/r', isClosed: false, assignees: ['me'] }],
       }),
     );
     const server = await startWebServer({
@@ -5380,8 +5519,8 @@ describe('webServer GET /api/projects', () => {
       expect(JSON.parse(response.body)).toMatchObject({
         pjcodes: ['alpha'],
         actionableCounts: {
-          todoByHumanCounts: { alpha: 0 },
-          awaitingOwnerCounts: { alpha: 0 },
+          todoByHumanCounts: { alpha: 5 },
+          awaitingOwnerCounts: { alpha: 3 },
         },
       });
     } finally {
@@ -6255,6 +6394,56 @@ describe('webServer HTTPS certificate handling', () => {
       request.on('error', reject);
       request.end();
     });
+
+  it('binds the HTTPS server to listenHost', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-https-host-'),
+    );
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    writeCertificateFiles(acmeDataDirectory);
+    const httpsPort = await reserveHttpsPort();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      listenHost: '127.0.0.1',
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory,
+      runLegoCommand: async () => ({ exitCode: 1, output: '' }),
+    });
+    try {
+      const request = (host: string): Promise<void> =>
+        new Promise((resolve, reject) => {
+          const client = https.request(
+            {
+              host,
+              port: httpsPort,
+              path: `/?k=${testToken}`,
+              ca: certificate,
+              timeout: 1_000,
+            },
+            (response) => {
+              response.resume();
+              response.on('end', resolve);
+            },
+          );
+          client.on('error', reject);
+          client.end();
+        });
+
+      await expect(request('127.0.0.1')).resolves.toBeUndefined();
+      await expect(request('127.0.0.2')).rejects.toBeDefined();
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
   it('keeps the plain HTTP response and cookie unchanged when HTTPS is not configured', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-http-'));

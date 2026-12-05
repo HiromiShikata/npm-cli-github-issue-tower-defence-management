@@ -17,12 +17,14 @@ type ExpressionToken =
       readonly operator: ComparisonOperator;
     }
   | { readonly kind: 'logicalOperator'; readonly operator: LogicalOperator }
+  | { readonly kind: 'logicalNot' }
   | { readonly kind: 'openParenthesis' }
   | { readonly kind: 'closeParenthesis' };
 
 type ExpressionNode =
   | { readonly kind: 'identifierPath'; readonly segments: readonly string[] }
   | { readonly kind: 'stringLiteral'; readonly value: string }
+  | { readonly kind: 'logicalNot'; readonly operand: ExpressionNode }
   | {
       readonly kind: 'comparison';
       readonly operator: ComparisonOperator;
@@ -91,6 +93,11 @@ const tokenizeGitHubActionsExpression = (
     if (character === '!' && expression[position + 1] === '=') {
       tokens.push({ kind: 'comparisonOperator', operator: '!=' });
       position += 2;
+      continue;
+    }
+    if (character === '!') {
+      tokens.push({ kind: 'logicalNot' });
+      position += 1;
       continue;
     }
     if (character === '&' && expression[position + 1] === '&') {
@@ -190,11 +197,20 @@ const parseGitHubActionsExpression = (expression: string): ExpressionNode => {
     );
   }
 
+  function parseUnaryExpression(): ExpressionNode {
+    const token = peekToken();
+    if (token !== undefined && token.kind === 'logicalNot') {
+      position += 1;
+      return { kind: 'logicalNot', operand: parseUnaryExpression() };
+    }
+    return parsePrimaryExpression();
+  }
+
   function parseEqualityExpression(): ExpressionNode {
-    let node = parsePrimaryExpression();
+    let node = parseUnaryExpression();
     let operator = consumeComparisonOperator();
     while (operator !== undefined) {
-      const right = parsePrimaryExpression();
+      const right = parseUnaryExpression();
       node = { kind: 'comparison', operator, left: node, right };
       operator = consumeComparisonOperator();
     }
@@ -299,6 +315,11 @@ const evaluateExpressionNode = (
   }
   if (node.kind === 'identifierPath') {
     return resolveIdentifierPath(node.segments, context);
+  }
+  if (node.kind === 'logicalNot') {
+    return !toBooleanExpressionResult(
+      evaluateExpressionNode(node.operand, context),
+    );
   }
   if (node.kind === 'comparison') {
     const isEqual = evaluateEqualityComparison(

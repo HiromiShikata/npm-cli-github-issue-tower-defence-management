@@ -510,6 +510,25 @@ export class RestIssueRepository
     }
   };
 
+  updateIssueTitle = async (
+    issue: Pick<Issue, 'org' | 'repo' | 'number'>,
+    title: string,
+  ): Promise<void> => {
+    this.checkBreakerOrThrow();
+    try {
+      await ky.patch(
+        `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}`,
+        {
+          json: { title },
+          headers: { Authorization: `token ${this.ghToken}` },
+        },
+      );
+    } catch (e) {
+      await this.detectAndRecordSecondaryRateLimit(e);
+      throw e;
+    }
+  };
+
   updateIssueCommentBody = async (
     comment: Pick<Issue, 'org' | 'repo'> & { commentId: number },
     body: string,

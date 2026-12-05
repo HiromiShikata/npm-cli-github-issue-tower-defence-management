@@ -205,15 +205,20 @@ export const readProjectRowWithFreshness = (
       readJsonFile(path.join(allIssuesCacheDir, 'latest.json')),
     );
     if (cacheData !== null && cacheData.lastFetchedAt > capturedAt) {
-      const freshRow = new GenerateDashboardRowUseCase().run({
-        issues: cacheData.issues,
-        assigneeLogin,
-        storyColorMap: cacheData.storyColorMap,
-      });
-      return {
-        row: freshRow,
-        capturedAt: cacheData.lastFetchedAt,
-      };
+      try {
+        const freshRow = new GenerateDashboardRowUseCase().run({
+          issues: cacheData.issues,
+          assigneeLogin,
+          storyColorMap: cacheData.storyColorMap,
+        });
+        return { row: freshRow, capturedAt: cacheData.lastFetchedAt };
+      } catch (error) {
+        console.error(
+          `Failed to recompute dashboard row for ${projectName}; using stored row:`,
+          error,
+        );
+        return { row, capturedAt };
+      }
     }
     return { row, capturedAt };
   }
