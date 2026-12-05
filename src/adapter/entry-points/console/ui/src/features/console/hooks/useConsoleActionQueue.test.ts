@@ -381,6 +381,37 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
+  it('does not advance or optimistically update an action undone before persistence completes', async () => {
+    let releasePut!: () => void;
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releasePut = resolve;
+          }),
+      );
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      const action = makeAction({
+        offline: [offlinePayload],
+        optimistic: jest.fn(),
+      });
+
+      act(() => result.current.enqueue(action));
+      act(() => result.current.undo(result.current.pending[0].id));
+      releasePut();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(action.advance).not.toHaveBeenCalled();
+      expect(action.optimistic).not.toHaveBeenCalled();
+    } finally {
+      putAction.mockRestore();
+    }
+  });
+
   it('surfaces a durable write failure without advancing or clearing the composer', async () => {
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
@@ -1605,6 +1636,47 @@ describe('useConsoleActionQueue', () => {
     });
     expect(action.commit).toHaveBeenCalledTimes(1);
     expect(result.current.pending).toHaveLength(0);
+  });
+
+  it('runs advance and optimistic after dismissing while persistence is pending', async () => {
+    let releasePersistence: () => void = () => undefined;
+    const persistence = new Promise<void>((resolve) => {
+      releasePersistence = resolve;
+    });
+    const putActionSpy = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockReturnValue(persistence);
+    const advance = jest.fn();
+    const optimistic = jest.fn();
+    const { result } = renderHook(() => useConsoleActionQueue());
+    try {
+      act(() => {
+        result.current.enqueue(
+          makeAction({
+            advance,
+            optimistic,
+            offline: [offlinePayload],
+          }),
+        );
+      });
+      expect(putActionSpy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        result.current.dismiss(result.current.pending[0].id);
+      });
+      expect(advance).not.toHaveBeenCalled();
+
+      await act(async () => {
+        releasePersistence();
+        await persistence;
+        await flushMicrotasks();
+      });
+
+      expect(advance).toHaveBeenCalledTimes(1);
+      expect(optimistic).toHaveBeenCalledTimes(1);
+    } finally {
+      putActionSpy.mockRestore();
+    }
   });
 
   it('dismiss then timer firing does not double-commit', () => {

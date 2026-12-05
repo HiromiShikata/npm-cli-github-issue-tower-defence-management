@@ -72,6 +72,7 @@ export const useConsoleConnectivity = (options: {
   const probeRef = useRef(probeOnline);
   const onOnlineRef = useRef(options.onOnline);
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
+  const resumeCheckSequenceRef = useRef(0);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -152,11 +153,13 @@ export const useConsoleConnectivity = (options: {
     probeRef.current = probeOnline;
     onOnlineRef.current = options.onOnline;
     checkRef.current = async (): Promise<void> => {
+      const sequence = ++resumeCheckSequenceRef.current;
       try {
         setNextCheckAt(null);
         await probeRef.current();
       } catch (cause: unknown) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || sequence !== resumeCheckSequenceRef.current)
+          return;
         setLastProbeError(
           cause instanceof Error ? cause.message : String(cause),
         );
@@ -173,7 +176,8 @@ export const useConsoleConnectivity = (options: {
         scheduleCheck(connectivityCheckDelayMs(failedChecksRef.current - 1));
         return;
       }
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || sequence !== resumeCheckSequenceRef.current)
+        return;
       markOnline();
       onOnlineRef.current();
     };

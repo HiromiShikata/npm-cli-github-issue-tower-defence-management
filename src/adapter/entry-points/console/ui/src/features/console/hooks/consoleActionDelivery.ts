@@ -336,11 +336,24 @@ const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
-  queueVersion += 1;
-  persistedActions = [...actions];
-  for (const action of actions) {
-    trackPersistedWrite(action, durableSubmitQueueStore.putAction(action));
-  }
+  savePersistedConsoleActions(actions);
+};
+
+export const replacePersistedConsoleActionsForStory = async (
+  actions: ConsoleOfflineQueuedAction[],
+): Promise<void> => {
+  savePersistedConsoleActions(actions);
+  await whenConsoleActionQueueHydrated().catch(() => undefined);
+  await whenPersistedWritesSettled();
+  const keptIds = new Set(actions.map((action) => action.id));
+  const stale = (await durableSubmitQueueStore.listActions()).filter(
+    (action) => !keptIds.has(action.id),
+  );
+  if (stale.length === 0) return;
+  await Promise.all(
+    stale.map((action) => durableSubmitQueueStore.removeAction(action.id)),
+  );
+  await refreshPersistedConsoleActions();
 };
 
 const mergeSaveWithHeldSubmits = (

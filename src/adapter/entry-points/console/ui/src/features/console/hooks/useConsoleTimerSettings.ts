@@ -16,6 +16,7 @@ export type ConsoleTimerSettingsState = {
   isOpen: boolean;
   draftTimerMode: boolean;
   draftProjectMinutes: Record<string, number>;
+  error: string | null;
   openSettings: () => void;
   closeSettings: () => void;
   saveSettings: () => void;
@@ -31,7 +32,10 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [saved, setSaved] = useState<TimerSettings>(readTimerSettings);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<TimerSettings>(saved);
+  const [error, setError] = useState<string | null>(null);
   const isOpenRef = useRef(false);
+  const localSaveCountRef = useRef(0);
+  const latestLocalSaveIdRef = useRef(0);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -45,6 +49,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const refreshServerSettings = useCallback(async (): Promise<void> => {
+    if (localSaveCountRef.current > 0) return;
     const serverSettings = await fetchConsoleTimerSettings();
     if (serverSettings !== null) {
       applyServerSettings(serverSettings);
@@ -92,12 +97,28 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const saveSettings = useCallback(() => {
+    setError(null);
     setDraft((currentDraft) => {
       writeTimerSettings(currentDraft);
       setSaved(currentDraft);
+      const saveId = latestLocalSaveIdRef.current + 1;
+      latestLocalSaveIdRef.current = saveId;
+      localSaveCountRef.current += 1;
       void saveConsoleTimerSettings(currentDraft)
-        .then((serverSettings) => applyServerSettings(serverSettings))
-        .catch(() => undefined);
+        .then((serverSettings) => {
+          if (saveId === latestLocalSaveIdRef.current) {
+            applyServerSettings(serverSettings);
+          }
+        })
+        .catch((error: unknown) => {
+          if (saveId === latestLocalSaveIdRef.current) {
+            setError(error instanceof Error ? error.message : String(error));
+            console.error('Failed to save console timer settings:', error);
+          }
+        })
+        .finally(() => {
+          localSaveCountRef.current -= 1;
+        });
       return currentDraft;
     });
     setIsOpen(false);
@@ -120,6 +141,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
     isOpen,
     draftTimerMode: draft.timerMode,
     draftProjectMinutes: draft.projectMinutes,
+    error,
     openSettings,
     closeSettings,
     saveSettings,

@@ -12,6 +12,7 @@ export type ConsoleTimerSettingsModalDialogProps = {
   pjcodes: string[];
   isLoadingPjcodes: boolean;
   projectListError?: Error | null;
+  saveError?: string | null;
   onRetryProjects?: () => void;
   onOpen: () => void;
   onToggleTimerMode: (enabled: boolean) => void;
@@ -29,6 +30,7 @@ export const ConsoleTimerSettingsModalDialog = ({
   pjcodes,
   isLoadingPjcodes,
   projectListError = null,
+  saveError = null,
   onRetryProjects,
   onOpen,
   onToggleTimerMode,
@@ -89,6 +91,11 @@ export const ConsoleTimerSettingsModalDialog = ({
           </span>
         )}
       </button>
+      {saveError !== null && (
+        <div className="console-timer-settings-error" role="alert">
+          <p className="console-timer-settings-error-message">{saveError}</p>
+        </div>
+      )}
       {isOpen &&
         createPortal(
           <div className="console-timer-settings-overlay">

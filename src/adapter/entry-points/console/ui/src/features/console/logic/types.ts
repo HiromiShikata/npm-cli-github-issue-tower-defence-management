@@ -21,6 +21,7 @@ export type ConsoleListItem = {
   labels: string[];
   createdAt: string;
   updatedAt?: string | null;
+  bodyDigest?: string;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };

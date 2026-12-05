@@ -1,5 +1,6 @@
 import type { Issue } from '../../entities/Issue';
 import type { FieldOption, Project } from '../../entities/Project';
+import { computeBodyDigest } from './consoleBodyDigest';
 import { GenerateConsoleListsUseCase } from './GenerateConsoleListsUseCase';
 
 const ASSIGNEE = 'owner-login';
@@ -310,6 +311,7 @@ describe('GenerateConsoleListsUseCase', () => {
         [
           'agent',
           'agentOptionId',
+          'bodyDigest',
           'createdAt',
           'dependedIssueUrls',
           'isPr',
@@ -361,6 +363,19 @@ describe('GenerateConsoleListsUseCase', () => {
         'https://github.com/demo/repo/issues/10',
         'https://github.com/demo/repo/issues/11',
       ]);
+    });
+
+    it('emits the pure body digest for the issue body', () => {
+      const result = run([
+        makeIssue({ status: 'Awaiting Owner', body: 'digest me' }),
+      ]);
+
+      expect(result.prs.items[0]?.bodyDigest).toBe(
+        computeBodyDigest('digest me'),
+      );
+      expect(result.prs.items[0]?.bodyDigest).not.toBe(
+        computeBodyDigest('different body'),
+      );
     });
 
     it('emits null reactivation-trigger fields and an empty depended url array when absent', () => {

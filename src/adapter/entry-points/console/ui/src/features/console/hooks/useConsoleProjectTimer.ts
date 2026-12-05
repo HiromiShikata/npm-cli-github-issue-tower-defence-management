@@ -26,7 +26,13 @@ const readStoredProjectTimerStart = (): {
   pjcode: string;
   startedAtMs: number;
 } | null => {
-  const raw = window.sessionStorage.getItem(TIMER_START_STORAGE_KEY);
+  let raw: string | null;
+  try {
+    raw = window.sessionStorage.getItem(TIMER_START_STORAGE_KEY);
+  } catch (error) {
+    console.warn('Failed to read console project timer start:', error);
+    return null;
+  }
   if (raw === null) {
     return null;
   }
@@ -41,7 +47,14 @@ const readStoredProjectTimerStart = (): {
 
 const startProjectTimerFresh = (pjcode: string): ProjectTimerStart => {
   const start: ProjectTimerStart = { pjcode, startedAtMs: Date.now() };
-  window.sessionStorage.setItem(TIMER_START_STORAGE_KEY, JSON.stringify(start));
+  try {
+    window.sessionStorage.setItem(
+      TIMER_START_STORAGE_KEY,
+      JSON.stringify(start),
+    );
+  } catch (error) {
+    console.warn('Failed to store console project timer start:', error);
+  }
   return start;
 };
 

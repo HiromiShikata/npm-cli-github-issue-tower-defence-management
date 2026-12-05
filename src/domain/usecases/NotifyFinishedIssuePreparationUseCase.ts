@@ -62,6 +62,7 @@ import {
   Sleep,
   realSleep,
 } from '../services/commentCreateWithDedupRetry';
+import { computeBodyDigest } from './console/consoleBodyDigest';
 
 export class IssueNotFoundError extends Error {
   constructor(issueUrl: string) {
@@ -1236,6 +1237,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       createdAt: issue.createdAt.toISOString(),
       updatedAt:
         issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+      bodyDigest: computeBodyDigest(issue.body),
       relatedOpenPullRequestUrls,
     };
     this.consoleTabsRepository.patchIssueTabTransition({

@@ -16,7 +16,13 @@ export type HeldAttachmentResult = {
 
 export const HELD_ATTACHMENT_LINK_PREFIX = 'held-attachment:';
 
-const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([A-Za-z0-9-]+)\)/g;
+const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;
+
+const heldAttachmentMarkdownPattern = (heldId: string): RegExp =>
+  new RegExp(
+    `!\\[(?:(?!\\!\\[)[\\s\\S])*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\)`,
+    'g',
+  );
 
 export const heldAttachmentMarkdown = (
   fileName: string,
@@ -100,13 +106,7 @@ export const uploadHeldAttachmentsInText = async (options: {
     const markdown = attachmentMarkdownFromResult(
       await options.uploadFile(file),
     );
-    text = text.replace(
-      new RegExp(
-        `!\\[held upload (?:(?!\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}).)*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId}\\)`,
-        'g',
-      ),
-      () => markdown,
-    );
+    text = text.replace(heldAttachmentMarkdownPattern(heldId), () => markdown);
   }
   return { text, heldIds };
 };

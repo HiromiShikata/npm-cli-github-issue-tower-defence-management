@@ -49,6 +49,21 @@ describe('ConsoleMarkdownContent', () => {
     });
   });
 
+  it('preserves markdown image dimensions when mounting the image component', async () => {
+    const imageSource =
+      'https://github.com/user-attachments/assets/diagram.png';
+    const { container } = render(
+      <ConsoleMarkdownContent
+        body={`<img src="${imageSource}" alt="diagram" width="100" height="200">`}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('img')).toHaveAttribute('width', '100');
+      expect(container.querySelector('img')).toHaveAttribute('height', '200');
+    });
+  });
+
   it('renders a loading frame for a markdown image and removes it after load', async () => {
     const imageSource = 'data:image/png;base64,iVBORw0KGgo=';
     const { container, findByTestId } = render(

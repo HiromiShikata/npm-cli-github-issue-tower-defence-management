@@ -1393,6 +1393,7 @@ body {
   width: max-content;
   max-width: 100%;
   overflow-x: auto;
+  overflow-wrap: anywhere;
   border-collapse: collapse;
   margin: 0.5em 0;
 }
@@ -1403,7 +1404,7 @@ body {
   padding: 4px 8px;
   min-width: 3.5em;
   word-break: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
 }
 
 .console-markdown th {
