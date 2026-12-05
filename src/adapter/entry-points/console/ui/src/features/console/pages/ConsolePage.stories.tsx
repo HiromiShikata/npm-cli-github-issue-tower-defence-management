@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { setPersistedConsoleActionsForStory } from '../hooks/consoleActionDelivery';
+import { replacePersistedConsoleActionsForStory } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
@@ -191,19 +191,19 @@ const storyState = (
     const originalFetch = window.fetch;
     const original = storybookPath();
     window.localStorage.clear();
-    setPersistedConsoleActionsForStory([]);
+    await replacePersistedConsoleActionsForStory([]);
     await clearLocalCopy();
     if (state !== 'online') {
       await seedLocalCopy();
     }
     if (state === 'offline-with-queue') {
-      setPersistedConsoleActionsForStory([
+      await replacePersistedConsoleActionsForStory([
         queuedAction('q1', 'Commented "first handoff"'),
         queuedAction('q2', 'Commented "second handoff"'),
       ]);
     }
     if (state === 'failed') {
-      setPersistedConsoleActionsForStory([
+      await replacePersistedConsoleActionsForStory([
         queuedAction('f1', 'Commented "ok"', {
           failedReason: '422 Validation Failed',
         }),
@@ -215,7 +215,7 @@ const storyState = (
     return () => {
       window.fetch = originalFetch;
       window.localStorage.clear();
-      setPersistedConsoleActionsForStory([]);
+      replacePersistedConsoleActionsForStory([]);
       routeOf(original);
     };
   },

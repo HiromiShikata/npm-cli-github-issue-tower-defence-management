@@ -172,6 +172,25 @@ describe('uploadOrHoldAttachments', () => {
 });
 
 describe('uploadHeldAttachmentsInText', () => {
+  it('replaces a held attachment placeholder when its filename contains a newline', async () => {
+    const file = new File(['x'], 'before\nafter.png', { type: 'image/png' });
+    const store: HeldAttachmentStore = {
+      putAttachments: jest.fn(),
+      loadAttachments: jest.fn(async () => [file]),
+      deleteAttachments: jest.fn(),
+    };
+    const result = await uploadHeldAttachmentsInText({
+      text: '![held upload before\nafter.png](held-attachment:id-1)',
+      store,
+      uploadFile: jest.fn(
+        async () => '![before-after.png](https://example.test/file)',
+      ),
+    });
+    expect(result.text).toBe('![before-after.png](https://example.test/file)');
+  });
+});
+
+describe('uploadHeldAttachmentsInText', () => {
   it('replaces every held placeholder with the uploaded markdown in order', async () => {
     const store = createFakeStore();
     const first = new File(['1'], 'first.png', { type: 'image/png' });
@@ -206,6 +225,24 @@ describe('uploadHeldAttachmentsInText', () => {
     expect(result.text).toBe(uploadedMarkdown(file));
   });
 
+  it('replaces only the exact held id when the id contains regex-special characters', async () => {
+    const store = createFakeStore();
+    const exactFile = new File(['1'], 'shot.png', { type: 'image/png' });
+    const similarFile = new File(['2'], 'other.png', { type: 'image/png' });
+    store.stored.set('a.b', [exactFile]);
+    store.stored.set('aXb', [similarFile]);
+    const exactPlaceholder = heldAttachmentMarkdown('shot.png', 'a.b');
+    const similarPlaceholder = heldAttachmentMarkdown('other.png', 'aXb');
+    const result = await uploadHeldAttachmentsInText({
+      text: `${exactPlaceholder}\n${similarPlaceholder}`,
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+    expect(result.text).toBe(
+      `${uploadedMarkdown(exactFile)}\n${uploadedMarkdown(similarFile)}`,
+    );
+  });
+
   it('replaces every repeated placeholder of the same held file', async () => {
     const store = createFakeStore();
     const file = new File(['1'], 'shot.png', { type: 'image/png' });
@@ -219,6 +256,20 @@ describe('uploadHeldAttachmentsInText', () => {
     expect(result.text).toBe(
       `${uploadedMarkdown(file)}\n${uploadedMarkdown(file)}`,
     );
+  });
+
+  it('replaces a held placeholder regardless of edited multiline alt text', async () => {
+    const store = createFakeStore();
+    const file = new File(['1'], 'shot.png', { type: 'image/png' });
+    store.stored.set('h-1', [file]);
+    const result = await uploadHeldAttachmentsInText({
+      text: 'before ![my cat\nwith a new name](held-attachment:h-1) after',
+      store,
+      uploadFile: async (target) => uploadedMarkdown(target),
+    });
+
+    expect(result.text).toBe(`before ${uploadedMarkdown(file)} after`);
+    expect(result.text).not.toContain('held-attachment:h-1');
   });
 
   it('does not replace across a neighbouring placeholder on the same line', async () => {

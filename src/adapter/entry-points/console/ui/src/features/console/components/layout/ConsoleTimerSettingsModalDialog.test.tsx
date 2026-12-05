@@ -43,6 +43,21 @@ describe('ConsoleTimerSettingsModalDialog', () => {
     expect(queryByRole('dialog')).toBeNull();
   });
 
+  it.each([
+    { saveError: 'Unable to save timer settings', hasAlert: true },
+    { saveError: null, hasAlert: false },
+  ])('renders save error state $hasAlert', ({ saveError, hasAlert }) => {
+    const { queryByRole } = render(
+      <ConsoleTimerSettingsModalDialog {...baseProps} saveError={saveError} />,
+    );
+    if (hasAlert) {
+      expect(queryByRole('alert')).not.toBeNull();
+      expect(queryByRole('alert')).toHaveTextContent(saveError as string);
+    } else {
+      expect(queryByRole('alert')).toBeNull();
+    }
+  });
+
   it('renders the timer button when the dialog is open', () => {
     const { getByRole } = render(
       <ConsoleTimerSettingsModalDialog {...baseProps} isOpen={true} />,

@@ -1217,6 +1217,49 @@ describe('sw.js install reports precache failures', () => {
     expect(warnReason.message).toBe('/assets/index-test.js responded 404');
     warnSpy.mockRestore();
   });
+
+  it('keeps the previous shell and bundles when a referenced bundle fetch fails', async () => {
+    const harness = createSwHarness();
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    const previousShell =
+      '<script type="module" src="/assets/old.js"></script>';
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/',
+      new UndiciResponse(previousShell),
+    );
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/assets/old.js',
+      new UndiciResponse('old'),
+    );
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    harness.mockFetch.mockImplementation((input: unknown) => {
+      if (input === '/')
+        return Promise.resolve(
+          new UndiciResponse(
+            '<script type="module" src="/assets/new.js"></script>',
+          ),
+        );
+      return Promise.reject(new Error('temporary bundle failure'));
+    });
+    const handler = harness.listeners.install;
+    if (handler === undefined)
+      throw new Error('sw.js did not register an install listener');
+    const event = createActivateEvent();
+    handler(event);
+    await event.waitUntil.mock.calls[0][0];
+    await expect(shellCache.match('/')).resolves.toBeInstanceOf(UndiciResponse);
+    await expect((await shellCache.match('/'))?.text()).resolves.toBe(
+      previousShell,
+    );
+    expect(shellCache.store.has('/assets/old.js')).toBe(true);
+    expect(shellCache.store.has('/assets/new.js')).toBe(false);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
 });
 
 it('removes stale hashed bundles from the shell cache during install', async () => {

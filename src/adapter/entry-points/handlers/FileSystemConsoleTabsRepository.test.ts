@@ -28,6 +28,7 @@ const makeItem = (
   labels: [],
   createdAt: new Date('2024-01-01T00:00:00Z').toISOString(),
   updatedAt: null,
+  bodyDigest: '',
   relatedOpenPullRequestUrls: [],
   ...overrides,
 });

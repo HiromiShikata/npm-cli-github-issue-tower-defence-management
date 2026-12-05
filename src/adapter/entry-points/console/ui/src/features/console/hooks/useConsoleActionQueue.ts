@@ -308,6 +308,7 @@ export const useConsoleActionQueue = (
   const pendingEntriesRef = useRef<Map<string, ConsolePendingEntryState>>(
     new Map(),
   );
+  const undoneEntryIdsRef = useRef<Set<string>>(new Set());
   const restoreCommentDraftRef = useRef(options.restoreCommentDraft);
   restoreCommentDraftRef.current = options.restoreCommentDraft;
   const runCommitRef = useRef<
@@ -593,6 +594,7 @@ export const useConsoleActionQueue = (
       clearInterval(entry.timer);
     }
     pendingEntriesRef.current.delete(id);
+    undoneEntryIdsRef.current.add(id);
     setPending((prev) => prev.filter((p) => p.id !== id));
     for (const payload of entry.action.offline ?? []) {
       const payloadId = payload.id ?? '';
@@ -692,6 +694,7 @@ export const useConsoleActionQueue = (
         void persistence.then(
           () => {
             persistenceSettled = true;
+            if (undoneEntryIdsRef.current.delete(id)) return;
             action.advance();
             action.optimistic?.();
             if (Date.now() - entry.startedAt >= ACTION_TOAST_DELAY_MS) {

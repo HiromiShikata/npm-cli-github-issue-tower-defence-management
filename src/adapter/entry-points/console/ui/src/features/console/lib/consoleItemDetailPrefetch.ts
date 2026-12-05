@@ -44,6 +44,7 @@ export const listItemChangeSignature = (
       item.nextActionHour,
       item.labels,
       item.isClosed,
+      item.bodyDigest,
       item.relatedOpenPullRequestUrls,
       item.dependedIssueUrls,
       item.isPr,

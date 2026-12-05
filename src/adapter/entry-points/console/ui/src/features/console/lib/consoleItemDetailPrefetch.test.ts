@@ -1,3 +1,5 @@
+import type { Issue } from '../../../../../../../../domain/entities/Issue';
+import { GenerateConsoleListsUseCase } from '../../../../../../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import {
   type ConsoleApiClient,
   ConsoleNetworkError,
@@ -139,6 +141,63 @@ describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
       ['https://github.com/o/r/pull/1', true],
     ]);
     expect(itemDetailTargetsFromListPayload(null)).toEqual([]);
+  });
+
+  it('changes the target signature when the real list producer output reflects a body change', () => {
+    const usecase = new GenerateConsoleListsUseCase();
+    const baseIssue: Issue = {
+      nameWithOwner: 'demo/repo',
+      number: 1,
+      title: 'Issue',
+      state: 'OPEN',
+      status: 'Todo by human',
+      story: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      estimationMinutes: null,
+      dependedIssueUrls: [],
+      completionDate50PercentConfidence: null,
+      url: 'https://github.com/demo/repo/issues/1',
+      assignees: ['owner-login'],
+      labels: [],
+      org: 'demo',
+      repo: 'repo',
+      body: 'first body',
+      itemId: 'item-1',
+      isPr: false,
+      isInProgress: false,
+      isClosed: false,
+      createdAt: new Date('2026-06-13T08:18:45.000Z'),
+      author: 'someone',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
+      agent: null,
+      stateReason: null,
+    };
+    const project = {
+      status: { statuses: [] },
+      story: null,
+      agent: null,
+    };
+    const createPayload = (body: string) =>
+      usecase.run({
+        project: project as never,
+        issues: [{ ...baseIssue, body }],
+        pjcode: 'demo',
+        assigneeLogin: 'owner-login',
+        generatedAt: '2026-06-14T07:22:33Z',
+        workflowBlockerStoryName: null,
+        urlOfStoryView: null,
+        now: new Date('2026-06-14T10:00:00Z'),
+      })['todo-by-human'];
+    const first = createPayload('first body');
+    const second = createPayload('updated body');
+
+    const firstTarget = itemDetailTargetsFromListPayload(first)[0];
+    const secondTarget = itemDetailTargetsFromListPayload(second)[0];
+    expect(firstTarget).toBeDefined();
+    expect(secondTarget).toBeDefined();
+    expect(secondTarget?.signature).not.toBe(firstTarget?.signature);
   });
 });
 

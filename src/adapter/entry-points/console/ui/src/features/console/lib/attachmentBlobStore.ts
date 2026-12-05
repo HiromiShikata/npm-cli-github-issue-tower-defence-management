@@ -31,7 +31,8 @@ const prefixOf = (actionId: string): string => `${actionId}/`;
 const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () =>
+      reject(request.error ?? new Error('Failed to open attachment storage.'));
   });
 
 const transactionDone = (transaction: IDBTransaction): Promise<void> =>
@@ -65,7 +66,10 @@ export const createAttachmentBlobStore = (
       );
     }
     if (databasePromise === null) {
-      databasePromise = openDatabase(factory);
+      databasePromise = openDatabase(factory).catch((error: unknown) => {
+        databasePromise = null;
+        throw error;
+      });
     }
     return databasePromise;
   };

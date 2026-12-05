@@ -7,6 +7,8 @@ describe('ConsoleMarkdownImage', () => {
       <ConsoleMarkdownImage
         src="https://github.com/user-attachments/assets/diagram.png"
         alt="diagram"
+        width={null}
+        height={null}
       />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
@@ -25,6 +27,8 @@ describe('ConsoleMarkdownImage', () => {
         <ConsoleMarkdownImage
           src="https://example.com/diagram.png"
           alt="diagram"
+          width={null}
+          height={null}
         />
       </a>,
     );
@@ -45,6 +49,8 @@ describe('ConsoleMarkdownImage', () => {
       <ConsoleMarkdownImage
         src="https://example.com/diagram.png"
         alt="diagram"
+        width={null}
+        height={null}
       />,
     );
 
@@ -60,6 +66,8 @@ describe('ConsoleMarkdownImage', () => {
       <ConsoleMarkdownImage
         src="https://example.com/diagram.png"
         alt="diagram"
+        width={null}
+        height={null}
       />,
     );
     const image = container.querySelector('img');
@@ -78,6 +86,8 @@ describe('ConsoleMarkdownImage', () => {
       <ConsoleMarkdownImage
         src="https://example.com/diagram.png"
         alt="diagram"
+        width={null}
+        height={null}
       />,
     );
     const image = container.querySelector('img');
@@ -116,6 +126,8 @@ describe('ConsoleMarkdownImage', () => {
         <ConsoleMarkdownImage
           src="https://example.com/diagram.png"
           alt="diagram"
+          width={null}
+          height={null}
         />,
       );
 

@@ -11,6 +11,7 @@ import {
 import { issueReactivationTriggerIsPending } from '../issueReactivationTriggerIsPending';
 import { pullRequestReferencedIssueUrls } from '../pullRequestReferencedIssueUrls';
 import { encodeForURI } from '../utils';
+import { computeBodyDigest } from './consoleBodyDigest';
 
 export type ConsoleColor = FieldOption['color'];
 
@@ -34,6 +35,7 @@ export type ConsoleListItem = {
   labels: string[];
   createdAt: string;
   updatedAt: string | null;
+  bodyDigest: string;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };
@@ -387,6 +389,7 @@ export class GenerateConsoleListsUseCase {
     createdAt: issue.createdAt.toISOString(),
     updatedAt:
       issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+    bodyDigest: computeBodyDigest(issue.body),
     relatedOpenPullRequestUrls,
   });
 
