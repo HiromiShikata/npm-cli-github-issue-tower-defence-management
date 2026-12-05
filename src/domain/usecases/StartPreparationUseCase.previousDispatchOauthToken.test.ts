@@ -14,6 +14,9 @@ import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwne
 import { StartPreparationUseCase } from './StartPreparationUseCase';
 
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
+type ReserveTokenLaunchSlotArguments = Parameters<
+  ClaudeTokenUsageRepository['reserveTokenLaunchSlot']
+>[0];
 
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 const PROJECT_URL = 'https://github.com/users/user/projects/1';
@@ -158,7 +161,7 @@ const createHarness = ({
     spawnInteractive: jest.fn(),
   };
   const reserveTokenLaunchSlot = jest
-    .fn()
+    .fn<Promise<boolean>, [ReserveTokenLaunchSlotArguments]>()
     .mockImplementation(async () => reservationResults.shift() ?? false);
   const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
     ensureObservable: jest.fn().mockResolvedValue(undefined),
@@ -172,13 +175,14 @@ const createHarness = ({
     proxyBaseUrl: jest.fn().mockReturnValue(PROXY_BASE_URL),
     reserveTokenLaunchSlot,
   };
+  const writeSelectedTokenFingerprint = jest.fn().mockReturnValue(null);
   const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> =
     {
       fingerprintOfToken: jest.fn(
         (token: string) => FINGERPRINT_BY_TOKEN[token],
       ),
       readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
-      writeSelectedTokenFingerprint: jest.fn().mockReturnValue(null),
+      writeSelectedTokenFingerprint,
     };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
     listSpawns: jest.fn().mockReturnValue([]),
@@ -205,6 +209,7 @@ const createHarness = ({
     ),
     localCommandRunner,
     previousDispatchOauthTokenRepository,
+    writeSelectedTokenFingerprint,
     reserveTokenLaunchSlot,
   };
 };
@@ -225,8 +230,8 @@ const runPreparation = (useCase: StartPreparationUseCase) =>
   });
 
 describe('StartPreparationUseCase previous dispatch OAuth token preference', () => {
-  let consoleLog: jest.SpyInstance;
-  let consoleError: jest.SpyInstance;
+  let consoleLog: jest.SpyInstance<void, unknown[]>;
+  let consoleError: jest.SpyInstance<void, unknown[]>;
 
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(NOW);
@@ -368,14 +373,9 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
 
     await runPreparation(harness.useCase);
 
-    expect(
-      harness.previousDispatchOauthTokenRepository
-        .writeSelectedTokenFingerprint,
-    ).toHaveBeenCalledTimes(1);
-    expect(
-      harness.previousDispatchOauthTokenRepository
-        .writeSelectedTokenFingerprint,
-    ).toHaveBeenCalledWith(
+    const { writeSelectedTokenFingerprint } = harness;
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledTimes(1);
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledWith(
       SESSION_NAME,
       FINGERPRINT_BY_TOKEN[TOKEN_A],
       NOW_EPOCH_SECONDS,
@@ -436,17 +436,16 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     expect(
       consoleArguments.some((value) => String(value).includes(TOKEN_B)),
     ).toBe(false);
-    expect(
-      harness.previousDispatchOauthTokenRepository
-        .writeSelectedTokenFingerprint,
-    ).toHaveBeenCalledWith(
+    const { writeSelectedTokenFingerprint } = harness;
+    expect(writeSelectedTokenFingerprint).toHaveBeenCalledWith(
       SESSION_NAME,
       FINGERPRINT_BY_TOKEN[TOKEN_B],
       NOW_EPOCH_SECONDS,
     );
-    expect(
-      harness.previousDispatchOauthTokenRepository
-        .writeSelectedTokenFingerprint,
-    ).not.toHaveBeenCalledWith(expect.anything(), TOKEN_B, expect.anything());
+    expect(writeSelectedTokenFingerprint).not.toHaveBeenCalledWith(
+      expect.anything(),
+      TOKEN_B,
+      expect.anything(),
+    );
   });
 });
