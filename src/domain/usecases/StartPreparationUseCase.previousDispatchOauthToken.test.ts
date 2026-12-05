@@ -279,6 +279,29 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     });
   });
 
+  it('reserves only the kept token when its reservation succeeds', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+      reservationResults: [true, true],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledTimes(1);
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_B }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_B },
+    });
+  });
+
   it('falls back when the previous token has no remaining slot', async () => {
     const harness = createHarness({
       previousRecord: {
