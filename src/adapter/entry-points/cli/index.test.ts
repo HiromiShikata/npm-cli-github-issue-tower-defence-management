@@ -521,6 +521,41 @@ describe('CLI', () => {
         consoleErrorSpy.mockRestore();
       }
     });
+
+    it('exits with code 1 for an upper-case issue trigger too', async () => {
+      const processExitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        await runCliProgram(
+          [
+            'node',
+            'test',
+            'schedule',
+            '-t',
+            'ISSUE',
+            '-c',
+            configFilePath,
+            '-i',
+            'https://github.com/user/repo/issues/1',
+          ],
+          jest.fn(),
+        );
+
+        expect(processExitSpy).toHaveBeenCalledWith(1);
+        expect(
+          consoleErrorSpy.mock.calls.flat().map(String).join(''),
+        ).toContain('not implemented');
+        expect(mockScheduleHandle).not.toHaveBeenCalled();
+      } finally {
+        processExitSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   describe('schedule handler error guard', () => {

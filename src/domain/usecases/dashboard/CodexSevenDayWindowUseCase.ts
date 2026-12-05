@@ -85,6 +85,9 @@ export const findLatestCodexSevenDayRateLimit = (
       observation = parseCodexRateLimitLine(lines[index] ?? '');
     } catch (error) {
       if (index === lastNonEmptyIndex && error instanceof SyntaxError) {
+        console.warn(
+          `Skipping an incomplete trailing Codex rollout line: ${error.message}`,
+        );
         continue;
       }
       throw error;

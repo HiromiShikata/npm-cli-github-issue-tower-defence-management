@@ -175,7 +175,16 @@ describe('findLatestCodexSevenDayRateLimit', () => {
       ),
       '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
     ];
-    expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        'incomplete trailing Codex rollout line',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('rethrows a parse failure on a line that is not the last one', () => {

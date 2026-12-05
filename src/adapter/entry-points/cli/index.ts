@@ -479,17 +479,18 @@ program
     'Comma-separated project names, in display order, for the in-tmux-by-human session list. When omitted, falls back to the inTmuxProjectOrder value in the config file.',
   )
   .action(async (options: ScheduleOptions) => {
-    if (options.trigger === 'issue' && !options.issue) {
+    const trigger = options.trigger.toLowerCase();
+    if (trigger === 'issue' && !options.issue) {
       console.error('Issue URL is required when trigger type is "issue"');
       process.exit(1);
     }
-    if (options.trigger === 'issue') {
+    if (trigger === 'issue') {
       console.error(
         'Trigger type "issue" is not implemented. Use "-t schedule" instead.',
       );
       process.exit(1);
     }
-    if (options.trigger === 'schedule') {
+    if (trigger === 'schedule') {
       const scheduleFleetConfigFilePath = resolveFleetConfigFilePath(null);
       let scheduleErrorReportingRepository: string | null;
       try {
