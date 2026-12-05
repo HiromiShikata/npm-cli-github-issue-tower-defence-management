@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from '../lib/consoleRequestPriorityGate';
 import type { ResourceCache } from '../lib/resourceCache';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 
@@ -13,6 +17,7 @@ export const useConsoleResource = <T>(
   key: string | null,
   url: string | null,
   fallback: T,
+  priorityGate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
@@ -35,7 +40,7 @@ export const useConsoleResource = <T>(
     setIsLoading(true);
     setError(null);
     return startLoadWithNetworkRetry<T>({
-      load: () => cache.load(key, url),
+      load: () => priorityGate.runForeground(() => cache.load(key, url)),
       onSuccess: (value) => {
         setData(value);
         setError(null);
@@ -46,7 +51,7 @@ export const useConsoleResource = <T>(
         setIsLoading(false);
       },
     }).stop;
-  }, [cache, key, url]);
+  }, [cache, key, url, priorityGate]);
 
   return { data, isLoading, error };
 };

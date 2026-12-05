@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from '../lib/consoleRequestPriorityGate';
 import type { ResourceCache } from '../lib/resourceCache';
 import { extractLastCommentDisplayText } from '../logic/executiveSummary';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
@@ -10,6 +14,7 @@ export const useConsolePrsTabSummaries = (
   items: ConsoleListItem[],
   commentsCache: ResourceCache<ConsoleComment[]>,
   enabled: boolean,
+  priorityGate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
 ): Record<string, string | null> => {
   const [summaries, setSummaries] = useState<Record<string, string | null>>({});
 
@@ -19,6 +24,50 @@ export const useConsolePrsTabSummaries = (
     }
 
     let cancelled = false;
+    const pendingItems: ConsoleListItem[] = [];
+
+    const summarize = (
+      item: ConsoleListItem,
+      comments: ConsoleComment[],
+    ): void => {
+      const summary = extractLastCommentDisplayText(comments);
+      if (!cancelled) {
+        setSummaries((prev) => {
+          if (prev[item.projectItemId] === summary) return prev;
+          return { ...prev, [item.projectItemId]: summary };
+        });
+      }
+    };
+
+    const startPending = (): void => {
+      if (cancelled) return;
+      while (pendingItems.length > 0) {
+        const release = priorityGate.tryStartBackground();
+        if (release === null) return;
+        const item = pendingItems.shift();
+        if (item === undefined) {
+          release();
+          return;
+        }
+        const key = cacheKey(item);
+        const settle = (): void => {
+          release();
+          startPending();
+        };
+        void commentsCache
+          .load(key, item.url)
+          .then((comments) => {
+            settle();
+            summarize(item, comments);
+          })
+          .catch(() => {
+            settle();
+            if (!cancelled) {
+              setSummaries((prev) => ({ ...prev, [item.projectItemId]: null }));
+            }
+          });
+      }
+    };
 
     for (const item of items) {
       const key = cacheKey(item);
@@ -34,32 +83,18 @@ export const useConsolePrsTabSummaries = (
         continue;
       }
 
-      commentsCache
-        .load(key, item.url)
-        .then((comments) => {
-          if (cancelled) {
-            return;
-          }
-          const summary = extractLastCommentDisplayText(comments);
-          setSummaries((prev) => {
-            if (prev[item.projectItemId] === summary) return prev;
-            return { ...prev, [item.projectItemId]: summary };
-          });
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSummaries((prev) => {
-              if (prev[item.projectItemId] === null) return prev;
-              return { ...prev, [item.projectItemId]: null };
-            });
-          }
-        });
+      pendingItems.push(item);
     }
+
+    const unsubscribe = priorityGate.onBackgroundMayStart(startPending);
+    startPending();
 
     return () => {
       cancelled = true;
+      unsubscribe();
+      pendingItems.length = 0;
     };
-  }, [items, commentsCache, enabled]);
+  }, [items, commentsCache, enabled, priorityGate]);
 
   return summaries;
 };

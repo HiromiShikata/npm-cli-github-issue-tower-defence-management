@@ -736,6 +736,13 @@ const createStubIssueRepository = (
   renameIssueCalls: ConsoleE2eRenameIssueCall[],
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
+  openedItemPriorityLoad?: {
+    itemCount: number;
+    commentDelayMs: number;
+    bodyDelayMs: number;
+    imagesPerItem: number;
+    imageDelayMs?: number;
+  },
 ): IssueRepository => ({
   getAllIssues: async (
     _projectId: Project['id'],
@@ -947,8 +954,18 @@ const createStubIssueRepository = (
   removeIssueFromProject: async (): Promise<void> => undefined,
   updateStoryByProjectItemId: async (): Promise<void> => undefined,
   setDependedIssueUrl: () => notImplemented('setDependedIssueUrl'),
-  getIssueOrPullRequestBody: async (): Promise<string> =>
-    [
+  getIssueOrPullRequestBody: async (url: string): Promise<string> => {
+    if (openedItemPriorityLoad !== undefined) {
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
+      );
+    }
+    const images = Array.from(
+      { length: openedItemPriorityLoad?.imagesPerItem ?? 0 },
+      (_, index) =>
+        `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
+    );
+    return [
       '## Console E2E fixture',
       '',
       'This body is served by the isolated E2E stub.',
@@ -966,15 +983,30 @@ const createStubIssueRepository = (
       ...CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES,
       '',
       ...CONSOLE_E2E_NARROW_TABLE_LINES,
-    ].join('\n'),
-  getIssueOrPullRequestComments: async (): Promise<IssueComment[]> => [
-    {
-      id: 1,
-      author: 'HiromiShikata',
-      body: 'Console E2E fixture comment.',
-      createdAt: new Date('2026-06-17T06:12:40.000Z'),
-    },
-  ],
+      ...images,
+    ].join('\n');
+  },
+  getIssueOrPullRequestComments: async (
+    url?: string,
+  ): Promise<IssueComment[]> => {
+    if (openedItemPriorityLoad !== undefined) {
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, openedItemPriorityLoad?.commentDelayMs ?? 0),
+      );
+    }
+    const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
+    return [
+      {
+        id: 1,
+        author: 'HiromiShikata',
+        body:
+          openedItemPriorityLoad === undefined
+            ? 'Console E2E fixture comment.'
+            : `Console E2E fixture comment ${issueNumber}.`,
+        createdAt: new Date('2026-06-17T06:12:40.000Z'),
+      },
+    ];
+  },
   getPullRequestDetail: async (
     url: string,
   ): Promise<PullRequestDetail | null> =>
@@ -1108,7 +1140,14 @@ export type ConsoleE2eHarness = {
 export const startConsoleE2eHarness = async (options?: {
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
-  getIssueOrPullRequestComments?: () => Promise<IssueComment[]>;
+  getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
+  openedItemPriorityLoad?: {
+    itemCount: number;
+    commentDelayMs: number;
+    bodyDelayMs: number;
+    imagesPerItem: number;
+    imageDelayMs?: number;
+  };
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };
   holdUploadAttachment?: boolean;
@@ -1116,6 +1155,24 @@ export const startConsoleE2eHarness = async (options?: {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
   writeFixtureData(consoleDataOutputDir);
+  const openedItemPriorityLoad = options?.openedItemPriorityLoad;
+  if (openedItemPriorityLoad !== undefined) {
+    const priorityItems = Array.from(
+      { length: openedItemPriorityLoad.itemCount },
+      (_, index) =>
+        issueItem(
+          4000 + index,
+          `Priority issue ${index + 1}`,
+          `PRI${String(index).padStart(5, '0')}`,
+          'TDPM Console port',
+          '2026-06-18T04:00:00.000Z',
+        ),
+    );
+    fs.writeFileSync(
+      path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
+      JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),
+    );
+  }
   // Production keeps a per-project config file that names the manager the
   // console lists are written for; a story write rebuilds them from it.
   const consoleProjectConfigDirectory = path.join(tmpRoot, 'config');
@@ -1244,6 +1301,21 @@ export const startConsoleE2eHarness = async (options?: {
             : '';
       },
     },
+    imageFetcher:
+      openedItemPriorityLoad === undefined
+        ? undefined
+        : async (_url: string, _headers: Record<string, string>) => {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, openedItemPriorityLoad.imageDelayMs ?? 800),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              body: Buffer.alloc(200 * 1024),
+            };
+          },
+    resolveGithubToken:
+      openedItemPriorityLoad === undefined ? undefined : () => 'e2e-token',
     issueRepository: {
       ...createStubIssueRepository(
         reviewCommentCalls,
@@ -1258,6 +1330,7 @@ export const startConsoleE2eHarness = async (options?: {
         renameIssueCalls,
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
+        openedItemPriorityLoad,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
