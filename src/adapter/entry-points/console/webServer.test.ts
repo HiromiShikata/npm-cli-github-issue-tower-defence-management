@@ -12,6 +12,15 @@ import * as zlib from 'zlib';
 jest.mock('zlib', () => ({
   ...jest.requireActual<typeof import('zlib')>('zlib'),
 }));
+jest.mock('./dashboardComposeService', () => {
+  const actual = jest.requireActual<typeof import('./dashboardComposeService')>(
+    './dashboardComposeService',
+  );
+  return {
+    ...actual,
+    readProjectRowWithFreshness: jest.fn(actual.readProjectRowWithFreshness),
+  };
+});
 
 const gunzipAsync = promisify(zlib.gunzip);
 
@@ -69,6 +78,7 @@ import { ownerCallFileAppend } from '../handlers/ownerCallFileStore';
 import { readConsoleActionRecords } from './consoleActionResultStore';
 import { CONSOLE_VERSION_HEADER } from './consoleBundleVersion';
 import { readDoneProjectItemIds } from './consoleDoneStore';
+import { readProjectRowWithFreshness } from './dashboardComposeService';
 import {
   createActionMarkerLine,
   DUPLICATE_SWEEP_KEY_PREFIX,
@@ -840,62 +850,39 @@ describe('previous console access token web server behavior', () => {
 
   it('marks a dashboard-row recomputation failure instead of publishing zero counts', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-row-error-'));
-    const cacheDir = path.join(root, 'cache');
-    fs.mkdirSync(path.join(root, 'projects'), { recursive: true });
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(root, 'projects', 'acme.json'),
-      JSON.stringify({
-        capturedAt: '2026-12-04T00:00:00.000Z',
-        todo: 4,
-        qc: 3,
-        fail: 0,
-        pr: 0,
-        ws: 0,
-        dep: 0,
-        blocker: 0,
-        consoleTodoByHumanCount: 4,
-        consoleAwaitingOwnerCount: 3,
-        assigneeLogin: 'owner',
-        allIssuesCacheDir: cacheDir,
-      }),
-    );
-    fs.writeFileSync(
-      path.join(cacheDir, 'latest.json'),
-      JSON.stringify({
-        lastFetchedAt: '2026-12-05T00:00:00.000Z',
-        issues: [{ nameWithOwner: 'demo/repo' }],
-      }),
-    );
     const response = responseFor();
+    jest.mocked(readProjectRowWithFreshness).mockImplementationOnce(() => {
+      throw new Error('row recomputation failed');
+    });
     try {
       await handleWebRequest(
         optionsFor({
-          dashboardDataDir: {
-            toString: () => {
-              throw new Error('row recomputation failed');
-            },
-          } as unknown as string,
+          dashboardDataDir: root,
           dashboardProjectNames: ['acme'],
         }),
         requestFor('/api/projects', { [CONSOLE_TOKEN_HEADER]: currentToken }),
         response,
         false,
       );
-      const body = JSON.parse(
-        String((response.end as jest.Mock).mock.calls.at(-1)?.[0]),
-      ) as Record<string, unknown>;
-      expect(body).toEqual(
-        expect.objectContaining({
-          actionableCounts: expect.objectContaining({
-            errors: expect.objectContaining({ acme: expect.any(String) }),
-          }),
-        }),
+      expect(response.end).toHaveBeenCalledWith(
+        expect.stringContaining('"errors":{"acme":'),
       );
-      expect(
-        (body.actionableCounts as Record<string, unknown>).todoByHumanCounts,
-      ).not.toEqual({ acme: 0 });
+      expect(response.end).not.toHaveBeenCalledWith(
+        expect.stringContaining('"todoByHumanCounts":{"acme":0}'),
+      );
     } finally {
+      jest.mocked(readProjectRowWithFreshness).mockReset();
+      jest
+        .mocked(readProjectRowWithFreshness)
+        .mockImplementation((dashboardDataDir, projectName) => {
+          const actual = jest.requireActual<
+            typeof import('./dashboardComposeService')
+          >('./dashboardComposeService');
+          return actual.readProjectRowWithFreshness(
+            dashboardDataDir,
+            projectName,
+          );
+        });
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

@@ -15,6 +15,30 @@ import { computeBodyDigest } from './consoleBodyDigest';
 
 export type ConsoleColor = FieldOption['color'];
 
+type IssueCommentMetadata = {
+  commentCount?: number;
+  lastCommentId?: number | null;
+  lastCommentUpdatedAt?: Date | null;
+};
+
+const hasIssueCommentMetadata = (
+  issue: Issue,
+): issue is Issue & IssueCommentMetadata => {
+  const values = new Map(Object.entries(issue));
+  const commentCount = values.get('commentCount');
+  const lastCommentId = values.get('lastCommentId');
+  const lastCommentUpdatedAt = values.get('lastCommentUpdatedAt');
+  return (
+    (commentCount === undefined || typeof commentCount === 'number') &&
+    (lastCommentId === undefined ||
+      lastCommentId === null ||
+      typeof lastCommentId === 'number') &&
+    (lastCommentUpdatedAt === undefined ||
+      lastCommentUpdatedAt === null ||
+      lastCommentUpdatedAt instanceof Date)
+  );
+};
+
 export type ConsoleListItem = {
   number: number;
   title: string;
@@ -370,39 +394,42 @@ export class GenerateConsoleListsUseCase {
   private projectItem = (
     issue: Issue,
     relatedOpenPullRequestUrls: string[],
-  ): ConsoleListItem => ({
-    number: issue.number,
-    title: issue.title,
-    url: issue.url,
-    repo: issue.nameWithOwner,
-    nameWithOwner: issue.nameWithOwner,
-    projectItemId: issue.itemId,
-    itemId: issue.itemId,
-    isPr: issue.isPr,
-    story: issue.story ?? '',
-    storyOptionId: issue.storyOptionId ?? null,
-    status: issue.status,
-    agent: issue.agent,
-    agentOptionId: issue.agentOptionId ?? null,
-    nextActionDate:
-      issue.nextActionDate === null ? null : issue.nextActionDate.toISOString(),
-    nextActionHour: issue.nextActionHour,
-    dependedIssueUrls: issue.dependedIssueUrls,
-    labels: issue.labels,
-    createdAt: issue.createdAt.toISOString(),
-    updatedAt:
-      issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-    bodyDigest: computeBodyDigest(issue.body),
-    commentCount: (issue as Issue & { commentCount?: number }).commentCount,
-    lastCommentId:
-      (issue as Issue & { lastCommentId?: number | null }).lastCommentId ??
-      null,
-    lastCommentUpdatedAt:
-      (
-        issue as Issue & { lastCommentUpdatedAt?: Date | null }
-      ).lastCommentUpdatedAt?.toISOString() ?? null,
-    relatedOpenPullRequestUrls,
-  });
+  ): ConsoleListItem => {
+    const issueWithCommentMetadata = hasIssueCommentMetadata(issue)
+      ? issue
+      : null;
+    return {
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      repo: issue.nameWithOwner,
+      nameWithOwner: issue.nameWithOwner,
+      projectItemId: issue.itemId,
+      itemId: issue.itemId,
+      isPr: issue.isPr,
+      story: issue.story ?? '',
+      storyOptionId: issue.storyOptionId ?? null,
+      status: issue.status,
+      agent: issue.agent,
+      agentOptionId: issue.agentOptionId ?? null,
+      nextActionDate:
+        issue.nextActionDate === null
+          ? null
+          : issue.nextActionDate.toISOString(),
+      nextActionHour: issue.nextActionHour,
+      dependedIssueUrls: issue.dependedIssueUrls,
+      labels: issue.labels,
+      createdAt: issue.createdAt.toISOString(),
+      updatedAt:
+        issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+      bodyDigest: computeBodyDigest(issue.body),
+      commentCount: issueWithCommentMetadata?.commentCount,
+      lastCommentId: issueWithCommentMetadata?.lastCommentId ?? null,
+      lastCommentUpdatedAt:
+        issueWithCommentMetadata?.lastCommentUpdatedAt?.toISOString() ?? null,
+      relatedOpenPullRequestUrls,
+    };
+  };
 
   private buildFieldOptions = (
     options: FieldOption[],

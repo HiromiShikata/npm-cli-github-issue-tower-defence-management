@@ -976,7 +976,7 @@ const buildActionableCounts = (
   const awaitingOwnerCounts: Record<string, number> = {};
   const errors: Record<string, string> = {};
   for (const pjcode of options.dashboardProjectNames) {
-    let row: ReturnType<typeof readProjectRowWithFreshness>['row'] = null;
+    let row: ReturnType<typeof readProjectRowWithFreshness>['row'];
     try {
       row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
     } catch (error) {

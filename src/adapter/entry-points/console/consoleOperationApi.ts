@@ -1992,7 +1992,21 @@ export const runConsoleOperationOnce = async (
     context.consoleDataOutputDir === null
       ? (inMemoryActionRecords.get(actionId) ?? null)
       : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+  const elapsedRetryDelaysMs = [
+    30_000, 120_000, 600_000, 1_800_000, 7_200_000,
+  ] as const;
   let automaticElapsedRetryCount = 0;
+  const readStoredActionRecord = (): ConsoleActionRecord | null => {
+    const currentRecords =
+      context.consoleDataOutputDir === null
+        ? null
+        : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+    return context.consoleDataOutputDir === null
+      ? (inMemoryActionRecords.get(actionId) ?? null)
+      : (currentRecords?.[actionId] ??
+          inMemoryActionRecords.get(actionId) ??
+          null);
+  };
   const recordActionResult = (response: {
     statusCode: number;
     body: unknown;
@@ -2027,15 +2041,26 @@ export const runConsoleOperationOnce = async (
       }
       if (body.elapsedCommentFailed === true) {
         const retry = readElapsedCommentRetry(body);
-        if (retry !== null && automaticElapsedRetryCount < 3) {
+        const retryDelayMs = elapsedRetryDelaysMs[automaticElapsedRetryCount];
+        if (retry !== null && retryDelayMs !== undefined) {
           automaticElapsedRetryCount += 1;
-          setTimeout(() => {
+          const retryTimer = setTimeout(() => {
+            const currentRecord = readStoredActionRecord();
+            if (
+              currentRecord?.body.elapsedCommentPosted === true ||
+              currentRecord?.body.commentPosted === true
+            ) {
+              return;
+            }
             void successAfterElapsedTimeComment(
               context.resolveIssueRepository(retry.itemUrl),
               retry.itemUrl,
               retry.elapsedAction,
             ).then(recordActionResult);
-          }, 1_000);
+          }, retryDelayMs);
+          if (typeof retryTimer.unref === 'function') {
+            retryTimer.unref();
+          }
         }
       }
     }

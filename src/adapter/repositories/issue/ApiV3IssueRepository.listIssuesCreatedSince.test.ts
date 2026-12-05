@@ -168,25 +168,27 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     );
   });
 
-  test('caps pagination at ten pages when every page is full', async () => {
-    mockGet.mockImplementation(() =>
+  test('continues past ten pages until a short page', async () => {
+    mockGet.mockImplementation((url) =>
       mockJsonResponse(
-        Array.from({ length: 100 }, (_, index) =>
-          listedItem({ number: index + 1 }),
-        ),
+        Number(new URL(url).searchParams.get('page')) === 11
+          ? [listedItem({ number: 1101 })]
+          : Array.from({ length: 100 }, (_, index) =>
+              listedItem({ number: index + 1 }),
+            ),
       ),
     );
 
     await repository.listIssuesCreatedSince(listingQuery());
 
-    expect(mockGet).toHaveBeenCalledTimes(10);
-    expect(new URL(mockGet.mock.calls[9][0]).searchParams.get('page')).toBe(
-      '10',
+    expect(mockGet).toHaveBeenCalledTimes(11);
+    expect(new URL(mockGet.mock.calls[10][0]).searchParams.get('page')).toBe(
+      '11',
     );
   });
 
   test('continues past ten full pages so a later marked issue is found', async () => {
-    const pages = Array.from({ length: 11 }, (_, pageIndex) =>
+    const pages = Array.from({ length: 12 }, (_, pageIndex) =>
       Array.from({ length: 100 }, (_, index) =>
         listedItem({
           number: pageIndex * 100 + index + 1,
@@ -198,6 +200,7 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
         }),
       ),
     );
+    pages[11] = [listedItem({ number: 1201, body: 'unrelated' })];
     mockGet.mockImplementation((url) =>
       mockJsonResponse(
         pages[Number(new URL(url).searchParams.get('page')) - 1],
@@ -207,6 +210,6 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     const result = await repository.listIssuesCreatedSince(listingQuery());
 
     expect(result.map((issue) => issue.number)).toEqual(['1100']);
-    expect(mockGet).toHaveBeenCalledTimes(11);
+    expect(mockGet).toHaveBeenCalledTimes(12);
   });
 });
