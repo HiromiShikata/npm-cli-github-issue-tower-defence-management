@@ -1,3 +1,10 @@
+# [2.238.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.237.0...v2.238.0) (2026-12-05)
+
+
+### Features
+
+* **start-preparation:** prefer previous dispatch OAuth token within 60 minutes ([#3918](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3918)) ([658bd9a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/658bd9a8bda51c775028da511d4a9a212118ad60))
+
 # [2.237.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.236.0...v2.237.0) (2026-12-05)
 
 
