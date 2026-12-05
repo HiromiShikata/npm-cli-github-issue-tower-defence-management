@@ -8,7 +8,8 @@ import { TmuxSessionRepository } from './adapter-interfaces/TmuxSessionRepositor
 import { Sleeper } from './adapter-interfaces/Sleeper';
 import { LiveSessionProcessSnapshot } from '../entities/LiveSessionProcessSnapshot';
 
-const SESSION_NAME = 'https://github.com/HiromiShikata/secretary/issues/2824';
+const SESSION_NAME =
+  'https://github.com/HiromiShikata/test-secretary-repo/issues/2824';
 
 const buildSnapshot = (sessionName: string): LiveSessionProcessSnapshot => ({
   sessions: [{ sessionName, panePids: [100] }],

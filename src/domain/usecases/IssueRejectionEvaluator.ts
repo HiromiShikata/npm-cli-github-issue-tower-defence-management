@@ -38,6 +38,10 @@ export type EvaluateOptions = {
   // When null or empty, no issue is treated as a developer agent issue.
   developerAgentNames?: string[] | null;
   detectConflictEvenIfEvaluationSkipped?: boolean;
+  // When true, a missing `change-target-must:` path also submits a "request
+  // changes" review on the pull request. Only the notification flow that is
+  // documented to post sets this; every other caller evaluates read-only.
+  requestChangesOnMissingMustPath?: boolean;
 };
 
 export class IssueRejectionEvaluator {
@@ -169,14 +173,16 @@ export class IssueRejectionEvaluator {
                 type: 'CHANGE_TARGET_MUST_PATH_NOT_CHANGED',
                 detail: `CHANGE_TARGET_MUST_PATH_NOT_CHANGED: ${mustPath}`,
               });
-              const firstChangedFile =
-                changedFilePaths.length > 0 ? changedFilePaths[0] : null;
-              const commentBody = `The directory \`${mustPath}\` must contain at least one changed file in this pull request.`;
-              await this.issueRepository.requestChangesWithInlineComment(
-                pr.url,
-                firstChangedFile,
-                commentBody,
-              );
+              if (options.requestChangesOnMissingMustPath === true) {
+                const firstChangedFile =
+                  changedFilePaths.length > 0 ? changedFilePaths[0] : null;
+                const commentBody = `The directory \`${mustPath}\` must contain at least one changed file in this pull request.`;
+                await this.issueRepository.requestChangesWithInlineComment(
+                  pr.url,
+                  firstChangedFile,
+                  commentBody,
+                );
+              }
             }
           }
         }

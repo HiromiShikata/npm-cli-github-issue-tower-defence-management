@@ -167,6 +167,17 @@ describe('findLatestCodexSevenDayRateLimit', () => {
     expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
   });
 
+  it('skips a trailing line cut off mid-write and returns the earlier observation', () => {
+    const lines = [
+      tokenCountLine(
+        '2026-11-18T01:00:00.000Z',
+        rateLimits(window(10080, 10, 1795004568), null),
+      ),
+      '{"timestamp":"2026-11-18T02:00:00.000Z","payload":{"rate_limits":{"primary":',
+    ];
+    expect(findLatestCodexSevenDayRateLimit(lines)?.usedPercent).toBe(10);
+  });
+
   it('returns null when no line carries a 7-day window', () => {
     expect(
       findLatestCodexSevenDayRateLimit([

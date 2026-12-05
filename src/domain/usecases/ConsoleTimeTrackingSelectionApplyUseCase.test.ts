@@ -160,6 +160,30 @@ describe('consoleTimeTrackingSelectionApply', () => {
     });
   });
 
+  it('keeps every project setting when the work selection is an exempt project', () => {
+    const input: ConsoleTimeTrackingSelectionApplyInput = {
+      selection: {
+        project: 'gamma',
+        activity: 'work',
+        since: '2026-12-04T05:00:00.000Z',
+      },
+      previousSelection,
+      configuredPjcodes: ['alpha', 'beta', 'gamma'],
+      unchangedPjcodes: ['gamma'],
+      settings: baseSettings,
+    };
+
+    expect(consoleTimeTrackingSelectionApply(input)).toEqual({
+      timerMode: false,
+      projectMinutes: { alpha: 7, beta: 8, gamma: 9 },
+      lastAppliedSelection: {
+        project: 'gamma',
+        activity: 'work',
+        since: '2026-12-04T05:00:00.000Z',
+      },
+    });
+  });
+
   it('uses the projects configured at application time', () => {
     const input: ConsoleTimeTrackingSelectionApplyInput = {
       selection: {

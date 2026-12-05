@@ -1164,7 +1164,7 @@ describe('IssueRejectionEvaluator', () => {
         ).not.toHaveBeenCalled();
       });
 
-      it('should reject with CHANGE_TARGET_MUST_PATH_NOT_CHANGED and post inline comment when required path has no changed file', async () => {
+      it('should not post a request-changes review when the caller did not opt in', async () => {
         mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
           createReadyPr(prUrl),
         ]);
@@ -1181,6 +1181,37 @@ describe('IssueRejectionEvaluator', () => {
           },
           [],
           { developerAgentNames: ['developer'] },
+        );
+
+        expect(result.rejections).toHaveLength(1);
+        expect(result.rejections[0].type).toBe(
+          'CHANGE_TARGET_MUST_PATH_NOT_CHANGED',
+        );
+        expect(
+          mockIssueRepository.requestChangesWithInlineComment,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('should reject with CHANGE_TARGET_MUST_PATH_NOT_CHANGED and post inline comment when required path has no changed file', async () => {
+        mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+          createReadyPr(prUrl),
+        ]);
+        mockIssueRepository.getPullRequestChangedFilePaths.mockResolvedValue([
+          'src/adapter/Bar.ts',
+        ]);
+
+        const result = await evaluator.evaluate(
+          {
+            url: 'https://github.com/user/repo/issues/1',
+            labels: ['change-target-must:src/domain'],
+            isPr: false,
+            agent: 'developer',
+          },
+          [],
+          {
+            developerAgentNames: ['developer'],
+            requestChangesOnMissingMustPath: true,
+          },
         );
 
         expect(result.rejections).toHaveLength(1);
@@ -1214,7 +1245,10 @@ describe('IssueRejectionEvaluator', () => {
             agent: 'developer',
           },
           [],
-          { developerAgentNames: ['developer'] },
+          {
+            developerAgentNames: ['developer'],
+            requestChangesOnMissingMustPath: true,
+          },
         );
 
         expect(result.rejections).toHaveLength(1);
@@ -1242,7 +1276,10 @@ describe('IssueRejectionEvaluator', () => {
             agent: 'developer',
           },
           [],
-          { developerAgentNames: ['developer'] },
+          {
+            developerAgentNames: ['developer'],
+            requestChangesOnMissingMustPath: true,
+          },
         );
 
         expect(result.rejections).toHaveLength(1);

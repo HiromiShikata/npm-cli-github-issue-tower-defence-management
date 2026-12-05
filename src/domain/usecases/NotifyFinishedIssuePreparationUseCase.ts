@@ -1103,7 +1103,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.issueRejectionEvaluator.evaluate(
         issue,
         labelsNotRequiringPullRequest,
-        { developerAgentNames },
+        { developerAgentNames, requestChangesOnMissingMustPath: true },
       );
     const effectiveDeveloperAgentNames = developerAgentNames ?? [];
     const lastReportIsFromDeveloperAgent =

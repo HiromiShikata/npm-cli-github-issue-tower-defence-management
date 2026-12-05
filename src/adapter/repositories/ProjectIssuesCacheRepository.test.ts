@@ -274,9 +274,9 @@ describe('ProjectIssuesCacheRepository storyIssueUrlByOptionName', () => {
     const repo = new ProjectIssuesCacheRepository(cache);
     const map = {
       'umino / analyze exhibition #12490':
-        'https://github.com/HiromiShikata/secretary/issues/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
       'regular / workflow improvement':
-        'https://github.com/HiromiShikata/secretary/issues/200',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/200',
     };
 
     await repo.write(projectId, {

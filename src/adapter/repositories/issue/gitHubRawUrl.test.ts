@@ -4,10 +4,10 @@ describe('normalizeGitHubRawUrl', () => {
   it('rewrites a pull request file raw url onto the raw content host', () => {
     expect(
       normalizeGitHubRawUrl(
-        'https://github.com/HiromiShikata/blog-beauty-aesthetics-review/raw/4ab5e84486d29/content/posts/img/20260707/before.jpg',
+        'https://github.com/HiromiShikata/test-blog-repo/raw/4ab5e84486d29/content/posts/img/20260707/before.jpg',
       ),
     ).toBe(
-      'https://raw.githubusercontent.com/HiromiShikata/blog-beauty-aesthetics-review/4ab5e84486d29/content/posts/img/20260707/before.jpg',
+      'https://raw.githubusercontent.com/HiromiShikata/test-blog-repo/4ab5e84486d29/content/posts/img/20260707/before.jpg',
     );
   });
 

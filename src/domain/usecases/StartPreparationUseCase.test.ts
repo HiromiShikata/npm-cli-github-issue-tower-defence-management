@@ -1959,18 +1959,18 @@ describe('StartPreparationUseCase', () => {
   it('should not treat a cross-repository PR as duplicate when a same-repository PR exists', async () => {
     const awaitingIssues: Issue[] = [
       createMockIssue({
-        url: 'https://github.com/HiromiShikata/secretary/issues/4290',
+        url: 'https://github.com/HiromiShikata/test-secretary-repo/issues/4290',
         title: 'Issue 4290',
-        nameWithOwner: 'HiromiShikata/secretary',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
         number: 4290,
         org: 'HiromiShikata',
-        repo: 'secretary',
+        repo: 'test-secretary-repo',
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       }),
     ];
     const sameRepoPR: RelatedPullRequest = {
-      url: 'https://github.com/HiromiShikata/secretary/pull/4610',
+      url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/4610',
       branchName: 'i4290',
       createdAt: new Date('2026-08-28T13:38:00Z'),
       isDraft: false,
@@ -2005,7 +2005,7 @@ describe('StartPreparationUseCase', () => {
       isPr: true,
       isClosed: false,
       closingIssueReferenceUrls: [
-        'https://github.com/HiromiShikata/secretary/issues/4290',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/4290',
       ],
     });
     const crossRepoPrIssue = createMockIssue({
@@ -2014,7 +2014,7 @@ describe('StartPreparationUseCase', () => {
       isPr: true,
       isClosed: false,
       closingIssueReferenceUrls: [
-        'https://github.com/HiromiShikata/secretary/issues/4290',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/4290',
       ],
     });
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
@@ -2058,15 +2058,16 @@ describe('StartPreparationUseCase', () => {
     );
   });
   it('should dispatch with the cross-repository PR head branch when the issue has no same-repository PR and exactly one cross-repository PR', async () => {
-    const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/4290';
+    const issueUrl =
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/4290';
     const awaitingIssues: Issue[] = [
       createMockIssue({
         url: issueUrl,
         title: 'Issue 4290',
-        nameWithOwner: 'HiromiShikata/secretary',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
         number: 4290,
         org: 'HiromiShikata',
-        repo: 'secretary',
+        repo: 'test-secretary-repo',
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       }),
@@ -2136,15 +2137,16 @@ describe('StartPreparationUseCase', () => {
     ]);
   });
   it('should skip and not call wrapper when the issue has no same-repository PR and exactly one cross-repository PR with null branchName', async () => {
-    const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/4290';
+    const issueUrl =
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/4290';
     const awaitingIssues: Issue[] = [
       createMockIssue({
         url: issueUrl,
         title: 'Issue 4290',
-        nameWithOwner: 'HiromiShikata/secretary',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
         number: 4290,
         org: 'HiromiShikata',
-        repo: 'secretary',
+        repo: 'test-secretary-repo',
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       }),
@@ -2210,15 +2212,16 @@ describe('StartPreparationUseCase', () => {
     consoleWarnSpy.mockRestore();
   });
   it('should fall back to the default branch name when the issue has no same-repository PR and two or more cross-repository PRs', async () => {
-    const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/4290';
+    const issueUrl =
+      'https://github.com/HiromiShikata/test-secretary-repo/issues/4290';
     const awaitingIssues: Issue[] = [
       createMockIssue({
         url: issueUrl,
         title: 'Issue 4290',
-        nameWithOwner: 'HiromiShikata/secretary',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
         number: 4290,
         org: 'HiromiShikata',
-        repo: 'secretary',
+        repo: 'test-secretary-repo',
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       }),

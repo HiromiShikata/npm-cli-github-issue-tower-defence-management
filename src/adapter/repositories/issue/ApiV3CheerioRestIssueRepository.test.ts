@@ -13452,7 +13452,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                     willCloseTarget: true,
                     source: {
                       __typename: 'PullRequest',
-                      url: 'https://github.com/HiromiShikata/secretary/pull/2751',
+                      url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/2751',
                       number: 2751,
                       state: 'OPEN',
                       createdAt: '2024-01-01T00:00:00Z',
@@ -13478,7 +13478,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
             data: {
               pullRequest0: {
                 pullRequest: buildSlimPullRequestNode({
-                  url: 'https://github.com/HiromiShikata/secretary/pull/2751',
+                  url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/2751',
                 }),
               },
             },
@@ -13493,11 +13493,11 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).toHaveLength(1);
       expect(result[0].url).toBe(
-        'https://github.com/HiromiShikata/secretary/pull/2751',
+        'https://github.com/HiromiShikata/test-secretary-repo/pull/2751',
       );
       expect(capturedBatchVariables).toHaveLength(1);
       expect(capturedBatchVariables[0].owner0).toBe('HiromiShikata');
-      expect(capturedBatchVariables[0].repo0).toBe('secretary');
+      expect(capturedBatchVariables[0].repo0).toBe('test-secretary-repo');
       expect(capturedBatchVariables[0].prNumber0).toBe(2751);
     });
   });
@@ -13572,7 +13572,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toEqual([]);
@@ -13584,24 +13584,24 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           buildTimelineResponse([
             buildCrossReferencedEventNode({
               willCloseTarget: true,
-              prUrl: 'https://github.com/HiromiShikata/secretary/pull/100',
+              prUrl: 'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
               prState: 'OPEN',
             }),
           ]),
         slimPullRequest: () =>
           buildSlimPullRequestResponse({
-            url: 'https://github.com/HiromiShikata/secretary/pull/100',
+            url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
           }),
       });
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
       expect(result[0].url).toBe(
-        'https://github.com/HiromiShikata/secretary/pull/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
       );
     });
 
@@ -13678,7 +13678,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(0);
@@ -13694,7 +13694,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 'https://github.com/HiromiShikata/repositories-management/pull/427',
               prState: 'OPEN',
               prBody:
-                'Closes https://github.com/HiromiShikata/secretary/issues/2380',
+                'Closes https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
             }),
           ]),
         slimPullRequest: () =>
@@ -13705,7 +13705,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
@@ -13724,7 +13724,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 'https://github.com/HiromiShikata/repositories-management/pull/427',
               prState: 'OPEN',
               prBody:
-                'FIXES https://github.com/HiromiShikata/secretary/issues/2380',
+                'FIXES https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
             }),
           ]),
         slimPullRequest: () =>
@@ -13735,7 +13735,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
@@ -13754,7 +13754,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 'https://github.com/HiromiShikata/repositories-management/pull/427',
               prState: 'OPEN',
               prBody:
-                'Resolves https://github.com/HiromiShikata/secretary/issues/2380',
+                'Resolves https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
             }),
           ]),
         slimPullRequest: () =>
@@ -13765,7 +13765,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
@@ -13784,7 +13784,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 'https://github.com/HiromiShikata/repositories-management/pull/427',
               prState: 'OPEN',
               prBody:
-                'Closes https://github.com/HiromiShikata/secretary/issues/9999',
+                'Closes https://github.com/HiromiShikata/test-secretary-repo/issues/9999',
             }),
           ]),
         slimPullRequest: () =>
@@ -13795,7 +13795,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(0);
@@ -13889,7 +13889,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                   'https://github.com/HiromiShikata/repositories-management/pull/427',
                 prState: 'MERGED',
                 prBody:
-                  'Closes https://github.com/HiromiShikata/secretary/issues/2380',
+                  'Closes https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
               }),
             ]),
           ),
@@ -13899,7 +13899,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toEqual([]);
@@ -13915,7 +13915,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 'https://github.com/HiromiShikata/repositories-management/pull/427',
               prState: 'OPEN',
               prBody:
-                'closes https://github.com/HiromiShikata/secretary/issues/2380/',
+                'closes https://github.com/HiromiShikata/test-secretary-repo/issues/2380/',
             }),
           ]),
         slimPullRequest: () =>
@@ -13926,7 +13926,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
@@ -13941,13 +13941,13 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           buildTimelineResponse([
             buildCrossReferencedEventNode({
               willCloseTarget: true,
-              prUrl: 'https://github.com/HiromiShikata/secretary/pull/100',
+              prUrl: 'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
               prState: 'OPEN',
             }),
           ]),
         slimPullRequest: () =>
           buildSlimPullRequestResponse({
-            url: 'https://github.com/HiromiShikata/secretary/pull/100',
+            url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
             headRefOid: 'sha-fork-commit',
           }),
         checkRuns: (url) => {
@@ -13970,12 +13970,12 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/2380',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/2380',
       );
 
       expect(result).toHaveLength(1);
       expect(result[0].url).toBe(
-        'https://github.com/HiromiShikata/secretary/pull/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/pull/100',
       );
       expect(result[0].isPassedAllCiJob).toBe(true);
     });
@@ -14041,7 +14041,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         .mockResolvedValueOnce(cachedEntry);
       localStorageCacheRepository.setSingle.mockResolvedValue(undefined);
 
-      const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/100';
+      const issueUrl = 'https://github.com/HiromiShikata/test-secretary-repo/issues/100';
       await repository.findRelatedOpenPRs(issueUrl);
       const result = await repository.findRelatedOpenPRs(issueUrl);
 
@@ -14067,7 +14067,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         .mockResolvedValueOnce(staleEntry);
       localStorageCacheRepository.setSingle.mockResolvedValue(undefined);
 
-      const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/100';
+      const issueUrl = 'https://github.com/HiromiShikata/test-secretary-repo/issues/100';
       await repository.findRelatedOpenPRs(issueUrl);
       await repository.findRelatedOpenPRs(issueUrl);
 
@@ -14088,10 +14088,10 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       localStorageCacheRepository.setSingle.mockResolvedValue(undefined);
 
       await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
       );
       await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/200',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/200',
       );
 
       expect(timelineFn).toHaveBeenCalledTimes(2);
@@ -14111,14 +14111,14 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       localStorageCacheRepository.setSingle.mockResolvedValue(undefined);
 
       await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
       );
 
       expect(localStorageCacheRepository.getSingle).toHaveBeenCalledWith(
-        'related-open-prs/HiromiShikata/secretary/100',
+        'related-open-prs/HiromiShikata/test-secretary-repo/100',
       );
       expect(localStorageCacheRepository.setSingle).toHaveBeenCalledWith(
-        'related-open-prs/HiromiShikata/secretary/100',
+        'related-open-prs/HiromiShikata/test-secretary-repo/100',
         expect.objectContaining({ fetchedAtMs: t.getTime(), prs: [] }),
       );
     });
@@ -14136,7 +14136,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         fetchedAtMs: t.getTime(),
         prs: [
           {
-            url: 'https://github.com/HiromiShikata/secretary/pull/50',
+            url: 'https://github.com/HiromiShikata/test-secretary-repo/pull/50',
             branchName: 'feature/x',
             createdAt: prCreatedAt,
             isDraft: false,
@@ -14154,7 +14154,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       localStorageCacheRepository.getSingle.mockResolvedValue(cachedEntry);
 
       const result = await repository.findRelatedOpenPRs(
-        'https://github.com/HiromiShikata/secretary/issues/100',
+        'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
       );
 
       expect(result).toHaveLength(1);
@@ -14168,7 +14168,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       const t = new Date('2026-01-01T00:00:00.000Z');
       dateRepository.now.mockResolvedValue(t);
 
-      const prUrl = 'https://github.com/HiromiShikata/secretary/pull/100';
+      const prUrl = 'https://github.com/HiromiShikata/test-secretary-repo/pull/100';
       const cachedEntry = {
         fetchedAtMs: t.getTime(),
         prs: [
@@ -14232,7 +14232,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         }),
       });
 
-      const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/100';
+      const issueUrl = 'https://github.com/HiromiShikata/test-secretary-repo/issues/100';
       const result = await repository.findRelatedOpenPRs(issueUrl, {
         bypassCache: true,
       });
@@ -14249,7 +14249,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       const t = new Date('2026-01-01T00:00:00.000Z');
       dateRepository.now.mockResolvedValue(t);
 
-      const prUrl = 'https://github.com/HiromiShikata/secretary/pull/100';
+      const prUrl = 'https://github.com/HiromiShikata/test-secretary-repo/pull/100';
       const cachedEntry = {
         fetchedAtMs: t.getTime(),
         prs: [
@@ -14274,7 +14274,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       const timelineFn = jest.fn(() => buildEmptyTimelineResponse());
       mockFetchRoutes({ timeline: timelineFn });
 
-      const issueUrl = 'https://github.com/HiromiShikata/secretary/issues/100';
+      const issueUrl = 'https://github.com/HiromiShikata/test-secretary-repo/issues/100';
 
       const resultWithNoOptions = await repository.findRelatedOpenPRs(issueUrl);
       const resultWithExplicitFalse = await repository.findRelatedOpenPRs(

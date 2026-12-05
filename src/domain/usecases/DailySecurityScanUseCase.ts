@@ -36,10 +36,7 @@ type FindingsDestination = {
   title: string;
 };
 
-const parseGithubRemote = (
-  remoteUrl: string,
-  repositories: string[] | null,
-): GithubRemote | null => {
+const parseGithubRemote = (remoteUrl: string): GithubRemote | null => {
   const fullMatch = remoteUrl.match(
     /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/,
   );
@@ -48,17 +45,11 @@ const parseGithubRemote = (
   }
   const owner = fullMatch[1];
   const fullRepositoryName = fullMatch[2];
-  if (repositories !== null) {
-    return {
-      owner,
-      repositoryName: fullRepositoryName,
-      fullRepositoryName,
-    };
-  }
-  const legacyMatch = remoteUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)/);
-  return legacyMatch === null
-    ? null
-    : { owner, repositoryName: legacyMatch[2], fullRepositoryName };
+  return {
+    owner,
+    repositoryName: fullRepositoryName,
+    fullRepositoryName,
+  };
 };
 
 const isScannedRepository = (
@@ -353,7 +344,7 @@ export class DailySecurityScanUseCase {
         continue;
       }
 
-      const remote = parseGithubRemote(remoteUrl.trim(), repositories);
+      const remote = parseGithubRemote(remoteUrl.trim());
       if (remote === null || !isScannedRepository(remote, org, repositories)) {
         continue;
       }

@@ -263,7 +263,7 @@ The `startDaemon`, `notifyFinishedIssuePreparation`, `checkIssueReviewReadiness`
 Example:
 
 ```yaml
-errorReportingRepository: my-org/secretary
+errorReportingRepository: my-org/error-reports
 ```
 
 The `countInTmuxByHumanSessionsPerToken` sub-command reports, per Claude Code OAuth token, how many live interactive sessions running under that token belong to an issue that is currently in the GitHub Project Status `In Tmux by human`. It is read-only: it never starts the proxy, never mutates any cache file, and never writes any token anywhere. It enumerates live interactive sessions by scanning running processes on the local Linux host: for each process under `/proc` it reads the NUL-separated `/proc/<pid>/cmdline` and selects only processes launched for an interactive session, identified by a `--name <issue-url>` argument whose value is an HTTP or HTTPS URL; processes with a `-p` or `--print` argument are excluded. For each selected process it reads `/proc/<pid>/environ` and takes its `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_SESSION_ID`; a process missing either is skipped, and a process whose files cannot be read is skipped. It then loads the project's issues with their Status (reusing the same on-disk issue cache the daemon uses), keeps only the sessions whose `--name` issue URL maps to an open issue in Status `In Tmux by human`, and counts the distinct `CLAUDE_CODE_SESSION_ID` values per token so child processes that inherit one session id count once. It writes one tab-separated line per token to stdout in the form `<tokenName>\t<count>` (the token name comes from the token list; the raw token value is never printed), and writes the per-run decision trace to stderr. The token-list path comes from `--tokenListJsonPath`, the `claudeCodeOauthTokenListJsonPath` config value, or the `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH` environment variable. Because occupancy is read from `/proc/<pid>/cmdline` and `/proc/<pid>/environ`, this sub-command is Linux-specific.
@@ -432,7 +432,7 @@ startPreparation:
   defaultLlmModelName: 'claude-opus-4-5'
   maximumPreparingIssuesCount: 3
   utilizationPercentageThreshold: 90
-  preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"'
+  preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"'
   awaitingOwnerStatus: 'Awaiting Owner'
   autoAdvanceQualityCheckEnabled: false # set to true to auto-advance to Done without human review
   autoRevertReopenedDoneEnabled: false # set to true to auto-revert reopened Done issues to Awaiting Workspace
@@ -529,7 +529,7 @@ utilizationPercentageThreshold: 90
 thresholdForAutoReject: 3
 thresholdForDispatchLoop: 6
 workflowBlockerResolvedWebhookUrl: 'https://example.com/webhook?url={URL}&msg={MESSAGE}'
-preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"'
+preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"'
 awLogDirectoryPath: '/home/user/logs-aw'
 awLogStaleThresholdMinutes: 15
 agentDefinitionsDirectoryPath: '/home/user/agent-definitions'

@@ -483,6 +483,12 @@ program
       console.error('Issue URL is required when trigger type is "issue"');
       process.exit(1);
     }
+    if (options.trigger === 'issue') {
+      console.error(
+        'Trigger type "issue" is not implemented. Use "-t schedule" instead.',
+      );
+      process.exit(1);
+    }
     if (options.trigger === 'schedule') {
       const scheduleFleetConfigFilePath = resolveFleetConfigFilePath(null);
       let scheduleErrorReportingRepository: string | null;
@@ -1440,8 +1446,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       config.consoleProjects ?? null,
     ),
   );
-  const resolveProjectName = createConsoleRepositoryProjectNameResolver(
+  const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
+    projectName,
+    projectUrl,
     config.consoleProjects ?? null,
+  );
+  const resolveProjectName = createConsoleRepositoryProjectNameResolver(
+    pjcodeToProjectUrl,
     projectRepositoryListsByPjcodeLoad(
       config.consoleProjectConfigDirectory ?? null,
       config.consoleProjects ?? null,
@@ -1529,11 +1540,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubTokenByProjectUrl,
     );
 
-  const pjcodeToProjectUrl = buildPjcodeToProjectUrl(
-    projectName,
-    projectUrl,
-    config.consoleProjects ?? null,
-  );
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
   const resolvePjcodeForProjectUrl =
     createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);

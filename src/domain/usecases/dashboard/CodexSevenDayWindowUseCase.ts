@@ -76,7 +76,12 @@ export const findLatestCodexSevenDayRateLimit = (
   lines: string[],
 ): CodexSevenDayRateLimitObservation | null => {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const observation = parseCodexRateLimitLine(lines[index] ?? '');
+    let observation: CodexSevenDayRateLimitObservation | null;
+    try {
+      observation = parseCodexRateLimitLine(lines[index] ?? '');
+    } catch {
+      continue;
+    }
     if (observation !== null) {
       return observation;
     }

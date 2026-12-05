@@ -4103,6 +4103,30 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
       expect(mockIssueRepository.approvePullRequest).not.toHaveBeenCalled();
     });
+
+    it('should request changes on the pull request when a change-target-must path has no changed file', async () => {
+      setupApprovedPrScenario({ labels: ['change-target-must:src/domain'] });
+      mockIssueRepository.getPullRequestChangedFilePaths.mockResolvedValue([
+        'src/adapter/Bar.ts',
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        developerAgentNames: ['developer'],
+      });
+
+      expect(
+        mockIssueRepository.requestChangesWithInlineComment,
+      ).toHaveBeenCalledWith(
+        'https://github.com/user/repo/pull/1',
+        'src/adapter/Bar.ts',
+        expect.stringContaining('src/domain'),
+      );
+    });
   });
 
   describe('consoleTabsRepository integration', () => {
