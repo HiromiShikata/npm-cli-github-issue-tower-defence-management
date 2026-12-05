@@ -60,7 +60,9 @@ describe('createImagePrefetcher', () => {
       'item-a:https://github.com/user-attachments/assets/one',
       'item-a:https://github.com/user-attachments/assets/two',
     ]);
-    release.splice(0).forEach((resolve) => resolve());
+    for (const resolve of release.splice(0)) {
+      resolve();
+    }
     await Promise.resolve();
     expect(maxInFlight).toBeLessThanOrEqual(2);
   });

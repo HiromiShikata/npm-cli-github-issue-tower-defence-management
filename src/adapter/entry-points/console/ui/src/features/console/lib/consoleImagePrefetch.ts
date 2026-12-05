@@ -1,4 +1,4 @@
-import { isProxyableImageUrl, buildImageProxyUrl } from './imageProxy';
+import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 import { renderMarkdownToSafeHtml } from './markdown';
 
 export const extractProxyableImageUrlsFromMarkdown = (
