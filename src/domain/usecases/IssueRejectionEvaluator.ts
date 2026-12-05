@@ -38,9 +38,6 @@ export type EvaluateOptions = {
   // When null or empty, no issue is treated as a developer agent issue.
   developerAgentNames?: string[] | null;
   detectConflictEvenIfEvaluationSkipped?: boolean;
-  // When true, a missing `change-target-must:` path also submits a "request
-  // changes" review on the pull request. Only the notification flow that is
-  // documented to post sets this; every other caller evaluates read-only.
   requestChangesOnMissingMustPath?: boolean;
 };
 
