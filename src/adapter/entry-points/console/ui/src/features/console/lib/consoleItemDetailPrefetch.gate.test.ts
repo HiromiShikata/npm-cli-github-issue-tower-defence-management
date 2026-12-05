@@ -49,6 +49,115 @@ describe('item detail prefetch priority gate integration', () => {
     expect(prefetcher.pendingCount()).toBe(1);
   });
 
+  it('aborts in-flight targets, requeues them first, and resumes without network failure', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const started: string[] = [];
+    const onNetworkFailure = jest.fn();
+    const client = {
+      ...createClient([]),
+      fetchItemBody: jest.fn((url: string, signal?: AbortSignal) => {
+        started.push(url);
+        if (url === 'first') {
+          return new Promise<string>((_resolveBody, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(
+                Object.assign(new Error('aborted'), { name: 'AbortError' }),
+              ),
+            );
+            if (signal?.aborted) {
+              reject(
+                Object.assign(new Error('aborted'), { name: 'AbortError' }),
+              );
+            }
+          });
+        }
+        return Promise.resolve('body');
+      }),
+    } as unknown as ConsoleApiClient;
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store(),
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure,
+      gate,
+    });
+
+    await prefetcher.enqueue([target('first'), target('second')]);
+    await Promise.resolve();
+    expect(started).toEqual(['first']);
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    expect(prefetcher.pendingCount()).toBe(2);
+    expect(onNetworkFailure).not.toHaveBeenCalled();
+    resolveForeground();
+    await foreground;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toEqual(['first', 'first']);
+    expect(onNetworkFailure).not.toHaveBeenCalled();
+  });
+
+  it('does not warn or duplicate a target requeued after an abort', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const client = createClient([]);
+    const fetchItemBody = jest.fn(
+      (url: string, signal?: AbortSignal): Promise<string> => {
+        if (url !== 'aborted') return Promise.resolve('body');
+        if (signal?.aborted) {
+          return Promise.reject(
+            Object.assign(new Error('aborted'), { name: 'AbortError' }),
+          );
+        }
+        if (fetchItemBody.mock.calls.length === 1) {
+          return new Promise<string>((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(
+                Object.assign(new Error('aborted'), { name: 'AbortError' }),
+              ),
+            );
+          });
+        }
+        return Promise.resolve('body');
+      },
+    );
+    client.fetchItemBody = fetchItemBody;
+    const consoleWarn = jest.spyOn(console, 'warn').mockImplementation();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store(),
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      gate,
+    });
+
+    try {
+      await prefetcher.enqueue([target('aborted')]);
+      await Promise.resolve();
+      let resolveForeground!: () => void;
+      const foreground = gate.runForeground(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveForeground = resolve;
+          }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await prefetcher.enqueue([target('aborted')]);
+      resolveForeground();
+      await foreground;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(consoleWarn).not.toHaveBeenCalled();
+      expect(client.fetchItemBody).toHaveBeenCalledTimes(2);
+    } finally {
+      consoleWarn.mockRestore();
+    }
+  });
+
   it('does not start a target while foreground work is pending and resumes afterwards', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     const release: Array<() => void> = [];

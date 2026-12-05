@@ -184,6 +184,58 @@ describe('useConsolePrsTabSummaries', () => {
     expect(result.current['id-0']).toContain('タスクのゴール:');
   });
 
+  it('aborts in-flight summaries and retries them before other rows', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 2,
+    });
+    const items = Array.from({ length: 4 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    const signals: Array<AbortSignal | undefined> = [];
+    const urls: string[] = [];
+    const fetcher = jest.fn((url: string, signal?: AbortSignal) => {
+      urls.push(url);
+      signals.push(signal);
+      return new Promise<ConsoleComment[]>((resolve) => {
+        pending.push(() => resolve(makeComments(AGENT_BODY)));
+      });
+    });
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    await waitFor(() =>
+      expect(signals.every((signal) => signal?.aborted)).toBe(true),
+    );
+    resolveForeground();
+    await foreground;
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
+    expect(urls.slice(2)).toEqual(urls.slice(0, 2));
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        pending.splice(0).forEach((resolve) => {
+          resolve();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (Object.keys(result.current).length === 4) break;
+    }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(4));
+    expect(
+      Object.values(result.current).every((summary) => summary !== null),
+    ).toBe(true);
+  });
+
   it('returns an empty map and makes no requests when disabled', () => {
     const fetcher = jest.fn().mockResolvedValue([]);
     const cache = new ResourceCache<ConsoleComment[]>(fetcher);

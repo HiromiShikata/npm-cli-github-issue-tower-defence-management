@@ -26,12 +26,23 @@ export const useConsolePrsTabSummaries = (
     let cancelled = false;
     const pendingItems: ConsoleListItem[] = [];
     let inFlight = 0;
+    const active = new Map<
+      string,
+      {
+        item: ConsoleListItem;
+        controller: AbortController;
+        release: () => void;
+      }
+    >();
     let unsubscribe: (() => void) | null = null;
+    let unsubscribeForeground: (() => void) | null = null;
 
     const unsubscribeWhenSettled = (): void => {
       if (pendingItems.length === 0 && inFlight === 0) {
         unsubscribe?.();
         unsubscribe = null;
+        unsubscribeForeground?.();
+        unsubscribeForeground = null;
       }
     };
 
@@ -60,20 +71,25 @@ export const useConsolePrsTabSummaries = (
         }
         inFlight += 1;
         const key = cacheKey(item);
+        const controller = new AbortController();
+        active.set(key, { item, controller, release });
         const settle = (): void => {
+          if (active.get(key)?.controller !== controller) return;
+          active.delete(key);
           release();
           inFlight -= 1;
           startPending();
           unsubscribeWhenSettled();
         };
         void commentsCache
-          .load(key, item.url)
+          .load(key, item.url, controller.signal)
           .then((comments) => {
             settle();
             summarize(item, comments);
           })
-          .catch(() => {
+          .catch((cause: unknown) => {
             settle();
+            if (cause instanceof Error && cause.name === 'AbortError') return;
             if (!cancelled) {
               setSummaries((prev) => ({ ...prev, [item.projectItemId]: null }));
             }
@@ -99,6 +115,23 @@ export const useConsolePrsTabSummaries = (
     }
 
     if (pendingItems.length > 0) {
+      unsubscribeForeground = priorityGate.onForegroundStart(() => {
+        const interrupted = [...active.values()];
+        for (const { controller } of interrupted) {
+          controller.abort();
+        }
+        for (const { item } of interrupted.reverse()) {
+          pendingItems.unshift(item);
+        }
+        for (const [key] of active) {
+          active.delete(key);
+          inFlight -= 1;
+        }
+        interrupted.forEach(({ release }) => {
+          release();
+        });
+        startPending();
+      });
       unsubscribe = priorityGate.onBackgroundMayStart(startPending, 'visible');
       startPending();
     }
@@ -106,7 +139,9 @@ export const useConsolePrsTabSummaries = (
     return () => {
       cancelled = true;
       unsubscribe?.();
+      unsubscribeForeground?.();
       pendingItems.length = 0;
+      for (const { controller } of active.values()) controller.abort();
     };
   }, [items, commentsCache, enabled, priorityGate]);
 

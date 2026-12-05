@@ -93,9 +93,16 @@ const fetchItemDetail = async (
   client: ConsoleApiClient,
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
+  signal?: AbortSignal,
 ): Promise<void> => {
-  const body = await client.fetchItemBody(target.url);
-  const comments = await client.fetchComments(target.url);
+  const body =
+    signal === undefined
+      ? await client.fetchItemBody(target.url)
+      : await client.fetchItemBody(target.url, signal);
+  const comments =
+    signal === undefined
+      ? await client.fetchComments(target.url)
+      : await client.fetchComments(target.url, signal);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
@@ -106,14 +113,25 @@ const fetchItemDetail = async (
       console.warn(`Failed to prefetch images for ${target.url}:`, cause);
     }
   }
-  await client.fetchIssueState(target.url);
+  if (signal === undefined) {
+    await client.fetchIssueState(target.url);
+  } else {
+    await client.fetchIssueState(target.url, signal);
+  }
   if (!target.isPr) {
     return;
   }
-  await client.fetchPrFiles(target.url);
-  await client.fetchPrCommits(target.url);
-  await client.fetchPullRequestStatus(target.url);
-  await client.fetchRelatedPrs(target.url);
+  if (signal === undefined) {
+    await client.fetchPrFiles(target.url);
+    await client.fetchPrCommits(target.url);
+    await client.fetchPullRequestStatus(target.url);
+    await client.fetchRelatedPrs(target.url);
+  } else {
+    await client.fetchPrFiles(target.url, signal);
+    await client.fetchPrCommits(target.url, signal);
+    await client.fetchPullRequestStatus(target.url, signal);
+    await client.fetchRelatedPrs(target.url, signal);
+  }
 };
 
 export const createItemDetailPrefetcher = (options: {
@@ -140,12 +158,23 @@ export const createItemDetailPrefetcher = (options: {
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
+  const active = new Map<
+    string,
+    {
+      target: ItemDetailPrefetchTarget;
+      controller: AbortController;
+      release: () => void;
+    }
+  >();
   let inFlight = 0;
   let paused = false;
 
-  const runTarget = async (target: ItemDetailPrefetchTarget): Promise<void> => {
+  const runTarget = async (
+    target: ItemDetailPrefetchTarget,
+    signal?: AbortSignal,
+  ): Promise<void> => {
     try {
-      await fetchItemDetail(client, target, onMarkdownFetched);
+      await fetchItemDetail(client, target, onMarkdownFetched, signal);
       const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
       signatureStore.save(signatures);
@@ -157,6 +186,13 @@ export const createItemDetailPrefetcher = (options: {
           paused = true;
           onNetworkFailure();
         }
+        return;
+      }
+      if (
+        signal?.aborted &&
+        cause instanceof Error &&
+        cause.name === 'AbortError'
+      ) {
         return;
       }
       queuedUrls.delete(target.url);
@@ -178,13 +214,31 @@ export const createItemDetailPrefetcher = (options: {
         return;
       }
       inFlight += 1;
-      void runTarget(target).then(
+      const controller = gate === undefined ? undefined : new AbortController();
+      if (controller !== undefined) {
+        active.set(target.url, { target, controller, release });
+      }
+      void runTarget(target, controller?.signal).then(
         () => {
+          if (
+            controller !== undefined &&
+            active.get(target.url)?.controller !== controller
+          ) {
+            return;
+          }
+          active.delete(target.url);
           inFlight -= 1;
           release();
           pump();
         },
         () => {
+          if (
+            controller !== undefined &&
+            active.get(target.url)?.controller !== controller
+          ) {
+            return;
+          }
+          active.delete(target.url);
           inFlight -= 1;
           release();
           pump();
@@ -192,6 +246,20 @@ export const createItemDetailPrefetcher = (options: {
       );
     }
   };
+
+  gate?.onForegroundStart(() => {
+    const interrupted = [...active.values()];
+    for (const { controller } of interrupted) controller.abort();
+    for (const { target } of interrupted.reverse()) {
+      queue.unshift(target);
+      inFlight -= 1;
+    }
+    interrupted.forEach(({ target, release }) => {
+      active.delete(target.url);
+      release();
+    });
+    pump();
+  });
 
   gate?.onBackgroundMayStart(pump);
 

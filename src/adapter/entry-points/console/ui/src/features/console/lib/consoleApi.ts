@@ -14,13 +14,31 @@ import type {
 import { readConsoleServerVersion } from './consoleVersionSkew';
 
 export type ConsoleApiClient = {
-  fetchItemBody: (url: string) => Promise<string>;
-  fetchComments: (url: string) => Promise<ConsoleComment[]>;
-  fetchPrFiles: (url: string) => Promise<ConsoleChangedFile[]>;
-  fetchPrCommits: (url: string) => Promise<ConsoleCommit[]>;
-  fetchRelatedPrs: (url: string) => Promise<ConsoleRelatedPullRequest[]>;
-  fetchIssueState: (url: string) => Promise<ConsoleIssueState>;
-  fetchPullRequestStatus: (url: string) => Promise<ConsolePullRequestStatus>;
+  fetchItemBody: (url: string, signal?: AbortSignal) => Promise<string>;
+  fetchComments: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleComment[]>;
+  fetchPrFiles: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleChangedFile[]>;
+  fetchPrCommits: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleCommit[]>;
+  fetchRelatedPrs: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleRelatedPullRequest[]>;
+  fetchIssueState: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleIssueState>;
+  fetchPullRequestStatus: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsolePullRequestStatus>;
 };
 
 export type ConsoleReviewRequest = {
@@ -176,10 +194,14 @@ export const isNetworkError = (error: unknown): boolean =>
 
 export const fetchResponseOrNetworkError = async (
   url: string,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   try {
-    return await fetch(url);
+    return signal === undefined
+      ? await fetch(url)
+      : await fetch(url, { signal });
   } catch (cause: unknown) {
+    if (cause instanceof Error && cause.name === 'AbortError') throw cause;
     throw new ConsoleNetworkError(
       cause instanceof Error ? cause.message : String(cause),
     );
@@ -261,12 +283,13 @@ const requestJson = async (
   apiPath: string,
   resourceUrl: string,
   serveOnNetworkFailure = true,
+  signal?: AbortSignal,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
   return readJsonWithLocalCopy(
     url,
     async () => {
-      const response = await fetchResponseOrNetworkError(url);
+      const response = await fetchResponseOrNetworkError(url, signal);
       if (!response.ok) {
         let errorMessage = `HTTP ${response.status}`;
         try {
@@ -291,7 +314,7 @@ const requestJson = async (
       }
       return response.json();
     },
-    serveOnNetworkFailure,
+    serveOnNetworkFailure && !(signal?.aborted ?? false),
   );
 };
 
@@ -442,25 +465,31 @@ export const createConsoleApiClient = (
   options: { localCopyFallback?: boolean } = {},
 ): ConsoleApiClient => {
   const serveOnNetworkFailure = options.localCopyFallback ?? true;
-  const readDetail = (apiPath: string, url: string): Promise<unknown> =>
-    requestJson(apiPath, url, serveOnNetworkFailure);
+  const readDetail = (
+    apiPath: string,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> =>
+    requestJson(apiPath, url, serveOnNetworkFailure, signal);
   return {
-    fetchItemBody: async (url) => {
-      const payload = await readDetail('/api/itembody', url);
+    fetchItemBody: async (url, signal) => {
+      const payload = await readDetail('/api/itembody', url, signal);
       return isRecord(payload) ? getString(payload.body) : '';
     },
-    fetchComments: async (url) =>
-      parseComments(await readDetail('/api/comments', url)),
-    fetchPrFiles: async (url) =>
-      parseFiles(await readDetail('/api/prfiles', url)),
-    fetchPrCommits: async (url) =>
-      parseCommits(await readDetail('/api/prcommits', url)),
-    fetchRelatedPrs: async (url) =>
-      parseRelatedPrs(await readDetail('/api/relatedprs', url)),
-    fetchIssueState: async (url) =>
-      parseState(await readDetail('/api/issuetitle', url)),
-    fetchPullRequestStatus: async (url) =>
-      parsePullRequestStatus(await readDetail('/api/pullrequeststatus', url)),
+    fetchComments: async (url, signal) =>
+      parseComments(await readDetail('/api/comments', url, signal)),
+    fetchPrFiles: async (url, signal) =>
+      parseFiles(await readDetail('/api/prfiles', url, signal)),
+    fetchPrCommits: async (url, signal) =>
+      parseCommits(await readDetail('/api/prcommits', url, signal)),
+    fetchRelatedPrs: async (url, signal) =>
+      parseRelatedPrs(await readDetail('/api/relatedprs', url, signal)),
+    fetchIssueState: async (url, signal) =>
+      parseState(await readDetail('/api/issuetitle', url, signal)),
+    fetchPullRequestStatus: async (url, signal) =>
+      parsePullRequestStatus(
+        await readDetail('/api/pullrequeststatus', url, signal),
+      ),
   };
 };
 

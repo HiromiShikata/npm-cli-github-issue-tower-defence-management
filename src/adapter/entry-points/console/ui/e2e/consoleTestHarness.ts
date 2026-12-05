@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -723,6 +724,17 @@ const inlineCommentPullRequestDetail: PullRequestDetail = {
   files: [INLINE_COMMENT_PR_FILE],
 };
 
+const buildDeterministicCommentBody = (
+  issueNumber: number,
+  commentIndex: number,
+): string => {
+  let seed = `${issueNumber}:${commentIndex}`;
+  return Array.from({ length: 28 }, () => {
+    seed = createHash('sha256').update(seed).digest('base64url');
+    return seed;
+  }).join(' ');
+};
+
 const createStubIssueRepository = (
   reviewCommentCalls: ConsoleE2eReviewCommentCall[],
   requestChangesCalls: ConsoleE2eRequestChangesCall[],
@@ -742,6 +754,10 @@ const createStubIssueRepository = (
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    commentsPerItem?: number;
+    slowCommentsIssueNumber?: number;
+    slowCommentsDelayMs?: number;
+    slowCommentsCount?: number;
   },
 ): IssueRepository => ({
   getAllIssues: async (
@@ -989,23 +1005,39 @@ const createStubIssueRepository = (
   getIssueOrPullRequestComments: async (
     url?: string,
   ): Promise<IssueComment[]> => {
+    const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
+    const isSlowCommentsIssue =
+      openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
+    const hasRealisticCommentsPayload =
+      openedItemPriorityLoad?.commentsPerItem !== undefined;
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
-        setTimeout(resolve, openedItemPriorityLoad?.commentDelayMs ?? 0),
+        setTimeout(
+          resolve,
+          isSlowCommentsIssue
+            ? (openedItemPriorityLoad.slowCommentsDelayMs ?? 0)
+            : (openedItemPriorityLoad.commentDelayMs ?? 0),
+        ),
       );
     }
-    const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
-    return [
-      {
-        id: 1,
-        author: 'HiromiShikata',
-        body:
-          openedItemPriorityLoad === undefined
+    const commentsPerItem = isSlowCommentsIssue
+      ? (openedItemPriorityLoad?.slowCommentsCount ?? 1)
+      : (openedItemPriorityLoad?.commentsPerItem ?? 1);
+    return Array.from({ length: commentsPerItem }, (_, index) => ({
+      id: index + 1,
+      author: 'HiromiShikata',
+      body:
+        index === commentsPerItem - 1
+          ? openedItemPriorityLoad === undefined
             ? 'Console E2E fixture comment.'
-            : `Console E2E fixture comment ${issueNumber}.`,
-        createdAt: new Date('2026-06-17T06:12:40.000Z'),
-      },
-    ];
+            : isSlowCommentsIssue || !hasRealisticCommentsPayload
+              ? `Console E2E fixture comment ${issueNumber}.`
+              : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
+          : isSlowCommentsIssue || hasRealisticCommentsPayload
+            ? buildDeterministicCommentBody(issueNumber, index)
+            : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+      createdAt: new Date('2026-06-17T06:12:40.000Z'),
+    }));
   },
   getPullRequestDetail: async (
     url: string,
@@ -1147,6 +1179,10 @@ export const startConsoleE2eHarness = async (options?: {
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    commentsPerItem?: number;
+    slowCommentsIssueNumber?: number;
+    slowCommentsDelayMs?: number;
+    slowCommentsCount?: number;
   };
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };

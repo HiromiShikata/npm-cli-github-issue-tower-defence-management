@@ -1,4 +1,7 @@
-export type ResourceFetcher<T> = (url: string) => Promise<T>;
+export type ResourceFetcher<T> = (
+  url: string,
+  signal?: AbortSignal,
+) => Promise<T>;
 
 export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
@@ -11,7 +14,7 @@ export class ResourceCache<T> {
 
   has = (key: string): boolean => this.cache.has(key);
 
-  load = (key: string, url: string): Promise<T> => {
+  load = (key: string, url: string, signal?: AbortSignal): Promise<T> => {
     const cached = this.cache.get(key);
     if (cached !== undefined) {
       return Promise.resolve(cached);
@@ -20,14 +23,55 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
-    const promise = this.fetcher(url)
+    const fetchPromise = this.fetcher(url, signal);
+    let promise: Promise<T>;
+    let trackedPromise: Promise<T> | undefined;
+    if (signal === undefined) {
+      promise = fetchPromise;
+    } else {
+      promise = new Promise<T>((resolve, reject) => {
+        const abort = (): void => {
+          const error = new Error('The resource load was aborted');
+          error.name = 'AbortError';
+          if (
+            trackedPromise !== undefined &&
+            this.inFlight.get(key) === trackedPromise
+          ) {
+            this.inFlight.delete(key);
+          }
+          reject(error);
+        };
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        signal.addEventListener('abort', abort, { once: true });
+        fetchPromise.then(
+          (value) => {
+            signal.removeEventListener('abort', abort);
+            resolve(value);
+          },
+          (cause: unknown) => {
+            signal.removeEventListener('abort', abort);
+            reject(cause);
+          },
+        );
+      });
+    }
+    promise = promise
       .then((value) => {
         this.cache.set(key, value);
         return value;
       })
       .finally(() => {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === promise) {
+          this.inFlight.delete(key);
+        }
       });
+    trackedPromise = promise;
+    if (signal?.aborted) {
+      return promise;
+    }
     this.inFlight.set(key, promise);
     return promise;
   };

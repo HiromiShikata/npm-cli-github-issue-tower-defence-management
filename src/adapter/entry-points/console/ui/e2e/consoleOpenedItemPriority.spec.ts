@@ -17,6 +17,10 @@ test('shows the opened item description and comments before 76 background summar
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
+      commentsPerItem: 20,
+      slowCommentsIssueNumber: 4039,
+      slowCommentsDelayMs: 900,
+      slowCommentsCount: 75,
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
@@ -34,12 +38,171 @@ test('shows the opened item description and comments before 76 background summar
     };
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
+    let openedCommentsResponseLogged = false;
+    let otherCommentsResponseLogged = false;
+    page.on('response', async (response) => {
+      const responseUrl = new URL(response.url());
+      if (
+        !openedCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        openedCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `opened item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+      if (
+        !otherCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        otherCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `other item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+    });
     const cdpSession = await page.context().newCDPSession(page);
     await cdpSession.send('Network.emulateNetworkConditions', {
       offline: false,
       latency: MOBILE_LATENCY_MS,
       downloadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
       uploadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
+    });
+    await page.goto(harness.appUrl, { waitUntil: 'commit' });
+    const rows = page.locator('.console-item-row');
+    await expect(rows).toHaveCount(76);
+    const openedRow = rows.filter({ hasText: OPENED_ITEM_TITLE });
+    await expect(openedRow).toContainText(OPENED_ITEM_TITLE);
+    await expect
+      .poll(() => inFlightComments.size, { timeout: 20_000, intervals: [20] })
+      .toBeGreaterThan(0);
+
+    const openedAt = Date.now();
+    await openedRow.click();
+    const detail = page.locator('.console-detail');
+    const commentsVisible = await expect
+      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
+        timeout: DETAIL_VISIBLE_BUDGET_MS,
+        intervals: [20],
+      })
+      .toBe(true)
+      .then(() => true)
+      .catch((error) => {
+        console.log(error);
+        return false;
+      });
+    const commentsVisibleMs = Date.now() - openedAt;
+    console.log(`opened item comments visible after ${commentsVisibleMs} ms`);
+    expect(commentsVisible).toBe(true);
+    expect(commentsVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+
+    const descriptionToggle = detail.locator('.console-panel-toggle', {
+      hasText: 'Description',
+    });
+    const descriptionIsCollapsed =
+      (await descriptionToggle.getAttribute('aria-expanded')) !== 'true';
+    await (descriptionIsCollapsed
+      ? descriptionToggle.click()
+      : Promise.resolve());
+    const descriptionVisible = await expect
+      .poll(
+        () =>
+          detail
+            .getByText('Description line 1 of the fixture body.')
+            .isVisible(),
+        { timeout: DETAIL_VISIBLE_BUDGET_MS, intervals: [20] },
+      )
+      .toBe(true)
+      .then(() => true)
+      .catch((error) => {
+        console.log(error);
+        return false;
+      });
+    const descriptionVisibleMs = Date.now() - openedAt;
+    console.log(
+      `opened item description visible after ${descriptionVisibleMs} ms`,
+    );
+    expect(descriptionVisible).toBe(true);
+    expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+
+    await page.goBack();
+    await expect(rows).toHaveCount(76);
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('.console-list .console-item-executive-summary')
+            .filter({ hasText: /Console E2E fixture comment/ })
+            .count(),
+        {
+          timeout: 120_000,
+          intervals: [100],
+        },
+      )
+      .toBe(76);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('shows the opened item description and comments within the detail budget without throttling', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const harness = await startConsoleE2eHarness({
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentsPerItem: 20,
+      slowCommentsIssueNumber: 4039,
+      slowCommentsDelayMs: 900,
+      slowCommentsCount: 75,
+      commentDelayMs: 300,
+      bodyDelayMs: 300,
+      imagesPerItem: 3,
+      imageDelayMs: 100,
+    },
+  });
+  try {
+    const inFlightComments = new Set<string>();
+    page.on('request', (request) => {
+      new URL(request.url()).pathname === '/api/comments' &&
+        inFlightComments.add(request.url());
+    });
+    const forgetComment = (request: { url: () => string }): void => {
+      inFlightComments.delete(request.url());
+    };
+    page.on('requestfinished', forgetComment);
+    page.on('requestfailed', forgetComment);
+    let openedCommentsResponseLogged = false;
+    let otherCommentsResponseLogged = false;
+    page.on('response', async (response) => {
+      const responseUrl = new URL(response.url());
+      if (
+        !openedCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        openedCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `opened item comments response body size ${responseBodySize} bytes`,
+        );
+      }
+      if (
+        !otherCommentsResponseLogged &&
+        responseUrl.pathname === '/api/comments' &&
+        !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
+      ) {
+        otherCommentsResponseLogged = true;
+        const { responseBodySize } = await response.request().sizes();
+        console.log(
+          `other item comments response body size ${responseBodySize} bytes`,
+        );
+      }
     });
     await page.goto(harness.appUrl);
     const rows = page.locator('.console-item-row');
@@ -54,8 +217,9 @@ test('shows the opened item description and comments before 76 background summar
     await openedRow.click();
     const detail = page.locator('.console-detail');
     const commentsVisible = await expect
-      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).isVisible(), {
+      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).first().isVisible(), {
         timeout: DETAIL_VISIBLE_BUDGET_MS,
+        intervals: [20],
       })
       .toBe(true)
       .then(() => true)
@@ -79,7 +243,7 @@ test('shows the opened item description and comments before 76 background summar
           detail
             .getByText('Description line 1 of the fixture body.')
             .isVisible(),
-        { timeout: DETAIL_VISIBLE_BUDGET_MS },
+        { timeout: DETAIL_VISIBLE_BUDGET_MS, intervals: [20] },
       )
       .toBe(true)
       .then(() => true)
@@ -90,22 +254,6 @@ test('shows the opened item description and comments before 76 background summar
     );
     expect(descriptionVisible).toBe(true);
     expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
-
-    await page.goBack();
-    await expect(rows).toHaveCount(76);
-    await expect
-      .poll(
-        () =>
-          page
-            .locator('.console-list .console-item-executive-summary')
-            .filter({ hasText: /Console E2E fixture comment/ })
-            .count(),
-        {
-          timeout: 120_000,
-          intervals: [100],
-        },
-      )
-      .toBe(76);
   } finally {
     await harness.stop();
   }
