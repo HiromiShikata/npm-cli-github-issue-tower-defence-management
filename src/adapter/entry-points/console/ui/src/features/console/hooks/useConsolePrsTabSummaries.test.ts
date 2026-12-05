@@ -221,9 +221,15 @@ describe('useConsolePrsTabSummaries', () => {
     await foreground;
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
     expect(urls.slice(2)).toEqual(urls.slice(0, 2));
-    await act(async () => {
-      pending.splice(0).forEach((resolve) => resolve());
-    });
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        pending.splice(0).forEach((resolve) => {
+          resolve();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (Object.keys(result.current).length === 4) break;
+    }
     await waitFor(() => expect(Object.keys(result.current)).toHaveLength(4));
     expect(
       Object.values(result.current).every((summary) => summary !== null),
