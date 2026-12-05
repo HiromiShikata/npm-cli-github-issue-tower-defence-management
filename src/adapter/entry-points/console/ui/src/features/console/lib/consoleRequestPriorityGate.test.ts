@@ -1,6 +1,7 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_FOREGROUND_PRIORITY_MS,
+  CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 
@@ -27,6 +28,57 @@ describe('createConsoleRequestPriorityGate', () => {
 
   it('uses the shared limit constant', () => {
     expect(CONSOLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
+  });
+
+  it('uses the visible background limit default', () => {
+    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(6);
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const releases = Array.from({ length: 7 }, () =>
+      gate.tryStartBackground('visible'),
+    );
+    expect(releases.filter((release) => release !== null)).toHaveLength(6);
+    releases.forEach((release) => {
+      release?.();
+    });
+  });
+
+  it('keeps visible slots independent of speculative slots', () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 2,
+    });
+    const speculativeReleases = [
+      gate.tryStartBackground(),
+      gate.tryStartBackground(),
+    ];
+    expect(gate.tryStartBackground('visible')).not.toBeNull();
+    speculativeReleases.forEach((release) => {
+      release?.();
+    });
+  });
+
+  it('refuses speculative work while any visible slot is taken', () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 2,
+    });
+    const visibleRelease = gate.tryStartBackground('visible');
+    expect(gate.tryStartBackground()).toBeNull();
+    visibleRelease?.();
+    expect(gate.tryStartBackground()).not.toBeNull();
+  });
+
+  it('notifies visible listeners before speculative listeners after release', () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 1,
+      visibleBackgroundLimit: 1,
+    });
+    const notifications: string[] = [];
+    gate.onBackgroundMayStart(() => notifications.push('speculative'));
+    gate.onBackgroundMayStart(() => notifications.push('visible'), 'visible');
+    const release = gate.tryStartBackground('visible');
+    release?.();
+    expect(notifications).toEqual(['visible', 'speculative']);
   });
 
   it('blocks background work while foreground work is pending and resumes after it settles', async () => {

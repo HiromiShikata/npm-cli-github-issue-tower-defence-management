@@ -38,6 +38,46 @@ const makeComments = (body: string): ConsoleComment[] => [
 ];
 
 describe('useConsolePrsTabSummaries', () => {
+  it('loads six visible summaries concurrently and drains all rows before speculative work', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = Array.from({ length: 10 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          pending.push(() => {
+            active -= 1;
+            resolve(makeComments(AGENT_BODY));
+          });
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6));
+    expect(maxActive).toBe(6);
+    expect(gate.tryStartBackground()).toBeNull();
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        for (const resolve of pending.splice(0)) resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (Object.keys(result.current).length === 10) break;
+    }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
+  });
+
   it('limits background loads and resumes all rows after foreground work settles', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     const items = Array.from({ length: 10 }, (_, index) =>

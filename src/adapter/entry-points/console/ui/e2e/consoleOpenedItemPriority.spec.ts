@@ -2,6 +2,7 @@ import { devices, expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
+const ROW_SUMMARY_BUDGET_MS = 7000;
 const MOBILE_LATENCY_MS = 150;
 const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
 const OPENED_ITEM_TITLE = 'Priority issue 40';
@@ -105,6 +106,44 @@ test('shows the opened item description and comments before 76 background summar
         },
       )
       .toBe(76);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('shows all row summaries within the row summary budget without opening an item', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const harness = await startConsoleE2eHarness({
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 300,
+      bodyDelayMs: 300,
+      imagesPerItem: 3,
+      imageDelayMs: 100,
+    },
+  });
+  try {
+    const cdpSession = await page.context().newCDPSession(page);
+    await cdpSession.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: MOBILE_LATENCY_MS,
+      downloadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
+      uploadThroughput: MOBILE_THROUGHPUT_BYTES_PER_SECOND,
+    });
+    const startedAt = Date.now();
+    await page.goto(harness.appUrl);
+    await expect(
+      page.locator('.console-list .console-item-executive-summary'),
+    ).toHaveCount(76, { timeout: ROW_SUMMARY_BUDGET_MS });
+    const summaries = page
+      .locator('.console-list .console-item-executive-summary')
+      .filter({ hasText: /Console E2E fixture comment/ });
+    await expect(summaries).toHaveCount(76, { timeout: 100 });
+    const elapsedMs = Date.now() - startedAt;
+    console.log(`row summaries visible after ${elapsedMs} ms`);
+    expect(elapsedMs).toBeLessThan(ROW_SUMMARY_BUDGET_MS);
   } finally {
     await harness.stop();
   }
