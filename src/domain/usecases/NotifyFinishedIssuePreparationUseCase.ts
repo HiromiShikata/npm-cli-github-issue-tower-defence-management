@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
@@ -63,6 +62,7 @@ import {
   Sleep,
   realSleep,
 } from '../services/commentCreateWithDedupRetry';
+import { computeBodyDigest } from './console/consoleBodyDigest';
 
 export class IssueNotFoundError extends Error {
   constructor(issueUrl: string) {
@@ -1237,7 +1237,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       createdAt: issue.createdAt.toISOString(),
       updatedAt:
         issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-      bodyDigest: createHash('sha256').update(issue.body).digest('hex'),
+      bodyDigest: computeBodyDigest(issue.body),
       relatedOpenPullRequestUrls,
     };
     this.consoleTabsRepository.patchIssueTabTransition({

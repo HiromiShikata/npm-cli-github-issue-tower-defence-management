@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Issue } from '../../entities/Issue';
 import type { FieldOption, Project } from '../../entities/Project';
 import {
@@ -12,6 +11,7 @@ import {
 import { issueReactivationTriggerIsPending } from '../issueReactivationTriggerIsPending';
 import { pullRequestReferencedIssueUrls } from '../pullRequestReferencedIssueUrls';
 import { encodeForURI } from '../utils';
+import { computeBodyDigest } from './consoleBodyDigest';
 
 export type ConsoleColor = FieldOption['color'];
 
@@ -389,7 +389,7 @@ export class GenerateConsoleListsUseCase {
     createdAt: issue.createdAt.toISOString(),
     updatedAt:
       issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-    bodyDigest: createHash('sha256').update(issue.body).digest('hex'),
+    bodyDigest: computeBodyDigest(issue.body),
     relatedOpenPullRequestUrls,
   });
 

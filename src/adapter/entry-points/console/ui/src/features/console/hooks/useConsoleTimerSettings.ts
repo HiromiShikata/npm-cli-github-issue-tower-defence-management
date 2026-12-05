@@ -34,7 +34,8 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [draft, setDraft] = useState<TimerSettings>(saved);
   const [error, setError] = useState<string | null>(null);
   const isOpenRef = useRef(false);
-  const localSaveInFlightRef = useRef(false);
+  const localSaveCountRef = useRef(0);
+  const latestLocalSaveIdRef = useRef(0);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -48,7 +49,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, []);
 
   const refreshServerSettings = useCallback(async (): Promise<void> => {
-    if (localSaveInFlightRef.current) return;
+    if (localSaveCountRef.current > 0) return;
     const serverSettings = await fetchConsoleTimerSettings();
     if (serverSettings !== null) {
       applyServerSettings(serverSettings);
@@ -100,17 +101,24 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
     setDraft((currentDraft) => {
       writeTimerSettings(currentDraft);
       setSaved(currentDraft);
+      const saveId = latestLocalSaveIdRef.current + 1;
+      latestLocalSaveIdRef.current = saveId;
+      localSaveCountRef.current += 1;
       void saveConsoleTimerSettings(currentDraft)
         .then((serverSettings) => {
-          localSaveInFlightRef.current = false;
-          applyServerSettings(serverSettings);
+          if (saveId === latestLocalSaveIdRef.current) {
+            applyServerSettings(serverSettings);
+          }
         })
         .catch((error: unknown) => {
-          localSaveInFlightRef.current = false;
-          setError(error instanceof Error ? error.message : String(error));
-          console.error('Failed to save console timer settings:', error);
+          if (saveId === latestLocalSaveIdRef.current) {
+            setError(error instanceof Error ? error.message : String(error));
+            console.error('Failed to save console timer settings:', error);
+          }
+        })
+        .finally(() => {
+          localSaveCountRef.current -= 1;
         });
-      localSaveInFlightRef.current = true;
       return currentDraft;
     });
     setIsOpen(false);

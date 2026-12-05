@@ -16,11 +16,11 @@ export type HeldAttachmentResult = {
 
 export const HELD_ATTACHMENT_LINK_PREFIX = 'held-attachment:';
 
-const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([A-Za-z0-9-]+)\)/g;
+const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;
 
 const heldAttachmentMarkdownPattern = (heldId: string): RegExp =>
   new RegExp(
-    `!\\[(?:(?!\\!\\[)[\\s\\S])*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}\\)`,
+    `!\\[(?:(?!\\!\\[)[\\s\\S])*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\)`,
     'g',
   );
 
