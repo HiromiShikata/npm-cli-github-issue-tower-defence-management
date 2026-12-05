@@ -86,6 +86,7 @@ Options for serveWeb (and its deprecated alias serveConsole):
   --configFilePath <path>                          Path to config file for tower defence management (required)
   --port <number>                                  Port for the web HTTP server (default: 9980)
   --httpsPort <port>                               Opt-in HTTPS listener port
+  (environment) TDPM_CONSOLE_LISTEN_HOST          Host address the HTTP and HTTPS listeners bind to (for example 127.0.0.1); when unset or empty, both listen on all interfaces
   --acmeIpAddress <ipv4>                           IPv4 address for the Let's Encrypt certificate (must be used with --httpsPort)
   --acmeDataDirectory <dir>                        Directory for ACME certificate data (default: `${XDG_CACHE_HOME:-~/.cache}/tdpm/acme`)
   --acmeServerUrl <url>                             ACME directory URL (default: Let's Encrypt staging; pass production explicitly)

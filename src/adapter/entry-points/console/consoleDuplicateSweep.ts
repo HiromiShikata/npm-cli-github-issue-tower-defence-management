@@ -475,6 +475,9 @@ export const createDuplicateSweeper = (
       if (!(await closeDuplicates(issueRepository, swept, duplicateUrls))) {
         swept.sweepPending = true;
       }
+      if (!listed.some((item) => item.url === keptIssueUrl)) {
+        swept.sweepPending = true;
+      }
       return swept;
     } catch (listingError) {
       console.error(

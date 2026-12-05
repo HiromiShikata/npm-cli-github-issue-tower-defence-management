@@ -679,6 +679,25 @@ describe('consoleDuplicateSweep', () => {
       }
     });
 
+    it('keeps the sweep armed at the final delay while the known kept issue is not yet listed', async () => {
+      seedSweepRecord({
+        createdAtMs: T0,
+        nextDelayIndex: DUPLICATE_SWEEP_DELAYS_MS.length - 1,
+      });
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      createSweeper().resume();
+      nowMs =
+        T0 + DUPLICATE_SWEEP_DELAYS_MS[DUPLICATE_SWEEP_DELAYS_MS.length - 1];
+
+      await fireArmedTimer();
+
+      expect(activeTimers).toHaveLength(1);
+      expect(storedSweep(ACTION_ID)).toMatchObject({
+        keptIssueUrl: KEPT_URL,
+        sweepPending: true,
+      });
+    });
+
     it('re-arms the sweep and retains the record when both final-pass record writes fail', async () => {
       seedSweepRecord({
         createdAtMs: T0,
