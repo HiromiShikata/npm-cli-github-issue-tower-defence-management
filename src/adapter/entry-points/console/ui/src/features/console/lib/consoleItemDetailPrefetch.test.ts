@@ -10,6 +10,7 @@ import {
   itemDetailTargetsFromListPayload,
   listItemChangeSignature,
 } from './consoleItemDetailPrefetch';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
@@ -155,6 +156,7 @@ describe('createItemDetailPrefetcher', () => {
     };
     const onMarkdownFetched = jest.fn();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: createSignatureStore(),
       hasLocalCopy: async () => true,
@@ -183,6 +185,7 @@ describe('createItemDetailPrefetcher', () => {
     client.fetchComments = async () => [];
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: createSignatureStore(),
       hasLocalCopy: async () => true,
@@ -205,6 +208,7 @@ describe('createItemDetailPrefetcher', () => {
     const { client, calls } = createClient();
     const store = createSignatureStore({ 'u-same': 'sig-same' });
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => true,
@@ -229,6 +233,7 @@ describe('createItemDetailPrefetcher', () => {
       .mockResolvedValue(['stored body', 'stored comment']);
     const onMarkdownFetched = jest.fn();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => true,
@@ -255,6 +260,7 @@ describe('createItemDetailPrefetcher', () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const onMarkdownFetched = jest.fn();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: createSignatureStore({
         'u-rejected': 'sig-rejected',
@@ -284,6 +290,7 @@ describe('createItemDetailPrefetcher', () => {
     const onMarkdownFetched = jest.fn();
     const readLocalMarkdownSources = jest.fn().mockResolvedValue(null);
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client: createClient().client,
       signatureStore: createSignatureStore({ 'u-null': 'sig-null' }),
       hasLocalCopy: async () => true,
@@ -302,6 +309,7 @@ describe('createItemDetailPrefetcher', () => {
   it('warns and continues when the stored markdown callback throws', async () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client: createClient().client,
       signatureStore: createSignatureStore({ 'u-callback': 'sig-callback' }),
       hasLocalCopy: async () => true,
@@ -323,6 +331,7 @@ describe('createItemDetailPrefetcher', () => {
   it('fetches the pull request-only endpoints for a pull request and only the issue endpoints for an issue', async () => {
     const { client, calls } = createClient();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: createSignatureStore(),
       hasLocalCopy: async () => true,
@@ -355,6 +364,7 @@ describe('createItemDetailPrefetcher', () => {
   it('never runs more than the configured number of item fetches at once', async () => {
     const { client, maxInFlight } = createClient();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: createSignatureStore(),
       hasLocalCopy: async () => true,
@@ -378,6 +388,7 @@ describe('createItemDetailPrefetcher', () => {
         method === 'fetchComments' ? new Error('HTTP 500') : undefined,
     });
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => true,
@@ -415,6 +426,7 @@ describe('createItemDetailPrefetcher', () => {
       const onNetworkFailure = jest.fn();
       const store = createSignatureStore();
       const prefetcher = createItemDetailPrefetcher({
+        gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
         client,
         signatureStore: store,
         hasLocalCopy: async () => true,
@@ -454,6 +466,7 @@ describe('createItemDetailPrefetcher', () => {
           : undefined,
     });
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => true,
@@ -475,6 +488,7 @@ describe('createItemDetailPrefetcher', () => {
     const { client, calls } = createClient();
     const store = createSignatureStore({ u1: 'sig' });
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => false,
@@ -492,6 +506,7 @@ describe('createItemDetailPrefetcher', () => {
     const { client, calls } = createClient();
     const store = createSignatureStore();
     const prefetcher = createItemDetailPrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       client,
       signatureStore: store,
       hasLocalCopy: async () => true,

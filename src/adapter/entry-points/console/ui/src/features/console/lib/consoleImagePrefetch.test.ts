@@ -2,6 +2,7 @@ import {
   createImagePrefetcher,
   extractProxyableImageUrlsFromMarkdown,
 } from './consoleImagePrefetch';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 describe('extractProxyableImageUrlsFromMarkdown', () => {
   it.each([
@@ -36,9 +37,10 @@ describe('createImagePrefetcher', () => {
     let maxInFlight = 0;
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 2,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         inFlight += 1;
         maxInFlight = Math.max(maxInFlight, inFlight);
@@ -70,10 +72,11 @@ describe('createImagePrefetcher', () => {
   it('warns and continues after a rejected image fetch', async () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchImage = jest
-      .fn<Promise<void>, [string]>()
+      .fn<Promise<void>, [string, AbortSignal]>()
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(undefined);
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string) => src,
       fetchImage,
@@ -92,9 +95,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },
@@ -132,9 +136,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },
@@ -172,9 +177,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },
@@ -207,9 +213,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },
@@ -243,9 +250,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },
@@ -278,9 +286,10 @@ describe('createImagePrefetcher', () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];
     const prefetcher = createImagePrefetcher({
+      gate: createConsoleRequestPriorityGate({ backgroundLimit: 2 }),
       concurrency: 1,
       buildProxyUrl: (src: string, itemUrl: string) => `${itemUrl}:${src}`,
-      fetchImage: async (proxyUrl: string) => {
+      fetchImage: async (proxyUrl: string, _signal: AbortSignal) => {
         calls.push(proxyUrl);
         await new Promise<void>((resolve) => release.push(resolve));
       },

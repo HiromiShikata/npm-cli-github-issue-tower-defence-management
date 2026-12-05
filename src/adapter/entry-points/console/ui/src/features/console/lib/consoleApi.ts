@@ -11,6 +11,10 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 
 export type ConsoleApiClient = {
@@ -439,11 +443,20 @@ const parseState = (payload: unknown): ConsoleIssueState => {
 };
 
 export const createConsoleApiClient = (
-  options: { localCopyFallback?: boolean } = {},
+  options: {
+    localCopyFallback?: boolean;
+    priority?: 'foreground' | 'background';
+    priorityGate?: ConsoleRequestPriorityGate;
+  } = {},
 ): ConsoleApiClient => {
   const serveOnNetworkFailure = options.localCopyFallback ?? true;
+  const priorityGate = options.priorityGate ?? sharedConsoleRequestPriorityGate;
   const readDetail = (apiPath: string, url: string): Promise<unknown> =>
-    requestJson(apiPath, url, serveOnNetworkFailure);
+    options.priority === 'background'
+      ? requestJson(apiPath, url, serveOnNetworkFailure)
+      : priorityGate.runForeground(() =>
+          requestJson(apiPath, url, serveOnNetworkFailure),
+        );
   return {
     fetchItemBody: async (url) => {
       const payload = await readDetail('/api/itembody', url);
