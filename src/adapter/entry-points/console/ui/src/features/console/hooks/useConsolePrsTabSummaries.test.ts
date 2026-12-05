@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import { createConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
 import { useConsolePrsTabSummaries } from './useConsolePrsTabSummaries';
@@ -37,6 +38,50 @@ const makeComments = (body: string): ConsoleComment[] => [
 ];
 
 describe('useConsolePrsTabSummaries', () => {
+  it('limits background loads and resumes all rows after foreground work settles', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const items = Array.from({ length: 10 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          pending.push(() => {
+            active -= 1;
+            resolve(makeComments(AGENT_BODY));
+          });
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(0));
+    resolveForeground();
+    await foreground;
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(maxActive).toBeLessThanOrEqual(2);
+    while (pending.length > 0) {
+      pending.shift()?.();
+      await Promise.resolve();
+    }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
+    expect(result.current['id-0']).toContain('タスクのゴール:');
+  });
+
   it('returns an empty map and makes no requests when disabled', () => {
     const fetcher = jest.fn().mockResolvedValue([]);
     const cache = new ResourceCache<ConsoleComment[]>(fetcher);

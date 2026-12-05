@@ -1,9 +1,36 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { ConsoleNetworkError } from '../lib/consoleApi';
+import { createConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { ResourceCache } from '../lib/resourceCache';
 import { useConsoleResource } from './useConsoleResource';
 
 describe('useConsoleResource', () => {
+  it('runs each network load through the injected foreground gate', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    let resolveFetch: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(
+        cache,
+        'foreground',
+        '/api/itembody',
+        'fallback',
+        gate,
+      ),
+    );
+
+    expect(result.current.isLoading).toBe(true);
+    expect(gate.tryStartBackground()).toBeNull();
+    resolveFetch?.('loaded');
+    await waitFor(() => expect(result.current.data).toBe('loaded'));
+    expect(gate.tryStartBackground()).not.toBeNull();
+  });
+
   it('loads the resource and exposes loading then data', async () => {
     const cache = new ResourceCache<string>(async () => 'loaded');
     const { result } = renderHook(() =>

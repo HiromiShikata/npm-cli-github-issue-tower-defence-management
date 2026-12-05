@@ -1,0 +1,104 @@
+import {
+  CONSOLE_BACKGROUND_REQUEST_LIMIT,
+  createConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
+
+describe('createConsoleRequestPriorityGate', () => {
+  it.each([
+    { backgroundLimit: 0, expected: 0 },
+    { backgroundLimit: 1, expected: 1 },
+    { backgroundLimit: 2, expected: 2 },
+  ])(
+    'enforces the configured background limit',
+    ({ backgroundLimit, expected }) => {
+      const gate = createConsoleRequestPriorityGate({ backgroundLimit });
+      const releases = Array.from({ length: expected + 1 }, () =>
+        gate.tryStartBackground(),
+      );
+      expect(releases.filter((release) => release !== null)).toHaveLength(
+        expected,
+      );
+      releases.forEach((release) => {
+        release?.();
+      });
+    },
+  );
+
+  it('uses the shared limit constant', () => {
+    expect(CONSOLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
+  });
+
+  it('blocks background work while foreground work is pending and resumes after it settles', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    let resolveTask!: () => void;
+    const task = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
+    );
+    expect(gate.tryStartBackground()).toBeNull();
+    resolveTask();
+    await task;
+    expect(gate.tryStartBackground()).not.toBeNull();
+  });
+
+  it('releases a background slot only once', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+    release?.();
+    expect(gate.tryStartBackground()).not.toBeNull();
+    expect(gate.tryStartBackground()).toBeNull();
+  });
+
+  it('notifies listeners on foreground and background transitions', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const foregroundStart = jest.fn();
+    const backgroundMayStart = jest.fn();
+    gate.onForegroundStart(foregroundStart);
+    gate.onBackgroundMayStart(backgroundMayStart);
+    let resolveTask!: () => void;
+    const task = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
+    );
+    expect(foregroundStart).toHaveBeenCalledTimes(1);
+    expect(backgroundMayStart).not.toHaveBeenCalled();
+    resolveTask();
+    await task;
+    expect(backgroundMayStart).toHaveBeenCalledTimes(1);
+    const release = gate.tryStartBackground();
+    release?.();
+    expect(backgroundMayStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports unsubscribe functions', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const foregroundStart = jest.fn();
+    const backgroundMayStart = jest.fn();
+    const unsubscribeForeground = gate.onForegroundStart(foregroundStart);
+    const unsubscribeBackground = gate.onBackgroundMayStart(backgroundMayStart);
+    unsubscribeForeground();
+    unsubscribeBackground();
+    await gate.runForeground(async () => undefined);
+    const release = gate.tryStartBackground();
+    release?.();
+    expect(foregroundStart).not.toHaveBeenCalled();
+    expect(backgroundMayStart).not.toHaveBeenCalled();
+  });
+
+  it('propagates rejection and decrements the foreground count', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const error = new Error('foreground failed');
+    await expect(
+      gate.runForeground(async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(gate.tryStartBackground()).not.toBeNull();
+  });
+});
