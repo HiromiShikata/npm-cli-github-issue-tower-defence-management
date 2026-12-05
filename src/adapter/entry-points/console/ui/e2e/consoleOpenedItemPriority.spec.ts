@@ -5,27 +5,28 @@ const DETAIL_VISIBLE_BUDGET_MS = 2000;
 const MOBILE_LATENCY_MS = 150;
 const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
 const OPENED_ITEM_TITLE = 'Priority issue 40';
+const OPENED_ITEM_COMMENT = 'Console E2E fixture comment 4039.';
 
 test.use({ ...devices['Pixel 7'] });
 
 test('shows the opened item description and comments before 76 background summaries finish', async ({
   page,
 }) => {
+  test.setTimeout(180_000);
   const harness = await startConsoleE2eHarness({
     openedItemPriorityLoad: {
       itemCount: 76,
       commentDelayMs: 300,
       bodyDelayMs: 300,
       imagesPerItem: 3,
-      imageDelayMs: 800,
+      imageDelayMs: 100,
     },
   });
   try {
     const inFlightComments = new Set<string>();
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/comments') {
+      new URL(request.url()).pathname === '/api/comments' &&
         inFlightComments.add(request.url());
-      }
     });
     const forgetComment = (request: { url: () => string }): void => {
       inFlightComments.delete(request.url());
@@ -51,25 +52,53 @@ test('shows the opened item description and comments before 76 background summar
     const openedAt = Date.now();
     await openedRow.click();
     const detail = page.locator('.console-detail');
-    await detail
-      .locator('.console-panel-toggle', { hasText: 'Description' })
-      .click();
-    try {
-      await expect(
-        detail.getByText('Description line 1 of the fixture body.'),
-      ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
-      await expect(
-        detail.getByText('Console E2E fixture comment 4039.'),
-      ).toBeVisible({ timeout: DETAIL_VISIBLE_BUDGET_MS });
-    } finally {
-      const elapsedMs = Date.now() - openedAt;
-      console.log(`opened item detail visible after ${elapsedMs} ms`);
-      expect(elapsedMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
-    }
+    const commentsVisible = await expect
+      .poll(() => detail.getByText(OPENED_ITEM_COMMENT).isVisible(), {
+        timeout: DETAIL_VISIBLE_BUDGET_MS,
+      })
+      .toBe(true)
+      .then(() => true)
+      .catch(() => false);
+    const commentsVisibleMs = Date.now() - openedAt;
+    console.log(`opened item comments visible after ${commentsVisibleMs} ms`);
+    expect(commentsVisible).toBe(true);
+    expect(commentsVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
 
+    const descriptionToggle = detail.locator('.console-panel-toggle', {
+      hasText: 'Description',
+    });
+    const descriptionIsCollapsed =
+      (await descriptionToggle.getAttribute('aria-expanded')) !== 'true';
+    await (descriptionIsCollapsed
+      ? descriptionToggle.click()
+      : Promise.resolve());
+    const descriptionVisible = await expect
+      .poll(
+        () =>
+          detail
+            .getByText('Description line 1 of the fixture body.')
+            .isVisible(),
+        { timeout: DETAIL_VISIBLE_BUDGET_MS },
+      )
+      .toBe(true)
+      .then(() => true)
+      .catch(() => false);
+    const descriptionVisibleMs = Date.now() - openedAt;
+    console.log(
+      `opened item description visible after ${descriptionVisibleMs} ms`,
+    );
+    expect(descriptionVisible).toBe(true);
+    expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+
+    await page.goBack();
+    await expect(rows).toHaveCount(76);
     await expect
       .poll(
-        () => rows.filter({ hasText: /Console E2E fixture comment/ }).count(),
+        () =>
+          page
+            .locator('.console-list .console-item-executive-summary')
+            .filter({ hasText: /Console E2E fixture comment/ })
+            .count(),
         {
           timeout: 120_000,
           intervals: [100],

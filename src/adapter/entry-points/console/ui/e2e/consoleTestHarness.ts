@@ -954,7 +954,7 @@ const createStubIssueRepository = (
   removeIssueFromProject: async (): Promise<void> => undefined,
   updateStoryByProjectItemId: async (): Promise<void> => undefined,
   setDependedIssueUrl: () => notImplemented('setDependedIssueUrl'),
-  getIssueOrPullRequestBody: async (): Promise<string> => {
+  getIssueOrPullRequestBody: async (url: string): Promise<string> => {
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
         setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
@@ -963,7 +963,7 @@ const createStubIssueRepository = (
     const images = Array.from(
       { length: openedItemPriorityLoad?.imagesPerItem ?? 0 },
       (_, index) =>
-        `![fixture-${index}](https://github.com/user-attachments/assets/priority-${index})`,
+        `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
     return [
       '## Console E2E fixture',
@@ -1314,6 +1314,8 @@ export const startConsoleE2eHarness = async (options?: {
               body: Buffer.alloc(200 * 1024),
             };
           },
+    resolveGithubToken:
+      openedItemPriorityLoad === undefined ? undefined : () => 'e2e-token',
     issueRepository: {
       ...createStubIssueRepository(
         reviewCommentCalls,
