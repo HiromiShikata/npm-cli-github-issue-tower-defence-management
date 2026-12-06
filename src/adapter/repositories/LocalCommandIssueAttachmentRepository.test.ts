@@ -730,7 +730,7 @@ const classificationCases: {
   {
     name: 'policy request failed with HTTP 408',
     errorText: policyFailedText(408),
-    permanent: false,
+    permanent: true,
   },
   {
     name: 'policy request failed with HTTP 500',
