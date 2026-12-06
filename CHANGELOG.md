@@ -1,3 +1,10 @@
+# [2.240.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.6...v2.240.0) (2026-12-06)
+
+
+### Features
+
+* **console:** revalidate console data responses with ETag and 304 ([#3947](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3947)) ([c4d0d24](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c4d0d242ada8e59c0885afe288ea6c32b341ecba))
+
 ## [2.239.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.5...v2.239.6) (2026-12-06)
 
 
