@@ -29,6 +29,7 @@ const meta: Meta<typeof ConsoleOfflineSubmitBar> = {
     failed: [],
     flush: null,
     onRetry: () => {},
+    onRetryAll: () => {},
     onDiscard: () => {},
   },
 };

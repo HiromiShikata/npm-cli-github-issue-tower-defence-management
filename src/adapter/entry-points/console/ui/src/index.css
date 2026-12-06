@@ -3943,6 +3943,17 @@ body {
   cursor: pointer;
 }
 
+.console-offline-bar-failed-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.console-offline-bar-failed-header .console-offline-bar-summary {
+  flex: 1 1 auto;
+  width: auto;
+}
+
 .console-offline-bar-summary-failed {
   color: #f85149;
 }

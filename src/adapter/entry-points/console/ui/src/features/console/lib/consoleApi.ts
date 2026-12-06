@@ -512,11 +512,17 @@ export const createConsoleApiClient = (
 
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
+  readonly httpStatus: number | null;
 
-  constructor(message: string, commentPosted: boolean | null) {
+  constructor(
+    message: string,
+    commentPosted: boolean | null,
+    httpStatus: number | null = null,
+  ) {
     super(message);
     this.name = 'ConsoleOperationRejectedError';
     this.commentPosted = commentPosted;
+    this.httpStatus = httpStatus;
   }
 }
 

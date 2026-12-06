@@ -20,6 +20,7 @@ export type ConsoleOfflineSubmitBarProps = {
   failed: ConsoleOfflineSubmitBarItem[];
   flush: ConsoleOfflineSubmitBarFlush | null;
   onRetry: (id: string) => void;
+  onRetryAll: () => void;
   onDiscard: (id: string) => void;
 };
 
@@ -76,14 +77,24 @@ export const ConsoleOfflineSubmitBar = (
   if (state === 'failed') {
     return (
       <div className="console-offline-bar" data-state="failed">
-        <button
-          type="button"
-          className="console-offline-bar-summary console-offline-bar-summary-failed"
-          aria-expanded={isExpanded}
-          onClick={toggle}
-        >
-          ⚠ {props.failed.length} not sent {isExpanded ? '▾' : '▸'}
-        </button>
+        <div className="console-offline-bar-failed-header">
+          <button
+            type="button"
+            className="console-offline-bar-summary console-offline-bar-summary-failed"
+            aria-expanded={isExpanded}
+            onClick={toggle}
+          >
+            ⚠ {props.failed.length} not sent {isExpanded ? '▾' : '▸'}
+          </button>
+          <button
+            type="button"
+            className="console-offline-bar-row-action"
+            aria-label="Retry all"
+            onClick={props.onRetryAll}
+          >
+            ↻ all
+          </button>
+        </div>
         {isExpanded && (
           <ul className="console-offline-bar-list">
             {props.failed.map((item) => (

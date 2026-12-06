@@ -71,6 +71,7 @@ import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleNetworkError,
+  ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
   encodeAttachmentContent,
   postConsoleAddStory,
@@ -559,7 +560,11 @@ const sendIssueWithAttachments = async (
           'createIssueWithAttachments: failed to create issue',
           outcome.reason,
         );
-        throw new Error('Failed to create the task. Please try again.');
+        throw new ConsoleOperationRejectedError(
+          'Failed to create the task. Please try again.',
+          null,
+          lastHttpStatus,
+        );
       }
       if (outcome.kind === 'unconfirmed') {
         console.error(
@@ -2860,6 +2865,7 @@ export const ConsolePage = () => {
         failed={offlineBarFailed}
         flush={actionQueue.consoleFlushProgress}
         onRetry={actionQueue.retryFailedSubmit}
+        onRetryAll={actionQueue.retryAllFailedSubmits}
         onDiscard={actionQueue.discardSubmit}
       />
       {isFleetTaskCreateDialogOpen && (
