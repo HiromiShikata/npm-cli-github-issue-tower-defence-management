@@ -17,3 +17,123 @@ reason = "minimatch 10.2.5 remains as the copy bundled inside npm, which npm ove
 id = "GHSA-fc5q-39xc-vjpf"
 ignoreUntil = 2026-12-10
 reason = "picomatch 4.0.7 is the newest picomatch release, and the advisory lists no patched version: its vulnerable range is <= 4.0.7. The upstream fix PR micromatch/picomatch#194 is still open. Every picomatch copy in package-lock.json and scripts/typescript/package-lock.json is a development dependency. The copy bundled inside npm (4.0.5 under npm/node_modules/tinyglobby) cannot be replaced by npm overrides, because npm bundles it."
+
+[[IgnoredVulns]]
+id = "GHSA-qxr8-q827-836c"
+ignoreUntil = 2027-01-06
+reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.2, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-01-06
+reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.2, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-01-06
+reason = "minimatch 10.2.5 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/minimatch in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares minimatch ^10.2.5. The fixed version is 11.0.8, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-25mm-r35j-6hgm"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-3wwj-8j6r-q339"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-4pf9-5fpx-xmr6"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-6wwr-g865-f46r"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-72fp-85cc-g945"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-7c32-79xj-j3jp"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-9239-v992-p74f"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-98v3-7xjr-fg83"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-9hmx-4f52-v64x"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-ffhw-4r4q-5cwv"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-gvrf-jx37-rjv5"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-hqgx-p3r3-2cfg"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-jmj2-9c5q-vw73"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-mhqm-9wj8-w7r4"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-mpg7-vg3p-wc3m"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-p96f-8xj2-g85p"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-ph3c-p786-j4rp"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-qv2w-fc3h-pm27"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-rgjp-p5j7-w36x"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-wpwg-r92p-fjjh"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-xm6h-2993-3ch9"
+ignoreUntil = 2027-01-06
+reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
