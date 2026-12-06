@@ -11,6 +11,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 
 export type ConsoleApiClient = {
@@ -225,6 +226,37 @@ export const fetchResponseOrNetworkError = async (
   }
 };
 
+export const runWithNetworkTimeout = async <T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<T> => {
+  const controller = new AbortController();
+  const abortFromExternalSignal = (): void => controller.abort();
+  if (externalSignal?.aborted === true) {
+    controller.abort();
+  } else {
+    externalSignal?.addEventListener('abort', abortFromExternalSignal, {
+      once: true,
+    });
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(
+        new ConsoleNetworkError(`Request timed out after ${timeoutMs} ms`),
+      );
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([run(controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', abortFromExternalSignal);
+  }
+};
+
 const UPSTREAM_UNAVAILABLE_STATUSES: ReadonlyArray<number> = [502, 503, 504];
 
 export class ConsoleUpstreamUnavailableError extends Error {
@@ -305,32 +337,40 @@ const requestJson = async (
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
   return readJsonWithLocalCopy(
     url,
-    async () => {
-      const response = await fetchResponseOrNetworkError(url, signal);
-      if (!response.ok) {
-        let errorMessage = `HTTP ${response.status}`;
-        try {
-          const payload: unknown = await response.json();
-          if (
-            isRecord(payload) &&
-            typeof payload.error === 'string' &&
-            payload.error.length > 0
-          ) {
-            errorMessage = payload.error;
+    () =>
+      runWithNetworkTimeout(
+        async (timedSignal) => {
+          const response = await fetchResponseOrNetworkError(url, timedSignal);
+          if (!response.ok) {
+            let errorMessage = `HTTP ${response.status}`;
+            try {
+              const payload: unknown = await response.json();
+              if (
+                isRecord(payload) &&
+                typeof payload.error === 'string' &&
+                payload.error.length > 0
+              ) {
+                errorMessage = payload.error;
+              }
+            } catch (e: unknown) {
+              console.warn(
+                'Failed to parse error body from non-ok response:',
+                e,
+              );
+            }
+            if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
+              throw new ConsoleUpstreamUnavailableError(
+                errorMessage,
+                response.status,
+              );
+            }
+            throw new Error(errorMessage);
           }
-        } catch (e: unknown) {
-          console.warn('Failed to parse error body from non-ok response:', e);
-        }
-        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
-          throw new ConsoleUpstreamUnavailableError(
-            errorMessage,
-            response.status,
-          );
-        }
-        throw new Error(errorMessage);
-      }
-      return response.json();
-    },
+          return response.json();
+        },
+        CONSOLE_DETAIL_READ_TIMEOUT_MS,
+        signal,
+      ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
   );
 };
@@ -507,6 +547,45 @@ export const createConsoleApiClient = (
       parsePullRequestStatus(
         await readDetail('/api/pullrequeststatus', url, signal),
       ),
+  };
+};
+
+export type ConsoleLocalCopyReaders = {
+  readItemBody: (url: string) => Promise<string | undefined>;
+  readComments: (url: string) => Promise<ConsoleComment[] | undefined>;
+  readPrFiles: (url: string) => Promise<ConsoleChangedFile[] | undefined>;
+  readPrCommits: (url: string) => Promise<ConsoleCommit[] | undefined>;
+  readRelatedPrs: (
+    url: string,
+  ) => Promise<ConsoleRelatedPullRequest[] | undefined>;
+  readIssueState: (url: string) => Promise<ConsoleIssueState | undefined>;
+  readPullRequestStatus: (
+    url: string,
+  ) => Promise<ConsolePullRequestStatus | undefined>;
+};
+
+export const createConsoleLocalCopyReaders = (): ConsoleLocalCopyReaders => {
+  const readLocal =
+    <T>(apiPath: string, parse: (payload: unknown) => T) =>
+    async (url: string): Promise<T | undefined> => {
+      const payload = await matchLocalCopyJson(
+        consoleItemDetailCacheKey(apiPath, url),
+      );
+      return payload === undefined ? undefined : parse(payload);
+    };
+  return {
+    readItemBody: readLocal('/api/itembody', (payload) =>
+      isRecord(payload) ? getString(payload.body) : '',
+    ),
+    readComments: readLocal('/api/comments', parseComments),
+    readPrFiles: readLocal('/api/prfiles', parseFiles),
+    readPrCommits: readLocal('/api/prcommits', parseCommits),
+    readRelatedPrs: readLocal('/api/relatedprs', parseRelatedPrs),
+    readIssueState: readLocal('/api/issuetitle', parseState),
+    readPullRequestStatus: readLocal(
+      '/api/pullrequeststatus',
+      parsePullRequestStatus,
+    ),
   };
 };
 

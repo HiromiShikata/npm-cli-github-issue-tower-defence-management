@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { CONSOLE_TABS } from '../logic/types';
 import {
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
+  forgetInFlightConsoleListRequests,
   isConsoleActiveTabLoading,
   useConsoleTabData,
 } from './useConsoleTabData';
@@ -57,6 +58,7 @@ const removeMockCaches = (): void => {
 
 describe('useConsoleTabData', () => {
   beforeEach(() => {
+    forgetInFlightConsoleListRequests();
     localStorage.clear();
     window.history.replaceState({}, '', '/?k=token');
     removeMockCaches();
@@ -85,6 +87,7 @@ describe('useConsoleTabData', () => {
     expect(fetchMock).toHaveBeenCalledTimes(CONSOLE_TABS.length);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/projects/acme/prs/list.json'),
+      expect.objectContaining({ signal: expect.anything() }),
     );
     expect(result.current.snapshots.prs?.items.length).toBe(1);
     expect(result.current.snapshots.prs?.generatedAt).toBe(
@@ -468,6 +471,7 @@ describe('useConsoleTabData', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/acme/queued/list.json'),
+      expect.objectContaining({ signal: expect.anything() }),
     );
     expect(result.current.snapshots.queued?.items).toHaveLength(1);
     expect(result.current.snapshots.queued?.generatedAt).toBe(
@@ -1018,6 +1022,7 @@ describe('useConsoleTabData network retry', () => {
   let fakeTimersEnabled = false;
 
   beforeEach(() => {
+    forgetInFlightConsoleListRequests();
     jest.useFakeTimers();
     fakeTimersEnabled = true;
   });

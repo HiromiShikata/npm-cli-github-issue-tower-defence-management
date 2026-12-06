@@ -657,3 +657,46 @@ describe('ConsoleTabList disabledPjcodes styling (issue #2966)', () => {
     expect(baseElement.querySelector('[data-disabled]')).toBeNull();
   });
 });
+
+describe('ConsoleTabList refresh info', () => {
+  it('shows the age of the last successful refresh with the refresh interval', () => {
+    const { getByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        lastRefreshedAt={NOW_30S_LATER - 12000}
+        refreshIntervalMs={60000}
+      />,
+    );
+
+    expect(getByText('↻ 12s ago · 1m')).toBeInTheDocument();
+  });
+
+  it('shows only the age when no interval is given', () => {
+    const { getByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        lastRefreshedAt={NOW_30S_LATER - 90000}
+      />,
+    );
+
+    expect(getByText('↻ 1m ago')).toBeInTheDocument();
+  });
+
+  it('shows nothing before the first successful refresh', () => {
+    render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        lastRefreshedAt={null}
+        refreshIntervalMs={60000}
+      />,
+    );
+
+    expect(document.querySelector('.console-tab-refreshinfo')).toBeNull();
+  });
+});

@@ -28,6 +28,7 @@ export const createImagePrefetcher = (options: {
   buildProxyUrl: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
+  deferWhile?: () => boolean;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
@@ -51,6 +52,7 @@ export const createImagePrefetcher = (options: {
   }>();
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
+      if (options.deferWhile?.() === true) return;
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
@@ -144,7 +146,16 @@ export const createImagePrefetcher = (options: {
   };
 };
 
+let imagePrefetchDeferral: () => boolean = () => false;
+
+export const setConsoleImagePrefetchDeferral = (
+  deferWhile: () => boolean,
+): void => {
+  imagePrefetchDeferral = deferWhile;
+};
+
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
+  deferWhile: () => imagePrefetchDeferral(),
   concurrency: 3,
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,

@@ -84,6 +84,13 @@ export const AfterAutoAdvanceToNextTab: Story = {
   },
 };
 
+export const WithRefreshInfo: Story = {
+  args: {
+    lastRefreshedAt: Date.parse('2026-06-19T08:42:29.000Z'),
+    refreshIntervalMs: 60000,
+  },
+};
+
 export const CachedSnapshot: Story = {
   args: {
     activeTab: 'prs',

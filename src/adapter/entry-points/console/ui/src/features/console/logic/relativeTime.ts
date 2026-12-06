@@ -76,3 +76,10 @@ export const formatFullTimestamp = (iso: string): string => {
     minute: '2-digit',
   });
 };
+
+export const formatRefreshInterval = (intervalMs: number): string => {
+  if (intervalMs >= MS_PER_MINUTE && intervalMs % MS_PER_MINUTE === 0) {
+    return `${intervalMs / MS_PER_MINUTE}m`;
+  }
+  return `${Math.round(intervalMs / MS_PER_SECOND)}s`;
+};

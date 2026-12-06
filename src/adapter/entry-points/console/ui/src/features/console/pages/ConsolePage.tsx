@@ -88,6 +88,7 @@ import {
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
+import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
   isServerVersionSkewed,
   isVersionReloadBlocked,
@@ -712,8 +713,14 @@ export const ConsolePage = () => {
   useEffect(() => {
     pjcodeRef.current = pjcode;
   }, [pjcode]);
-  const { snapshots, settledTabs, isAllTabsSettled, error, refreshSingleTab } =
-    useConsoleTabData(pjcode);
+  const {
+    snapshots,
+    settledTabs,
+    isAllTabsSettled,
+    error,
+    lastRefreshedAt,
+    refreshSingleTab,
+  } = useConsoleTabData(pjcode);
   const {
     timerMode,
     projectMinutes,
@@ -2785,6 +2792,8 @@ export const ConsolePage = () => {
         projectErrors={projectErrors}
         generatedAt={generatedAt}
         fromCache={fromCache}
+        lastRefreshedAt={lastRefreshedAt}
+        refreshIntervalMs={CONSOLE_TAB_REFRESH_INTERVAL_MS}
         tabHref={navigation.tabHref}
         onSelectTab={selectTab}
         onSelectProject={selectProject}
