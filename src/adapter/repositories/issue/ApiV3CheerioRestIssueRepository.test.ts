@@ -3318,9 +3318,9 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         expected: null,
       },
       {
-        name: 'a missing field becomes null',
+        name: 'a missing field stays undefined',
         cachedFields: {},
-        expected: null,
+        expected: undefined,
       },
       {
         name: 'an unparsable string becomes null',

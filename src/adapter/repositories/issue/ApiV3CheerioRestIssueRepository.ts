@@ -48,6 +48,7 @@ import {
   deserializeStoryIssueUrlByOptionName,
   deserializeStoryOptions,
   isIssueArray,
+  restoreIssueDateFields,
   isProject,
   ProjectIssuesCacheRepository,
   StoryOptionEntry,
@@ -1271,35 +1272,7 @@ export class ApiV3CheerioRestIssueRepository
           typeof issue === 'object' && issue !== null,
       )
       .map((issue: object): object => {
-        const nextActionDate =
-          !('nextActionDate' in issue) ||
-          typeof issue.nextActionDate !== 'string' ||
-          issue.nextActionDate === null
-            ? null
-            : new Date(issue.nextActionDate);
-        const completionDate50PercentConfidence =
-          !('completionDate50PercentConfidence' in issue) ||
-          typeof issue.completionDate50PercentConfidence !== 'string'
-            ? null
-            : new Date(issue.completionDate50PercentConfidence);
-        const createdAt =
-          !('createdAt' in issue) || typeof issue.createdAt !== 'string'
-            ? new Date()
-            : new Date(issue.createdAt);
-        const updatedAt =
-          'updatedAt' in issue && typeof issue.updatedAt === 'string'
-            ? new Date(issue.updatedAt)
-            : undefined;
-        const lastCommentUpdatedAtDate =
-          'lastCommentUpdatedAt' in issue &&
-          typeof issue.lastCommentUpdatedAt === 'string'
-            ? new Date(issue.lastCommentUpdatedAt)
-            : null;
-        const lastCommentUpdatedAt =
-          lastCommentUpdatedAtDate === null ||
-          Number.isNaN(lastCommentUpdatedAtDate.getTime())
-            ? null
-            : lastCommentUpdatedAtDate;
+        const dateFields = restoreIssueDateFields(issue);
         const closingIssueReferenceUrls =
           'closingIssueReferenceUrls' in issue &&
           Array.isArray(issue.closingIssueReferenceUrls) &&
@@ -1326,11 +1299,7 @@ export class ApiV3CheerioRestIssueRepository
             : null;
         return {
           ...issue,
-          nextActionDate: nextActionDate,
-          completionDate50PercentConfidence: completionDate50PercentConfidence,
-          createdAt: createdAt,
-          updatedAt: updatedAt,
-          lastCommentUpdatedAt: lastCommentUpdatedAt,
+          ...dateFields,
           closingIssueReferenceUrls: closingIssueReferenceUrls,
           plainCrossRepoIssueReferenceUrls: plainCrossRepoIssueReferenceUrls,
           stateReason: stateReason,

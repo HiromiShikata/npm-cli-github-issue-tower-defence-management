@@ -90,6 +90,49 @@ export const isIssueArray = (value: unknown): value is Issue[] =>
       typeof item.url === 'string',
   );
 
+export type CachedIssueDateFields = Pick<
+  Issue,
+  | 'nextActionDate'
+  | 'completionDate50PercentConfidence'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'lastCommentUpdatedAt'
+>;
+
+const readValidDate = (value: unknown): Date | null => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+export const restoreIssueDateFields = (
+  issue: object,
+): CachedIssueDateFields => ({
+  nextActionDate:
+    'nextActionDate' in issue && typeof issue.nextActionDate === 'string'
+      ? new Date(issue.nextActionDate)
+      : null,
+  completionDate50PercentConfidence:
+    'completionDate50PercentConfidence' in issue &&
+    typeof issue.completionDate50PercentConfidence === 'string'
+      ? new Date(issue.completionDate50PercentConfidence)
+      : null,
+  createdAt:
+    'createdAt' in issue && typeof issue.createdAt === 'string'
+      ? new Date(issue.createdAt)
+      : new Date(),
+  updatedAt:
+    'updatedAt' in issue && typeof issue.updatedAt === 'string'
+      ? new Date(issue.updatedAt)
+      : undefined,
+  lastCommentUpdatedAt:
+    'lastCommentUpdatedAt' in issue
+      ? readValidDate(issue.lastCommentUpdatedAt)
+      : undefined,
+});
+
 export class ProjectIssuesCacheRepository {
   constructor(
     readonly localStorageCacheRepository: Pick<
