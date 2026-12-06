@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
@@ -704,6 +704,46 @@ const handleImageProxy = async (
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
 };
 
+const REVALIDATE_EVERY_TIME_CACHE_CONTROL = 'private, no-cache';
+
+const computeDataEntityTag = (body: string, encoding: string): string =>
+  `"${createHash('sha256').update(body).digest('base64url')}-${encoding}"`;
+
+const stripWeakPrefix = (entityTag: string): string =>
+  entityTag.startsWith('W/') ? entityTag.slice(2) : entityTag;
+
+const doesIfNoneMatchMatch = (
+  ifNoneMatch: string | undefined,
+  entityTag: string,
+): boolean => {
+  if (ifNoneMatch === undefined) {
+    return false;
+  }
+  const candidates = ifNoneMatch.split(',').map((tag) => tag.trim());
+  return candidates.some(
+    (candidate) =>
+      candidate === '*' || stripWeakPrefix(candidate) === entityTag,
+  );
+};
+
+const compressDataBody = (
+  body: string,
+  encoding: 'br' | 'gzip',
+): Promise<Buffer> =>
+  new Promise<Buffer>((resolve, reject) => {
+    if (encoding === 'br') {
+      zlib.brotliCompress(
+        body,
+        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+        (error, result) => (error === null ? resolve(result) : reject(error)),
+      );
+      return;
+    }
+    zlib.gzip(body, (error, result) =>
+      error === null ? resolve(result) : reject(error),
+    );
+  });
+
 const sendDataResponse = async (
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -711,30 +751,39 @@ const sendDataResponse = async (
   contentType: string,
   body: string,
 ): Promise<void> => {
+  const isRevalidatable = statusCode >= 200 && statusCode < 300;
+  const cacheControl = isRevalidatable
+    ? REVALIDATE_EVERY_TIME_CACHE_CONTROL
+    : 'no-store';
+  const ifNoneMatch = request.headers['if-none-match'];
+  const sendNotModified = (entityTag: string): void => {
+    response.writeHead(304, {
+      'Cache-Control': cacheControl,
+      ETag: entityTag,
+      Vary: 'Accept-Encoding',
+    });
+    response.end();
+  };
   const acceptEncoding = request.headers['accept-encoding'];
   const encoding = selectStaticAssetEncoding(acceptEncoding);
   if (encoding !== 'identity') {
+    const compressionEntityTag = computeDataEntityTag(body, encoding);
+    if (
+      isRevalidatable &&
+      doesIfNoneMatchMatch(ifNoneMatch, compressionEntityTag)
+    ) {
+      sendNotModified(compressionEntityTag);
+      return;
+    }
     try {
-      const compressed = await new Promise<Buffer>((resolve, reject) => {
-        if (encoding === 'br') {
-          zlib.brotliCompress(
-            body,
-            { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
-            (error, result) =>
-              error === null ? resolve(result) : reject(error),
-          );
-          return;
-        }
-        zlib.gzip(body, (error, result) =>
-          error === null ? resolve(result) : reject(error),
-        );
-      });
+      const compressed = await compressDataBody(body, encoding);
       response.writeHead(statusCode, {
         'Content-Type': contentType,
-        'Cache-Control': 'no-store',
+        'Cache-Control': cacheControl,
         'Content-Encoding': encoding,
         'Content-Length': String(compressed.length),
         Vary: 'Accept-Encoding',
+        ...(isRevalidatable ? { ETag: compressionEntityTag } : {}),
       });
       response.end(compressed);
       return;
@@ -742,10 +791,16 @@ const sendDataResponse = async (
       console.error(`${encoding} compression failed`, error);
     }
   }
+  const identityEntityTag = computeDataEntityTag(body, 'identity');
+  if (isRevalidatable && doesIfNoneMatchMatch(ifNoneMatch, identityEntityTag)) {
+    sendNotModified(identityEntityTag);
+    return;
+  }
   response.writeHead(statusCode, {
     'Content-Type': contentType,
-    'Cache-Control': 'no-store',
+    'Cache-Control': cacheControl,
     Vary: 'Accept-Encoding',
+    ...(isRevalidatable ? { ETag: identityEntityTag } : {}),
   });
   response.end(body);
 };
