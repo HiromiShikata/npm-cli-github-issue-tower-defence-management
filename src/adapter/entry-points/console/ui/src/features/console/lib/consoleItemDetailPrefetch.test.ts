@@ -486,6 +486,38 @@ describe('createItemDetailPrefetcher', () => {
     });
   });
 
+  it.each([
+    ['is still waiting in the queue', 1],
+    ['is already being fetched', 4],
+  ])(
+    'fetches the related pull requests of an item listed again by a tab that needs them while the first fetch %s',
+    async (_name, concurrency) => {
+      const { client, calls } = createClient();
+      const prefetcher = createItemDetailPrefetcher({
+        client,
+        signatureStore: createSignatureStore(),
+        hasLocalCopy: async () => false,
+        concurrency,
+        onNetworkFailure: jest.fn(),
+      });
+      const withoutRelated = target('listed-twice');
+      const withRelated = {
+        ...target('listed-twice'),
+        loadsRelatedPullRequests: true,
+      };
+
+      await prefetcher.enqueue([target('first'), withoutRelated]);
+      await prefetcher.enqueue([withRelated]);
+      await flushAll();
+
+      expect(
+        calls
+          .filter((call) => call.url === 'listed-twice')
+          .map((call) => call.method),
+      ).toContain('fetchRelatedPrs');
+    },
+  );
+
   it('never runs more than the configured number of item fetches at once', async () => {
     const { client, maxInFlight } = createClient();
     const prefetcher = createItemDetailPrefetcher({
