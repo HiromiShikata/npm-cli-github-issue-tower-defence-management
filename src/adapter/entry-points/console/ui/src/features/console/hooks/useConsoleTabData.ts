@@ -327,6 +327,23 @@ export const forgetInFlightConsoleListRequests = (): void => {
   projectRefreshInFlight.clear();
 };
 
+const waitForForegroundIdle = (
+  gate: ConsoleRequestPriorityGate,
+): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (!gate.isForegroundPending()) {
+      resolve();
+      return;
+    }
+    const stopListening = gate.onBackgroundMayStart(() => {
+      if (gate.isForegroundPending()) {
+        return;
+      }
+      stopListening();
+      resolve();
+    }, 'visible');
+  });
+
 const startBackgroundListRequest = (
   gate: ConsoleRequestPriorityGate,
 ): (() => void) | null => {
@@ -498,12 +515,25 @@ export const useConsoleTabData = (
     });
 
     let listLoadInFlight = false;
+    let hasFinishedFirstLoad = false;
     let releaseListRequestSlot: (() => void) | null = null;
     const load = async (): Promise<FetchSnapshotsResult> => {
       listLoadInFlight = true;
       try {
+        if (hasFinishedFirstLoad) {
+          await waitForForegroundIdle(sharedConsoleRequestPriorityGate);
+          if (cancelled) {
+            throw new Error('The list load was cancelled');
+          }
+        }
+        if (releaseListRequestSlot === null) {
+          releaseListRequestSlot =
+            sharedConsoleRequestPriorityGate.tryStartBackground('visible') ??
+            (() => undefined);
+        }
         return await loadSnapshots();
       } finally {
+        hasFinishedFirstLoad = true;
         listLoadInFlight = false;
         releaseListRequestSlot?.();
         releaseListRequestSlot = null;

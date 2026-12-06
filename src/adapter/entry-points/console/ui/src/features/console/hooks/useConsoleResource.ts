@@ -61,6 +61,10 @@ export const useConsoleResource = <T>(
       },
       onFailure: (cause) => {
         if (localCopyShown) {
+          console.warn(
+            'Failed to refresh a resource; the stored copy stays shown:',
+            cause,
+          );
           return;
         }
         setError(cause instanceof Error ? cause.message : String(cause));
