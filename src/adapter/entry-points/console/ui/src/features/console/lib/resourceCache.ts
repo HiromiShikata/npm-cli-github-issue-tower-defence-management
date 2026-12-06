@@ -8,9 +8,19 @@ export class ResourceCache<T> {
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly prefetchInFlight = new Set<string>();
   private readonly refreshInFlight = new Map<string, Promise<T>>();
+  private requestSequence = 0;
+  private readonly appliedSequenceByKey = new Map<string, number>();
   private readonly listeners = new Set<(key: string) => void>();
 
   constructor(private readonly fetcher: ResourceFetcher<T>) {}
+
+  private commit(key: string, value: T, sequence: number): void {
+    if ((this.appliedSequenceByKey.get(key) ?? 0) > sequence) {
+      return;
+    }
+    this.appliedSequenceByKey.set(key, sequence);
+    this.cache.set(key, value);
+  }
 
   peek = (key: string): T | undefined => this.cache.get(key);
 
@@ -25,6 +35,7 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
+    const sequence = ++this.requestSequence;
     const fetchPromise = this.fetcher(url, signal);
     let promise: Promise<T>;
     let trackedPromise: Promise<T> | undefined;
@@ -62,7 +73,7 @@ export class ResourceCache<T> {
     }
     promise = promise
       .then((value) => {
-        this.cache.set(key, value);
+        this.commit(key, value, sequence);
         return value;
       })
       .finally(() => {
@@ -83,9 +94,10 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
+    const sequence = ++this.requestSequence;
     const promise: Promise<T> = this.fetcher(url)
       .then((value) => {
-        this.cache.set(key, value);
+        this.commit(key, value, sequence);
         for (const listener of this.listeners) {
           listener(key);
         }
@@ -116,9 +128,10 @@ export class ResourceCache<T> {
       return;
     }
     this.prefetchInFlight.add(key);
+    const sequence = ++this.requestSequence;
     this.fetcher(url)
       .then((value) => {
-        this.cache.set(key, value);
+        this.commit(key, value, sequence);
       })
       .catch(() => {})
       .finally(() => {
@@ -131,6 +144,7 @@ export class ResourceCache<T> {
   }
 
   invalidate = (key: string): void => {
+    this.appliedSequenceByKey.set(key, ++this.requestSequence);
     this.cache.delete(key);
   };
 }
