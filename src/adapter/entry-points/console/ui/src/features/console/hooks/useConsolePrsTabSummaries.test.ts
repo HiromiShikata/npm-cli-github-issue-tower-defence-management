@@ -343,6 +343,7 @@ describe('useConsolePrsTabSummaries', () => {
   it('keeps the newer summary when an older summary load resolves after the detail refresh', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     const item = makeItem('id-1', 1);
+    const stableItems = [item];
     const resolvers: Array<() => void> = [];
     let serverBody = 'Older comment';
     const cache = new ResourceCache<ConsoleComment[]>(
@@ -353,7 +354,7 @@ describe('useConsolePrsTabSummaries', () => {
         }),
     );
     const { result } = renderHook(() =>
-      useConsolePrsTabSummaries([item], cache, true, gate),
+      useConsolePrsTabSummaries(stableItems, cache, true, gate),
     );
     await waitFor(() => expect(resolvers).toHaveLength(1));
     serverBody = 'Newer comment';
