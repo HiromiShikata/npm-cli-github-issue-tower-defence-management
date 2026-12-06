@@ -1,6 +1,7 @@
 import { mock } from 'jest-mock-extended';
 import dotenv from 'dotenv';
 import type { Issue } from '../../../domain/entities/Issue';
+import { GenerateConsoleListsUseCase } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { DateRepository } from '../../../domain/usecases/adapter-interfaces/DateRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -3279,6 +3280,108 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         graphqlProjectItemRepository.fetchProjectItemsLight,
       ).not.toHaveBeenCalled();
       expect(projectRepository.getProject).not.toHaveBeenCalled();
+    });
+
+    const readRestoredIssue = async (
+      cachedFields: Record<string, unknown>,
+    ): Promise<Issue> => {
+      const { repository, localStorageCacheRepository } =
+        createApiV3CheerioRestIssueRepository();
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        lastFetchedAt: '2026-12-01T03:23:00.000Z',
+        lastFullFetchAt: '2026-12-01T00:00:00.000Z',
+        project: buildTestProject('cached-project'),
+        issues: [
+          {
+            ...buildCachedIssueRecord('https://github.com/o/r/issues/1', 't'),
+            ...cachedFields,
+          },
+        ],
+      });
+      const cache = await repository.readCachedIssues('cached-project');
+      const restored = cache?.issues[0];
+      if (restored === undefined) {
+        throw new Error('the cached issue was not restored');
+      }
+      return restored;
+    };
+
+    it.each([
+      {
+        name: 'an ISO string becomes the same instant as a Date',
+        cachedFields: { lastCommentUpdatedAt: '2026-11-30T12:34:56.000Z' },
+        expected: new Date('2026-11-30T12:34:56.000Z'),
+      },
+      {
+        name: 'a cached null stays null',
+        cachedFields: { lastCommentUpdatedAt: null },
+        expected: null,
+      },
+      {
+        name: 'a missing field becomes null',
+        cachedFields: {},
+        expected: null,
+      },
+      {
+        name: 'an unparsable string becomes null',
+        cachedFields: { lastCommentUpdatedAt: 'not-a-date' },
+        expected: null,
+      },
+      {
+        name: 'a number becomes null',
+        cachedFields: { lastCommentUpdatedAt: 1764506096000 },
+        expected: null,
+      },
+    ])(
+      'restores lastCommentUpdatedAt from the cache: $name',
+      async ({ cachedFields, expected }) => {
+        const restored = await readRestoredIssue(cachedFields);
+
+        expect(restored.lastCommentUpdatedAt).toEqual(expected);
+      },
+    );
+
+    it('lets the console lists use case serialise a cache-restored lastCommentUpdatedAt', async () => {
+      const restored = await readRestoredIssue({
+        status: 'Awaiting Owner',
+        assignees: ['tester'],
+        lastCommentUpdatedAt: '2026-11-30T12:34:56.000Z',
+      });
+
+      const lists = new GenerateConsoleListsUseCase().run({
+        project: buildTestProject('cached-project'),
+        issues: [restored],
+        pjcode: 'demo',
+        assigneeLogin: 'tester',
+        generatedAt: '2026-12-01T00:00:00Z',
+        workflowBlockerStoryName: null,
+        urlOfStoryView: null,
+        now: new Date('2026-12-01T00:00:00Z'),
+      });
+
+      expect(
+        lists.prs.items.find((item) => item.url === restored.url)
+          ?.lastCommentUpdatedAt,
+      ).toBe('2026-11-30T12:34:56.000Z');
+    });
+
+    it('keeps rehydrating the other date fields and defaults of a cached issue', async () => {
+      const restored = await readRestoredIssue({
+        nextActionDate: '2026-12-02T00:00:00.000Z',
+        completionDate50PercentConfidence: '2026-12-03T00:00:00.000Z',
+        createdAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: '2026-07-06T00:00:00.000Z',
+        stateReason: 'SOMETHING_ELSE',
+      });
+
+      expect(restored).toMatchObject({
+        nextActionDate: new Date('2026-12-02T00:00:00.000Z'),
+        completionDate50PercentConfidence: new Date('2026-12-03T00:00:00.000Z'),
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-07-06T00:00:00.000Z'),
+        closingIssueReferenceUrls: [],
+        stateReason: null,
+      });
     });
   });
 
