@@ -111,22 +111,16 @@ export const restoreIssueDateFields = (
   issue: object,
 ): CachedIssueDateFields => ({
   nextActionDate:
-    'nextActionDate' in issue && typeof issue.nextActionDate === 'string'
-      ? new Date(issue.nextActionDate)
-      : null,
+    'nextActionDate' in issue ? readValidDate(issue.nextActionDate) : null,
   completionDate50PercentConfidence:
-    'completionDate50PercentConfidence' in issue &&
-    typeof issue.completionDate50PercentConfidence === 'string'
-      ? new Date(issue.completionDate50PercentConfidence)
+    'completionDate50PercentConfidence' in issue
+      ? readValidDate(issue.completionDate50PercentConfidence)
       : null,
   createdAt:
-    'createdAt' in issue && typeof issue.createdAt === 'string'
-      ? new Date(issue.createdAt)
-      : new Date(),
+    ('createdAt' in issue ? readValidDate(issue.createdAt) : null) ??
+    new Date(),
   updatedAt:
-    'updatedAt' in issue && typeof issue.updatedAt === 'string'
-      ? new Date(issue.updatedAt)
-      : undefined,
+    ('updatedAt' in issue ? readValidDate(issue.updatedAt) : null) ?? undefined,
   lastCommentUpdatedAt:
     'lastCommentUpdatedAt' in issue
       ? readValidDate(issue.lastCommentUpdatedAt)
