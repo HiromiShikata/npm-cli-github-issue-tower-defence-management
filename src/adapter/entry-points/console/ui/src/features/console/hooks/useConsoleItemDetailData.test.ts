@@ -407,16 +407,12 @@ describe('useConsoleItemDetailData related pull request read retry', () => {
   });
 
   it('keeps the cached related pull request files and commits shown when the newer read fails', async () => {
-    const fetchPrFiles = jest.fn(
-      async (): Promise<ConsoleChangedFile[]> => {
-        throw new ConsoleNetworkError(networkFailureMessage);
-      },
-    );
-    const fetchPrCommits = jest.fn(
-      async (): Promise<ConsoleCommit[]> => {
-        throw new ConsoleNetworkError(networkFailureMessage);
-      },
-    );
+    const fetchPrFiles = jest.fn(async (): Promise<ConsoleChangedFile[]> => {
+      throw new ConsoleNetworkError(networkFailureMessage);
+    });
+    const fetchPrCommits = jest.fn(async (): Promise<ConsoleCommit[]> => {
+      throw new ConsoleNetworkError(networkFailureMessage);
+    });
     const caches = buildRelatedReadCaches(fetchPrFiles, fetchPrCommits);
     caches.files.seed(linkedPullRequest.url, changedFileFixture);
     caches.commits.seed(linkedPullRequest.url, commitFixture);

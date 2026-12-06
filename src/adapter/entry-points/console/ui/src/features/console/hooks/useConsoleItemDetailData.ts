@@ -163,7 +163,11 @@ export const useConsoleItemDetailData = (
             updateView(
               pullRequest.url,
               cachedFiles !== undefined
-                ? { files: cachedFiles, filesAreLoading: false, filesError: null }
+                ? {
+                    files: cachedFiles,
+                    filesAreLoading: false,
+                    filesError: null,
+                  }
                 : {
                     filesAreLoading: false,
                     filesError:
