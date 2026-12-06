@@ -1290,6 +1290,16 @@ export class ApiV3CheerioRestIssueRepository
           'updatedAt' in issue && typeof issue.updatedAt === 'string'
             ? new Date(issue.updatedAt)
             : undefined;
+        const lastCommentUpdatedAtDate =
+          'lastCommentUpdatedAt' in issue &&
+          typeof issue.lastCommentUpdatedAt === 'string'
+            ? new Date(issue.lastCommentUpdatedAt)
+            : null;
+        const lastCommentUpdatedAt =
+          lastCommentUpdatedAtDate === null ||
+          Number.isNaN(lastCommentUpdatedAtDate.getTime())
+            ? null
+            : lastCommentUpdatedAtDate;
         const closingIssueReferenceUrls =
           'closingIssueReferenceUrls' in issue &&
           Array.isArray(issue.closingIssueReferenceUrls) &&
@@ -1320,6 +1330,7 @@ export class ApiV3CheerioRestIssueRepository
           completionDate50PercentConfidence: completionDate50PercentConfidence,
           createdAt: createdAt,
           updatedAt: updatedAt,
+          lastCommentUpdatedAt: lastCommentUpdatedAt,
           closingIssueReferenceUrls: closingIssueReferenceUrls,
           plainCrossRepoIssueReferenceUrls: plainCrossRepoIssueReferenceUrls,
           stateReason: stateReason,
