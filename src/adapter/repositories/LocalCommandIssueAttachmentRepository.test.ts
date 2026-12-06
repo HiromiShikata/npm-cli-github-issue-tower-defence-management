@@ -595,4 +595,77 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
       }
     },
   );
+
+  it.each([
+    {
+      name: 'the single path',
+      request: {
+        issueOrPullRequestUrl: ISSUE_URL,
+        fileName: 'timeout.png',
+        content: new Uint8Array([1]),
+      },
+      expectedFiles: ['timeout.png'],
+    },
+    {
+      name: 'the batch path',
+      request: {
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [
+          { fileName: 'a.png', content: new Uint8Array([1]) },
+          { fileName: 'b.png', content: new Uint8Array([2]) },
+        ],
+      },
+      expectedFiles: ['a.png', 'b.png'],
+    },
+  ])(
+    'should log every file and rethrow when the command runner rejects on $name',
+    async ({ request, expectedFiles }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => {
+          throw new Error('Command was killed with SIGTERM: timeout');
+        },
+        spawnInteractive: jest.fn(),
+      });
+
+      await expect(repository.uploadAttachment(request)).rejects.toThrow(
+        'Command was killed with SIGTERM: timeout',
+      );
+
+      expect(logLines).toHaveLength(expectedFiles.length);
+      const matches = logLines.map((line) =>
+        /^\S+ console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\S+) error=(.*)$/.exec(
+          line,
+        ),
+      );
+      expect(matches.map((match) => match?.[2])).toEqual(expectedFiles);
+      for (const match of matches) {
+        expect(match?.[1]).toBe(ISSUE_URL);
+        expect(match?.[3]).toBe('none');
+        expect(match?.[4]).toBe('Command was killed with SIGTERM: timeout');
+      }
+    },
+  );
+
+  it('should keep a multi-line error text on one log line', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({
+        stdout: '',
+        stderr: 'first line\r\n  second line\nthird line\n',
+        exitCode: 1,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        fileName: 'a.png',
+        content: new Uint8Array([1]),
+      }),
+    ).rejects.toThrow(UPLOAD_COMMAND);
+
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).not.toMatch(/[\r\n]/);
+    expect(logLines[0]).toContain('error=first line second line third line');
+  });
 });
