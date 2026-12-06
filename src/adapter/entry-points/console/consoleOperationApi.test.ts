@@ -8934,6 +8934,160 @@ describe('consoleOperationApi', () => {
             listingBounds().map(() => recordedAtMs - marginMs),
           );
         });
+
+        it('bounds every listing at the earlier of the stored record time or the retention window and a valid queued time, minus ten minutes', async () => {
+          const hourMs = 60 * 60 * 1000;
+          const dayMs = 24 * hourMs;
+          const recordedAtMs = requestedAtMs - 3 * hourMs;
+          const rows: Array<{
+            label: string;
+            priorRecordedAtMs: number | null;
+            enqueuedAtMs: unknown;
+            expectedBoundMs: number;
+          }> = [
+            {
+              label: 'no record and queued three days before the request',
+              priorRecordedAtMs: null,
+              enqueuedAtMs: requestedAtMs - 3 * dayMs,
+              expectedBoundMs: requestedAtMs - 3 * dayMs - marginMs,
+            },
+            {
+              label: 'no record and queued one hour before the request',
+              priorRecordedAtMs: null,
+              enqueuedAtMs: requestedAtMs - hourMs,
+              expectedBoundMs: requestedAtMs - retentionMs - marginMs,
+            },
+            {
+              label: 'a record and no queued time',
+              priorRecordedAtMs: recordedAtMs,
+              enqueuedAtMs: undefined,
+              expectedBoundMs: recordedAtMs - marginMs,
+            },
+            {
+              label: 'a record and a queued time older than the record',
+              priorRecordedAtMs: recordedAtMs,
+              enqueuedAtMs: recordedAtMs - 2 * dayMs,
+              expectedBoundMs: recordedAtMs - 2 * dayMs - marginMs,
+            },
+            {
+              label: 'no record and a queued time in the future',
+              priorRecordedAtMs: null,
+              enqueuedAtMs: requestedAtMs + hourMs,
+              expectedBoundMs: requestedAtMs - retentionMs - marginMs,
+            },
+            {
+              label: 'no record and a queued time sent as a string',
+              priorRecordedAtMs: null,
+              enqueuedAtMs: String(requestedAtMs - 3 * dayMs),
+              expectedBoundMs: requestedAtMs - retentionMs - marginMs,
+            },
+          ];
+          const results: Array<{
+            label: string;
+            listed: boolean;
+            bounds: Array<number | undefined>;
+          }> = [];
+
+          for (const [index, row] of rows.entries()) {
+            const actionId = `queued-bound-${index}`;
+            const title = `Queued bound task ${index}`;
+            jest.setSystemTime(requestedAtMs);
+            issueRepository.listIssuesCreatedSince.mockReset();
+            issueRepository.createNewIssue.mockReset();
+            const priorCreatedUrl =
+              'https://github.com/acme-labs/portal/issues/77';
+            let context: ConsoleOperationContext = listingContext();
+            if (row.priorRecordedAtMs === null) {
+              issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+              issueRepository.createNewIssue.mockResolvedValueOnce(77);
+            } else {
+              issueRepository.listIssuesCreatedSince.mockResolvedValue([
+                {
+                  url: 'https://github.com/acme-labs/portal/issues/70',
+                  title,
+                  number: '70',
+                  body: `Task body\n\n${markerLine(actionId)}`,
+                },
+                {
+                  url: priorCreatedUrl,
+                  title,
+                  number: '77',
+                  body: `Task body\n\n${markerLine(actionId)}`,
+                },
+              ]);
+              context = {
+                ...context,
+                actionOnceClaimed: true,
+                priorAttempt: {
+                  recordedAtMs: row.priorRecordedAtMs,
+                  statusCode: 500,
+                  body: {
+                    ok: false,
+                    issueCreated: true,
+                    issueUrl: priorCreatedUrl,
+                    completedSteps: [],
+                    duplicateCheckPending: true,
+                  },
+                },
+              };
+            }
+            const body: Record<string, unknown> = {
+              ...createBody(title, actionId),
+            };
+            if (row.enqueuedAtMs !== undefined) {
+              body.enqueuedAtMs = row.enqueuedAtMs;
+            }
+
+            const pending = handleCreateIssue(context, body);
+            await jest.runAllTimersAsync();
+            await pending;
+
+            const bounds = listingBounds();
+            results.push({
+              label: row.label,
+              listed: bounds.length > 0,
+              bounds: [...new Set(bounds)],
+            });
+          }
+
+          expect(results).toEqual(
+            rows.map((row) => ({
+              label: row.label,
+              listed: true,
+              bounds: [row.expectedBoundMs],
+            })),
+          );
+        });
+
+        it('finds the issue an earlier attempt created more than the action result retention ago and creates no duplicate when the retry carries the queued time', async () => {
+          const createdAtMs = requestedAtMs;
+          const retryAtMs = createdAtMs + 25 * 60 * 60 * 1000;
+          const enqueuedAtMs = createdAtMs - 60_000;
+          const title = 'Held create task';
+          const actionId = 'held-create-retried';
+          jest.setSystemTime(retryAtMs);
+          issueRepository.listIssuesCreatedSince.mockImplementation(
+            async (query) =>
+              typeof query.createdNotBeforeMs === 'number' &&
+              query.createdNotBeforeMs <= createdAtMs
+                ? listedMatch(title, actionId)
+                : [],
+          );
+          issueRepository.createNewIssue.mockResolvedValue(78);
+
+          const pending = handleCreateIssue(listingContext(), {
+            ...createBody(title, actionId),
+            enqueuedAtMs,
+          });
+          await jest.runAllTimersAsync();
+          const response = await pending;
+
+          expect(response).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+        });
       });
 
       it('does not adopt a same-title issue without the marker and recreates once under the same actionId', async () => {

@@ -268,5 +268,100 @@ describe('handleCreateTaskStatus', () => {
         bounds.map(() => requestedAtMs - RETENTION_MS - MARGIN_MS),
       );
     });
+
+    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window and a valid queued time, minus ten minutes', async () => {
+      const hourMs = 60 * 60 * 1000;
+      const dayMs = 24 * hourMs;
+      const requestedAtMs = recordedAtMs + 5_000;
+      const rows: Array<{
+        label: string;
+        hasRecord: boolean;
+        enqueuedAtMs: unknown;
+        expectedBoundMs: number;
+      }> = [
+        {
+          label: 'no record and queued three days before the request',
+          hasRecord: false,
+          enqueuedAtMs: requestedAtMs - 3 * dayMs,
+          expectedBoundMs: requestedAtMs - 3 * dayMs - MARGIN_MS,
+        },
+        {
+          label: 'no record and queued one hour before the request',
+          hasRecord: false,
+          enqueuedAtMs: requestedAtMs - hourMs,
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'a record and no queued time',
+          hasRecord: true,
+          enqueuedAtMs: undefined,
+          expectedBoundMs: recordedAtMs - MARGIN_MS,
+        },
+        {
+          label: 'a record and a queued time older than the record',
+          hasRecord: true,
+          enqueuedAtMs: recordedAtMs - 2 * dayMs,
+          expectedBoundMs: recordedAtMs - 2 * dayMs - MARGIN_MS,
+        },
+        {
+          label: 'no record and a queued time in the future',
+          hasRecord: false,
+          enqueuedAtMs: requestedAtMs + hourMs,
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'no record and a queued time sent as a string',
+          hasRecord: false,
+          enqueuedAtMs: String(requestedAtMs - 3 * dayMs),
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+      ];
+      const results: Array<{
+        label: string;
+        listed: boolean;
+        bounds: Array<number | undefined>;
+      }> = [];
+
+      for (const [index, row] of rows.entries()) {
+        const actionId = `queued-status-${index}`;
+        jest.setSystemTime(requestedAtMs);
+        issueRepository.listIssuesCreatedSince.mockClear();
+        if (row.hasRecord) {
+          writeConsoleActionRecord(
+            consoleDataOutputDir,
+            actionId,
+            {
+              recordedAtMs,
+              statusCode: 200,
+              body: { ok: false, issueCreated: false },
+            },
+            recordedAtMs,
+          );
+        }
+        const overrides: Record<string, unknown> = { actionId };
+        if (row.enqueuedAtMs !== undefined) {
+          overrides.enqueuedAtMs = row.enqueuedAtMs;
+        }
+
+        await run(statusBody(overrides));
+
+        const bounds = issueRepository.listIssuesCreatedSince.mock.calls.map(
+          ([query]) => query.createdNotBeforeMs,
+        );
+        results.push({
+          label: row.label,
+          listed: bounds.length > 0,
+          bounds: [...new Set(bounds)],
+        });
+      }
+
+      expect(results).toEqual(
+        rows.map((row) => ({
+          label: row.label,
+          listed: true,
+          bounds: [row.expectedBoundMs],
+        })),
+      );
+    });
   });
 });
