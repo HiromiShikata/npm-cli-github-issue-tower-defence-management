@@ -15,8 +15,8 @@ describe('ConsoleMarkdownImageFrame', () => {
     },
   ];
 
-  it('renders each image loading state with its label and alt text', () => {
-    cases.forEach(({ status, label, expectsAnchor }) => {
+  it('renders each image loading state with its label and alt text', async () => {
+    for (const { status, label, expectsAnchor } of cases) {
       const { unmount } = render(
         <ConsoleMarkdownImageFrame
           status={status}
@@ -26,19 +26,20 @@ describe('ConsoleMarkdownImageFrame', () => {
       );
 
       const frame = screen.getByTestId('console-markdown-image-frame');
-      expect(frame.getAttribute('data-status')).toBe(status);
+      await expect(frame).toHaveAttribute('data-status', status);
       expect(frame).toHaveTextContent(label);
       expect(frame).toHaveTextContent('diagram');
       expect(frame.closest('a')).toBe(expectsAnchor ? frame : null);
       if (expectsAnchor) {
-        expect(frame.getAttribute('href')).toBe(
+        await expect(frame).toHaveAttribute(
+          'href',
           'https://example.com/diagram.png',
         );
-        expect(frame.getAttribute('target')).toBe('_blank');
-        expect(frame.getAttribute('rel')).toBe('noopener noreferrer');
+        await expect(frame).toHaveAttribute('target', '_blank');
+        await expect(frame).toHaveAttribute('rel', 'noopener noreferrer');
       }
 
       unmount();
-    });
+    }
   });
 });
