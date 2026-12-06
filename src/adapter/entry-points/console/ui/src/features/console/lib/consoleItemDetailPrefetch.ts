@@ -190,6 +190,10 @@ export const createItemDetailPrefetcher = (options: {
   } = options;
   const queue: ItemDetailPrefetchTarget[] = [];
   const queuedUrls = new Set<string>();
+  const relatedPullRequestFollowUps = new Map<
+    string,
+    ItemDetailPrefetchTarget
+  >();
   const active = new Map<
     string,
     {
@@ -210,6 +214,12 @@ export const createItemDetailPrefetcher = (options: {
       const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
       signatureStore.save(signatures);
+      const followUp = relatedPullRequestFollowUps.get(target.url);
+      if (followUp !== undefined) {
+        relatedPullRequestFollowUps.delete(target.url);
+        queue.push(followUp);
+        return;
+      }
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
@@ -228,6 +238,7 @@ export const createItemDetailPrefetcher = (options: {
         return;
       }
       queuedUrls.delete(target.url);
+      relatedPullRequestFollowUps.delete(target.url);
       console.warn(
         `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
         cause,
@@ -295,6 +306,25 @@ export const createItemDetailPrefetcher = (options: {
 
   gate?.onBackgroundMayStart(pump);
 
+  const requestRelatedPullRequests = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
+    const waitingIndex = queue.findIndex(
+      (waiting) => waiting.url === target.url,
+    );
+    if (waitingIndex >= 0) {
+      queue[waitingIndex] = {
+        ...queue[waitingIndex],
+        loadsRelatedPullRequests: true,
+      };
+      return;
+    }
+    if (active.get(target.url)?.target.loadsRelatedPullRequests === true) {
+      return;
+    }
+    relatedPullRequestFollowUps.set(target.url, target);
+  };
+
   const needsFetch = async (
     target: ItemDetailPrefetchTarget,
   ): Promise<boolean> => {
@@ -306,7 +336,12 @@ export const createItemDetailPrefetcher = (options: {
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
       for (const target of targets) {
-        if (queuedUrls.has(target.url)) continue;
+        if (queuedUrls.has(target.url)) {
+          if (target.loadsRelatedPullRequests) {
+            requestRelatedPullRequests(target);
+          }
+          continue;
+        }
         if (!(await needsFetch(target))) {
           if (
             readLocalMarkdownSources !== undefined &&
