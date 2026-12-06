@@ -117,17 +117,15 @@ describe('a task with an attachment that failed permanently in the persisted que
     loadAttachments.mockReset();
     loadAttachments.mockResolvedValue([makeFile('big.png')]);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    jest
-      .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({
-        posted: true,
-        comment: {
-          id: 1,
-          author: 'bot',
-          body: 'x',
-          createdAt: '2026-06-19T00:00:00.000Z',
-        },
-      });
+    jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue({
+      posted: true,
+      comment: {
+        id: 1,
+        author: 'bot',
+        body: 'x',
+        createdAt: '2026-06-19T00:00:00.000Z',
+      },
+    });
   });
 
   afterEach(() => {
@@ -159,9 +157,19 @@ describe('a task with an attachment that failed permanently in the persisted que
       `Task ${ISSUE_URL} was created. 1 file(s) could not be attached and will not be retried; attach them again to the task: big.png (${POLICY_REASON}).`,
     );
     expect(attachmentRequests).toEqual(['big.png']);
-    for (const trigger of ['page_load', 'online', 'visible', 'backoff'] as const) {
+    for (const trigger of [
+      'page_load',
+      'online',
+      'visible',
+      'backoff',
+    ] as const) {
       expect(
-        selectAutoRetryableSubmits(failed, new Map(), Number.MAX_SAFE_INTEGER, trigger),
+        selectAutoRetryableSubmits(
+          failed,
+          new Map(),
+          Number.MAX_SAFE_INTEGER,
+          trigger,
+        ),
       ).toEqual([]);
     }
     expect(nextAutoRetryAt(failed, new Map(), 0)).toBeNull();

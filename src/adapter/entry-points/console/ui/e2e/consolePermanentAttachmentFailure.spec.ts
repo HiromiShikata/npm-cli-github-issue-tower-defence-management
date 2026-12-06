@@ -49,7 +49,11 @@ test('tells the owner to attach a permanently failed file again and never upload
 }) => {
   const harness = await startConsoleE2eHarness({
     uploadAttachmentFailures: [
-      { fileName: PERMANENT_FILE_NAME, error: PERMANENT_REASON, permanent: true },
+      {
+        fileName: PERMANENT_FILE_NAME,
+        error: PERMANENT_REASON,
+        permanent: true,
+      },
     ],
   });
 
@@ -88,7 +92,11 @@ test('states a permanent and a transient failure of one task and retries only th
 }) => {
   const harness = await startConsoleE2eHarness({
     uploadAttachmentFailures: [
-      { fileName: PERMANENT_FILE_NAME, error: PERMANENT_REASON, permanent: true },
+      {
+        fileName: PERMANENT_FILE_NAME,
+        error: PERMANENT_REASON,
+        permanent: true,
+      },
       {
         fileName: TRANSIENT_FILE_NAME,
         error: TRANSIENT_REASON,

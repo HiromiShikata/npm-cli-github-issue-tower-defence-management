@@ -164,25 +164,33 @@ describe('attachmentMarkdownFromResult failure classes', () => {
     }
     expect(thrown).toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
     expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).name).toBe('ConsoleAttachmentPermanentFailureError');
+    expect((thrown as Error).name).toBe(
+      'ConsoleAttachmentPermanentFailureError',
+    );
     expect((thrown as Error).message).toBe('distinctive failure reason');
   });
 
   it.each([
     { name: 'flagged transient', extra: { permanent: false } },
     { name: 'without a permanent flag', extra: {} },
-    { name: 'with a non-boolean permanent value', extra: { permanent: 'true' } },
-  ])('throws a plain Error with the reason for a failed file $name', ({ extra }) => {
-    let thrown: unknown;
-    try {
-      attachmentMarkdownFromResult(failedResult(extra));
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
-    expect((thrown as Error).message).toBe('distinctive failure reason');
-  });
+    {
+      name: 'with a non-boolean permanent value',
+      extra: { permanent: 'true' },
+    },
+  ])(
+    'throws a plain Error with the reason for a failed file $name',
+    ({ extra }) => {
+      let thrown: unknown;
+      try {
+        attachmentMarkdownFromResult(failedResult(extra));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+      expect((thrown as Error).message).toBe('distinctive failure reason');
+    },
+  );
 
   it('throws a plain Error with the default text when a failed permanent file has no reason', () => {
     let thrown: unknown;
@@ -236,7 +244,9 @@ describe('postConsoleAttachment failure responses', () => {
     });
 
   it('throws a ConsoleAttachmentPermanentFailureError with the server reason for HTTP 400', async () => {
-    respondWith(400, { error: 'files must contain fileName and contentBase64' });
+    respondWith(400, {
+      error: 'files must contain fileName and contentBase64',
+    });
 
     const thrown = await upload().then(
       () => null,

@@ -107,9 +107,12 @@ describe('buildCreatedWithAttachmentFailureMessage with permanent failures', () 
   });
 
   it('does not say a permanent failure is retried automatically', () => {
-    const message = buildCreatedWithAttachmentFailureMessage(ISSUE_URL, [], null, [
-      { fileName: 'a.png', reason: 'HTTP 422' },
-    ]);
+    const message = buildCreatedWithAttachmentFailureMessage(
+      ISSUE_URL,
+      [],
+      null,
+      [{ fileName: 'a.png', reason: 'HTTP 422' }],
+    );
     expect(message).toContain('a.png (HTTP 422)');
     expect(message).not.toContain('retried automatically');
   });
@@ -133,7 +136,9 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
         if (failure !== undefined) throw failure;
         return `![${request.fileName}](https://example.com/${request.fileName})`;
       });
-    jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue(commentPosted);
+    jest
+      .spyOn(consoleApi, 'postConsoleComment')
+      .mockResolvedValue(commentPosted);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -283,7 +288,11 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     );
     jest
       .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({ posted: false, error: 'boom', rateLimitResetAt: null });
+      .mockResolvedValue({
+        posted: false,
+        error: 'boom',
+        rateLimitResetAt: null,
+      });
     const notices: string[] = [];
 
     await createIssueWithAttachments(
@@ -432,7 +441,9 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
         if (failure !== undefined) throw failure;
         return `![${request.fileName}](https://example.com/${request.fileName})`;
       });
-    jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue(commentPosted);
+    jest
+      .spyOn(consoleApi, 'postConsoleComment')
+      .mockResolvedValue(commentPosted);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -452,7 +463,9 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
       new ConsoleAttachmentPermanentFailureError(POLICY_REASON),
     );
 
-    const thrown = await settled(replayCreateTaskWithAttachments(makeAction({})));
+    const thrown = await settled(
+      replayCreateTaskWithAttachments(makeAction({})),
+    );
 
     expect(thrown).toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
     expect((thrown as Error).message).toBe(
@@ -467,7 +480,9 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
     );
     reasonByFileName.set('b.txt', new Error(RATE_LIMIT_REASON));
 
-    const thrown = await settled(replayCreateTaskWithAttachments(makeAction({})));
+    const thrown = await settled(
+      replayCreateTaskWithAttachments(makeAction({})),
+    );
 
     expect(thrown).toBeInstanceOf(Error);
     expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
@@ -483,7 +498,9 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
     );
     reasonByFileName.set('b.txt', new TypeError('Failed to fetch'));
 
-    const thrown = await settled(replayCreateTaskWithAttachments(makeAction({})));
+    const thrown = await settled(
+      replayCreateTaskWithAttachments(makeAction({})),
+    );
 
     expect(thrown).toBeInstanceOf(consoleApi.ConsoleNetworkError);
     expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
@@ -496,9 +513,15 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
     );
     jest
       .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({ posted: false, error: 'boom', rateLimitResetAt: null });
+      .mockResolvedValue({
+        posted: false,
+        error: 'boom',
+        rateLimitResetAt: null,
+      });
 
-    const thrown = await settled(replayCreateTaskWithAttachments(makeAction({})));
+    const thrown = await settled(
+      replayCreateTaskWithAttachments(makeAction({})),
+    );
 
     expect(thrown).toBeInstanceOf(Error);
     expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
