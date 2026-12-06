@@ -1,6 +1,23 @@
-import { networkRetryDelayMs } from './networkRetrySchedule';
+const SECOND_MS = 1000;
 
-export const FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS = 8;
+const FAILED_SUBMIT_AUTO_RETRY_BACKOFF_MS: ReadonlyArray<number> = [
+  30 * SECOND_MS,
+  60 * SECOND_MS,
+  120 * SECOND_MS,
+];
+
+export const FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS = 300 * SECOND_MS;
+
+export const failedSubmitAutoRetryDelayMs = (retriedAttempts: number): number => {
+  if (!Number.isInteger(retriedAttempts) || retriedAttempts < 0) {
+    throw new RangeError(
+      `retriedAttempts must be a non-negative integer, got ${retriedAttempts}`,
+    );
+  }
+  return retriedAttempts < FAILED_SUBMIT_AUTO_RETRY_BACKOFF_MS.length
+    ? FAILED_SUBMIT_AUTO_RETRY_BACKOFF_MS[retriedAttempts]
+    : FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS;
+};
 
 export type FailedSubmitAutoRetryTrigger =
   'page_load' | 'online' | 'visible' | 'backoff';
@@ -50,7 +67,6 @@ export const selectAutoRetryableSubmits = <
     if (submit.definitiveRefusal === true) return false;
     const record = state.get(submit.id);
     if (record === undefined) return true;
-    if (record.attempts >= FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS) return false;
     return isRestoredConnectionTrigger(trigger) || now >= record.nextAttemptAt;
   });
 
@@ -62,7 +78,7 @@ export const recordAutoRetryAttempt = (
   const attempts = (state.get(id)?.attempts ?? 0) + 1;
   state.set(id, {
     attempts,
-    nextAttemptAt: now + networkRetryDelayMs(attempts - 1),
+    nextAttemptAt: now + failedSubmitAutoRetryDelayMs(attempts - 1),
   });
   return attempts;
 };
@@ -83,15 +99,9 @@ export const nextAutoRetryAt = (
     if (submit.failedReason === undefined) continue;
     if (submit.definitiveRefusal === true) continue;
     const record = state.get(submit.id);
-    if (
-      record !== undefined &&
-      record.attempts >= FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS
-    ) {
-      continue;
-    }
     const dueAt =
       record === undefined
-        ? now + networkRetryDelayMs(0)
+        ? now + failedSubmitAutoRetryDelayMs(0)
         : record.nextAttemptAt;
     if (earliest === null || dueAt < earliest) earliest = dueAt;
   }

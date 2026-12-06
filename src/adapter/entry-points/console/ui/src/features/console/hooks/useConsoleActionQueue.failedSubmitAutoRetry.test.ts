@@ -1,7 +1,6 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
-import { FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS } from '../logic/failedSubmitAutoRetry';
 import {
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
@@ -13,7 +12,7 @@ import {
 
 const CREATE_PATH = '/api/createissue';
 const ACTION_ID = 'create-task-1';
-const TWO_MINUTES_MS = 2 * 60 * 1000;
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const FIRST_BACKOFF_MS = 30_000;
 
@@ -183,25 +182,96 @@ describe('useConsoleActionQueue automatic re-send of failed submits', () => {
     });
   });
 
-  it('stops re-sending after the attempt cap while the server keeps answering HTTP 500', async () => {
-    const submitActionIds = installCreateFetch(() =>
-      jsonResponse(500, { error: 'listing failed' }),
+  it('keeps re-sending past eight attempts, at most one request per backoff ceiling, with the same actionId, until the server answers', async () => {
+    const submitActionIds = installCreateFetch((attempt) =>
+      attempt <= 20
+        ? jsonResponse(500, { error: 'listing failed' })
+        : jsonResponse(200, {
+            ok: true,
+            issueUrl: 'https://github.com/o/r/issues/1',
+          }),
     );
     setPersistedConsoleActionsForStory([failedCreateTask()]);
 
     const { result } = renderHook(() => useConsoleActionQueue());
     await settle();
-    for (let step = 0; step < 30; step += 1) {
-      await advanceByMs(TWO_MINUTES_MS);
+    for (let step = 0; step < 24; step += 1) {
+      await advanceByMs(FIVE_MINUTES_MS);
+    }
+    const sendsAfterTwoHours = submitActionIds.length;
+    for (let step = 0; step < 24; step += 1) {
+      await advanceByMs(FIVE_MINUTES_MS);
     }
 
     expect({
-      sends: submitActionIds.length,
+      moreThanEightSends: sendsAfterTwoHours > 8,
+      noMoreThanOnePerCeiling: sendsAfterTwoHours <= 4 + 24,
+      onlyOneActionId: [...new Set(submitActionIds)],
+      failedAtEnd: result.current.consoleFailedSubmits.length,
+      stored: (await durableSubmitQueueStore.listActions()).length,
+    }).toEqual({
+      moreThanEightSends: true,
+      noMoreThanOnePerCeiling: true,
+      onlyOneActionId: [ACTION_ID],
+      failedAtEnd: 0,
+      stored: 0,
+    });
+  });
+
+  it('clears the error toast of a submit once it is delivered by the automatic re-send', async () => {
+    installCreateFetch((attempt) =>
+      attempt === 1
+        ? jsonResponse(500, { error: 'listing failed' })
+        : jsonResponse(200, {
+            ok: true,
+            issueUrl: 'https://github.com/o/r/issues/1',
+          }),
+    );
+    setPersistedConsoleActionsForStory([
+      failedCreateTask({ failedReason: undefined }),
+    ]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    const toastAfterFailure = result.current.error.map((e) => e.actionIds);
+    await advanceByMs(FIRST_BACKOFF_MS);
+
+    expect({
+      toastAfterFailure,
+      toastAfterDelivery: result.current.error.length,
       failedAtEnd: result.current.consoleFailedSubmits.length,
     }).toEqual({
-      sends: FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS,
-      failedAtEnd: 1,
+      toastAfterFailure: [[ACTION_ID]],
+      toastAfterDelivery: 0,
+      failedAtEnd: 0,
     });
+  });
+
+  it('clears the error toast of a refused submit once Retry all delivers it', async () => {
+    installCreateFetch((attempt) =>
+      attempt === 1
+        ? jsonResponse(422, { error: 'Validation failed' })
+        : jsonResponse(200, {
+            ok: true,
+            issueUrl: 'https://github.com/o/r/issues/1',
+          }),
+    );
+    setPersistedConsoleActionsForStory([
+      failedCreateTask({ failedReason: undefined }),
+    ]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    const toastAfterRefusal = result.current.error.length;
+    act(() => {
+      result.current.retryAllFailedSubmits();
+    });
+    await settle();
+
+    expect({
+      toastAfterRefusal,
+      toastAfterRetryAll: result.current.error.length,
+    }).toEqual({ toastAfterRefusal: 1, toastAfterRetryAll: 0 });
   });
 
   it('does not re-send an entry the server refused with HTTP 4xx, keeps it listed, and re-sends it on retry all', async () => {

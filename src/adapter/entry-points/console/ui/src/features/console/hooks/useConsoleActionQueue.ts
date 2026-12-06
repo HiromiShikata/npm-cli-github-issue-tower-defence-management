@@ -52,6 +52,7 @@ import {
   retryFailedPersistedConsoleAction,
   sendableSubmitsInPressOrder,
   setPersistedSubmitFailureHandler,
+  subscribeConsoleActionDelivered,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -137,6 +138,7 @@ export type ConsoleActionError = {
   message: string;
   reason: string;
   retry?: () => void;
+  actionIds?: string[];
 };
 
 export type ConsoleActionWriteStatus =
@@ -272,6 +274,7 @@ export const useConsoleActionQueue = (
     () => undefined,
   );
   const autoRetryStateRef = useRef<FailedSubmitAutoRetryState>(new Map());
+  const autoRetriedActionIdsRef = useRef<Set<string>>(new Set());
   const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageLoadAutoRetryRequestedRef = useRef(false);
   const connectivity = useConsoleConnectivity({
@@ -360,6 +363,7 @@ export const useConsoleActionQueue = (
       message: string;
       reason: string;
       retry?: () => void;
+      actionIds?: string[];
     }): void => {
       setError((prev) => [
         ...prev,
@@ -383,10 +387,11 @@ export const useConsoleActionQueue = (
     ): void => {
       syncPersistedSubmits();
       if (kind === 'network') return;
-      if (autoRetryStateRef.current.has(action.id)) return;
+      if (autoRetriedActionIdsRef.current.has(action.id)) return;
       appendError({
         message: action.message,
         reason: errorReason(cause),
+        actionIds: [action.id],
         retry: () => {
           retryFailedPersistedConsoleAction(action.id);
           syncPersistedSubmits();
@@ -395,6 +400,18 @@ export const useConsoleActionQueue = (
       });
     },
     [appendError, syncPersistedSubmits],
+  );
+
+  useEffect(
+    () =>
+      subscribeConsoleActionDelivered((delivered) => {
+        setError((prev) =>
+          prev.some((e) => e.actionIds?.includes(delivered.id) === true)
+            ? prev.filter((e) => e.actionIds?.includes(delivered.id) !== true)
+            : prev,
+        );
+      }),
+    [],
   );
 
   useEffect(() => {
@@ -443,6 +460,9 @@ export const useConsoleActionQueue = (
       holdReloadFor(action);
       attemptRef.current = attempt;
       const errorId = retryOfErrorId ?? generateId();
+      const failedActionIds = (action.offline ?? []).flatMap((payload) =>
+        payload.id === undefined ? [] : [payload.id],
+      );
       const applyError = (newError: {
         message: string;
         reason: string;
@@ -453,11 +473,18 @@ export const useConsoleActionQueue = (
           if (existingIndex === -1) {
             return [
               ...prev,
-              { id: errorId, createdAt: Date.now(), ...newError },
+              {
+                id: errorId,
+                createdAt: Date.now(),
+                ...newError,
+                actionIds: failedActionIds,
+              },
             ];
           }
           return prev.map((e, index) =>
-            index === existingIndex ? { ...e, ...newError } : e,
+            index === existingIndex
+              ? { ...e, ...newError, actionIds: failedActionIds }
+              : e,
           );
         });
       };
@@ -883,6 +910,7 @@ export const useConsoleActionQueue = (
         return;
       }
       for (const submit of due) {
+        autoRetriedActionIdsRef.current.add(submit.id);
         const attempt = recordAutoRetryAttempt(
           autoRetryStateRef.current,
           submit.id,
@@ -960,6 +988,7 @@ export const useConsoleActionQueue = (
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
       if (document.visibilityState === 'visible') {
+        resetAutoRetryAttempts(autoRetryStateRef.current);
         autoRetryRef.current('visible');
       }
     };
