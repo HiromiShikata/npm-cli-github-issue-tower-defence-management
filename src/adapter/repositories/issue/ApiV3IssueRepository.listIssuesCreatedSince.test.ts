@@ -224,7 +224,8 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     const secondPage = Array.from({ length: 100 }, (_, index) =>
       listedItem({
         number: 101 + index,
-        created_at: index === 99 ? '2026-01-10T11:59:00Z' : '2026-01-10T12:00:30Z',
+        created_at:
+          index === 99 ? '2026-01-10T11:59:00Z' : '2026-01-10T12:00:30Z',
       }),
     );
     mockGet
@@ -247,7 +248,8 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
         Array.from({ length: 100 }, (_, index) =>
           listedItem({
             number: index + 1,
-            created_at: index === 99 ? '2026-01-10T11:59:00Z' : '2026-01-10T12:01:00Z',
+            created_at:
+              index === 99 ? '2026-01-10T11:59:00Z' : '2026-01-10T12:01:00Z',
           }),
         ),
       ),
@@ -272,13 +274,22 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     const secondPage = Array.from({ length: 100 }, (_, index) =>
       listedItem({
         number: 101 + index,
-        body: index === 4 ? `Issue body\n\n${markerLine(ACTION_ID)}` : 'unrelated',
+        body:
+          index === 4 ? `Issue body\n\n${markerLine(ACTION_ID)}` : 'unrelated',
         created_at: '2026-01-10T12:00:30Z',
       }),
     );
+    const thirdPage = [
+      listedItem({
+        number: 201,
+        body: 'unrelated',
+        created_at: '2026-01-10T12:00:10Z',
+      }),
+    ];
     mockGet
       .mockReturnValueOnce(mockJsonResponse(firstPage))
-      .mockReturnValueOnce(mockJsonResponse(secondPage));
+      .mockReturnValueOnce(mockJsonResponse(secondPage))
+      .mockReturnValueOnce(mockJsonResponse(thirdPage));
 
     const result = await repository.listIssuesCreatedSince({
       ...listingQuery(),
@@ -286,6 +297,43 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     });
 
     expect(result.map((issue) => issue.number)).toEqual(['105']);
-    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockGet).toHaveBeenCalledTimes(3);
+  });
+
+  test('returns matches on page one and page three when every page is within the bound', async () => {
+    const matchingBody = `Issue body\n\n${markerLine(ACTION_ID)}`;
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      listedItem({
+        number: index + 1,
+        body: index === 0 ? matchingBody : 'unrelated',
+        created_at: '2026-01-10T12:01:00Z',
+      }),
+    );
+    const secondPage = Array.from({ length: 100 }, (_, index) =>
+      listedItem({
+        number: 101 + index,
+        body: 'unrelated',
+        created_at: '2026-01-10T12:00:30Z',
+      }),
+    );
+    const thirdPage = [
+      listedItem({
+        number: 201,
+        body: matchingBody,
+        created_at: '2026-01-10T12:00:10Z',
+      }),
+    ];
+    mockGet
+      .mockReturnValueOnce(mockJsonResponse(firstPage))
+      .mockReturnValueOnce(mockJsonResponse(secondPage))
+      .mockReturnValueOnce(mockJsonResponse(thirdPage));
+
+    const result = await repository.listIssuesCreatedSince({
+      ...listingQuery(),
+      createdNotBeforeMs: Date.parse('2026-01-10T12:00:00.000Z'),
+    });
+
+    expect(result.map((issue) => issue.number)).toEqual(['1', '201']);
+    expect(mockGet).toHaveBeenCalledTimes(3);
   });
 });
