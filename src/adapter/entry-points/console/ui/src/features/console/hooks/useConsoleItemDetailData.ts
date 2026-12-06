@@ -147,7 +147,7 @@ export const useConsoleItemDetailData = (
       const relatedKey = pullRequest.url;
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleChangedFile[]>({
-          load: () => caches.files.load(relatedKey, pullRequest.url),
+          load: () => caches.files.refresh(relatedKey, pullRequest.url),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               files: value,
@@ -164,7 +164,7 @@ export const useConsoleItemDetailData = (
       );
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleCommit[]>({
-          load: () => caches.commits.load(relatedKey, pullRequest.url),
+          load: () => caches.commits.refresh(relatedKey, pullRequest.url),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               commits: value,

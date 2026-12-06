@@ -360,4 +360,45 @@ describe('useConsoleResource network retry', () => {
     await flushAsync(60000);
     expect(requestedUrls(fetcher)).toEqual(['u', 'u']);
   });
+
+  it('flags a stored copy shown while the first network read is pending and clears the flag when the response arrives', async () => {
+    let resolveFetch: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = resolve;
+        }),
+      async () => 'stored copy',
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('stored copy'));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+    act(() => resolveFetch?.('fresh'));
+    await waitFor(() => expect(result.current.data).toBe('fresh'));
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
+  it('flags a stored copy that arrives after the refresh already failed and drops the error', async () => {
+    let resolveLocal: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      async () => {
+        throw new Error('server error');
+      },
+      () =>
+        new Promise<string>((resolve) => {
+          resolveLocal = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.error).toBe('server error'));
+    act(() => resolveLocal?.('late stored copy'));
+    await waitFor(() => expect(result.current.data).toBe('late stored copy'));
+    expect(result.current.error).toBeNull();
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+  });
 });

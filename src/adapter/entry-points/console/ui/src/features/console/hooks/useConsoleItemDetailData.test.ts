@@ -385,6 +385,27 @@ describe('useConsoleItemDetailData related pull request read retry', () => {
     }
   });
 
+  it('requests the related pull request files and commits again on open even when copies are cached', async () => {
+    const fetchPrFiles = jest.fn(
+      async (): Promise<ConsoleChangedFile[]> => changedFileFixture,
+    );
+    const fetchPrCommits = jest.fn(
+      async (): Promise<ConsoleCommit[]> => commitFixture,
+    );
+    const caches = buildRelatedReadCaches(fetchPrFiles, fetchPrCommits);
+    caches.files.seed(linkedPullRequest.url, []);
+    caches.commits.seed(linkedPullRequest.url, []);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await advanceTimersBy(0);
+
+    expect(fetchPrFiles).toHaveBeenCalledTimes(1);
+    expect(fetchPrCommits).toHaveBeenCalledTimes(1);
+    expect(result.current.relatedPullRequests[0].files.length).toBe(1);
+    expect(result.current.relatedPullRequests[0].commits.length).toBe(1);
+  });
+
   it('clears the errors and shows the data when a related pull request read succeeds on retry', async () => {
     const fetchPrFiles = jest
       .fn(async (): Promise<ConsoleChangedFile[]> => changedFileFixture)

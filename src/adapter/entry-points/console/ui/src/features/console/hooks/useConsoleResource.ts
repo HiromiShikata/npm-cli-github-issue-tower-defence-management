@@ -49,6 +49,7 @@ export const useConsoleResource = <T>(
         localCopyShown = true;
         setData(localCopy);
         setError(null);
+        setIsUnconfirmedCopy(true);
         setIsLoading(false);
       });
     }
