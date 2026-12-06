@@ -125,7 +125,7 @@ describe('webServer JSON read API compression', () => {
           }),
         );
         expect(response.contentType).toBe('application/json; charset=utf-8');
-        expect(response.cacheControl).toBe('no-store');
+        expect(response.cacheControl).toBe('private, no-cache');
       } finally {
         await stopWebServer(server);
         fs.rmSync(temporaryDirectory, { recursive: true, force: true });
@@ -226,7 +226,7 @@ describe('webServer JSON read API compression', () => {
         }),
       );
       expect(response.contentType).toBe('application/json; charset=utf-8');
-      expect(response.cacheControl).toBe('no-store');
+      expect(response.cacheControl).toBe('private, no-cache');
     } finally {
       await stopWebServer(server);
       fs.rmSync(temporaryDirectory, { recursive: true, force: true });
