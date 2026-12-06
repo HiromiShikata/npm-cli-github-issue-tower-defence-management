@@ -19,7 +19,10 @@ import {
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
-import { isDefinitiveRefusalStatus } from '../logic/failedSubmitAutoRetry';
+import {
+  failedSubmitAutoRetryDelayMs,
+  isDefinitiveRefusalStatus,
+} from '../logic/failedSubmitAutoRetry';
 import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
@@ -561,14 +564,24 @@ const deliverAttachmentTask = async (
 
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
 
-// The submit got no answer within SUBMIT_REQUEST_TIMEOUT_MS. The console server
-// is reachable when the probe gets any HTTP answer, so the submit stays pending
-// and is sent again with the same actionId, which the server joins. Only a probe
-// that gets no answer means the console is offline.
 export class ConsoleSubmitTimeoutError extends ConsoleNetworkError {
   constructor() {
     super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
     this.name = 'ConsoleSubmitTimeoutError';
+  }
+}
+
+export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = Math.max(
+  1,
+  Math.floor(failedSubmitAutoRetryDelayMs(0) / SUBMIT_REQUEST_TIMEOUT_MS),
+);
+
+export class ConsoleSubmitUnansweredError extends Error {
+  constructor() {
+    super(
+      `Submit got no answer within ${SUBMIT_REQUEST_TIMEOUT_MS} ms on ${SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE} sends while the console server was reachable`,
+    );
+    this.name = 'ConsoleSubmitUnansweredError';
   }
 }
 
@@ -751,7 +764,11 @@ let submitKeepalive = false;
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
 ): Promise<void> => {
-  for (;;) {
+  for (
+    let timedOutSends = 1;
+    timedOutSends <= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE;
+    timedOutSends += 1
+  ) {
     try {
       await deliverConsoleAction(action, submitKeepalive);
       return;
@@ -766,6 +783,7 @@ const deliverUntilAnsweredOrOffline = async (
       }
     }
   }
+  throw new ConsoleSubmitUnansweredError();
 };
 
 type ConsoleActionDeliveredListener = (
