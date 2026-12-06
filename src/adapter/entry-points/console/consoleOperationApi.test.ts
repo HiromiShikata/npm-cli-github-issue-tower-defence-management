@@ -532,7 +532,7 @@ describe('consoleOperationApi', () => {
         baseDir,
         'due',
         {
-          recordedAtMs: nowMs - 600_000,
+          recordedAtMs: nowMs - 700_000,
           statusCode: 200,
           body: {
             elapsedCommentFailed: true,
@@ -546,7 +546,7 @@ describe('consoleOperationApi', () => {
         baseDir,
         'future',
         {
-          recordedAtMs: nowMs,
+          recordedAtMs: nowMs - 100_000,
           statusCode: 200,
           body: {
             elapsedCommentFailed: true,
@@ -558,10 +558,12 @@ describe('consoleOperationApi', () => {
       );
       try {
         expect(resumeConsoleElapsedCommentRetries(context, nowMs)).toBe(2);
-        await jest.advanceTimersByTimeAsync(599_999);
-        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
-        await jest.advanceTimersByTimeAsync(1);
+        await jest.advanceTimersByTimeAsync(0);
         expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+        await jest.advanceTimersByTimeAsync(499_999);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+        await jest.advanceTimersByTimeAsync(1);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(2);
       } finally {
         jest.useRealTimers();
       }
