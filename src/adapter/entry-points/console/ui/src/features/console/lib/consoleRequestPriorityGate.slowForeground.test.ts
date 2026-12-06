@@ -1,4 +1,7 @@
-import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
+import {
+  createConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
 
 describe('console request priority gate with a slow foreground read', () => {
   beforeEach(() => {
@@ -10,7 +13,7 @@ describe('console request priority gate with a slow foreground read', () => {
   });
 
   it('keeps background requests blocked for as long as the foreground read is pending', async () => {
-    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const gate = sharedConsoleRequestPriorityGate;
     let settle: (() => void) | undefined;
     const foreground = gate.runForeground(
       () =>

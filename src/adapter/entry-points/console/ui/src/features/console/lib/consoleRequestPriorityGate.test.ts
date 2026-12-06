@@ -4,7 +4,6 @@ import {
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
-import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 
 describe('createConsoleRequestPriorityGate', () => {
   it.each([
@@ -285,9 +284,7 @@ describe('foreground priority window', () => {
   });
 
   it('uses the default foreground priority window', async () => {
-    expect(CONSOLE_FOREGROUND_PRIORITY_MS).toBe(
-      CONSOLE_DETAIL_READ_TIMEOUT_MS + 5000,
-    );
+    expect(CONSOLE_FOREGROUND_PRIORITY_MS).toBe(2000);
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     let resolveTask!: () => void;
     const task = gate.runForeground(
