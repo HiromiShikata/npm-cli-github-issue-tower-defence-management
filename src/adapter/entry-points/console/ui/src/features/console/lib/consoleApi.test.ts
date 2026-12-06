@@ -21,7 +21,6 @@ import {
   postConsoleOperation,
   postConsoleReorderStory,
   postConsoleReviewComment,
-  setElapsedCommentFailureHandler,
   postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
@@ -29,6 +28,7 @@ import {
   postProjectMaxPreparingUpdate,
   STORY_RENAME_OPERATION_PATH,
   saveConsoleTimerSettings,
+  setElapsedCommentFailureHandler,
 } from './consoleApi';
 
 describe('console timer settings API', () => {
