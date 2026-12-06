@@ -12508,8 +12508,6 @@ describe('consoleOperationApi', () => {
       });
     };
 
-    // The live story field of the tasks the cached map lists under the deleted
-    // option is the deleted option, so they stay the targets of the deletion
     const mockFreshStoryMembership = (storyObjectMap: StoryObjectMap): void => {
       const tasks = storyObjectMap.get('opt_remove')?.issues ?? [];
       mockFreshIssues(
