@@ -244,7 +244,7 @@ export const ConsoleCommentComposer = ({
           markdown: rawResult,
         }));
       }
-      let firstError: string | null = null;
+      const failedUploads: { fileName: string; error: string }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
         saveCursorPosition();
@@ -264,7 +264,7 @@ export const ConsoleCommentComposer = ({
           }
         } else {
           const error = result?.error ?? 'failed to upload file';
-          firstError ??= error;
+          failedUploads.push({ fileName: file.name, error });
           const nextDraft = removePlaceholder(draftRef.current, file.name);
           draftRef.current = nextDraft;
           setDraft(nextDraft);
@@ -274,9 +274,17 @@ export const ConsoleCommentComposer = ({
         }
       });
       setUploadStatus(
-        firstError === null
+        failedUploads.length === 0
           ? { kind: 'idle' }
-          : { kind: 'error', message: firstError },
+          : {
+              kind: 'error',
+              message:
+                failedUploads.length === 1
+                  ? failedUploads[0].error
+                  : failedUploads
+                      .map(({ fileName, error }) => `${fileName}: ${error}`)
+                      .join('; '),
+            },
       );
     } catch (error) {
       saveCursorPosition();

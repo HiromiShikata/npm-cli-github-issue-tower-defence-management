@@ -103,6 +103,40 @@ describe('ConsoleCommentComposer multi-file attachment acceptance', () => {
     expect(textarea).not.toHaveValue(expect.stringContaining('uploading'));
   });
 
+  it('reports the reason of every failed file with its file name when several files fail', async () => {
+    const files = ['a.png', 'b.png', 'c.png'].map(
+      (name) => new File([name], name, { type: 'image/png' }),
+    );
+    const uploadFiles = jest.fn(
+      async (_files: File | File[]): Promise<string> =>
+        JSON.stringify([
+          { fileName: 'a.png', status: 'failed', error: 'a rate limited' },
+          {
+            fileName: 'b.png',
+            status: 'uploaded',
+            markdown: '![b.png](https://github.com/user-attachments/b)',
+          },
+          { fileName: 'c.png', status: 'failed', error: 'c network changed' },
+        ]),
+    );
+    const { getByLabelText, findByRole } = render(
+      <ConsoleCommentComposer
+        key="task-multi-failure"
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files },
+    });
+
+    const alertText = (await findByRole('alert')).textContent;
+    expect(alertText).toContain('a.png: a rate limited');
+    expect(alertText).toContain('c.png: c network changed');
+    expect(alertText).not.toContain('b.png');
+  });
+
   it('matches same-name upload results to placeholders by request index', async () => {
     const firstFile = new File(['first'], 'image.png', { type: 'image/png' });
     const secondFile = new File(['second'], 'image.png', {

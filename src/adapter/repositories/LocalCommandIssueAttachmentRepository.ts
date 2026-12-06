@@ -85,7 +85,42 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     private readonly localCommandRunner: LocalCommandRunner,
     private readonly resolveGithubToken: IssueAttachmentGithubTokenResolver,
     private readonly temporaryDirectoryRoot: string = tmpdir(),
+    private readonly writeLogLine: (line: string) => void = (line) =>
+      console.error(line),
   ) {}
+
+  private logUploadFailure(
+    issueOrPullRequestUrl: string,
+    fileName: string,
+    exitCode: number | 'none',
+    errorText: string,
+  ): void {
+    const singleLineErrorText = errorText.trim().replace(/\s*[\r\n]+\s*/g, ' ');
+    this.writeLogLine(
+      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} error=${singleLineErrorText}`,
+    );
+  }
+
+  private async runUploadCommandLoggingRejection(
+    issueOrPullRequestUrl: string,
+    fileNames: string[],
+    run: () => ReturnType<LocalCommandRunner['runCommand']>,
+  ): ReturnType<LocalCommandRunner['runCommand']> {
+    try {
+      return await run();
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      for (const fileName of fileNames) {
+        this.logUploadFailure(
+          issueOrPullRequestUrl,
+          fileName,
+          'none',
+          errorText,
+        );
+      }
+      throw error;
+    }
+  }
 
   async uploadAttachment(
     request: IssueAttachmentUploadRequest,
@@ -108,43 +143,75 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         files.map((file, index) => writeFile(filePaths[index], file.content)),
       );
       if (!isBatchUpload) {
-        const result = await this.localCommandRunner.runCommand(
-          UPLOAD_COMMAND,
-          [filePaths[0], request.issueOrPullRequestUrl],
-          {
-            env: {
-              GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
-              [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
-                UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
-            },
-          },
+        const result = await this.runUploadCommandLoggingRejection(
+          request.issueOrPullRequestUrl,
+          [files[0].fileName],
+          () =>
+            this.localCommandRunner.runCommand(
+              UPLOAD_COMMAND,
+              [filePaths[0], request.issueOrPullRequestUrl],
+              {
+                env: {
+                  GH_TOKEN: this.resolveGithubToken(
+                    request.issueOrPullRequestUrl,
+                  ),
+                  [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+                    UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
+                },
+              },
+            ),
         );
         if (result.exitCode !== 0) {
+          this.logUploadFailure(
+            request.issueOrPullRequestUrl,
+            files[0].fileName,
+            result.exitCode,
+            result.stderr,
+          );
           throw new Error(
             `${UPLOAD_COMMAND} failed with exit code ${result.exitCode}: ${result.stderr.trim()}`,
           );
         }
         const markdown = result.stdout.trim();
-        if (markdown.length === 0)
-          throw new Error(`${UPLOAD_COMMAND} returned no markdown`);
+        if (markdown.length === 0) {
+          const noMarkdownMessage = `${UPLOAD_COMMAND} returned no markdown`;
+          this.logUploadFailure(
+            request.issueOrPullRequestUrl,
+            files[0].fileName,
+            result.exitCode,
+            noMarkdownMessage,
+          );
+          throw new Error(noMarkdownMessage);
+        }
         return relabelAttachmentMarkdown(
           markdown,
           sanitizeAttachmentFileName(files[0].fileName),
         );
       }
-      const result = await this.localCommandRunner.runCommand(
-        UPLOAD_COMMAND,
-        ['--output-format=jsonl', ...filePaths, request.issueOrPullRequestUrl],
-        {
-          env: {
-            GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
-            [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
-              UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
-          },
-          timeout: ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS,
-          killSignal: 'SIGTERM',
-          killProcessGroup: true,
-        },
+      const result = await this.runUploadCommandLoggingRejection(
+        request.issueOrPullRequestUrl,
+        files.map((file) => file.fileName),
+        () =>
+          this.localCommandRunner.runCommand(
+            UPLOAD_COMMAND,
+            [
+              '--output-format=jsonl',
+              ...filePaths,
+              request.issueOrPullRequestUrl,
+            ],
+            {
+              env: {
+                GH_TOKEN: this.resolveGithubToken(
+                  request.issueOrPullRequestUrl,
+                ),
+                [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+                  UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
+              },
+              timeout: ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS,
+              killSignal: 'SIGTERM',
+              killProcessGroup: true,
+            },
+          ),
       );
       const records = new Map<
         string,
@@ -193,10 +260,17 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
               ),
             };
           }
+          const error = record?.error ?? fallbackError;
+          this.logUploadFailure(
+            request.issueOrPullRequestUrl,
+            file.fileName,
+            result.exitCode,
+            error,
+          );
           return {
             fileName: file.fileName,
             status: 'failed' as const,
-            error: record?.error ?? fallbackError,
+            error,
           };
         },
       );

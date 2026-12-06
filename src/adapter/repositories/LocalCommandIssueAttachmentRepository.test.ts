@@ -425,3 +425,247 @@ describe('LocalCommandIssueAttachmentRepository', () => {
     );
   });
 });
+
+describe('LocalCommandIssueAttachmentRepository failure log', () => {
+  const resolveGithubToken = (): string => 'default-token';
+  const ISSUE_URL = 'https://github.com/acme/repo/issues/9';
+  const LOG_LINE_PATTERN =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\d+) error=(.*)$/;
+
+  const buildRepository = async (
+    runner: LocalCommandRunner,
+  ): Promise<{
+    repository: LocalCommandIssueAttachmentRepository;
+    logLines: string[];
+  }> => {
+    const root = await mkdtemp(join(tmpdir(), 'attachment-test-root-'));
+    const logLines: string[] = [];
+    return {
+      repository: new LocalCommandIssueAttachmentRepository(
+        runner,
+        resolveGithubToken,
+        root,
+        (line) => logLines.push(line),
+      ),
+      logLines,
+    };
+  };
+
+  it.each([
+    {
+      name: 'a non-zero exit code with stderr',
+      result: {
+        stdout: '',
+        stderr:
+          '  The asset upload policy request for https://github.com/acme/repo/issues/9 was rate-limited (HTTP 429)  \n',
+        exitCode: 1,
+      },
+      expectedExitCode: '1',
+      expectedError:
+        'The asset upload policy request for https://github.com/acme/repo/issues/9 was rate-limited (HTTP 429)',
+    },
+    {
+      name: 'an empty markdown output',
+      result: { stdout: '\n', stderr: '', exitCode: 0 },
+      expectedExitCode: '0',
+      expectedError: `${UPLOAD_COMMAND} returned no markdown`,
+    },
+  ])(
+    'should log one line and still throw for the single path with $name',
+    async ({ result, expectedExitCode, expectedError }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => result,
+        spawnInteractive: jest.fn(),
+      });
+
+      await expect(
+        repository.uploadAttachment({
+          issueOrPullRequestUrl: ISSUE_URL,
+          fileName: 'Screen Shot.png',
+          content: new Uint8Array([1]),
+        }),
+      ).rejects.toThrow(UPLOAD_COMMAND);
+
+      expect(logLines).toHaveLength(1);
+      const match = LOG_LINE_PATTERN.exec(logLines[0]);
+      expect(match).not.toBeNull();
+      expect(match?.[1]).toBe(ISSUE_URL);
+      expect(match?.[2]).toBe('Screen Shot.png');
+      expect(match?.[3]).toBe(expectedExitCode);
+      expect(match?.[4]).toBe(expectedError);
+    },
+  );
+
+  it('should not log anything when the single path uploads', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({
+        stdout: '![attachment](https://github.com/user-attachments/assets/a)\n',
+        stderr: '',
+        exitCode: 0,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      fileName: 'ok.png',
+      content: new Uint8Array([1]),
+    });
+
+    expect(logLines).toEqual([]);
+  });
+
+  it('should log one line per failed file for the batch path and none for uploaded files', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async (_program, args) => {
+        const paths = args.slice(1, -1);
+        return {
+          stdout: [
+            {
+              filePath: paths[0],
+              status: 'uploaded',
+              markdown: '![attachment](https://github.com/user-attachments/a)',
+            },
+            { filePath: paths[1], status: 'failed', error: ' json error ' },
+          ]
+            .map((line) => JSON.stringify(line))
+            .join('\n'),
+          stderr: 'ignored stderr',
+          exitCode: 2,
+        };
+      },
+      spawnInteractive: jest.fn(),
+    });
+
+    await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'first.png', content: new Uint8Array([1]) },
+        { fileName: 'broken.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(logLines).toHaveLength(1);
+    const match = LOG_LINE_PATTERN.exec(logLines[0]);
+    expect(match?.[1]).toBe(ISSUE_URL);
+    expect(match?.[2]).toBe('broken.png');
+    expect(match?.[3]).toBe('2');
+    expect(match?.[4]).toBe('json error');
+  });
+
+  it.each([
+    {
+      name: 'a file with no JSONL record falls back to the trimmed stderr',
+      stdout: '',
+      stderr: ' command stderr \n',
+      exitCode: 1,
+      expectedError: 'command stderr',
+    },
+    {
+      name: 'a file with no JSONL record and no stderr falls back to the exit code text',
+      stdout: '',
+      stderr: '',
+      exitCode: 3,
+      expectedError: `${UPLOAD_COMMAND} failed with exit code 3`,
+    },
+  ])(
+    'should log every file for the batch path when $name',
+    async ({ stdout, stderr, exitCode, expectedError }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => ({ stdout, stderr, exitCode }),
+        spawnInteractive: jest.fn(),
+      });
+
+      const results = await repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [
+          { fileName: 'a.png', content: new Uint8Array([1]) },
+          { fileName: 'b.txt', content: new Uint8Array([2]) },
+        ],
+      });
+
+      expect(Array.isArray(results)).toBe(true);
+      expect(logLines).toHaveLength(2);
+      const matches = logLines.map((line) => LOG_LINE_PATTERN.exec(line));
+      expect(matches.map((match) => match?.[2])).toEqual(['a.png', 'b.txt']);
+      for (const match of matches) {
+        expect(match?.[1]).toBe(ISSUE_URL);
+        expect(match?.[3]).toBe(String(exitCode));
+        expect(match?.[4]).toBe(expectedError);
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: 'the single path',
+      request: {
+        issueOrPullRequestUrl: ISSUE_URL,
+        fileName: 'timeout.png',
+        content: new Uint8Array([1]),
+      },
+      expectedFiles: ['timeout.png'],
+    },
+    {
+      name: 'the batch path',
+      request: {
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [
+          { fileName: 'a.png', content: new Uint8Array([1]) },
+          { fileName: 'b.png', content: new Uint8Array([2]) },
+        ],
+      },
+      expectedFiles: ['a.png', 'b.png'],
+    },
+  ])(
+    'should log every file and rethrow when the command runner rejects on $name',
+    async ({ request, expectedFiles }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => {
+          throw new Error('Command was killed with SIGTERM: timeout');
+        },
+        spawnInteractive: jest.fn(),
+      });
+
+      await expect(repository.uploadAttachment(request)).rejects.toThrow(
+        'Command was killed with SIGTERM: timeout',
+      );
+
+      expect(logLines).toHaveLength(expectedFiles.length);
+      const matches = logLines.map((line) =>
+        /^\S+ console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\S+) error=(.*)$/.exec(
+          line,
+        ),
+      );
+      expect(matches.map((match) => match?.[2])).toEqual(expectedFiles);
+      for (const match of matches) {
+        expect(match?.[1]).toBe(ISSUE_URL);
+        expect(match?.[3]).toBe('none');
+        expect(match?.[4]).toBe('Command was killed with SIGTERM: timeout');
+      }
+    },
+  );
+
+  it('should keep a multi-line error text on one log line', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({
+        stdout: '',
+        stderr: 'first line\r\n  second line\nthird line\n',
+        exitCode: 1,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        fileName: 'a.png',
+        content: new Uint8Array([1]),
+      }),
+    ).rejects.toThrow(UPLOAD_COMMAND);
+
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).not.toMatch(/[\r\n]/);
+    expect(logLines[0]).toContain('error=first line second line third line');
+  });
+});
