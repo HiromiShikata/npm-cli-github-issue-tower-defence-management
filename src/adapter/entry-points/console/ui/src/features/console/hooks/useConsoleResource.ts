@@ -39,18 +39,38 @@ export const useConsoleResource = <T>(
     }
     setIsLoading(true);
     setError(null);
-    return startLoadWithNetworkRetry<T>({
+    let stopped = false;
+    let networkSettled = false;
+    let localCopyShown = false;
+    void cache.readLocal(url).then((localCopy) => {
+      if (stopped || networkSettled || localCopy === undefined) {
+        return;
+      }
+      localCopyShown = true;
+      setData(localCopy);
+      setError(null);
+      setIsLoading(false);
+    });
+    const retrying = startLoadWithNetworkRetry<T>({
       load: () => priorityGate.runForeground(() => cache.load(key, url)),
       onSuccess: (value) => {
+        networkSettled = true;
         setData(value);
         setError(null);
         setIsLoading(false);
       },
       onFailure: (cause) => {
+        if (localCopyShown) {
+          return;
+        }
         setError(cause instanceof Error ? cause.message : String(cause));
         setIsLoading(false);
       },
-    }).stop;
+    });
+    return () => {
+      stopped = true;
+      retrying.stop();
+    };
   }, [cache, key, url, priorityGate]);
 
   return { data, isLoading, error };

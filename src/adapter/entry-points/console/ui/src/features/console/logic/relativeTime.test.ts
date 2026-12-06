@@ -1,5 +1,6 @@
 import {
   formatFullTimestamp,
+  formatRefreshInterval,
   formatRelativeTime,
   formatSnapshotAge,
 } from './relativeTime';
@@ -107,5 +108,16 @@ describe('formatFullTimestamp', () => {
 
   it('returns empty string for invalid input', () => {
     expect(formatFullTimestamp('nonsense')).toBe('');
+  });
+});
+
+describe('formatRefreshInterval', () => {
+  it.each([
+    [60000, '1m'],
+    [120000, '2m'],
+    [30000, '30s'],
+    [90000, '90s'],
+  ])('formats %d ms as %s', (intervalMs, expected) => {
+    expect(formatRefreshInterval(intervalMs)).toBe(expected);
   });
 });

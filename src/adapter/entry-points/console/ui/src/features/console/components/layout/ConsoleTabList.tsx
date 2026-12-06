@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatSnapshotAge } from '../../logic/relativeTime';
+import { formatRefreshInterval, formatSnapshotAge } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
 
 export type ConsoleTabBarProps = {
@@ -13,6 +13,8 @@ export type ConsoleTabBarProps = {
   projectErrors?: Record<string, string>;
   generatedAt: string | null;
   fromCache: boolean;
+  lastRefreshedAt?: number | null;
+  refreshIntervalMs?: number | null;
   tabHref: (tab: ConsoleTabName) => string;
   onSelectTab: (tab: ConsoleTabName) => void;
   onSelectProject: (pjcode: string) => void;
@@ -32,6 +34,8 @@ export const ConsoleTabList = ({
   projectErrors = {},
   generatedAt,
   fromCache,
+  lastRefreshedAt = null,
+  refreshIntervalMs = null,
   tabHref,
   onSelectTab,
   onSelectProject,
@@ -191,6 +195,17 @@ export const ConsoleTabList = ({
           >
             {fromCache ? '(cached) ' : ''}snapshot:{' '}
             {formatSnapshotAge(generatedAt, now)}
+          </span>
+        )}
+        {lastRefreshedAt !== null && (
+          <span
+            className="console-tab-geninfo console-tab-refreshinfo"
+            title={new Date(lastRefreshedAt).toISOString()}
+          >
+            ↻ {formatSnapshotAge(new Date(lastRefreshedAt).toISOString(), now)}
+            {refreshIntervalMs !== null
+              ? ` · ${formatRefreshInterval(refreshIntervalMs)}`
+              : ''}
           </span>
         )}
       </div>

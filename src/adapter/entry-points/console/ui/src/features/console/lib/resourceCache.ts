@@ -8,7 +8,22 @@ export class ResourceCache<T> {
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly prefetchInFlight = new Set<string>();
 
-  constructor(private readonly fetcher: ResourceFetcher<T>) {}
+  constructor(
+    private readonly fetcher: ResourceFetcher<T>,
+    private readonly localReader?: (url: string) => Promise<T | undefined>,
+  ) {}
+
+  readLocal = async (url: string): Promise<T | undefined> => {
+    if (this.localReader === undefined) {
+      return undefined;
+    }
+    try {
+      return await this.localReader(url);
+    } catch (cause: unknown) {
+      console.warn('Failed to read the local copy of a resource:', cause);
+      return undefined;
+    }
+  };
 
   peek = (key: string): T | undefined => this.cache.get(key);
 

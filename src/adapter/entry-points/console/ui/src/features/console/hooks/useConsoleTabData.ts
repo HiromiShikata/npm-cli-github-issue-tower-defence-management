@@ -2,8 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ConsoleNetworkError,
   fetchResponseOrNetworkError,
+  runWithNetworkTimeout,
 } from '../lib/consoleApi';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
+import {
+  readConsoleLastRefreshAt,
+  writeConsoleLastRefreshAt,
+} from '../lib/consoleLastRefresh';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from '../lib/consoleRequestPriorityGate';
+import {
+  CONSOLE_LIST_READ_TIMEOUT_MS,
+  CONSOLE_TAB_REFRESH_INTERVAL_MS,
+} from '../lib/consoleTimings';
 import type {
   ConsoleFieldOption,
   ConsoleListItem,
@@ -35,6 +48,7 @@ export type ConsoleTabDataState = {
   settledTabs: Record<ConsoleTabName, boolean>;
   isAllTabsSettled: boolean;
   error: string | null;
+  lastRefreshedAt: number | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
 };
 
@@ -180,7 +194,7 @@ const emptySnapshots = (): Record<
 const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
   `/projects/${pjcode}/${tab}/list.json`;
 
-export const CONSOLE_TAB_REFRESH_INTERVAL_MS = 60000;
+export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
 
 const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
 
@@ -242,22 +256,34 @@ const loadAllSnapshotsFromCache = async (
   return cached;
 };
 
-const fetchSingleSnapshot = async (
-  pjcode: string,
-  tabName: ConsoleTabName,
-): Promise<{
+type SingleSnapshotResult = {
   snapshot: ConsoleTabSnapshot | null;
   error: Error | null;
   networkFailed: boolean;
-}> => {
-  const url = buildListUrl(pjcode, tabName);
-  try {
-    const response = await fetchResponseOrNetworkError(url);
+};
+
+const readListPayload = (url: string): Promise<unknown> =>
+  runWithNetworkTimeout(async (signal) => {
+    const response = await fetchResponseOrNetworkError(url, signal);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
-    const payload: unknown = await response.json();
+    return response.json();
+  }, CONSOLE_LIST_READ_TIMEOUT_MS);
+
+const projectRefreshInFlight = new Map<string, Promise<void>>();
+
+const singleSnapshotInFlight = new Map<string, Promise<SingleSnapshotResult>>();
+
+const fetchSingleSnapshotFromNetwork = async (
+  pjcode: string,
+  tabName: ConsoleTabName,
+): Promise<SingleSnapshotResult> => {
+  const url = buildListUrl(pjcode, tabName);
+  try {
+    const payload = await readListPayload(url);
     persistListSnapshot(url, payload);
+    writeConsoleLastRefreshAt(pjcode, Date.now());
     enqueueConsoleItemDetailPrefetch(payload);
     return {
       snapshot: { ...parseSnapshotData(payload), fromCache: false },
@@ -278,25 +304,70 @@ const fetchSingleSnapshot = async (
   }
 };
 
-export const refreshProjectTabsToCache = async (
+const fetchSingleSnapshot = (
   pjcode: string,
+  tabName: ConsoleTabName,
+): Promise<SingleSnapshotResult> => {
+  const url = buildListUrl(pjcode, tabName);
+  const existing = singleSnapshotInFlight.get(url);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const started = fetchSingleSnapshotFromNetwork(pjcode, tabName).finally(
+    () => {
+      singleSnapshotInFlight.delete(url);
+    },
+  );
+  singleSnapshotInFlight.set(url, started);
+  return started;
+};
+
+export const forgetInFlightConsoleListRequests = (): void => {
+  singleSnapshotInFlight.clear();
+  projectRefreshInFlight.clear();
+};
+
+const startBackgroundListRequest = (
+  gate: ConsoleRequestPriorityGate,
+): (() => void) | null => {
+  if (gate.isForegroundPending()) {
+    return null;
+  }
+  return gate.tryStartBackground('visible') ?? (() => undefined);
+};
+
+export const refreshProjectTabsToCache = (
+  pjcode: string,
+  gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
 ): Promise<void> => {
-  await Promise.all(
+  const existing = projectRefreshInFlight.get(pjcode);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const release = startBackgroundListRequest(gate);
+  if (release === null) {
+    return Promise.resolve();
+  }
+  const started = Promise.all(
     CONSOLE_TABS.map(async (tab) => {
       const url = buildListUrl(pjcode, tab.name);
       try {
-        const response = await fetch(url);
-        if (!response.ok) {
-          return;
-        }
-        const payload: unknown = await response.json();
+        const payload = await readListPayload(url);
         persistListSnapshot(url, payload);
+        writeConsoleLastRefreshAt(pjcode, Date.now());
         enqueueConsoleItemDetailPrefetch(payload);
       } catch (cause: unknown) {
         console.error(`Background refresh of ${tab.name} failed`, cause);
       }
     }),
-  );
+  )
+    .then(() => undefined)
+    .finally(() => {
+      projectRefreshInFlight.delete(pjcode);
+      release();
+    });
+  projectRefreshInFlight.set(pjcode, started);
+  return started;
 };
 
 const fetchSnapshots = async (
@@ -377,10 +448,16 @@ export const useConsoleTabData = (
     Record<ConsoleTabName, boolean>
   >(() => emptySettledTabs(false));
   const [error, setError] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(() =>
+    pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
+  );
   const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
 
   if (trackedPjcode !== pjcode) {
     setTrackedPjcode(pjcode);
+    setLastRefreshedAt(
+      pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
+    );
     const registryEntry =
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
@@ -420,7 +497,19 @@ export const useConsoleTabData = (
       }
     });
 
+    let listLoadInFlight = false;
+    let releaseListRequestSlot: (() => void) | null = null;
     const load = async (): Promise<FetchSnapshotsResult> => {
+      listLoadInFlight = true;
+      try {
+        return await loadSnapshots();
+      } finally {
+        listLoadInFlight = false;
+        releaseListRequestSlot?.();
+        releaseListRequestSlot = null;
+      }
+    };
+    const loadSnapshots = async (): Promise<FetchSnapshotsResult> => {
       const result = await fetchSnapshots(
         pjcode,
         snapshotRegistry.current.get(pjcode),
@@ -434,6 +523,7 @@ export const useConsoleTabData = (
           }
           if (!snapshot.fromCache) {
             freshDataReceived = true;
+            setLastRefreshedAt(Date.now());
           }
           const current =
             snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
@@ -484,10 +574,19 @@ export const useConsoleTabData = (
         setIsLoading(false);
       },
     });
-    const timer = setInterval(
-      () => retrying.reload(),
-      CONSOLE_TAB_REFRESH_INTERVAL_MS,
-    );
+    const timer = setInterval(() => {
+      if (listLoadInFlight) {
+        return;
+      }
+      const release = startBackgroundListRequest(
+        sharedConsoleRequestPriorityGate,
+      );
+      if (release === null) {
+        return;
+      }
+      releaseListRequestSlot = release;
+      retrying.reload();
+    }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
 
     return () => {
       cancelled = true;
@@ -504,6 +603,9 @@ export const useConsoleTabData = (
       const { snapshot } = await fetchSingleSnapshot(pjcode, tabName);
       if (snapshot === null) {
         return;
+      }
+      if (!snapshot.fromCache) {
+        setLastRefreshedAt(Date.now());
       }
       const registryEntry = snapshotRegistry.current.get(pjcode);
       if (registryEntry !== undefined) {
@@ -526,6 +628,7 @@ export const useConsoleTabData = (
     settledTabs,
     isAllTabsSettled,
     error,
+    lastRefreshedAt,
     refreshSingleTab,
   };
 };

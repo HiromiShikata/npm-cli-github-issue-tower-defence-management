@@ -221,6 +221,10 @@ body {
   font-size: 0.6875rem;
 }
 
+.console-tab-refreshinfo {
+  white-space: nowrap;
+}
+
 .console-tab-settings {
   align-self: center;
   padding: 0 4px;

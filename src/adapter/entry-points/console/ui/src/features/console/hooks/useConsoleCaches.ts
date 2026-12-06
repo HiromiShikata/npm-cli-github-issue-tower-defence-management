@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   type ConsoleApiClient,
   createConsoleApiClient,
+  createConsoleLocalCopyReaders,
 } from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
 import type {
@@ -27,18 +28,36 @@ export type ConsoleCaches = {
 export const useConsoleCaches = (): ConsoleCaches => {
   return useMemo(() => {
     const client = createConsoleApiClient();
+    const local = createConsoleLocalCopyReaders();
     const caches: ConsoleCaches = {
       client,
-      body: new ResourceCache<string>(client.fetchItemBody),
-      comments: new ResourceCache<ConsoleComment[]>(client.fetchComments),
-      files: new ResourceCache<ConsoleChangedFile[]>(client.fetchPrFiles),
-      commits: new ResourceCache<ConsoleCommit[]>(client.fetchPrCommits),
+      body: new ResourceCache<string>(
+        client.fetchItemBody,
+        local.readItemBody,
+      ),
+      comments: new ResourceCache<ConsoleComment[]>(
+        client.fetchComments,
+        local.readComments,
+      ),
+      files: new ResourceCache<ConsoleChangedFile[]>(
+        client.fetchPrFiles,
+        local.readPrFiles,
+      ),
+      commits: new ResourceCache<ConsoleCommit[]>(
+        client.fetchPrCommits,
+        local.readPrCommits,
+      ),
       relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(
         client.fetchRelatedPrs,
+        local.readRelatedPrs,
       ),
-      state: new ResourceCache<ConsoleIssueState>(client.fetchIssueState),
+      state: new ResourceCache<ConsoleIssueState>(
+        client.fetchIssueState,
+        local.readIssueState,
+      ),
       prStatus: new ResourceCache<ConsolePullRequestStatus>(
         client.fetchPullRequestStatus,
+        local.readPullRequestStatus,
       ),
     };
     return caches;

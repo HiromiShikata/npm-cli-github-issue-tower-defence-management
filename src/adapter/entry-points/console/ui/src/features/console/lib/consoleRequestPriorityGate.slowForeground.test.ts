@@ -32,3 +32,26 @@ describe('console request priority gate with a slow foreground read', () => {
     }).toEqual({ blockedWhilePending: null, startsAfterSettle: true });
   });
 });
+
+describe('console request priority gate foreground state', () => {
+  it('reports a pending foreground read until it settles', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    let settle: (() => void) | undefined;
+    const before = gate.isForegroundPending();
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const during = gate.isForegroundPending();
+    settle?.();
+    await foreground;
+
+    expect({
+      before,
+      during,
+      after: gate.isForegroundPending(),
+    }).toEqual({ before: false, during: true, after: false });
+  });
+});

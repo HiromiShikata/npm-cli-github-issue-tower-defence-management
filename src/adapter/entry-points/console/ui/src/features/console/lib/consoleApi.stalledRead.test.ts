@@ -1,4 +1,9 @@
-import { ConsoleNetworkError, createConsoleApiClient } from './consoleApi';
+import {
+  ConsoleNetworkError,
+  createConsoleApiClient,
+  runWithNetworkTimeout,
+} from './consoleApi';
+import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { ResourceCache } from './resourceCache';
 
 const ITEM_URL = 'https://github.com/o/r/issues/1';
@@ -87,5 +92,90 @@ describe('console item detail reads over a stalled network', () => {
     await second;
 
     expect(fetchMock.mock.calls.length).toBe(2);
+  });
+});
+
+describe('console item detail read timeout boundary', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('fails exactly when the detail read timeout elapses and not before', async () => {
+    globalThis.fetch = stalledFetch() as unknown as typeof fetch;
+    let settled = false;
+    const outcome = createConsoleApiClient()
+      .fetchItemBody(ITEM_URL)
+      .then(
+        () => 'resolved',
+        (cause: unknown) => {
+          settled = true;
+          return cause;
+        },
+      );
+
+    await jest.advanceTimersByTimeAsync(CONSOLE_DETAIL_READ_TIMEOUT_MS - 1);
+    const settledBefore = settled;
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect({ settledBefore, settledAt: settled }).toEqual({
+      settledBefore: false,
+      settledAt: true,
+    });
+    expect(await outcome).toBeInstanceOf(ConsoleNetworkError);
+  });
+
+  it('keeps a caller abort as an abort instead of a network failure', async () => {
+    globalThis.fetch = stalledFetch() as unknown as typeof fetch;
+    const controller = new AbortController();
+    const outcome = createConsoleApiClient()
+      .fetchItemBody(ITEM_URL, controller.signal)
+      .then(
+        () => 'resolved',
+        (cause: unknown) => cause,
+      );
+
+    controller.abort();
+
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('runWithNetworkTimeout', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('gives up on a task that ignores its abort signal', async () => {
+    const outcome = runWithNetworkTimeout(
+      () => new Promise<never>(() => undefined),
+      1000,
+    ).then(
+      () => 'resolved',
+      (cause: unknown) => cause,
+    );
+
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(await outcome).toBeInstanceOf(ConsoleNetworkError);
+  });
+
+  it('returns the value of a task that finishes in time and leaves no timer behind', async () => {
+    const value = await runWithNetworkTimeout(async () => 'done', 1000);
+
+    expect({ value, timers: jest.getTimerCount() }).toEqual({
+      value: 'done',
+      timers: 0,
+    });
   });
 });

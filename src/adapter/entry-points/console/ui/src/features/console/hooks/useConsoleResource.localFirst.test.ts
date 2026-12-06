@@ -174,4 +174,28 @@ describe('useConsoleResource with a stalled network', () => {
 
     expect(result.current.data).toBe('newer description');
   });
+
+  it('keeps showing the stored copy without an error while the network keeps failing', async () => {
+    const entries = installFakeCaches();
+    entries.set(BODY_KEY, JSON.stringify({ body: 'stored description' }));
+    globalThis.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => {
+      const caches = useConsoleCaches();
+      return useConsoleResource(caches.body, ITEM_URL, ITEM_URL, '');
+    });
+    await flush(60000);
+
+    expect({
+      data: result.current.data,
+      error: result.current.error,
+      isLoading: result.current.isLoading,
+    }).toEqual({
+      data: 'stored description',
+      error: null,
+      isLoading: false,
+    });
+  });
 });
