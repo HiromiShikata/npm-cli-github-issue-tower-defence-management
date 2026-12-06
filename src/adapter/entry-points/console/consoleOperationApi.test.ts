@@ -13599,6 +13599,106 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
     });
 
+    describe('deleting a story never closes a task', () => {
+      const requestBodies: {
+        name: string;
+        extraBody: Record<string, boolean>;
+      }[] = [
+        { name: 'request without a deleteChildTasks key', extraBody: {} },
+        {
+          name: 'request with deleteChildTasks true',
+          extraBody: { deleteChildTasks: true },
+        },
+        {
+          name: 'request with deleteChildTasks false',
+          extraBody: { deleteChildTasks: false },
+        },
+      ];
+
+      it.each(requestBodies)(
+        'clears the story field of open tasks, keeps them open and closes only the story issue for a $name',
+        async ({ extraBody }) => {
+          const p = projectWithStoriesToDelete();
+          const { story } = p;
+          if (story === null) throw new Error('test fixture must have story');
+          const storyToRemove = story.stories.find(
+            (s) => s.id === 'opt_remove',
+          );
+          if (storyToRemove === undefined)
+            throw new Error('test fixture must have opt_remove story');
+          const storyIssue: Issue = {
+            ...mock<Issue>(),
+            url: 'https://github.com/acme-labs/ops/issues/42',
+            title: 'Remove this story',
+          };
+          const firstOpenTask: Issue = {
+            ...mock<Issue>(),
+            url: 'https://github.com/acme-labs/ops/issues/201',
+            isClosed: false,
+            isPr: false,
+          };
+          const secondOpenTask: Issue = {
+            ...mock<Issue>(),
+            url: 'https://github.com/acme-labs/ops/issues/202',
+            isClosed: false,
+            isPr: false,
+          };
+          const closedTask: Issue = {
+            ...mock<Issue>(),
+            url: 'https://github.com/acme-labs/ops/issues/203',
+            isClosed: true,
+            isPr: false,
+          };
+          const pullRequest: Issue = {
+            ...mock<Issue>(),
+            url: 'https://github.com/acme-labs/ops/pull/204',
+            isClosed: false,
+            isPr: true,
+          };
+          const storyObjectMap: StoryObjectMap = new Map([
+            [
+              storyToRemove.id,
+              {
+                story: storyToRemove,
+                storyIssue,
+                issues: [
+                  firstOpenTask,
+                  secondOpenTask,
+                  closedTask,
+                  pullRequest,
+                ],
+              },
+            ],
+          ]);
+          issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+          mockFreshStoryMembership(storyObjectMap);
+
+          const response = await handleDeleteStory(deleteStoryContext(p), {
+            pjcode: 'acme',
+            storyOptionId: 'opt_remove',
+            ...extraBody,
+          });
+          await response.backgroundTask;
+
+          expect(response.statusCode).toBe(200);
+          expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(2);
+          expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
+            expect.anything(),
+            'storyField',
+            firstOpenTask,
+          );
+          expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
+            expect.anything(),
+            'storyField',
+            secondOpenTask,
+          );
+          expect(issueRepository.closeIssueByUrl.mock.calls).toEqual([
+            ['https://github.com/acme-labs/ops/issues/42', 'completed'],
+          ]);
+        },
+      );
+    });
+
     describe('storyOptionId existence in cached vs. freshly-fetched data (issue #2603)', () => {
       const buildStoryOption = (id: string) => ({
         id,
