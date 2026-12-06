@@ -11,6 +11,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleTabName,
 } from '../logic/types';
+import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleResource } from './useConsoleResource';
@@ -93,9 +94,11 @@ export const useConsoleItemDetailData = (
     isPr ? url : null,
     DEFAULT_PR_STATUS,
   );
-  const boardListsRelatedPullRequests =
-    !isPr &&
-    ((item?.relatedOpenPullRequestUrls.length ?? 0) > 0 || tab === 'prs');
+  const boardListsRelatedPullRequests = itemDetailLoadsRelatedPullRequests({
+    isPr,
+    relatedOpenPullRequestCount: item?.relatedOpenPullRequestUrls.length ?? 0,
+    tab: tab ?? null,
+  });
   const relatedPrs = useConsoleResource(
     caches.relatedPrs,
     boardListsRelatedPullRequests ? key : null,

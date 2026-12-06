@@ -236,8 +236,14 @@ describe('readJsonWithLocalCopy', () => {
     const url = 'https://github.com/o/r/pull/1';
     const encoded = encodeURIComponent(url);
     expect({
-      issue: consoleItemDetailCacheKeys(url, false),
-      pullRequest: consoleItemDetailCacheKeys(url, true),
+      issue: consoleItemDetailCacheKeys(url, {
+        isPr: false,
+        loadsRelatedPullRequests: false,
+      }),
+      pullRequest: consoleItemDetailCacheKeys(url, {
+        isPr: true,
+        loadsRelatedPullRequests: false,
+      }),
     }).toEqual({
       issue: [
         `/api/itembody?url=${encoded}`,
@@ -251,7 +257,6 @@ describe('readJsonWithLocalCopy', () => {
         `/api/prfiles?url=${encoded}`,
         `/api/prcommits?url=${encoded}`,
         `/api/pullrequeststatus?url=${encoded}`,
-        `/api/relatedprs?url=${encoded}`,
       ],
     });
   });

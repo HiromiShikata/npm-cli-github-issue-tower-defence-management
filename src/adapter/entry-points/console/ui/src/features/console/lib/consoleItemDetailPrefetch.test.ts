@@ -95,6 +95,7 @@ const target = (
 ): ItemDetailPrefetchTarget => ({
   url,
   isPr,
+  loadsRelatedPullRequests: false,
   signature,
 });
 
@@ -431,7 +432,6 @@ describe('createItemDetailPrefetcher', () => {
         'fetchPrFiles',
         'fetchPrCommits',
         'fetchPullRequestStatus',
-        'fetchRelatedPrs',
       ],
     });
   });

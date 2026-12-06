@@ -2,11 +2,12 @@ import {
   type ConsoleApiClient,
   ConsoleNetworkError,
   ConsoleUpstreamUnavailableError,
-  consoleItemDetailCacheKeys,
   createConsoleApiClient,
-  hasLocalCopyForKeys,
+  hasLocalItemDetailCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
+import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
+import type { ConsoleTabName } from '../logic/types';
 import {
   setConsoleImagePrefetchDeferral,
   sharedConsoleImagePrefetcher,
@@ -61,11 +62,13 @@ export const listItemChangeSignature = (
 export type ItemDetailPrefetchTarget = {
   url: string;
   isPr: boolean;
+  loadsRelatedPullRequests: boolean;
   signature: string;
 };
 
 export const itemDetailTargetsFromListPayload = (
   payload: unknown,
+  tab: ConsoleTabName | null = null,
 ): ItemDetailPrefetchTarget[] => {
   if (!isRecord(payload) || !Array.isArray(payload.items)) {
     return [];
@@ -76,6 +79,15 @@ export const itemDetailTargetsFromListPayload = (
     .map((item) => ({
       url: item.url as string,
       isPr: item.isPr === true,
+      loadsRelatedPullRequests: itemDetailLoadsRelatedPullRequests({
+        isPr: item.isPr === true,
+        relatedOpenPullRequestCount: Array.isArray(
+          item.relatedOpenPullRequestUrls,
+        )
+          ? item.relatedOpenPullRequestUrls.length
+          : 0,
+        tab,
+      }),
       signature: listItemChangeSignature(item),
     }));
 };
@@ -125,19 +137,32 @@ const fetchItemDetail = async (
   } else {
     await client.fetchIssueState(target.url, signal);
   }
-  if (!target.isPr) {
+  if (target.isPr) {
+    if (signal === undefined) {
+      await client.fetchPrFiles(target.url);
+      await client.fetchPrCommits(target.url);
+      await client.fetchPullRequestStatus(target.url);
+    } else {
+      await client.fetchPrFiles(target.url, signal);
+      await client.fetchPrCommits(target.url, signal);
+      await client.fetchPullRequestStatus(target.url, signal);
+    }
+  }
+  if (!target.loadsRelatedPullRequests) {
     return;
   }
-  if (signal === undefined) {
-    await client.fetchPrFiles(target.url);
-    await client.fetchPrCommits(target.url);
-    await client.fetchPullRequestStatus(target.url);
-    await client.fetchRelatedPrs(target.url);
-  } else {
-    await client.fetchPrFiles(target.url, signal);
-    await client.fetchPrCommits(target.url, signal);
-    await client.fetchPullRequestStatus(target.url, signal);
-    await client.fetchRelatedPrs(target.url, signal);
+  const relatedPullRequests =
+    signal === undefined
+      ? await client.fetchRelatedPrs(target.url)
+      : await client.fetchRelatedPrs(target.url, signal);
+  for (const relatedPullRequest of relatedPullRequests) {
+    if (signal === undefined) {
+      await client.fetchPrFiles(relatedPullRequest.url);
+      await client.fetchPrCommits(relatedPullRequest.url);
+    } else {
+      await client.fetchPrFiles(relatedPullRequest.url, signal);
+      await client.fetchPrCommits(relatedPullRequest.url, signal);
+    }
   }
 };
 
@@ -344,8 +369,7 @@ export const setItemDetailPrefetchNetworkFailureHandler = (
 const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
-  hasLocalCopy: (target) =>
-    hasLocalCopyForKeys(consoleItemDetailCacheKeys(target.url, target.isPr)),
+  hasLocalCopy: hasLocalItemDetailCopy,
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
@@ -362,9 +386,10 @@ setConsoleImagePrefetchDeferral(() => sharedPrefetcher.pendingCount() > 0);
 
 export const enqueueConsoleItemDetailPrefetch = (
   listPayload: unknown,
+  tab: ConsoleTabName,
 ): void => {
   sharedPrefetcher
-    .enqueue(itemDetailTargetsFromListPayload(listPayload))
+    .enqueue(itemDetailTargetsFromListPayload(listPayload, tab))
     .catch((cause: unknown) => {
       console.warn('Failed to queue the item detail prefetch:', cause);
     });

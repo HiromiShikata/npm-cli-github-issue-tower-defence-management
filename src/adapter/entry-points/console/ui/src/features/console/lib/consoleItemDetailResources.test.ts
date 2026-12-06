@@ -109,7 +109,11 @@ describe('hasLocalItemDetailCopy', () => {
     const withoutRelated = await hasLocalItemDetailCopy(target);
     entries.set(
       keyOf('/api/relatedprs', issueUrl),
-      JSON.stringify({ relatedPullRequests: [{ url: relatedPrUrl }] }),
+      JSON.stringify({
+        relatedPullRequests: [
+          { url: relatedPrUrl, ciStatusAvailability: 'AVAILABLE' },
+        ],
+      }),
     );
     const withoutRelatedFiles = await hasLocalItemDetailCopy(target);
     entries.set(keyOf('/api/prfiles', relatedPrUrl), '{}');
@@ -146,6 +150,38 @@ describe('hasLocalItemDetailCopy', () => {
   });
 });
 
+describe('hasLocalItemDetailCopy with an unreadable stored related pull request list', () => {
+  it('reports the copy as incomplete and warns', async () => {
+    const entries = installFakeCaches();
+    for (const apiPath of [
+      '/api/itembody',
+      '/api/comments',
+      '/api/issuetitle',
+    ]) {
+      entries.set(keyOf(apiPath, issueUrl), '{}');
+    }
+    entries.set(
+      keyOf('/api/relatedprs', issueUrl),
+      JSON.stringify({ relatedPullRequests: [{ url: relatedPrUrl }] }),
+    );
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+
+    const result = await hasLocalItemDetailCopy({
+      url: issueUrl,
+      isPr: false,
+      loadsRelatedPullRequests: true,
+    });
+
+    expect({ result, warned: warn.mock.calls.length }).toEqual({
+      result: false,
+      warned: 1,
+    });
+    warn.mockRestore();
+  });
+});
+
 describe('prefetch of the Awaiting Owner list', () => {
   it('fetches the related pull requests of every issue even without a listed open pull request', async () => {
     const methods: string[] = [];
@@ -163,7 +199,7 @@ describe('prefetch of the Awaiting Owner list', () => {
       fetchPullRequestStatus: record('fetchPullRequestStatus'),
     };
     const prefetcher = createItemDetailPrefetcher({
-      client,
+      client: client as never,
       signatureStore: { load: () => ({}), save: () => undefined },
       hasLocalCopy: async () => false,
       concurrency: 1,
