@@ -21,12 +21,12 @@ reason = "picomatch 4.0.7 is the newest picomatch release, and the advisory list
 [[IgnoredVulns]]
 id = "GHSA-qxr8-q827-836c"
 ignoreUntil = 2027-01-06
-reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.2, and the copy is a development dependency because node_modules/npm has dev true."
+reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.6, and the copy is a development dependency because node_modules/npm has dev true."
 
 [[IgnoredVulns]]
 id = "GHSA-c6wh-w8c3-cv3g"
 ignoreUntil = 2027-01-06
-reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.2, and the copy is a development dependency because node_modules/npm has dev true."
+reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares glob ^13.0.6. The fixed version is 14.0.6, and the copy is a development dependency because node_modules/npm has dev true."
 
 [[IgnoredVulns]]
 id = "GHSA-c859-jr93-m5j4"
