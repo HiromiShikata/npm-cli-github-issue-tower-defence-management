@@ -391,13 +391,15 @@ export class TaskCreationUnconfirmedError extends Error {}
 
 export const buildCreatedWithAttachmentFailureMessage = (
   issueUrl: string,
-  failedFileNames: string[],
+  failedAttachments: { fileName: string; reason: string }[],
   commentPostError: string | null,
 ): string => {
   const sentences: string[] = [];
-  if (failedFileNames.length > 0) {
+  if (failedAttachments.length > 0) {
     sentences.push(
-      `${failedFileNames.length} file(s) failed to upload and must be attached again: ${failedFileNames.join(', ')}.`,
+      `${failedAttachments.length} file(s) failed to upload and will be retried automatically until they are delivered: ${failedAttachments
+        .map(({ fileName, reason }) => `${fileName} (${reason})`)
+        .join(', ')}.`,
     );
   }
   if (commentPostError !== null) {
@@ -625,7 +627,7 @@ const sendIssueWithAttachments = async (
         return { fileName: file.name, markdown };
       }),
     );
-    const failedFileNames: string[] = [];
+    const failedAttachments: { fileName: string; reason: string }[] = [];
     uploadResults.forEach((result, index) => {
       if (result.status === 'fulfilled') {
         progress.uploadedMarkdownByFileName.set(
@@ -633,7 +635,13 @@ const sendIssueWithAttachments = async (
           result.value.markdown,
         );
       } else {
-        failedFileNames.push(filesStillPending[index].name);
+        failedAttachments.push({
+          fileName: filesStillPending[index].name,
+          reason:
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason),
+        });
         if (isTransportFailure(result.reason)) {
           progress.networkFailed = true;
         }
@@ -674,10 +682,10 @@ const sendIssueWithAttachments = async (
       }
     }
 
-    if (failedFileNames.length > 0 || commentPostError !== null) {
+    if (failedAttachments.length > 0 || commentPostError !== null) {
       const message = buildCreatedWithAttachmentFailureMessage(
         issueUrl,
-        failedFileNames,
+        failedAttachments,
         commentPostError,
       );
       console.error(message);
