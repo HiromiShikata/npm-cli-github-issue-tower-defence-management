@@ -930,7 +930,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           ...rotationScenario,
           name: 'rotation: candidate with only a positive awaiting-owner count',
           projectAwaitingOwnerCounts: { beta: 1 },
-          expectedNavigations: ['/projects/beta/todo-by-human'],
+          expectedNavigations: ['/projects/beta/prs'],
         },
         {
           ...rotationScenario,
@@ -939,7 +939,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           projectMinutes: { acme: 30, beta: 30, gamma: 30 },
           projectTodoByHumanCounts: { gamma: 2 },
           projectAwaitingOwnerCounts: { beta: 1 },
-          expectedNavigations: ['/projects/beta/todo-by-human'],
+          expectedNavigations: ['/projects/beta/prs'],
         },
         {
           ...rotationScenario,
@@ -948,7 +948,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           pjcodes: ['acme', 'beta', 'gamma'],
           projectMinutes: { acme: 30, beta: 30, gamma: 30 },
           projectAwaitingOwnerCounts: { acme: 1 },
-          expectedNavigations: ['/projects/acme/todo-by-human'],
+          expectedNavigations: ['/projects/acme/prs'],
         },
         {
           ...rotationScenario,
@@ -957,13 +957,13 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           projectMinutes: { acme: 30, beta: 30, gamma: 30 },
           projectTodoByHumanCounts: { beta: 0, gamma: 0 },
           projectAwaitingOwnerCounts: { beta: 0, gamma: 1 },
-          expectedNavigations: ['/projects/gamma/todo-by-human'],
+          expectedNavigations: ['/projects/gamma/prs'],
         },
         {
           ...timerElapsedScenario,
           name: 'timer elapsed: candidate with only a positive awaiting-owner count',
           projectAwaitingOwnerCounts: { beta: 3 },
-          expectedNavigations: ['/projects/beta/todo-by-human'],
+          expectedNavigations: ['/projects/beta/prs'],
         },
         {
           ...timerElapsedScenario,
@@ -972,7 +972,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
           projectMinutes: { acme: 30, beta: 30, gamma: 30 },
           projectTodoByHumanCounts: { beta: 0, gamma: 0 },
           projectAwaitingOwnerCounts: { beta: 0, gamma: 2 },
-          expectedNavigations: ['/projects/gamma/todo-by-human'],
+          expectedNavigations: ['/projects/gamma/prs'],
         },
       ]);
     });
@@ -1096,7 +1096,7 @@ describe('useConsoleAutomaticProjectNavigation', () => {
             projectAwaitingOwnerCounts: { beta: 1 },
           },
           expectedNavigationsOnMount: [],
-          expectedNavigationsAfterRerender: ['/projects/beta/todo-by-human'],
+          expectedNavigationsAfterRerender: ['/projects/beta/prs'],
         },
         {
           name: 'the candidate holds explicit zero counts before and after the re-render',

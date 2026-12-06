@@ -1,8 +1,12 @@
 import {
   type ConsoleAutomaticProjectNavigationDecideInput,
   type ConsoleAutomaticProjectNavigationDecideResult,
+  type ConsoleAutomaticProjectNavigationTargetTab,
+  type ConsoleTimerLandedTabAdvanceDecideInput,
   DEFAULT_TIMER_MINUTES,
   consoleAutomaticProjectNavigationDecide,
+  consoleAutomaticProjectNavigationTargetTabDecide,
+  consoleTimerLandedTabAdvanceDecide,
   findNextPjcodeWithMinutes,
 } from './ConsoleAutomaticProjectNavigationDecideUseCase';
 
@@ -1307,5 +1311,200 @@ describe('consoleAutomaticProjectNavigationDecide / findNextPjcodeWithMinutes â€
     expect(immediateResult.targetPjcode).toBe('target');
     expect(periodicResult.targetPjcode).toBe('target');
     expect(periodicResult.targetPjcode).toBe(immediateResult.targetPjcode);
+  });
+});
+
+describe('consoleAutomaticProjectNavigationDecide / findNextPjcodeWithMinutes â€” project errors', () => {
+  it('findNextPjcodeWithMinutes skips a project that has an error and selects the next eligible one', () => {
+    expect(
+      findNextPjcodeWithMinutes(
+        ['acme', 'beta', 'gamma'],
+        'acme',
+        { acme: 30, beta: 30, gamma: 30 },
+        { beta: 1, gamma: 1 },
+        {},
+        { beta: 'failed to load' },
+      ),
+    ).toBe('gamma');
+  });
+
+  it('findNextPjcodeWithMinutes returns null when the only eligible project has an error', () => {
+    expect(
+      findNextPjcodeWithMinutes(
+        ['acme', 'beta'],
+        'acme',
+        { acme: 30, beta: 30 },
+        { beta: 1 },
+        {},
+        { beta: 'failed to load' },
+      ),
+    ).toBeNull();
+  });
+
+  it('consoleAutomaticProjectNavigationDecide does not switch to a project that has an error on the timer-elapsed trigger', () => {
+    const decision = consoleAutomaticProjectNavigationDecide({
+      actionNewlyEnqueued: true,
+      timerElapsed: true,
+      remainingCountIsZero: false,
+      snapshotsReady: true,
+      explicitlySelectedPjcodeMatchesCurrent: false,
+      pjcode: 'acme',
+      pjcodes: ['acme', 'beta'],
+      projectMinutes: { acme: 30, beta: 30 },
+      skipCount: 0,
+      evaluatedPjcode: null,
+      projectTodoByHumanCounts: { beta: 1 },
+      projectAwaitingOwnerCounts: {},
+      projectErrors: { beta: 'failed to load' },
+    });
+    expect(decision.targetPjcode).toBeNull();
+  });
+
+  it('consoleAutomaticProjectNavigationDecide does not switch to a project that has an error on the periodic re-evaluation trigger', () => {
+    const decision = consoleAutomaticProjectNavigationDecide({
+      actionNewlyEnqueued: false,
+      timerElapsed: false,
+      remainingCountIsZero: true,
+      snapshotsReady: true,
+      explicitlySelectedPjcodeMatchesCurrent: false,
+      pjcode: 'acme',
+      pjcodes: ['acme', 'beta'],
+      projectMinutes: { acme: 30, beta: 30 },
+      skipCount: 0,
+      evaluatedPjcode: null,
+      projectTodoByHumanCounts: { beta: 1 },
+      projectAwaitingOwnerCounts: {},
+      projectErrors: { beta: 'failed to load' },
+    });
+    expect(decision.targetPjcode).toBeNull();
+  });
+});
+
+describe('consoleAutomaticProjectNavigationTargetTabDecide', () => {
+  type TargetTabCase = {
+    name: string;
+    projectTodoByHumanCounts: Record<string, number>;
+    expected: ConsoleAutomaticProjectNavigationTargetTab;
+  };
+
+  const targetTabCases: TargetTabCase[] = [
+    {
+      name: 'opens todo-by-human when the target project has todo-by-human items',
+      projectTodoByHumanCounts: { beta: 2 },
+      expected: 'todo-by-human',
+    },
+    {
+      name: 'opens prs when the target project has zero todo-by-human items',
+      projectTodoByHumanCounts: { beta: 0 },
+      expected: 'prs',
+    },
+    {
+      name: 'opens prs when the target project has no todo-by-human count entry',
+      projectTodoByHumanCounts: { acme: 3 },
+      expected: 'prs',
+    },
+  ];
+
+  it.each(targetTabCases)('$name', ({ projectTodoByHumanCounts, expected }) => {
+    expect(
+      consoleAutomaticProjectNavigationTargetTabDecide(
+        'beta',
+        projectTodoByHumanCounts,
+      ),
+    ).toBe(expected);
+  });
+});
+
+describe('consoleTimerLandedTabAdvanceDecide', () => {
+  const navigableTabNames = [
+    'todo-by-human',
+    'prs',
+    'failed-preparation',
+    'workflow-blocker',
+    'queued',
+  ];
+
+  const itemCountsInBoardOrder = (
+    itemCountByTabName: Record<string, number>,
+  ): ConsoleTimerLandedTabAdvanceDecideInput['navigableTabItemCountsInBoardOrder'] =>
+    navigableTabNames.map((tabName) => ({
+      tabName,
+      itemCount: itemCountByTabName[tabName] ?? 0,
+    }));
+
+  type LandedTabAdvanceCase = {
+    name: string;
+    input: ConsoleTimerLandedTabAdvanceDecideInput;
+    expected: string | null;
+  };
+
+  const landedTabAdvanceCases: LandedTabAdvanceCase[] = [
+    {
+      name: 'advances from an empty fresh todo-by-human tab to prs when prs has items',
+      input: {
+        landedTabName: 'todo-by-human',
+        landedTabSnapshotIsFresh: true,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({ prs: 7 }),
+      },
+      expected: 'prs',
+    },
+    {
+      name: 'advances to the first non-empty tab in board order',
+      input: {
+        landedTabName: 'todo-by-human',
+        landedTabSnapshotIsFresh: true,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({
+          'workflow-blocker': 2,
+          queued: 4,
+        }),
+      },
+      expected: 'workflow-blocker',
+    },
+    {
+      name: 'advances from an empty prs tab to the first non-empty tab including tabs left of it',
+      input: {
+        landedTabName: 'prs',
+        landedTabSnapshotIsFresh: true,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({
+          'todo-by-human': 1,
+          queued: 4,
+        }),
+      },
+      expected: 'todo-by-human',
+    },
+    {
+      name: 'stays while the landed tab snapshot is not fresh',
+      input: {
+        landedTabName: 'todo-by-human',
+        landedTabSnapshotIsFresh: false,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({ prs: 7 }),
+      },
+      expected: null,
+    },
+    {
+      name: 'stays when the landed tab has items',
+      input: {
+        landedTabName: 'todo-by-human',
+        landedTabSnapshotIsFresh: true,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({
+          'todo-by-human': 1,
+          prs: 7,
+        }),
+      },
+      expected: null,
+    },
+    {
+      name: 'stays when every navigable tab is empty',
+      input: {
+        landedTabName: 'todo-by-human',
+        landedTabSnapshotIsFresh: true,
+        navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({}),
+      },
+      expected: null,
+    },
+  ];
+
+  it.each(landedTabAdvanceCases)('$name', ({ input, expected }) => {
+    expect(consoleTimerLandedTabAdvanceDecide(input)).toBe(expected);
   });
 });

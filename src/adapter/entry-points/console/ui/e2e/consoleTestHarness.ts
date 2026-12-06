@@ -1190,6 +1190,7 @@ export const startConsoleE2eHarness = async (options?: {
   createNewIssueError?: Error;
   uploadAttachmentFailure?: { fileName: string; error: string };
   holdUploadAttachment?: boolean;
+  secondProjectAwaitingOwnerItemTitle?: string;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1210,6 +1211,33 @@ export const startConsoleE2eHarness = async (options?: {
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),
+    );
+  }
+  const secondProjectAwaitingOwnerItemTitle =
+    options?.secondProjectAwaitingOwnerItemTitle;
+  if (secondProjectAwaitingOwnerItemTitle !== undefined) {
+    fs.writeFileSync(
+      path.join(
+        consoleDataOutputDir,
+        CONSOLE_E2E_SECOND_PJCODE,
+        'prs',
+        'list.json',
+      ),
+      JSON.stringify(
+        buildSnapshot(
+          [
+            pullRequestItem(
+              5001,
+              secondProjectAwaitingOwnerItemTitle,
+              'SECOND0001',
+              'TDPM Console port',
+              '2026-06-18T05:00:00.000Z',
+            ),
+          ],
+          AGENT_OPTIONS,
+          [],
+        ),
+      ),
     );
   }
   // Production keeps a per-project config file that names the manager the
@@ -1236,8 +1264,10 @@ export const startConsoleE2eHarness = async (options?: {
       ws: 0,
       dep: 0,
       blocker: 0,
-      consoleTodoByHumanCount: 1,
-      consoleAwaitingOwnerCount: 0,
+      consoleTodoByHumanCount:
+        secondProjectAwaitingOwnerItemTitle === undefined ? 1 : 0,
+      consoleAwaitingOwnerCount:
+        secondProjectAwaitingOwnerItemTitle === undefined ? 0 : 1,
     }),
   );
   fs.writeFileSync(
