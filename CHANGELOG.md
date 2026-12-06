@@ -1,3 +1,10 @@
+## [2.238.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.12...v2.238.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** bound creator issue listing on createissue and paginate by cursor ([#3938](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3938)) ([ffb9865](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ffb9865c425a7620b9886d2f2daa6a1a7ec4eecf))
+
 ## [2.238.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.11...v2.238.12) (2026-12-06)
 
 
