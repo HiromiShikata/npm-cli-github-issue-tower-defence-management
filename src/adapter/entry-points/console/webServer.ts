@@ -764,13 +764,21 @@ const sendDataResponse = async (
     });
     response.end();
   };
-  const acceptEncoding = request.headers['accept-encoding'];
-  const encoding = selectStaticAssetEncoding(acceptEncoding);
+  const isNotModifiedFor = (entityTag: string | null): boolean =>
+    entityTag !== null && doesIfNoneMatchMatch(ifNoneMatch, entityTag);
+  const entityTagFor = (contentEncoding: string): string | null =>
+    isRevalidatable ? computeDataEntityTag(body, contentEncoding) : null;
+  const buildEntityTagHeaders = (
+    entityTag: string | null,
+  ): Record<string, string> => (entityTag === null ? {} : { ETag: entityTag });
+  const encoding = selectStaticAssetEncoding(
+    request.headers['accept-encoding'],
+  );
   if (encoding !== 'identity') {
-    const compressionEntityTag = computeDataEntityTag(body, encoding);
+    const compressionEntityTag = entityTagFor(encoding);
     if (
-      isRevalidatable &&
-      doesIfNoneMatchMatch(ifNoneMatch, compressionEntityTag)
+      compressionEntityTag !== null &&
+      isNotModifiedFor(compressionEntityTag)
     ) {
       sendNotModified(compressionEntityTag);
       return;
@@ -783,7 +791,7 @@ const sendDataResponse = async (
         'Content-Encoding': encoding,
         'Content-Length': String(compressed.length),
         Vary: 'Accept-Encoding',
-        ...(isRevalidatable ? { ETag: compressionEntityTag } : {}),
+        ...buildEntityTagHeaders(compressionEntityTag),
       });
       response.end(compressed);
       return;
@@ -791,8 +799,8 @@ const sendDataResponse = async (
       console.error(`${encoding} compression failed`, error);
     }
   }
-  const identityEntityTag = computeDataEntityTag(body, 'identity');
-  if (isRevalidatable && doesIfNoneMatchMatch(ifNoneMatch, identityEntityTag)) {
+  const identityEntityTag = entityTagFor('identity');
+  if (identityEntityTag !== null && isNotModifiedFor(identityEntityTag)) {
     sendNotModified(identityEntityTag);
     return;
   }
@@ -800,7 +808,7 @@ const sendDataResponse = async (
     'Content-Type': contentType,
     'Cache-Control': cacheControl,
     Vary: 'Accept-Encoding',
-    ...(isRevalidatable ? { ETag: identityEntityTag } : {}),
+    ...buildEntityTagHeaders(identityEntityTag),
   });
   response.end(body);
 };

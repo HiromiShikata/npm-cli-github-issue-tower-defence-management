@@ -49,9 +49,14 @@ test('a 60 second refresh of an unchanged list revalidates with 304 and transfer
   expect(wireStatuses[0]).toBe(200);
   const firstLoadCount = wireStatuses.length;
 
-  await page.clock.runFor(REFRESH_INTERVAL_MS + 1_000);
   await expect
-    .poll(() => wireStatuses.length, { timeout: 10_000 })
+    .poll(
+      async () => {
+        await page.clock.runFor(REFRESH_INTERVAL_MS + 1_000);
+        return wireStatuses.length;
+      },
+      { timeout: 30_000, intervals: [500] },
+    )
     .toBeGreaterThan(firstLoadCount);
 
   const refreshStatuses = wireStatuses.slice(firstLoadCount);

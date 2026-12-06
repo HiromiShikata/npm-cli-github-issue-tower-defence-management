@@ -1,10 +1,13 @@
 import { expect } from '@jest/globals';
+import { mock } from 'jest-mock-extended';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
 
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { IssueTitleStateCache } from './consoleReadApi';
 import { startWebServer, stopWebServer } from './webServer';
 
 const testToken = 'conditional-get-test-token';
@@ -205,6 +208,28 @@ describe('webServer conditional GET of console data', () => {
     });
   });
 
+  describe('If-None-Match forms', () => {
+    it.each([
+      { name: 'wildcard', build: () => '*', expected: 304 },
+      {
+        name: 'weak-prefixed copy of the tag',
+        build: (etag: string) => `W/${etag}`,
+        expected: 304,
+      },
+      {
+        name: 'unrelated tag',
+        build: () => '"unrelated"',
+        expected: 200,
+      },
+    ])('answers $expected for $name', async ({ build, expected }) => {
+      const first = await requestServer(server, listPath);
+      const second = await requestServer(server, listPath, {
+        'If-None-Match': build(String(first.headers.etag)),
+      });
+      expect(second.statusCode).toBe(expected);
+    });
+  });
+
   describe('read API JSON', () => {
     const projectsPath = `/api/projects?k=${testToken}`;
 
@@ -237,5 +262,74 @@ describe('webServer conditional GET of console data', () => {
       expect(response.headers.etag).toBeUndefined();
       expect(response.headers['cache-control']).toBe('no-store');
     });
+  });
+});
+
+describe('webServer conditional GET of read-only detail endpoints', () => {
+  let temporaryDirectory: string;
+  let server: http.Server;
+
+  beforeEach(async () => {
+    temporaryDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-conditional-detail-'),
+    );
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueOrPullRequestBody.mockResolvedValue('body text');
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+    issueRepository.getIssueOrPullRequestState.mockResolvedValue({
+      title: 'Issue title',
+      state: 'OPEN',
+      merged: false,
+      isPullRequest: false,
+      stateReason: '',
+    });
+    server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      issueTitleStateCache: new IssueTitleStateCache(),
+      port: 0,
+    });
+  });
+
+  afterEach(async () => {
+    await stopWebServer(server);
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  });
+
+  it.each([
+    { endpoint: '/api/itembody', payload: { body: 'body text' } },
+    { endpoint: '/api/comments', payload: { comments: [] } },
+  ])(
+    'revalidates $endpoint with an ETag and answers 304 on a match',
+    async ({ endpoint, payload }) => {
+      const detailPath = `${endpoint}?k=${testToken}&url=https://github.com/o/r/issues/1`;
+      const first = await requestServer(server, detailPath);
+      expect(first.statusCode).toBe(200);
+      expect(JSON.parse(first.body.toString('utf-8'))).toEqual(payload);
+      expect(first.headers['cache-control']).toBe('private, no-cache');
+      const second = await requestServer(server, detailPath, {
+        'If-None-Match': String(first.headers.etag),
+      });
+      expect(second.statusCode).toBe(304);
+      expect(second.body.length).toBe(0);
+    },
+  );
+
+  it('revalidates /api/issuetitle with an ETag and answers 304 on a match', async () => {
+    const detailPath = `/api/issuetitle?k=${testToken}&url=https://github.com/o/r/issues/1`;
+    const first = await requestServer(server, detailPath);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    const second = await requestServer(server, detailPath, {
+      'If-None-Match': String(first.headers.etag),
+    });
+    expect(second.statusCode).toBe(304);
+    expect(second.body.length).toBe(0);
   });
 });
