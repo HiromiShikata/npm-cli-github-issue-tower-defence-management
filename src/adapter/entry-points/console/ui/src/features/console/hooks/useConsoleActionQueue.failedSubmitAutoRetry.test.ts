@@ -274,6 +274,31 @@ describe('useConsoleActionQueue automatic re-send of failed submits', () => {
     }).toEqual({ toastAfterRefusal: 1, toastAfterRetryAll: 0 });
   });
 
+  it('shows an error toast when a submit that was already re-sent automatically is then refused with HTTP 4xx', async () => {
+    installCreateFetch((attempt) =>
+      attempt === 1
+        ? jsonResponse(500, { error: 'listing failed' })
+        : jsonResponse(422, { error: 'Validation failed' }),
+    );
+    setPersistedConsoleActionsForStory([
+      failedCreateTask({ failedReason: undefined }),
+    ]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    act(() => {
+      result.current.dismissError(result.current.error[0].id);
+    });
+    await advanceByMs(FIRST_BACKOFF_MS);
+
+    expect({
+      toasts: result.current.error.map((e) => e.reason),
+      refused: result.current.consoleFailedSubmits.map(
+        (s) => s.definitiveRefusal,
+      ),
+    }).toEqual({ toasts: ['Validation failed'], refused: [true] });
+  });
+
   it('does not re-send an entry the server refused with HTTP 4xx, keeps it listed, and re-sends it on retry all', async () => {
     const submitActionIds = installCreateFetch((attempt) =>
       attempt === 1

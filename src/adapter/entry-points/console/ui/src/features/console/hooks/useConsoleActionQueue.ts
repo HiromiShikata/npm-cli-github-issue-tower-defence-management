@@ -25,9 +25,11 @@ import {
   type ConsoleToastColor,
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
+import { removeDeliveredActionFromErrors } from '../logic/consoleActionErrorsAfterDelivery';
 import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
+  isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
   resetAutoRetryAttempts,
@@ -387,7 +389,15 @@ export const useConsoleActionQueue = (
     ): void => {
       syncPersistedSubmits();
       if (kind === 'network') return;
-      if (autoRetriedActionIdsRef.current.has(action.id)) return;
+      if (
+        autoRetriedActionIdsRef.current.has(action.id) &&
+        !(
+          cause instanceof ConsoleOperationRejectedError &&
+          isDefinitiveRefusalStatus(cause.httpStatus)
+        )
+      ) {
+        return;
+      }
       appendError({
         message: action.message,
         reason: errorReason(cause),
@@ -405,11 +415,7 @@ export const useConsoleActionQueue = (
   useEffect(
     () =>
       subscribeConsoleActionDelivered((delivered) => {
-        setError((prev) =>
-          prev.some((e) => e.actionIds?.includes(delivered.id) === true)
-            ? prev.filter((e) => e.actionIds?.includes(delivered.id) !== true)
-            : prev,
-        );
+        setError((prev) => removeDeliveredActionFromErrors(prev, delivered.id));
       }),
     [],
   );
