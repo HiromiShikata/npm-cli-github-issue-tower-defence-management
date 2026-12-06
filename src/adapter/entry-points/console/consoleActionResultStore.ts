@@ -4,6 +4,14 @@ import * as path from 'path';
 export const ACTION_RESULTS_FILE_NAME = '.console-action-results.json';
 export const ACTION_RESULT_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const ACTION_RESULT_LIMIT = 1000;
+export const CREATED_ISSUE_LISTING_MARGIN_MS = 600_000;
+
+export const createdIssueListingNotBeforeMsOf = (
+  priorRecordedAtMs: number | null,
+  requestedAtMs: number,
+): number =>
+  (priorRecordedAtMs ?? requestedAtMs - ACTION_RESULT_RETENTION_MS) -
+  CREATED_ISSUE_LISTING_MARGIN_MS;
 
 export type ConsoleActionRecord = {
   recordedAtMs: number;

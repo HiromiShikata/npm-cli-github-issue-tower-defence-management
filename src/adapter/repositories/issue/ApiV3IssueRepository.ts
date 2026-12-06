@@ -2,6 +2,22 @@ import ky from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
 import { createActionMarkerLine } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
+const GITHUB_PAGE_PARAMETER_LIMIT = 100;
+
+const nextPageUrlOfLinkHeader = (linkHeader: string | null): string | null => {
+  if (linkHeader === null) return null;
+  for (const linkEntry of linkHeader.split(',')) {
+    const matched = /^\s*<([^>]+)>\s*;\s*rel="next"\s*$/.exec(linkEntry);
+    if (matched !== null) return matched[1];
+  }
+  return null;
+};
+
+const pageNumberOfUrl = (url: string): number => {
+  const page = new URL(url).searchParams.get('page');
+  return page === null ? 0 : Number(page);
+};
+
 export class ApiV3IssueRepository extends BaseGitHubRepository {
   searchIssue = async (query: {
     owner: string;
@@ -63,7 +79,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     creator: string;
     title: string;
     actionId: string;
-    createdNotBeforeMs?: number;
+    createdNotBeforeMs: number;
   }): Promise<
     {
       url: string;
@@ -82,41 +98,48 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       created_at: string;
       pull_request?: unknown;
     }[] = [];
-    for (let page = 1; ; page += 1) {
-      const params = new URLSearchParams({
-        creator: query.creator,
-        state: 'all',
-        sort: 'created',
-        direction: 'desc',
-        per_page: '100',
-        page: String(page),
+    const firstPageParams = new URLSearchParams({
+      creator: query.creator,
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+      per_page: '100',
+      since: new Date(query.createdNotBeforeMs).toISOString(),
+    });
+    let pageUrl: string | null =
+      `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${firstPageParams.toString()}`;
+    while (pageUrl !== null) {
+      const response = await ky.get(pageUrl, {
+        headers: {
+          Authorization: `token ${this.ghToken}`,
+          Accept: 'application/vnd.github.v3+json',
+        },
       });
-      const url = `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${params.toString()}`;
-      const pageItems = await ky
-        .get(url, {
-          headers: {
-            Authorization: `token ${this.ghToken}`,
-            Accept: 'application/vnd.github.v3+json',
-          },
-        })
-        .json<typeof items>();
+      const nextPageUrl = nextPageUrlOfLinkHeader(response.headers.get('Link'));
+      const pageItems = await response.json<typeof items>();
       items.push(...pageItems);
       if (
-        query.createdNotBeforeMs !== undefined &&
-        pageItems.length > 0 &&
+        pageItems.length === 0 ||
         Date.parse(pageItems[pageItems.length - 1].created_at) <
           query.createdNotBeforeMs
       ) {
         break;
       }
-      if (pageItems.length < 100) break;
+      if (
+        nextPageUrl !== null &&
+        pageNumberOfUrl(nextPageUrl) >= GITHUB_PAGE_PARAMETER_LIMIT
+      ) {
+        throw new Error(
+          `Listing issues created by ${query.creator} in ${query.owner}/${query.repositoryName} exceeded the page limit: the next page URL ${nextPageUrl} requests page ${GITHUB_PAGE_PARAMETER_LIMIT} or later, which GitHub rejects for large datasets`,
+        );
+      }
+      pageUrl = nextPageUrl;
     }
     const marker = createActionMarkerLine(query.actionId);
     return items
       .filter(
         (item) =>
-          (query.createdNotBeforeMs === undefined ||
-            Date.parse(item.created_at) >= query.createdNotBeforeMs) &&
+          Date.parse(item.created_at) >= query.createdNotBeforeMs &&
           item.pull_request === undefined &&
           item.title === query.title &&
           (item.body ?? '').includes(marker),
