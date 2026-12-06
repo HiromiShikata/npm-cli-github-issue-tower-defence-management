@@ -111,6 +111,44 @@ describe('NonPreparationWorkerScopeStopUseCase', () => {
     expect(result.stoppedScopeUnitNames).toEqual([]);
   });
 
+  it('stops a running worker scope whose snapshot Status is Preparation but whose live Status was changed away from Preparation earlier in the same cycle', async () => {
+    const tmuxSessionRepository = createMockTmuxSessionRepository();
+    const issueRepository = createMockIssueRepository();
+    tmuxSessionRepository.listRunningWorkerScopeUnitNames.mockResolvedValue([
+      'aw-owner-repo-1-100.scope',
+    ]);
+    issueRepository.get.mockResolvedValue(
+      buildIssue({
+        org: 'owner',
+        repo: 'repo',
+        number: 1,
+        status: AWAITING_WORKSPACE_STATUS_NAME,
+      }),
+    );
+    const useCase = new NonPreparationWorkerScopeStopUseCase(
+      tmuxSessionRepository,
+      issueRepository,
+    );
+
+    const result = await useCase.run({
+      issues: [
+        buildIssue({
+          org: 'owner',
+          repo: 'repo',
+          number: 1,
+          status: PREPARATION_STATUS_NAME,
+        }),
+      ],
+      currentProjectOrg: 'owner',
+      project,
+    });
+
+    expect(tmuxSessionRepository.stopWorkerScopeUnit).toHaveBeenCalledWith(
+      'aw-owner-repo-1-100.scope',
+    );
+    expect(result.stoppedScopeUnitNames).toEqual(['aw-owner-repo-1-100.scope']);
+  });
+
   it.each([DONE_STATUS_NAME, AWAITING_WORKSPACE_STATUS_NAME, 'Icebox'])(
     'stops a running worker scope whose issue Status is %s',
     async (status) => {
@@ -204,14 +242,22 @@ describe('NonPreparationWorkerScopeStopUseCase', () => {
       'aw-owner-repo-1-100.scope',
       'aw-owner-repo-2-200.scope',
     ]);
-    issueRepository.get.mockResolvedValue(
-      buildIssue({
-        org: 'owner',
-        repo: 'repo',
-        number: 2,
-        status: DONE_STATUS_NAME,
-        url: 'https://github.com/owner/repo/issues/2',
-      }),
+    issueRepository.get.mockImplementation(async (url) =>
+      url.endsWith('/1')
+        ? buildIssue({
+            org: 'owner',
+            repo: 'repo',
+            number: 1,
+            status: PREPARATION_STATUS_NAME,
+            url,
+          })
+        : buildIssue({
+            org: 'owner',
+            repo: 'repo',
+            number: 2,
+            status: DONE_STATUS_NAME,
+            url,
+          }),
     );
     const useCase = new NonPreparationWorkerScopeStopUseCase(
       tmuxSessionRepository,

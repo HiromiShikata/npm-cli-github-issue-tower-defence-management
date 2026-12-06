@@ -1439,7 +1439,8 @@ const handleTriageImpl = async (
     if (linkFailure !== null) {
       return linkFailure;
     }
-    if (isNonEmptyString(body.commentBody)) {
+    let commentPosted = context.priorAttempt?.body.commentPosted === true;
+    if (isNonEmptyString(body.commentBody) && !commentPosted) {
       await context
         .resolveIssueRepository(issueUrl)
         .createCommentByUrl(
@@ -1450,16 +1451,36 @@ const handleTriageImpl = async (
             elapsedAction,
           ),
         );
+      commentPosted = true;
     }
-    if (isPullRequestUrl(issueUrl)) {
-      await context.resolveIssueRepository(issueUrl).closePullRequest(issueUrl);
-    } else {
-      await new IssueCloseOutcomeConfirmUseCase(
-        context.resolveIssueRepository(issueUrl),
-      ).run(
-        issueUrl,
-        action === 'close_not_planned' ? 'not_planned' : 'completed',
-      );
+    try {
+      if (isPullRequestUrl(issueUrl)) {
+        await context
+          .resolveIssueRepository(issueUrl)
+          .closePullRequest(issueUrl);
+      } else {
+        await new IssueCloseOutcomeConfirmUseCase(
+          context.resolveIssueRepository(issueUrl),
+        ).run(
+          issueUrl,
+          action === 'close_not_planned' ? 'not_planned' : 'completed',
+        );
+      }
+    } catch (error) {
+      if (!commentPosted || context.actionOnceClaimed !== true) {
+        throw error;
+      }
+      return {
+        statusCode: 502,
+        body: {
+          ok: false,
+          commentPosted: true,
+          error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof GitHubRateLimitError
+            ? { rateLimitResetAt: error.rateLimitResetAt }
+            : {}),
+        },
+      };
     }
     const closedAtMs = Date.now();
     recordDone(context, pjcode, projectItemId);

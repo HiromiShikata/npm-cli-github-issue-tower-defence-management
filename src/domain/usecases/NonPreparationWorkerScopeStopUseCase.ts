@@ -54,10 +54,9 @@ export class NonPreparationWorkerScopeStopUseCase {
         );
         continue;
       }
-      if (resolvedIssue.status === PREPARATION_STATUS_NAME) {
-        continue;
-      }
-      let shouldStopScope = true;
+      const snapshotIsPreparation =
+        resolvedIssue.status === PREPARATION_STATUS_NAME;
+      let shouldStopScope = !snapshotIsPreparation;
       try {
         const staleness = await issueSnapshotStalenessCheck({
           issueRepository: this.issueRepository,
@@ -66,11 +65,9 @@ export class NonPreparationWorkerScopeStopUseCase {
           checkedFieldNames: ['status'],
           skippedWriteDescription: `the worker scope stop of ${scopeUnitName}`,
         });
-        if (
-          (staleness.type === 'current' || staleness.type === 'stale') &&
-          staleness.liveIssue.status === PREPARATION_STATUS_NAME
-        ) {
-          shouldStopScope = false;
+        if (staleness.type === 'current' || staleness.type === 'stale') {
+          shouldStopScope =
+            staleness.liveIssue.status !== PREPARATION_STATUS_NAME;
         }
       } catch (error) {
         console.error(

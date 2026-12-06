@@ -260,7 +260,7 @@ describe('console operation actionId delivery', () => {
       expect(second.statusCode).toBe(200);
       expect(second.body).toMatchObject({ ok: true });
       expect(second.body).not.toHaveProperty('duplicate');
-      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(2);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(2);
     } finally {
       await stopWebServer(server);
