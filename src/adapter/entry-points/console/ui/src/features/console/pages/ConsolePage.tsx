@@ -1366,18 +1366,29 @@ export const ConsolePage = () => {
     if (!landedTabSnapshotIsFresh) {
       return;
     }
-    timerLandingPjcodeRef.current = null;
+    const navigableTabs = CONSOLE_TABS.filter(
+      (tab) => tab.isNavigable !== false,
+    );
     const advanceTabName = consoleTimerLandedTabAdvanceDecide({
       landedTabName: activeTab,
       landedTabSnapshotIsFresh,
-      navigableTabItemCountsInBoardOrder: CONSOLE_TABS.filter(
-        (tab) => tab.isNavigable !== false,
-      ).map((tab) => ({ tabName: tab.name, itemCount: counts[tab.name] })),
+      navigableTabItemCountsInBoardOrder: navigableTabs.map((tab) => ({
+        tabName: tab.name,
+        itemCount: counts[tab.name],
+      })),
     });
     const advanceTab = CONSOLE_TABS.find((tab) => tab.name === advanceTabName);
     if (advanceTab !== undefined) {
+      timerLandingPjcodeRef.current = null;
       selectTab(advanceTab.name);
       closeItem();
+      return;
+    }
+    const everyNavigableTabSnapshotIsFresh = navigableTabs.every((tab) =>
+      loadedTabs.has(tab.name),
+    );
+    if (counts[activeTab] > 0 || everyNavigableTabSnapshotIsFresh) {
+      timerLandingPjcodeRef.current = null;
     }
   }, [
     pjcode,
