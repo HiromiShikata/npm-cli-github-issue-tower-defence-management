@@ -28,6 +28,9 @@ export type ProjectItem = {
   isRepoArchived: boolean;
   isArchivedFromProject?: boolean;
   stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'REOPENED' | null;
+  commentCount?: number;
+  lastCommentId?: number | null;
+  lastCommentUpdatedAt?: string | null;
   customFields: {
     name: string;
     value: string | null;
@@ -69,6 +72,10 @@ type ProjectV2ItemContentNode = {
   body?: string | null;
   createdAt: string;
   updatedAt: string;
+  comments?: {
+    totalCount: number;
+    nodes: { databaseId: number; updatedAt: string }[];
+  };
   author: { login: string } | null;
   labels: { nodes: { name: string }[] };
   assignees: { nodes: { login: string }[] };
@@ -196,6 +203,13 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
               body
               createdAt
               updatedAt
+              comments(last: 1) {
+                totalCount
+                nodes {
+                  databaseId
+                  updatedAt
+                }
+              }
               author {
                 login
               }
@@ -640,6 +654,10 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               body?: string | null;
               createdAt: string;
               updatedAt: string;
+              comments?: {
+                totalCount: number;
+                nodes: { databaseId: number; updatedAt: string }[];
+              };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
               assignees: { nodes: { login: string }[] };
@@ -691,6 +709,10 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                     body?: string | null;
                     createdAt: string;
                     updatedAt: string;
+                    comments?: {
+                      totalCount: number;
+                      nodes: { databaseId: number; updatedAt: string }[];
+                    };
                     author: { login: string } | null;
                     labels: { nodes: { name: string }[] };
                     assignees: { nodes: { login: string }[] };
@@ -767,6 +789,10 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               body?: string | null;
               createdAt: string;
               updatedAt: string;
+              comments?: {
+                totalCount: number;
+                nodes: { databaseId: number; updatedAt: string }[];
+              };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
               assignees: { nodes: { login: string }[] };
@@ -993,6 +1019,9 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
       isRepoArchived: item.content.repository.isArchived ?? false,
       isArchivedFromProject: item.isArchived,
       stateReason: toStateReason(item.content.stateReason),
+      commentCount: item.content.comments?.totalCount,
+      lastCommentId: item.content.comments?.nodes[0]?.databaseId ?? null,
+      lastCommentUpdatedAt: item.content.comments?.nodes[0]?.updatedAt ?? null,
       customFields: item.fieldValues.nodes
         .filter((field) => !!field.field)
         .map((field) => {

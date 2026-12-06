@@ -108,7 +108,7 @@ export const ConsoleTabList = ({
                 </span>
               )}
               {projectErrors[pjcode] !== undefined && (
-                <span aria-label="Project error">⚠</span>
+                <span title="Project error">⚠</span>
               )}
               <span className="console-tab-pjname-arrow" aria-hidden="true">
                 ▾
@@ -150,7 +150,7 @@ export const ConsoleTabList = ({
                         </span>
                       )}
                       {projectErrors[code] !== undefined && (
-                        <span aria-label="Project error">⚠</span>
+                        <span title="Project error">⚠</span>
                       )}
                     </button>
                   ))}

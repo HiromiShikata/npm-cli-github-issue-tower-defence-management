@@ -1312,7 +1312,6 @@ export const ConsolePage = () => {
     projectMinutes,
     projectTodoByHumanCounts,
     projectAwaitingOwnerCounts,
-    projectErrors,
   ]);
 
   useConsoleAutomaticProjectNavigation(

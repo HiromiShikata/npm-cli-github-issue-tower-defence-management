@@ -1251,6 +1251,11 @@ export class ApiV3CheerioRestIssueRepository
       agentOptionId: agentField?.optionId,
       isRepoArchived: item.isRepoArchived,
       stateReason: item.stateReason,
+      commentCount: item.commentCount,
+      lastCommentId: item.lastCommentId ?? null,
+      lastCommentUpdatedAt: item.lastCommentUpdatedAt
+        ? new Date(item.lastCommentUpdatedAt)
+        : null,
     };
   };
   private restoreIssuesFromCache = (rawIssues: unknown): Issue[] | null => {
