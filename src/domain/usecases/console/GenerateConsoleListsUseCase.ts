@@ -15,30 +15,6 @@ import { computeBodyDigest } from './consoleBodyDigest';
 
 export type ConsoleColor = FieldOption['color'];
 
-type IssueCommentMetadata = {
-  commentCount?: number;
-  lastCommentId?: number | null;
-  lastCommentUpdatedAt?: Date | null;
-};
-
-const hasIssueCommentMetadata = (
-  issue: Issue,
-): issue is Issue & IssueCommentMetadata => {
-  const values = new Map(Object.entries(issue));
-  const commentCount = values.get('commentCount');
-  const lastCommentId = values.get('lastCommentId');
-  const lastCommentUpdatedAt = values.get('lastCommentUpdatedAt');
-  return (
-    (commentCount === undefined || typeof commentCount === 'number') &&
-    (lastCommentId === undefined ||
-      lastCommentId === null ||
-      typeof lastCommentId === 'number') &&
-    (lastCommentUpdatedAt === undefined ||
-      lastCommentUpdatedAt === null ||
-      lastCommentUpdatedAt instanceof Date)
-  );
-};
-
 export type ConsoleListItem = {
   number: number;
   title: string;
@@ -395,9 +371,6 @@ export class GenerateConsoleListsUseCase {
     issue: Issue,
     relatedOpenPullRequestUrls: string[],
   ): ConsoleListItem => {
-    const issueWithCommentMetadata = hasIssueCommentMetadata(issue)
-      ? issue
-      : null;
     return {
       number: issue.number,
       title: issue.title,
@@ -423,10 +396,9 @@ export class GenerateConsoleListsUseCase {
       updatedAt:
         issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
       bodyDigest: computeBodyDigest(issue.body),
-      commentCount: issueWithCommentMetadata?.commentCount,
-      lastCommentId: issueWithCommentMetadata?.lastCommentId ?? null,
-      lastCommentUpdatedAt:
-        issueWithCommentMetadata?.lastCommentUpdatedAt?.toISOString() ?? null,
+      commentCount: issue.commentCount,
+      lastCommentId: issue.lastCommentId ?? null,
+      lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
       relatedOpenPullRequestUrls,
     };
   };

@@ -32,4 +32,7 @@ export type Issue = {
   agentOptionId?: string | null;
   isRepoArchived?: boolean;
   stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'REOPENED' | null;
+  commentCount?: number;
+  lastCommentId?: number | null;
+  lastCommentUpdatedAt?: Date | null;
 };

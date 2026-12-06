@@ -119,6 +119,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       void saveConsoleTimerSettings(currentDraft)
         .then((serverSettings) => {
           if (saveId === latestLocalSaveIdRef.current) {
+            pendingLocalSettingsRef.current = null;
             applyServerSettings(serverSettings);
           }
         })

@@ -23,6 +23,7 @@ export const useConsoleAutomaticProjectNavigation = (
   dialogOpen: boolean,
   projectTodoByHumanCounts: Record<string, number>,
   projectAwaitingOwnerCounts: Record<string, number>,
+  projectErrors: Record<string, string> = {},
 ): void => {
   const skipCountRef = useRef(0);
   const evaluatedPjcodeRef = useRef<string | null>(null);
@@ -87,6 +88,7 @@ export const useConsoleAutomaticProjectNavigation = (
       evaluatedPjcode: evaluatedPjcodeRef.current,
       projectTodoByHumanCounts,
       projectAwaitingOwnerCounts,
+      projectErrors,
     });
 
     skipCountRef.current = decision.nextSkipCount;
@@ -112,5 +114,6 @@ export const useConsoleAutomaticProjectNavigation = (
     dialogOpen,
     projectTodoByHumanCounts,
     projectAwaitingOwnerCounts,
+    projectErrors,
   ]);
 };

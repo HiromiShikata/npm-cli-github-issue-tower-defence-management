@@ -1040,6 +1040,7 @@ export const postConsoleUpdateStoryDescription = async (
 export type ProjectActionableCounts = {
   todoByHumanCounts: Record<string, number>;
   awaitingOwnerCounts: Record<string, number>;
+  errors?: Record<string, string>;
 };
 
 export type ProjectListResponse = {
@@ -1083,10 +1084,15 @@ const parseProjectActionableCounts = (
   }
   const todoByHumanCounts = parseNumberRecord(value.todoByHumanCounts);
   const awaitingOwnerCounts = parseNumberRecord(value.awaitingOwnerCounts);
+  const errors = parseStringRecord(value.errors) ?? {};
   if (todoByHumanCounts === null || awaitingOwnerCounts === null) {
     return null;
   }
-  return { todoByHumanCounts, awaitingOwnerCounts };
+  return {
+    todoByHumanCounts,
+    awaitingOwnerCounts,
+    ...(Object.keys(errors).length > 0 ? { errors } : {}),
+  };
 };
 
 const parseWorkflowStoryEntries = (

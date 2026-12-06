@@ -343,4 +343,45 @@ describe('useConsoleTimerSettings', () => {
       jest.useRealTimers();
     }
   });
+
+  it('does not retry stale failed settings after a later save succeeds', async () => {
+    const settingsA = { timerMode: true, projectMinutes: { acme: 10 } };
+    const settingsB = { timerMode: false, projectMinutes: { acme: 20 } };
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.useFakeTimers();
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce(settingsB);
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsA.timerMode);
+        result.current.changeDraftMinutes('acme', 10);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsB.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      jest.mocked(saveConsoleTimerSettings).mockClear();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      expect(saveConsoleTimerSettings).not.toHaveBeenCalledWith(settingsA);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

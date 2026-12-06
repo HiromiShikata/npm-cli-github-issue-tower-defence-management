@@ -10,6 +10,7 @@ export type ConsoleTabBarProps = {
   pjcode: string | null;
   pjcodes: string[];
   disabledPjcodes: string[];
+  projectErrors?: Record<string, string>;
   generatedAt: string | null;
   fromCache: boolean;
   tabHref: (tab: ConsoleTabName) => string;
@@ -28,6 +29,7 @@ export const ConsoleTabList = ({
   pjcode,
   pjcodes,
   disabledPjcodes,
+  projectErrors = {},
   generatedAt,
   fromCache,
   tabHref,
@@ -105,6 +107,9 @@ export const ConsoleTabList = ({
                   disabled
                 </span>
               )}
+              {projectErrors[pjcode] !== undefined && (
+                <span aria-label="Project error">⚠</span>
+              )}
               <span className="console-tab-pjname-arrow" aria-hidden="true">
                 ▾
               </span>
@@ -143,6 +148,9 @@ export const ConsoleTabList = ({
                         <span className="console-tab-pjname-disabled-label">
                           disabled
                         </span>
+                      )}
+                      {projectErrors[code] !== undefined && (
+                        <span aria-label="Project error">⚠</span>
                       )}
                     </button>
                   ))}

@@ -748,6 +748,10 @@ export const ConsolePage = () => {
     () => actionableCounts?.awaitingOwnerCounts ?? {},
     [actionableCounts],
   );
+  const projectErrors = useMemo(
+    () => actionableCounts?.errors ?? {},
+    [actionableCounts],
+  );
   const { isTimerExpired, timerStartedAtMs } = useConsoleProjectTimer(pjcode);
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
 
@@ -1020,6 +1024,7 @@ export const ConsolePage = () => {
         projectMinutes,
         projectTodoByHumanCounts,
         projectAwaitingOwnerCounts,
+        projectErrors,
         timerStartedAtMs,
         nowMs: now,
       })
@@ -1307,6 +1312,7 @@ export const ConsolePage = () => {
     projectMinutes,
     projectTodoByHumanCounts,
     projectAwaitingOwnerCounts,
+    projectErrors,
   ]);
 
   useConsoleAutomaticProjectNavigation(
@@ -1327,6 +1333,7 @@ export const ConsolePage = () => {
     isDialogOpen || isFleetTaskCreateDialogOpen || isCommentCreateDialogOpen,
     projectTodoByHumanCounts,
     projectAwaitingOwnerCounts,
+    projectErrors,
   );
 
   useConsoleTimerFirstItemAutoOpen(
@@ -2705,6 +2712,7 @@ export const ConsolePage = () => {
         pjcode={pjcode}
         pjcodes={pjcodes}
         disabledPjcodes={disabledPjcodes}
+        projectErrors={projectErrors}
         generatedAt={generatedAt}
         fromCache={fromCache}
         tabHref={navigation.tabHref}
