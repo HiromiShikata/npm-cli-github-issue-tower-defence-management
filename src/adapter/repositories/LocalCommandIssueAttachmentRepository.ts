@@ -115,10 +115,11 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     fileName: string,
     exitCode: number | 'none',
     errorText: string,
+    permanent: boolean = isPermanentAttachmentUploadFailure(errorText),
   ): void {
     const singleLineErrorText = errorText.trim().replace(/\s*[\r\n]+\s*/g, ' ');
     this.writeLogLine(
-      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} failureKind=${isPermanentAttachmentUploadFailure(errorText) ? 'permanent' : 'transient'} error=${singleLineErrorText}`,
+      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} failureKind=${permanent ? 'permanent' : 'transient'} error=${singleLineErrorText}`,
     );
   }
 
@@ -282,17 +283,21 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             };
           }
           const error = record?.error ?? fallbackError;
+          const permanent =
+            record?.error !== undefined &&
+            isPermanentAttachmentUploadFailure(record.error);
           this.logUploadFailure(
             request.issueOrPullRequestUrl,
             file.fileName,
             result.exitCode,
             error,
+            permanent,
           );
           return {
             fileName: file.fileName,
             status: 'failed' as const,
             error,
-            permanent: isPermanentAttachmentUploadFailure(error),
+            permanent,
           };
         },
       );
