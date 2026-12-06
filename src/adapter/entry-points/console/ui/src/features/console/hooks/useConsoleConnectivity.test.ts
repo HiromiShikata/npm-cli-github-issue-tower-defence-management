@@ -127,12 +127,10 @@ describe('useConsoleConnectivity', () => {
       isOnline: result.current.isOnline,
       onOnlineCalls: onOnline.mock.calls.length,
       nextCheckAt: result.current.nextCheckAt,
-      lastOnlineAt: result.current.lastOnlineAt,
     }).toEqual({
       isOnline: true,
       onOnlineCalls: 1,
       nextCheckAt: null,
-      lastOnlineAt: new Date(Date.now()).toISOString(),
     });
 
     state.online = false;
@@ -206,21 +204,6 @@ describe('useConsoleConnectivity', () => {
     jest.advanceTimersByTime(CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
 
     await expect(probe).rejects.toThrow();
-  });
-
-  it('records the last online time at mount when the browser reports online, and keeps the stored time across a remount', () => {
-    localStorage.removeItem('console-last-online-at');
-    const { probe } = createControlledProbe();
-    const first = renderHook(() =>
-      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
-    );
-    expect(first.result.current.lastOnlineAt).toBe(START_TIME.toISOString());
-    first.unmount();
-
-    const second = renderHook(() =>
-      useConsoleConnectivity({ probeOnline: probe, onOnline: jest.fn() }),
-    );
-    expect(second.result.current.lastOnlineAt).toBe(START_TIME.toISOString());
   });
 
   it('ends the offline state and calls onOnline when a console request succeeds, without waiting for the scheduled probe', async () => {

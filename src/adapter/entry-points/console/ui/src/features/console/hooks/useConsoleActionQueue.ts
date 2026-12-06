@@ -235,7 +235,6 @@ export type ConsoleActionQueue = {
   consoleQueuedSubmits: ConsoleOfflineQueuedAction[];
   consoleFailedSubmits: ConsoleOfflineQueuedAction[];
   consoleOnline: boolean;
-  consoleLastOnlineAt: string | null;
   consoleNextCheckAt: string | null;
   consoleProbeError: string | null;
   consoleFlushProgress: ConsoleFlushProgress | null;
@@ -1079,7 +1078,6 @@ export const useConsoleActionQueue = (
       (submit) => submit.failedReason !== undefined,
     ),
     consoleOnline: connectivity.isOnline,
-    consoleLastOnlineAt: connectivity.lastOnlineAt,
     consoleNextCheckAt: connectivity.nextCheckAt,
     consoleProbeError: connectivity.lastProbeError,
     consoleFlushProgress: flushProgress,
