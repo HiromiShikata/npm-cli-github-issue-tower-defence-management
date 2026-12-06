@@ -31,6 +31,40 @@ describe('useConsoleResource', () => {
     expect(gate.tryStartBackground()).not.toBeNull();
   });
 
+  it('requests the current resource again when a copy is already cached and replaces the shown data with the newer response', async () => {
+    let serverValue = 'old comments';
+    const fetcher = jest.fn(async () => serverValue);
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    serverValue = 'new comments';
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('new comments'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.isLoading).toBe(false);
+    expect(cache.peek('k')).toBe('new comments');
+  });
+
+  it('reports the resource as still loading while the newer response for an already cached copy has not arrived', async () => {
+    let resolveFetch: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    cache.seed('k', 'prefetched copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(resolveFetch).toBeDefined());
+    act(() => resolveFetch?.('fresh'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBe('fresh');
+  });
+
   it('loads the resource and exposes loading then data', async () => {
     const cache = new ResourceCache<string>(async () => 'loaded');
     const { result } = renderHook(() =>
