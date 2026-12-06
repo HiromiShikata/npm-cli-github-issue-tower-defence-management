@@ -8,7 +8,9 @@ const FAILED_SUBMIT_AUTO_RETRY_BACKOFF_MS: ReadonlyArray<number> = [
 
 export const FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS = 300 * SECOND_MS;
 
-export const failedSubmitAutoRetryDelayMs = (retriedAttempts: number): number => {
+export const failedSubmitAutoRetryDelayMs = (
+  retriedAttempts: number,
+): number => {
   if (!Number.isInteger(retriedAttempts) || retriedAttempts < 0) {
     throw new RangeError(
       `retriedAttempts must be a non-negative integer, got ${retriedAttempts}`,
