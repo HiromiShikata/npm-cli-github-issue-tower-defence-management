@@ -191,17 +191,14 @@ const NetworkOperationsDetail = () => {
       pjcode="acme"
     />
   );
-};;
+};
 
 const DurableSubmitQueueHarness = ({
   tab,
   item,
   storyOptions,
   agentOptions,
-}: Pick<
-  ItemDetailProps,
-  'tab' | 'item' | 'storyOptions' | 'agentOptions'
->) => {
+}: Pick<ItemDetailProps, 'tab' | 'item' | 'storyOptions' | 'agentOptions'>) => {
   const actionQueue = useConsoleActionQueue({
     projectCode: 'acme',
   });
@@ -234,7 +231,7 @@ const DurableSubmitQueueHarness = ({
       pjcode="acme"
     />
   );
-};;
+};
 
 const RealQueueHarness = ({
   item,
@@ -278,7 +275,7 @@ const RealQueueHarness = ({
       pjcode="acme"
     />
   );
-};;
+};
 
 describe('ConsoleItemDetailContainer', () => {
   it.each([

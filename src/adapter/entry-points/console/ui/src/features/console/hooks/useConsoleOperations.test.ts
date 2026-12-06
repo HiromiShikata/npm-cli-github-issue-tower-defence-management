@@ -1494,7 +1494,7 @@ const CheckboxToggleMarkdownHarness = ({
     body: 'See `foo` for details.',
     onCheckboxToggle,
   });
-};;
+};
 
 describe('useConsoleOperations returned object referential stability', () => {
   it('returns the same operations object across a rerender when pjcode and caches are unchanged', () => {
