@@ -1,3 +1,10 @@
+## [2.239.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.5...v2.239.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** close only tasks whose live story is the deleted option ([#3946](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3946)) ([e6c764d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e6c764d838170b43ad70ec2959205a79441276e3))
+
 ## [2.239.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.4...v2.239.5) (2026-12-06)
 
 
