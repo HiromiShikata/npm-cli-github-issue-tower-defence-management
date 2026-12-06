@@ -1,3 +1,10 @@
+## [2.240.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.3...v2.240.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** store related pull requests of issues for offline detail ([#3950](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3950)) ([25fd624](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/25fd62472e49d1abd164f37e1825b1ffb1389b9b))
+
 ## [2.240.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.2...v2.240.3) (2026-12-06)
 
 
