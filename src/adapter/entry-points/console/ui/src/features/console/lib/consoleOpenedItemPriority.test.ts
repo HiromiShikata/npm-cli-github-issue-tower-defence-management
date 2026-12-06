@@ -136,8 +136,18 @@ describe('opened item request priority', () => {
       onNetworkFailure: jest.fn(),
     });
     await detailPrefetcher.enqueue([
-      { url: '/prefetch/one', isPr: false, signature: 'one' },
-      { url: '/prefetch/two', isPr: false, signature: 'two' },
+      {
+        url: '/prefetch/one',
+        isPr: false,
+        loadsRelatedPullRequests: false,
+        signature: 'one',
+      },
+      {
+        url: '/prefetch/two',
+        isPr: false,
+        loadsRelatedPullRequests: false,
+        signature: 'two',
+      },
     ]);
     const imagePrefetcher = createImagePrefetcher({
       gate,

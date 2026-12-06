@@ -138,22 +138,23 @@ const consoleItemDetailCacheKey = (
   resourceUrl: string,
 ): string => `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
 
+export type ConsoleItemDetailCacheSubject = {
+  isPr: boolean;
+  loadsRelatedPullRequests: boolean;
+};
+
 export const consoleItemDetailCacheKeys = (
   resourceUrl: string,
-  isPr: boolean,
+  subject: ConsoleItemDetailCacheSubject,
 ): string[] => {
   const apiPaths = [
     '/api/itembody',
     '/api/comments',
     '/api/issuetitle',
-    ...(isPr
-      ? [
-          '/api/prfiles',
-          '/api/prcommits',
-          '/api/pullrequeststatus',
-          '/api/relatedprs',
-        ]
+    ...(subject.isPr
+      ? ['/api/prfiles', '/api/prcommits', '/api/pullrequeststatus']
       : []),
+    ...(subject.loadsRelatedPullRequests ? ['/api/relatedprs'] : []),
   ];
   return apiPaths.map((apiPath) =>
     consoleItemDetailCacheKey(apiPath, resourceUrl),
@@ -612,6 +613,35 @@ export const createConsoleLocalCopyReaders = (): ConsoleLocalCopyReaders => {
       parsePullRequestStatus,
     ),
   };
+};
+
+export const hasLocalItemDetailCopy = async (
+  target: ConsoleItemDetailCacheSubject & { url: string },
+): Promise<boolean> => {
+  if (
+    !(await hasLocalCopyForKeys(consoleItemDetailCacheKeys(target.url, target)))
+  ) {
+    return false;
+  }
+  if (!target.loadsRelatedPullRequests) {
+    return true;
+  }
+  try {
+    const relatedPullRequests =
+      await createConsoleLocalCopyReaders().readRelatedPrs(target.url);
+    if (relatedPullRequests === undefined) {
+      return false;
+    }
+    return await hasLocalCopyForKeys(
+      relatedPullRequests.flatMap((pullRequest) => [
+        consoleItemDetailCacheKey('/api/prfiles', pullRequest.url),
+        consoleItemDetailCacheKey('/api/prcommits', pullRequest.url),
+      ]),
+    );
+  } catch (cause: unknown) {
+    console.warn('Failed to read the stored related pull requests:', cause);
+    return false;
+  }
 };
 
 export class ConsoleOperationRejectedError extends Error {

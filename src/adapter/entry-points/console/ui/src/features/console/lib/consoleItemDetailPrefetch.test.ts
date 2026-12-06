@@ -95,6 +95,7 @@ const target = (
 ): ItemDetailPrefetchTarget => ({
   url,
   isPr,
+  loadsRelatedPullRequests: false,
   signature,
 });
 
@@ -431,10 +432,91 @@ describe('createItemDetailPrefetcher', () => {
         'fetchPrFiles',
         'fetchPrCommits',
         'fetchPullRequestStatus',
-        'fetchRelatedPrs',
       ],
     });
   });
+
+  it('fetches the related pull requests of an issue that lists open pull requests, with the files and commits of each', async () => {
+    const { client, calls } = createClient();
+    client.fetchRelatedPrs = async (url) => {
+      calls.push({ method: 'fetchRelatedPrs', url });
+      return [
+        { url: 'https://github.com/o/r/pull/9' },
+        { url: 'https://github.com/o/r/pull/10' },
+      ] as never;
+    };
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+    });
+    const targets = itemDetailTargetsFromListPayload({
+      items: [
+        {
+          url: 'https://github.com/o/r/issues/2',
+          isPr: false,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/pull/9'],
+        },
+        { url: 'https://github.com/o/r/issues/3', isPr: false },
+      ],
+    });
+
+    await prefetcher.enqueue(targets);
+    await flushAll();
+
+    const methodsFor = (url: string) =>
+      calls.filter((call) => call.url === url).map((call) => call.method);
+    expect({
+      issueWithRelated: methodsFor('https://github.com/o/r/issues/2'),
+      issueWithout: methodsFor('https://github.com/o/r/issues/3'),
+      relatedPr9: methodsFor('https://github.com/o/r/pull/9'),
+      relatedPr10: methodsFor('https://github.com/o/r/pull/10'),
+    }).toEqual({
+      issueWithRelated: [
+        'fetchItemBody',
+        'fetchComments',
+        'fetchIssueState',
+        'fetchRelatedPrs',
+      ],
+      issueWithout: ['fetchItemBody', 'fetchComments', 'fetchIssueState'],
+      relatedPr9: ['fetchPrFiles', 'fetchPrCommits'],
+      relatedPr10: ['fetchPrFiles', 'fetchPrCommits'],
+    });
+  });
+
+  it.each([
+    ['is still waiting in the queue', 1],
+    ['is already being fetched', 4],
+  ])(
+    'fetches the related pull requests of an item listed again by a tab that needs them while the first fetch %s',
+    async (_name, concurrency) => {
+      const { client, calls } = createClient();
+      const prefetcher = createItemDetailPrefetcher({
+        client,
+        signatureStore: createSignatureStore(),
+        hasLocalCopy: async () => false,
+        concurrency,
+        onNetworkFailure: jest.fn(),
+      });
+      const withoutRelated = target('listed-twice');
+      const withRelated = {
+        ...target('listed-twice'),
+        loadsRelatedPullRequests: true,
+      };
+
+      await prefetcher.enqueue([target('first'), withoutRelated]);
+      await prefetcher.enqueue([withRelated]);
+      await flushAll();
+
+      expect(
+        calls
+          .filter((call) => call.url === 'listed-twice')
+          .map((call) => call.method),
+      ).toContain('fetchRelatedPrs');
+    },
+  );
 
   it('never runs more than the configured number of item fetches at once', async () => {
     const { client, maxInFlight } = createClient();

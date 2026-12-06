@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
+import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
@@ -93,9 +94,11 @@ export const useConsoleItemDetailData = (
     isPr ? url : null,
     DEFAULT_PR_STATUS,
   );
-  const boardListsRelatedPullRequests =
-    !isPr &&
-    ((item?.relatedOpenPullRequestUrls.length ?? 0) > 0 || tab === 'prs');
+  const boardListsRelatedPullRequests = itemDetailLoadsRelatedPullRequests({
+    isPr,
+    relatedOpenPullRequestCount: item?.relatedOpenPullRequestUrls.length ?? 0,
+    tab: tab ?? null,
+  });
   const relatedPrs = useConsoleResource(
     caches.relatedPrs,
     boardListsRelatedPullRequests ? key : null,

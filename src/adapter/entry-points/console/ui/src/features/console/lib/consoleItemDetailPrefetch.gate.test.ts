@@ -8,6 +8,7 @@ import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 const target = (url: string): ItemDetailPrefetchTarget => ({
   url,
   isPr: false,
+  loadsRelatedPullRequests: false,
   signature: url,
 });
 const createClient = (release: Array<() => void>): ConsoleApiClient =>

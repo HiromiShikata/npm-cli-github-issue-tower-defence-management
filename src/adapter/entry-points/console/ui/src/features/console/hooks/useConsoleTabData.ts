@@ -284,7 +284,7 @@ const fetchSingleSnapshotFromNetwork = async (
     const payload = await readListPayload(url);
     persistListSnapshot(url, payload);
     writeConsoleLastRefreshAt(pjcode, Date.now());
-    enqueueConsoleItemDetailPrefetch(payload);
+    enqueueConsoleItemDetailPrefetch(payload, tabName);
     return {
       snapshot: { ...parseSnapshotData(payload), fromCache: false },
       error: null,
@@ -376,7 +376,7 @@ export const refreshProjectTabsToCache = (
         const payload = await readListPayload(url);
         persistListSnapshot(url, payload);
         writeConsoleLastRefreshAt(pjcode, Date.now());
-        enqueueConsoleItemDetailPrefetch(payload);
+        enqueueConsoleItemDetailPrefetch(payload, tab.name);
       } catch (cause: unknown) {
         console.error(`Background refresh of ${tab.name} failed`, cause);
       }
