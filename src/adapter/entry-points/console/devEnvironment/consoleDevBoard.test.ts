@@ -531,6 +531,58 @@ describe('console development board', () => {
     );
   });
 
+  test.each([
+    {
+      boundDescription: 'before its creation',
+      resolveBound: (createdAfterMs: number) => createdAfterMs - 60_000,
+      expectedTitles: ['bounded listing task'],
+    },
+    {
+      boundDescription: 'at or before its creation',
+      resolveBound: (createdAfterMs: number) => createdAfterMs,
+      expectedTitles: ['bounded listing task'],
+    },
+    {
+      boundDescription: 'after its creation',
+      resolveBound: (_createdAfterMs: number, createdBeforeMs: number) =>
+        createdBeforeMs + 1,
+      expectedTitles: [],
+    },
+    {
+      boundDescription: 'one hour after its creation',
+      resolveBound: (_createdAfterMs: number, createdBeforeMs: number) =>
+        createdBeforeMs + 3_600_000,
+      expectedTitles: [],
+    },
+  ])(
+    'lists a created issue by creator only when the creation bound is $boundDescription',
+    async ({ resolveBound, expectedTitles }) => {
+      const board = createConsoleDevBoard({
+        pjcode: 'dev',
+        consoleDataOutputDir: createTemporaryDirectory(),
+        devLogin: 'developer',
+      });
+      const repository = createConsoleDevIssueRepository(board);
+      const creator = await repository.getAuthenticatedUserLogin();
+      const title = 'bounded listing task';
+      const createdAfterMs = Date.now();
+      await repository.createNewIssue('acme', 'tasks', title, 'body', [], []);
+      const createdBeforeMs = Date.now();
+      const query = {
+        owner: 'acme',
+        repositoryName: 'tasks',
+        creator,
+        title,
+        actionId: 'console-dev-bounded-listing',
+        createdNotBeforeMs: resolveBound(createdAfterMs, createdBeforeMs),
+      };
+
+      const listed = await repository.listIssuesCreatedSince(query);
+
+      expect(listed.map((issue) => issue.title)).toEqual(expectedTitles);
+    },
+  );
+
   test('returns the configured development login', async () => {
     const board = createConsoleDevBoard({
       pjcode: 'dev',
