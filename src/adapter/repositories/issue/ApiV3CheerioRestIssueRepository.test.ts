@@ -3341,6 +3341,30 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       },
     );
 
+    it.each([
+      { field: 'nextActionDate', expected: null },
+      { field: 'completionDate50PercentConfidence', expected: null },
+      { field: 'updatedAt', expected: undefined },
+    ])(
+      'restores an unparsable $field as the value used for an absent one',
+      async ({ field, expected }) => {
+        const restored = await readRestoredIssue({ [field]: 'not-a-date' });
+
+        expect(restored).toMatchObject({ [field]: expected });
+        expect(
+          Object.values(restored).some(
+            (value) => value instanceof Date && Number.isNaN(value.getTime()),
+          ),
+        ).toBe(false);
+      },
+    );
+
+    it('restores an unparsable createdAt as a valid Date', async () => {
+      const restored = await readRestoredIssue({ createdAt: 'not-a-date' });
+
+      expect(Number.isNaN(restored.createdAt.getTime())).toBe(false);
+    });
+
     it('lets the console lists use case serialise a cache-restored lastCommentUpdatedAt', async () => {
       const restored = await readRestoredIssue({
         status: 'Awaiting Owner',
