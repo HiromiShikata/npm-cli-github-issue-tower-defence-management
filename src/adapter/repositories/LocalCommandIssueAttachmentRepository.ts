@@ -92,12 +92,34 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
   private logUploadFailure(
     issueOrPullRequestUrl: string,
     fileName: string,
-    exitCode: number,
+    exitCode: number | 'none',
     errorText: string,
   ): void {
+    const singleLineErrorText = errorText.trim().replace(/\s*[\r\n]+\s*/g, ' ');
     this.writeLogLine(
-      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} error=${errorText.trim()}`,
+      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} error=${singleLineErrorText}`,
     );
+  }
+
+  private async runUploadCommandLoggingRejection(
+    issueOrPullRequestUrl: string,
+    fileNames: string[],
+    run: () => ReturnType<LocalCommandRunner['runCommand']>,
+  ): ReturnType<LocalCommandRunner['runCommand']> {
+    try {
+      return await run();
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      for (const fileName of fileNames) {
+        this.logUploadFailure(
+          issueOrPullRequestUrl,
+          fileName,
+          'none',
+          errorText,
+        );
+      }
+      throw error;
+    }
   }
 
   async uploadAttachment(
@@ -121,16 +143,23 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         files.map((file, index) => writeFile(filePaths[index], file.content)),
       );
       if (!isBatchUpload) {
-        const result = await this.localCommandRunner.runCommand(
-          UPLOAD_COMMAND,
-          [filePaths[0], request.issueOrPullRequestUrl],
-          {
-            env: {
-              GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
-              [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
-                UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
-            },
-          },
+        const result = await this.runUploadCommandLoggingRejection(
+          request.issueOrPullRequestUrl,
+          [files[0].fileName],
+          () =>
+            this.localCommandRunner.runCommand(
+              UPLOAD_COMMAND,
+              [filePaths[0], request.issueOrPullRequestUrl],
+              {
+                env: {
+                  GH_TOKEN: this.resolveGithubToken(
+                    request.issueOrPullRequestUrl,
+                  ),
+                  [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+                    UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
+                },
+              },
+            ),
         );
         if (result.exitCode !== 0) {
           this.logUploadFailure(
@@ -159,19 +188,30 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           sanitizeAttachmentFileName(files[0].fileName),
         );
       }
-      const result = await this.localCommandRunner.runCommand(
-        UPLOAD_COMMAND,
-        ['--output-format=jsonl', ...filePaths, request.issueOrPullRequestUrl],
-        {
-          env: {
-            GH_TOKEN: this.resolveGithubToken(request.issueOrPullRequestUrl),
-            [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
-              UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
-          },
-          timeout: ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS,
-          killSignal: 'SIGTERM',
-          killProcessGroup: true,
-        },
+      const result = await this.runUploadCommandLoggingRejection(
+        request.issueOrPullRequestUrl,
+        files.map((file) => file.fileName),
+        () =>
+          this.localCommandRunner.runCommand(
+            UPLOAD_COMMAND,
+            [
+              '--output-format=jsonl',
+              ...filePaths,
+              request.issueOrPullRequestUrl,
+            ],
+            {
+              env: {
+                GH_TOKEN: this.resolveGithubToken(
+                  request.issueOrPullRequestUrl,
+                ),
+                [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
+                  UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
+              },
+              timeout: ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS,
+              killSignal: 'SIGTERM',
+              killProcessGroup: true,
+            },
+          ),
       );
       const records = new Map<
         string,
