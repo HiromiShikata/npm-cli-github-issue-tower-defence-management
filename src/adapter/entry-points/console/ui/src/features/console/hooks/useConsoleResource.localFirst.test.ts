@@ -198,4 +198,30 @@ describe('useConsoleResource with a stalled network', () => {
       isLoading: false,
     });
   });
+
+  it('keeps the stored copy and logs a non-network failure of the refresh instead of dropping it silently', async () => {
+    const entries = installFakeCaches();
+    entries.set(BODY_KEY, JSON.stringify({ body: 'stored description' }));
+    globalThis.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'server exploded' }),
+    })) as unknown as typeof fetch;
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+
+    const { result } = renderHook(() => {
+      const caches = useConsoleCaches();
+      return useConsoleResource(caches.body, ITEM_URL, ITEM_URL, '');
+    });
+    await flush(100);
+
+    expect(result.current.data).toBe('stored description');
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to refresh a resource; the stored copy stays shown:',
+      expect.objectContaining({ message: 'server exploded' }),
+    );
+    warn.mockRestore();
+  });
 });

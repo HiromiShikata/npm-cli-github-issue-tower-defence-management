@@ -1,5 +1,6 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import { CONSOLE_LIST_READ_TIMEOUT_MS } from '../lib/consoleTimings';
 import { CONSOLE_TABS } from '../logic/types';
 import {
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
@@ -31,7 +32,9 @@ describe('background list refresh', () => {
     localStorage.clear();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    cleanup();
+    await jest.advanceTimersByTimeAsync(CONSOLE_LIST_READ_TIMEOUT_MS);
     jest.useRealTimers();
   });
 
@@ -94,6 +97,108 @@ describe('background list refresh', () => {
     await flush(CONSOLE_TAB_REFRESH_INTERVAL_MS * 5);
 
     expect(maxInFlight).toBe(1);
+  });
+
+  it('does not retry a failed list load while an opened item read is pending and retries once it settles', async () => {
+    let failing = true;
+    const fetchMock = jest.fn(async () => {
+      if (failing) {
+        throw new TypeError('Failed to fetch');
+      }
+      return respondOk();
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    renderHook(() => useConsoleTabData('acme'));
+    await flush(0);
+
+    let settleForeground: (() => void) | undefined;
+    const foreground = sharedConsoleRequestPriorityGate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          settleForeground = resolve;
+        }),
+    );
+    const callsAtTick = fetchMock.mock.calls.length;
+    await flush(15000);
+    const callsWhilePending = fetchMock.mock.calls.length;
+    failing = false;
+    settleForeground?.();
+    await foreground;
+    await flush(0);
+
+    expect({
+      retriedWhilePending: callsWhilePending - callsAtTick,
+      retriedAfterSettle: fetchMock.mock.calls.length - callsWhilePending,
+    }).toEqual({
+      retriedWhilePending: 0,
+      retriedAfterSettle: CONSOLE_TABS.length,
+    });
+  });
+
+  it('holds back item detail prefetch while a periodic list refresh is in flight', async () => {
+    let stalled = false;
+    const answerList: Array<() => void> = [];
+    const fetchMock = jest.fn(async () => {
+      if (!stalled) {
+        return respondOk();
+      }
+      return new Promise((resolve) => {
+        answerList.push(() => resolve(respondOk()));
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    renderHook(() => useConsoleTabData('acme'));
+    await flush(0);
+    stalled = true;
+    await flush(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+
+    const detailPrefetchSlotWhileListInFlight =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    stalled = false;
+    for (const answer of answerList) {
+      answer();
+    }
+    await flush(0);
+    const slotAfterList = sharedConsoleRequestPriorityGate.tryStartBackground();
+    slotAfterList?.();
+
+    expect({
+      whileListInFlight: detailPrefetchSlotWhileListInFlight,
+      afterList: slotAfterList !== null,
+    }).toEqual({ whileListInFlight: null, afterList: true });
+  });
+
+  it('holds back item detail prefetch while a retried list load is in flight', async () => {
+    let failing = true;
+    const answerList: Array<() => void> = [];
+    const fetchMock = jest.fn(async () => {
+      if (failing) {
+        throw new TypeError('Failed to fetch');
+      }
+      return new Promise((resolve) => {
+        answerList.push(() => resolve(respondOk()));
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    renderHook(() => useConsoleTabData('acme'));
+    await flush(0);
+    failing = false;
+    await flush(1000);
+
+    const slotWhileRetryInFlight =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    for (const answer of answerList) {
+      answer();
+    }
+    await flush(0);
+    const slotAfterRetry =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    slotAfterRetry?.();
+
+    expect({
+      whileRetryInFlight: slotWhileRetryInFlight,
+      afterRetry: slotAfterRetry !== null,
+    }).toEqual({ whileRetryInFlight: null, afterRetry: true });
   });
 
   it('records the time of the last successful refresh and exposes it', async () => {
@@ -164,6 +269,32 @@ describe('refreshProjectTabsToCache', () => {
     await foreground;
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('holds back item detail prefetch while a background project refresh is in flight', async () => {
+    const answerList: Array<() => void> = [];
+    global.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          answerList.push(() => resolve(respondOk()));
+        }),
+    ) as unknown as typeof fetch;
+
+    const refreshing = refreshProjectTabsToCache('beta');
+    const slotWhileRefreshing =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    for (const answer of answerList) {
+      answer();
+    }
+    await refreshing;
+    const slotAfterRefresh =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    slotAfterRefresh?.();
+
+    expect({
+      whileRefreshing: slotWhileRefreshing,
+      afterRefresh: slotAfterRefresh !== null,
+    }).toEqual({ whileRefreshing: null, afterRefresh: true });
   });
 
   it('gives up on a stalled list request after its timeout', async () => {
