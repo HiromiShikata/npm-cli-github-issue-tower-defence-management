@@ -286,13 +286,11 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'huge.png',
       new ConsoleAttachmentPermanentFailureError(POLICY_REASON),
     );
-    jest
-      .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({
-        posted: false,
-        error: 'boom',
-        rateLimitResetAt: null,
-      });
+    jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue({
+      posted: false,
+      error: 'boom',
+      rateLimitResetAt: null,
+    });
     const notices: string[] = [];
 
     await createIssueWithAttachments(
@@ -511,13 +509,11 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
       'b.txt',
       new ConsoleAttachmentPermanentFailureError(POLICY_REASON),
     );
-    jest
-      .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({
-        posted: false,
-        error: 'boom',
-        rateLimitResetAt: null,
-      });
+    jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue({
+      posted: false,
+      error: 'boom',
+      rateLimitResetAt: null,
+    });
 
     const thrown = await settled(
       replayCreateTaskWithAttachments(makeAction({})),
