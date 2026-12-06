@@ -1,3 +1,10 @@
+## [2.238.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.10...v2.238.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* same-cycle worker stop after label Status change; no duplicate triage close comment on retry ([#3935](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3935)) ([841c053](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/841c0530f3d8890cd79d2a0b17743f92a6d85eb2))
+
 ## [2.238.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.9...v2.238.10) (2026-12-06)
 
 
