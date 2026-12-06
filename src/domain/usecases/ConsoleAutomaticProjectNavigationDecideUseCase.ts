@@ -150,3 +150,41 @@ export const consoleAutomaticProjectNavigationDecide = (
     nextEvaluatedPjcode: input.pjcode,
   };
 };
+
+export type ConsoleAutomaticProjectNavigationTargetTab =
+  'todo-by-human' | 'prs';
+
+export const consoleAutomaticProjectNavigationTargetTabDecide = (
+  targetPjcode: string,
+  projectTodoByHumanCounts: Record<string, number>,
+): ConsoleAutomaticProjectNavigationTargetTab =>
+  (projectTodoByHumanCounts[targetPjcode] ?? 0) > 0 ? 'todo-by-human' : 'prs';
+
+export type ConsoleTimerLandedTabItemCount = {
+  tabName: string;
+  itemCount: number;
+};
+
+export type ConsoleTimerLandedTabAdvanceDecideInput = {
+  landedTabName: string;
+  landedTabSnapshotIsFresh: boolean;
+  navigableTabItemCountsInBoardOrder: ConsoleTimerLandedTabItemCount[];
+};
+
+export const consoleTimerLandedTabAdvanceDecide = (
+  input: ConsoleTimerLandedTabAdvanceDecideInput,
+): string | null => {
+  if (!input.landedTabSnapshotIsFresh) {
+    return null;
+  }
+  const landedTabHasItems = input.navigableTabItemCountsInBoardOrder.some(
+    (tab) => tab.tabName === input.landedTabName && tab.itemCount > 0,
+  );
+  if (landedTabHasItems) {
+    return null;
+  }
+  const firstNonEmptyTab = input.navigableTabItemCountsInBoardOrder.find(
+    (tab) => tab.tabName !== input.landedTabName && tab.itemCount > 0,
+  );
+  return firstNonEmptyTab === undefined ? null : firstNonEmptyTab.tabName;
+};

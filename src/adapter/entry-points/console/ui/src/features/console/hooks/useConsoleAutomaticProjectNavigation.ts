@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
   consoleAutomaticProjectNavigationDecide,
+  consoleAutomaticProjectNavigationTargetTabDecide,
   DEFAULT_TIMER_MINUTES,
 } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import { navigatePush } from '../lib/navigation';
@@ -94,7 +95,11 @@ export const useConsoleAutomaticProjectNavigation = (
     skipCountRef.current = decision.nextSkipCount;
     evaluatedPjcodeRef.current = decision.nextEvaluatedPjcode;
     if (decision.targetPjcode !== null) {
-      navigatePush(`/projects/${decision.targetPjcode}/todo-by-human`);
+      const targetTab = consoleAutomaticProjectNavigationTargetTabDecide(
+        decision.targetPjcode,
+        projectTodoByHumanCounts,
+      );
+      navigatePush(`/projects/${decision.targetPjcode}/${targetTab}`);
     }
   }, [
     timerMode,
