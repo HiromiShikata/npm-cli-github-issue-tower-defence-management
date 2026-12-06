@@ -86,6 +86,14 @@ const mockBoundingClientRectHeight = (
   } as DOMRect);
 };
 
+const ParentWrapper = ({
+  onParentRender,
+  ...props
+}: ConsoleActionToastStackProps & { onParentRender: () => void }) => {
+  onParentRender();
+  return <ConsoleActionToastStack {...props} />;
+};
+
 describe('ConsoleActionToastStack', () => {
   it('renders nothing when there are no pending or error entries', () => {
     const { container } = render(
@@ -433,14 +441,11 @@ describe('ConsoleActionToastStack', () => {
     it('ticks its own countdown locally on a 100ms timer without ever re-rendering whatever renders it', () => {
       jest.useFakeTimers();
       const renderCounts: number[] = [];
-      const ParentWrapper = (props: ConsoleActionToastStackProps) => {
-        renderCounts.push(Date.now());
-        return <ConsoleActionToastStack {...props} />;
-      };
       const createdAt = Date.now();
 
       const { container } = render(
         <ParentWrapper
+          onParentRender={() => renderCounts.push(Date.now())}
           {...baseProps}
           pendingEntries={[makePendingEntry({ id: 'p1', createdAt })]}
           errorEntries={[]}

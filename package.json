@@ -72,7 +72,7 @@
   },
   "homepage": "https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management#readme",
   "devDependencies": {
-    "@biomejs/biome": "~2.5.15",
+    "@biomejs/biome": "~2.6.9",
     "@eslint/js": "^10.0.1",
     "@jest/globals": "^30.5.2",
     "@playwright/test": "1.65.1",

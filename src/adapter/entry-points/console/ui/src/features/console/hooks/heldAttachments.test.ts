@@ -171,7 +171,7 @@ describe('uploadOrHoldAttachments', () => {
   });
 });
 
-describe('uploadHeldAttachmentsInText', () => {
+describe('uploadHeldAttachmentsInText filename escaping', () => {
   it('replaces a held attachment placeholder when its filename contains a newline', async () => {
     const file = new File(['x'], 'before\nafter.png', { type: 'image/png' });
     const store: HeldAttachmentStore = {

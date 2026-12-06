@@ -26,17 +26,16 @@ describe('ConsoleMarkdownImageFrame', () => {
       );
 
       const frame = screen.getByTestId('console-markdown-image-frame');
-      expect(frame).toHaveAttribute('data-status', status);
+      expect(frame.getAttribute('data-status')).toBe(status);
       expect(frame).toHaveTextContent(label);
       expect(frame).toHaveTextContent('diagram');
       expect(frame.closest('a')).toBe(expectsAnchor ? frame : null);
       if (expectsAnchor) {
-        expect(frame).toHaveAttribute(
-          'href',
+        expect(frame.getAttribute('href')).toBe(
           'https://example.com/diagram.png',
         );
-        expect(frame).toHaveAttribute('target', '_blank');
-        expect(frame).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(frame.getAttribute('target')).toBe('_blank');
+        expect(frame.getAttribute('rel')).toBe('noopener noreferrer');
       }
 
       unmount();
