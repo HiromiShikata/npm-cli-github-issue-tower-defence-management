@@ -1806,7 +1806,7 @@ export class ApiV3CheerioRestIssueRepository
     creator: string;
     title: string;
     actionId: string;
-    createdNotBeforeMs?: number;
+    createdNotBeforeMs: number;
   }): Promise<
     {
       url: string;

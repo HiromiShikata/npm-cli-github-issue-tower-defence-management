@@ -14,6 +14,8 @@ import {
 const ACTION_ID = 'create-status-action-1';
 const ISSUE_URL = 'https://github.com/acme-labs/portal/issues/42';
 const MARKER = `<!-- tdpm-create-action-id: ${ACTION_ID} -->`;
+const RETENTION_MS = 24 * 60 * 60 * 1000;
+const MARGIN_MS = 600_000;
 
 describe('handleCreateTaskStatus', () => {
   let issueRepository: ReturnType<typeof mock<IssueRepository>>;
@@ -57,6 +59,8 @@ describe('handleCreateTaskStatus', () => {
   };
 
   it('answers with the marked issue the server already created for the action id', async () => {
+    const requestedAtMs = Date.parse('2026-03-01T09:00:00.000Z');
+    jest.setSystemTime(requestedAtMs);
     issueRepository.listIssuesCreatedSince.mockResolvedValue([
       {
         url: ISSUE_URL,
@@ -79,6 +83,7 @@ describe('handleCreateTaskStatus', () => {
       creator: 'alice',
       title: 'New task title',
       actionId: ACTION_ID,
+      createdNotBeforeMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
     });
   });
 
@@ -245,21 +250,135 @@ describe('handleCreateTaskStatus', () => {
       expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
         expect.objectContaining({
           actionId: ACTION_ID,
-          createdNotBeforeMs: recordedAtMs - 600_000,
+          createdNotBeforeMs: recordedAtMs - MARGIN_MS,
         }),
       );
     });
 
-    it('omits createdNotBeforeMs when the action store holds no record for the action id', async () => {
+    it('passes createdNotBeforeMs of the request time minus the action result retention and ten minutes when the action store holds no record for the action id', async () => {
+      const requestedAtMs = Date.now();
+
       await run(statusBody());
 
-      const queries = issueRepository.listIssuesCreatedSince.mock.calls.map(
-        ([query]) => query,
+      const bounds = issueRepository.listIssuesCreatedSince.mock.calls.map(
+        ([query]) => query.createdNotBeforeMs,
       );
-      expect(queries.length).toBeGreaterThan(0);
-      for (const query of queries) {
-        expect(query).not.toHaveProperty('createdNotBeforeMs');
+      expect(bounds.length).toBeGreaterThan(0);
+      expect(bounds).toEqual(
+        bounds.map(() => requestedAtMs - RETENTION_MS - MARGIN_MS),
+      );
+    });
+
+    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window minus ten minutes and the time a valid queued age reaches back to minus one hour', async () => {
+      const minuteMs = 60 * 1000;
+      const hourMs = 60 * minuteMs;
+      const dayMs = 24 * hourMs;
+      const clockStepToleranceMs = hourMs;
+      const requestedAtMs = recordedAtMs + 5_000;
+      const rows: Array<{
+        label: string;
+        recordedAgoMs: number | null;
+        enqueuedAgeMs: unknown;
+        expectedBoundMs: number;
+      }> = [
+        {
+          label: 'no record and queued three days before the request',
+          recordedAgoMs: null,
+          enqueuedAgeMs: 3 * dayMs,
+          expectedBoundMs: requestedAtMs - 3 * dayMs - clockStepToleranceMs,
+        },
+        {
+          label: 'no record and queued one hour before the request',
+          recordedAgoMs: null,
+          enqueuedAgeMs: hourMs,
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'a record from two hours before the request and no queued age',
+          recordedAgoMs: 2 * hourMs,
+          enqueuedAgeMs: undefined,
+          expectedBoundMs: requestedAtMs - 2 * hourMs - MARGIN_MS,
+        },
+        {
+          label:
+            'a record from two hours before the request and a queued age reaching before the record',
+          recordedAgoMs: 2 * hourMs,
+          enqueuedAgeMs: 2 * dayMs,
+          expectedBoundMs: requestedAtMs - 2 * dayMs - clockStepToleranceMs,
+        },
+        {
+          label:
+            'a record from five minutes before the request and a queued age of six minutes',
+          recordedAgoMs: 5 * minuteMs,
+          enqueuedAgeMs: 6 * minuteMs,
+          expectedBoundMs: requestedAtMs - 6 * minuteMs - clockStepToleranceMs,
+        },
+        {
+          label: 'no record and a negative queued age',
+          recordedAgoMs: null,
+          enqueuedAgeMs: -hourMs,
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'no record and a queued age sent as a string',
+          recordedAgoMs: null,
+          enqueuedAgeMs: String(3 * dayMs),
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'no record and an infinite queued age',
+          recordedAgoMs: null,
+          enqueuedAgeMs: Number.POSITIVE_INFINITY,
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+      ];
+      const results: Array<{
+        label: string;
+        listed: boolean;
+        bounds: Array<number | undefined>;
+      }> = [];
+
+      for (const [index, row] of rows.entries()) {
+        const actionId = `queued-status-${index}`;
+        jest.setSystemTime(requestedAtMs);
+        issueRepository.listIssuesCreatedSince.mockClear();
+        if (row.recordedAgoMs !== null) {
+          const rowRecordedAtMs = requestedAtMs - row.recordedAgoMs;
+          writeConsoleActionRecord(
+            consoleDataOutputDir,
+            actionId,
+            {
+              recordedAtMs: rowRecordedAtMs,
+              statusCode: 200,
+              body: { ok: false, issueCreated: false },
+            },
+            rowRecordedAtMs,
+          );
+        }
+        const overrides: Record<string, unknown> = { actionId };
+        if (row.enqueuedAgeMs !== undefined) {
+          overrides.enqueuedAgeMs = row.enqueuedAgeMs;
+        }
+
+        await run(statusBody(overrides));
+
+        const bounds = issueRepository.listIssuesCreatedSince.mock.calls.map(
+          ([query]) => query.createdNotBeforeMs,
+        );
+        results.push({
+          label: row.label,
+          listed: bounds.length > 0,
+          bounds: [...new Set(bounds)],
+        });
       }
+
+      expect(results).toEqual(
+        rows.map((row) => ({
+          label: row.label,
+          listed: true,
+          bounds: [row.expectedBoundMs],
+        })),
+      );
     });
   });
 });

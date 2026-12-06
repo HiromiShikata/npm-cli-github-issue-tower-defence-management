@@ -509,6 +509,7 @@ const askServerWhetherTaskCreated = async (
         nameWithOwner: action.requestBody.nameWithOwner,
         title: action.requestBody.title,
         actionId: action.id,
+        enqueuedAgeMs: Date.now() - action.enqueuedAt,
       }),
     });
   } catch (cause: unknown) {
@@ -595,7 +596,13 @@ const deliverConsoleActionRequest = async (
     response = await fetch(action.apiPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...action.requestBody, actionId: action.id }),
+      body: JSON.stringify({
+        ...action.requestBody,
+        actionId: action.id,
+        ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
+          ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
+          : {}),
+      }),
       signal,
       ...(keepalive ? { keepalive: true } : {}),
     });

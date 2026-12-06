@@ -1,6 +1,6 @@
-type MockJsonResponse = ReturnType<typeof mockJsonResponse>;
+type MockResponse = ReturnType<typeof mockResponse>;
 
-const mockGet = jest.fn<MockJsonResponse, [string, RequestInit | undefined]>();
+const mockGet = jest.fn<MockResponse, [string, RequestInit | undefined]>();
 
 jest.mock('ky', () => ({
   default: {
@@ -12,13 +12,18 @@ jest.mock('ky', () => ({
 import { ApiV3IssueRepository } from './ApiV3IssueRepository';
 import { LocalStorageRepository } from '../LocalStorageRepository';
 
-const mockJsonResponse = (data: unknown) => ({
-  json: jest.fn().mockResolvedValue(data),
-});
+const mockResponse = (data: unknown, link: string | null = null) => {
+  const response = {
+    headers: new Headers(link === null ? {} : { Link: link }),
+    json: jest.fn().mockResolvedValue(data),
+  };
+  return Object.assign(Promise.resolve(response), response);
+};
 
 const ACTION_ID = 'action-current';
 const OTHER_ACTION_ID = 'action-other';
-const SINCE = '2026-01-10T11:50:00.000Z';
+const BOUND_ISO = '2026-01-10T11:50:00.000Z';
+const BOUND_MS = Date.parse(BOUND_ISO);
 
 const markerLine = (actionId: string) =>
   `<!-- tdpm-create-action-id: ${actionId} -->`;
@@ -33,6 +38,17 @@ const listedItem = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const cursorUrl = (cursor: string) =>
+  `https://api.github.com/repositories/1/issues?creator=some-user&state=all&sort=created&direction=desc&per_page=100&after=${cursor}`;
+
+const nextLink = (url: string) =>
+  `<${url}>; rel="next", <https://api.github.com/repositories/1/issues?per_page=100&before=first>; rel="prev"`;
+
+const pageNumberOf = (url: string): number | null => {
+  const page = new URL(url).searchParams.get('page');
+  return page === null ? null : Number(page);
+};
+
 describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
   const repository = new ApiV3IssueRepository(
     new LocalStorageRepository(),
@@ -44,29 +60,29 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     repositoryName: 'some-repo',
     creator: 'some-user',
     title: 'Wanted title',
-    since: SINCE,
     actionId: ACTION_ID,
+    createdNotBeforeMs: BOUND_MS,
   });
 
   beforeEach(() => {
     mockGet.mockReset();
-    mockGet.mockReturnValue(mockJsonResponse([]));
+    mockGet.mockImplementation(() => mockResponse([]));
   });
 
-  test('lists issues of the repository created by the user with no since bound', async () => {
+  test('requests the first page with the creation bound as since and no page parameter', async () => {
     await repository.listIssuesCreatedSince(listingQuery());
 
     const requestUrl = mockGet.mock.calls[0][0];
     const url = new URL(requestUrl, 'https://api.github.com');
-    expect(url.pathname).toMatch(/\/repos\/some-owner\/some-repo\/issues$/);
-    expect(url.searchParams.has('since')).toBe(false);
+    expect(url.origin).toBe('https://api.github.com');
+    expect(url.pathname).toBe('/repos/some-owner/some-repo/issues');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       creator: 'some-user',
       state: 'all',
       sort: 'created',
       direction: 'desc',
       per_page: '100',
-      page: '1',
+      since: new Date(BOUND_MS).toISOString(),
     });
   });
 
@@ -85,13 +101,18 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
 
   test.each([
     [
-      'adopts the marked issue regardless of created_at',
+      'excludes an issue created before the bound',
       listedItem({ created_at: '2026-01-10T11:00:00Z' }),
-      ['https://github.com/some-owner/some-repo/issues/12'],
+      [],
     ],
     [
       'returns the issue whose title and marker both match',
       listedItem(),
+      ['https://github.com/some-owner/some-repo/issues/12'],
+    ],
+    [
+      'returns an issue created exactly at the bound',
+      listedItem({ created_at: BOUND_ISO }),
       ['https://github.com/some-owner/some-repo/issues/12'],
     ],
     [
@@ -119,7 +140,7 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       [],
     ],
   ])('%s', async (_name, item, expectedUrls) => {
-    mockGet.mockReturnValue(mockJsonResponse([item]));
+    mockGet.mockImplementation(() => mockResponse([item]));
 
     const result = await repository.listIssuesCreatedSince(listingQuery());
 
@@ -132,8 +153,8 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
   ])(
     'maps the GitHub state %s of a listed issue to %s',
     async (githubState, expectedState) => {
-      mockGet.mockReturnValue(
-        mockJsonResponse([listedItem({ state: githubState })]),
+      mockGet.mockImplementation(() =>
+        mockResponse([listedItem({ state: githubState })]),
       );
 
       const result = await repository.listIssuesCreatedSince(listingQuery());
@@ -142,57 +163,108 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
     },
   );
 
-  test('continues through pages until a short page and accumulates matching issues', async () => {
-    const firstPage = Array.from({ length: 100 }, (_, index) =>
-      listedItem({
-        number: index + 1,
-        html_url: `https://github.com/some-owner/some-repo/issues/${index + 1}`,
-      }),
-    );
-    const secondPage = [
-      listedItem({
-        number: 101,
-        html_url: 'https://github.com/some-owner/some-repo/issues/101',
-      }),
-    ];
-    mockGet
-      .mockReturnValueOnce(mockJsonResponse(firstPage))
-      .mockReturnValueOnce(mockJsonResponse(secondPage));
+  test('maps a matching issue to its url, title, number, body and state', async () => {
+    mockGet.mockImplementation(() => mockResponse([listedItem()]));
 
     const result = await repository.listIssuesCreatedSince(listingQuery());
 
-    expect(result).toHaveLength(101);
-    expect(mockGet).toHaveBeenCalledTimes(2);
-    expect(new URL(mockGet.mock.calls[1][0]).searchParams.get('page')).toBe(
-      '2',
-    );
+    expect(result).toEqual([
+      {
+        url: 'https://github.com/some-owner/some-repo/issues/12',
+        title: 'Wanted title',
+        number: '12',
+        body: `Issue body\n\n${markerLine(ACTION_ID)}`,
+        state: 'open',
+      },
+    ]);
   });
 
-  test('continues past ten pages until a short page', async () => {
-    mockGet.mockImplementation((url) =>
-      mockJsonResponse(
-        Number(new URL(url).searchParams.get('page')) === 11
-          ? [listedItem({ number: 1101 })]
-          : Array.from({ length: 100 }, (_, index) =>
-              listedItem({ number: index + 1 }),
-            ),
+  test('requests the rel="next" Link URL verbatim for the next page and accumulates matching issues', async () => {
+    const secondPageUrl = cursorUrl('Y3Vyc29yOjI=');
+    mockGet
+      .mockImplementationOnce(() =>
+        mockResponse(
+          [
+            listedItem({
+              number: 1,
+              html_url: 'https://github.com/some-owner/some-repo/issues/1',
+            }),
+          ],
+          nextLink(secondPageUrl),
+        ),
+      )
+      .mockImplementationOnce(() =>
+        mockResponse([
+          listedItem({
+            number: 2,
+            html_url: 'https://github.com/some-owner/some-repo/issues/2',
+          }),
+        ]),
+      );
+
+    const result = await repository.listIssuesCreatedSince(listingQuery());
+
+    expect({
+      requestedUrls: mockGet.mock.calls.map(([url]) => url).slice(1),
+      requestCount: mockGet.mock.calls.length,
+      numbers: result.map((issue) => issue.number),
+    }).toEqual({
+      requestedUrls: [secondPageUrl],
+      requestCount: 2,
+      numbers: ['1', '2'],
+    });
+  });
+
+  test('stops after a full page that carries no rel="next" link', async () => {
+    mockGet.mockImplementationOnce(() =>
+      mockResponse(
+        Array.from({ length: 100 }, (_, index) =>
+          listedItem({ number: index + 1 }),
+        ),
       ),
     );
 
-    await repository.listIssuesCreatedSince(listingQuery());
+    const result = await repository.listIssuesCreatedSince(listingQuery());
 
-    expect(mockGet).toHaveBeenCalledTimes(11);
-    expect(new URL(mockGet.mock.calls[10][0]).searchParams.get('page')).toBe(
-      '11',
-    );
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(result).toHaveLength(100);
   });
 
-  test('continues past ten full pages so a later marked issue is found', async () => {
-    const pages = Array.from({ length: 12 }, (_, pageIndex) =>
+  test('stops at an empty page even when it carries a rel="next" link', async () => {
+    mockGet.mockImplementation(() =>
+      mockResponse([], nextLink(cursorUrl('ZW1wdHk='))),
+    );
+
+    const result = await repository.listIssuesCreatedSince(listingQuery());
+
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(result).toEqual([]);
+  });
+
+  test('stops when the last item of a page is older than the bound even though a rel="next" link exists', async () => {
+    mockGet.mockImplementation(() =>
+      mockResponse(
+        [
+          listedItem({ number: 2, created_at: '2026-01-10T12:01:00Z' }),
+          listedItem({ number: 1, created_at: '2026-01-10T11:40:00Z' }),
+        ],
+        nextLink(cursorUrl('b2xkZXI=')),
+      ),
+    );
+
+    const result = await repository.listIssuesCreatedSince(listingQuery());
+
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(result.map((issue) => issue.number)).toEqual(['2']);
+  });
+
+  test('finds a later marked issue several cursor pages deep', async () => {
+    const pageCount = 12;
+    const pages = Array.from({ length: pageCount }, (_, pageIndex) =>
       Array.from({ length: 100 }, (_, index) =>
         listedItem({
-          number: pageIndex * 100 + index + 1,
-          html_url: `https://github.com/some-owner/some-repo/issues/${pageIndex * 100 + index + 1}`,
+          number: (pageCount - pageIndex) * 100 - index,
+          html_url: `https://github.com/some-owner/some-repo/issues/${(pageCount - pageIndex) * 100 - index}`,
           body:
             pageIndex === 10 && index === 99
               ? `Issue body\n\n${markerLine(ACTION_ID)}`
@@ -200,17 +272,129 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
         }),
       ),
     );
-    pages[11] = [listedItem({ number: 1201, body: 'unrelated' })];
-    mockGet.mockImplementation((url) =>
-      mockJsonResponse(
-        pages[Number(new URL(url).searchParams.get('page')) - 1],
-      ),
-    );
+    const urlOfPage = (pageIndex: number) => cursorUrl(`page-${pageIndex}`);
+    mockGet.mockImplementation((url) => {
+      const pageIndex =
+        mockGet.mock.calls.length === 1
+          ? 0
+          : Array.from({ length: pageCount }, (_, index) => index).find(
+              (index) => urlOfPage(index) === url,
+            );
+      if (pageIndex === undefined) {
+        throw new Error(`unexpected request ${url}`);
+      }
+      return mockResponse(
+        pages[pageIndex],
+        pageIndex === pageCount - 1 ? null : nextLink(urlOfPage(pageIndex + 1)),
+      );
+    });
 
     const result = await repository.listIssuesCreatedSince(listingQuery());
 
-    expect(result.map((issue) => issue.number)).toEqual(['1100']);
-    expect(mockGet).toHaveBeenCalledTimes(12);
+    expect(result.map((issue) => issue.number)).toEqual(['101']);
+    expect(mockGet).toHaveBeenCalledTimes(pageCount);
+  });
+
+  test('lists a creator with more than 10,000 issues in at most two requests and never requests page 100 or later', async () => {
+    const newestCreatedAtMs = Date.parse('2026-01-10T12:00:00.000Z');
+    const intervalMs = 10 * 60 * 1000;
+    const totalIssues = 12_000;
+    const perPage = 100;
+    const pageItems = (pageIndex: number) =>
+      Array.from({ length: perPage }, (_, index) => pageIndex * perPage + index)
+        .filter((position) => position < totalIssues)
+        .map((position) =>
+          listedItem({
+            number: totalIssues - position,
+            html_url: `https://github.com/some-owner/some-repo/issues/${totalIssues - position}`,
+            created_at: new Date(
+              newestCreatedAtMs - position * intervalMs,
+            ).toISOString(),
+            body: position === 120 ? listedItem().body : 'unrelated',
+          }),
+        );
+    const pageIndexOf = (url: string): number => {
+      const parsed = new URL(url);
+      const after = parsed.searchParams.get('after');
+      if (after !== null) {
+        return Number(after.replace('cursor-', ''));
+      }
+      const page = parsed.searchParams.get('page');
+      return page === null ? 0 : Number(page) - 1;
+    };
+    mockGet.mockImplementation((url) => {
+      const pageNumber = pageNumberOf(url);
+      if (pageNumber !== null && pageNumber >= 100) {
+        throw Object.assign(
+          new Error(
+            'Pagination with the page parameter is not supported for large datasets, please use cursor based pagination (after/before)',
+          ),
+          { status: 422 },
+        );
+      }
+      const pageIndex = pageIndexOf(url);
+      const lastPageIndex = Math.ceil(totalIssues / perPage) - 1;
+      return mockResponse(
+        pageItems(pageIndex),
+        pageIndex >= lastPageIndex
+          ? null
+          : nextLink(cursorUrl(`cursor-${pageIndex + 1}`)),
+      );
+    });
+
+    const result = await repository.listIssuesCreatedSince({
+      ...listingQuery(),
+      createdNotBeforeMs: newestCreatedAtMs - 24 * 60 * 60 * 1000,
+    });
+
+    const requestedUrls = mockGet.mock.calls.map(([url]) => url);
+    expect({
+      withinTwoRequests: requestedUrls.length <= 2,
+      pageParameters: requestedUrls.map(pageNumberOf),
+      followedCursor:
+        requestedUrls.length < 2 || requestedUrls[1] === cursorUrl('cursor-1'),
+      numbers: result.map((issue) => issue.number),
+    }).toEqual({
+      withinTwoRequests: true,
+      pageParameters: requestedUrls.map(() => null),
+      followedCursor: true,
+      numbers: [String(totalIssues - 120)],
+    });
+  });
+
+  test('throws an error naming the repository instead of requesting a rel="next" URL at page 100', async () => {
+    const pageHundredUrl =
+      'https://api.github.com/repos/some-owner/some-repo/issues?creator=some-user&state=all&sort=created&direction=desc&per_page=100&page=100';
+    mockGet.mockImplementationOnce(() =>
+      mockResponse(
+        Array.from({ length: 100 }, (_, index) =>
+          listedItem({ number: index + 1 }),
+        ),
+        nextLink(pageHundredUrl),
+      ),
+    );
+
+    const outcome = await repository
+      .listIssuesCreatedSince(listingQuery())
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect(outcome).toBeInstanceOf(Error);
+    const message = outcome instanceof Error ? outcome.message : '';
+    expect({
+      namesRepository:
+        message.includes('some-owner') && message.includes('some-repo'),
+      mentionsPageLimit: /page limit/i.test(message),
+      pageHundredRequested: mockGet.mock.calls.some(
+        ([url]) => (pageNumberOf(url) ?? 0) >= 100,
+      ),
+    }).toEqual({
+      namesRepository: true,
+      mentionsPageLimit: true,
+      pageHundredRequested: false,
+    });
   });
 
   test('bounds a creation-time lookup at the first page ending before the bound', async () => {
@@ -229,8 +413,12 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       }),
     );
     mockGet
-      .mockReturnValueOnce(mockJsonResponse(firstPage))
-      .mockReturnValueOnce(mockJsonResponse(secondPage));
+      .mockImplementationOnce(() =>
+        mockResponse(firstPage, nextLink(cursorUrl('c2Vjb25k'))),
+      )
+      .mockImplementationOnce(() =>
+        mockResponse(secondPage, nextLink(cursorUrl('dGhpcmQ='))),
+      );
 
     const result = await repository.listIssuesCreatedSince({
       ...listingQuery(),
@@ -243,8 +431,8 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
   });
 
   test('stops after the first bounded page whose last item is old', async () => {
-    mockGet.mockReturnValue(
-      mockJsonResponse(
+    mockGet.mockImplementationOnce(() =>
+      mockResponse(
         Array.from({ length: 100 }, (_, index) =>
           listedItem({
             number: index + 1,
@@ -252,6 +440,7 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
               index === 99 ? '2026-01-10T11:59:00Z' : '2026-01-10T12:01:00Z',
           }),
         ),
+        nextLink(cursorUrl('bmV4dA==')),
       ),
     );
 
@@ -287,9 +476,13 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       }),
     ];
     mockGet
-      .mockReturnValueOnce(mockJsonResponse(firstPage))
-      .mockReturnValueOnce(mockJsonResponse(secondPage))
-      .mockReturnValueOnce(mockJsonResponse(thirdPage));
+      .mockImplementationOnce(() =>
+        mockResponse(firstPage, nextLink(cursorUrl('c2Vjb25k'))),
+      )
+      .mockImplementationOnce(() =>
+        mockResponse(secondPage, nextLink(cursorUrl('dGhpcmQ='))),
+      )
+      .mockImplementationOnce(() => mockResponse(thirdPage));
 
     const result = await repository.listIssuesCreatedSince({
       ...listingQuery(),
@@ -324,9 +517,13 @@ describe('ApiV3IssueRepository.listIssuesCreatedSince', () => {
       }),
     ];
     mockGet
-      .mockReturnValueOnce(mockJsonResponse(firstPage))
-      .mockReturnValueOnce(mockJsonResponse(secondPage))
-      .mockReturnValueOnce(mockJsonResponse(thirdPage));
+      .mockImplementationOnce(() =>
+        mockResponse(firstPage, nextLink(cursorUrl('c2Vjb25k'))),
+      )
+      .mockImplementationOnce(() =>
+        mockResponse(secondPage, nextLink(cursorUrl('dGhpcmQ='))),
+      )
+      .mockImplementationOnce(() => mockResponse(thirdPage));
 
     const result = await repository.listIssuesCreatedSince({
       ...listingQuery(),

@@ -6,6 +6,7 @@ import {
   ACTION_RESULT_RETENTION_MS,
   ACTION_RESULTS_FILE_NAME,
   type ConsoleActionRecord,
+  createdIssueListingNotBeforeMsOf,
   readConsoleActionRecords,
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
@@ -334,5 +335,107 @@ describe('console action result store', () => {
     expect(
       Object.keys(readConsoleActionRecords(consoleDataOutputDir, nowMs)).sort(),
     ).toEqual(['action-2', 'intent-1']);
+  });
+});
+
+describe('createdIssueListingNotBeforeMsOf', () => {
+  it('bounds the creator listing at the earlier of the stored record time or the retention window minus ten minutes and the time a valid queued age reaches back to minus one hour', () => {
+    const minuteMs = 60 * 1000;
+    const hourMs = 60 * minuteMs;
+    const dayMs = 24 * hourMs;
+    const marginMs = 10 * minuteMs;
+    const clockStepToleranceMs = hourMs;
+    const requestedAtMs = nowMs;
+    const rows: Array<{
+      label: string;
+      priorRecordedAtMs: number | null;
+      enqueuedAgeMs: unknown;
+      expectedBoundMs: number;
+    }> = [
+      {
+        label: 'no record and queued three days before the request',
+        priorRecordedAtMs: null,
+        enqueuedAgeMs: 3 * dayMs,
+        expectedBoundMs: requestedAtMs - 3 * dayMs - clockStepToleranceMs,
+      },
+      {
+        label: 'no record and queued one hour before the request',
+        priorRecordedAtMs: null,
+        enqueuedAgeMs: hourMs,
+        expectedBoundMs: requestedAtMs - dayMs - marginMs,
+      },
+      {
+        label: 'a record from two hours before the request and no queued age',
+        priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+        enqueuedAgeMs: undefined,
+        expectedBoundMs: requestedAtMs - 2 * hourMs - marginMs,
+      },
+      {
+        label:
+          'a record from two hours before the request and a queued age reaching before the record',
+        priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+        enqueuedAgeMs: 2 * dayMs,
+        expectedBoundMs: requestedAtMs - 2 * dayMs - clockStepToleranceMs,
+      },
+      {
+        label:
+          'a record from five minutes before the request and a queued age of six minutes',
+        priorRecordedAtMs: requestedAtMs - 5 * minuteMs,
+        enqueuedAgeMs: 6 * minuteMs,
+        expectedBoundMs: requestedAtMs - 6 * minuteMs - clockStepToleranceMs,
+      },
+      {
+        label: 'no record and a negative queued age',
+        priorRecordedAtMs: null,
+        enqueuedAgeMs: -hourMs,
+        expectedBoundMs: requestedAtMs - dayMs - marginMs,
+      },
+      {
+        label: 'no record and a queued age sent as a string',
+        priorRecordedAtMs: null,
+        enqueuedAgeMs: String(3 * dayMs),
+        expectedBoundMs: requestedAtMs - dayMs - marginMs,
+      },
+      {
+        label: 'no record and an infinite queued age',
+        priorRecordedAtMs: null,
+        enqueuedAgeMs: Number.POSITIVE_INFINITY,
+        expectedBoundMs: requestedAtMs - dayMs - marginMs,
+      },
+      {
+        label:
+          'a record from two hours before the request and a negative queued age',
+        priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+        enqueuedAgeMs: -hourMs,
+        expectedBoundMs: requestedAtMs - 2 * hourMs - marginMs,
+      },
+      {
+        label:
+          'a record from two hours before the request and a queued age sent as a string',
+        priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+        enqueuedAgeMs: String(2 * dayMs),
+        expectedBoundMs: requestedAtMs - 2 * hourMs - marginMs,
+      },
+      {
+        label:
+          'a record from two hours before the request and an infinite queued age',
+        priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+        enqueuedAgeMs: Number.POSITIVE_INFINITY,
+        expectedBoundMs: requestedAtMs - 2 * hourMs - marginMs,
+      },
+    ];
+
+    const results = rows.map((row) => ({
+      label: row.label,
+      boundMs: createdIssueListingNotBeforeMsOf(
+        row.priorRecordedAtMs,
+        requestedAtMs,
+        row.enqueuedAgeMs,
+      ),
+    }));
+
+    expect(results).toEqual(
+      rows.map((row) => ({ label: row.label, boundMs: row.expectedBoundMs })),
+    );
   });
 });

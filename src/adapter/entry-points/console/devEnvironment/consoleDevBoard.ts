@@ -272,7 +272,8 @@ export const createConsoleDevIssueRepository = (
             issue.org === query.owner &&
             issue.repo === query.repositoryName &&
             issue.title === query.title &&
-            issue.author === query.creator,
+            issue.author === query.creator &&
+            issue.createdAt.getTime() >= query.createdNotBeforeMs,
         )
         .map((issue) => ({
           url: issue.url,

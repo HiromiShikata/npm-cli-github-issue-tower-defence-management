@@ -280,6 +280,7 @@ export const replayCreateTaskWithAttachments = async (
     typeof body.attachmentCount === 'number' ? body.attachmentCount : 0;
   const files = await attachmentBlobStore.loadAttachments(action.id, count);
   const progress = progressFromSnapshot(action.id, body.progress);
+  progress.enqueuedAtMs = action.enqueuedAt;
   persistAttachmentProgress(action.id, progress);
   const notices: string[] = [];
   await createIssueWithAttachments(
@@ -358,6 +359,7 @@ export const createTaskOfflinePayloads = (
 
 export type AttachmentSubmissionProgress = {
   actionId?: string;
+  enqueuedAtMs?: number;
   issueUrl: string | null;
   postCreationStepsIncomplete?: boolean;
   uploadedMarkdownByFileName: Map<string, string>;
@@ -495,7 +497,14 @@ const sendIssueWithAttachments = async (
       let lastServerVersion: string | null = null;
       const outcome = await createIssueWithRetry(
         async (request) => {
-          const response = await postConsoleCreateIssue(request);
+          const response = await postConsoleCreateIssue(
+            progress.enqueuedAtMs === undefined
+              ? request
+              : {
+                  ...request,
+                  enqueuedAgeMs: Date.now() - progress.enqueuedAtMs,
+                },
+          );
           if (typeof response === 'string') {
             lastHttpStatus = 200;
             lastServerVersion = null;

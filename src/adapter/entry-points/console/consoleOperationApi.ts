@@ -55,6 +55,7 @@ import { IssueCloseOutcomeConfirmUseCase } from '../../../domain/usecases/IssueC
 import {
   type ConsoleActionRecord,
   ACTION_RESULT_LIMIT,
+  createdIssueListingNotBeforeMsOf,
   deleteConsoleActionRecord,
   readConsoleActionRecords,
   writeConsoleActionRecord,
@@ -2499,6 +2500,11 @@ export const handleCreateTaskStatus = async (
   try {
     const creator = await issueRepository.getAuthenticatedUserLogin();
     const storedRecord = readStoredActionRecordFor(context, actionId);
+    const createdNotBeforeMs = createdIssueListingNotBeforeMsOf(
+      storedRecord?.recordedAtMs ?? null,
+      Date.now(),
+      body.enqueuedAgeMs,
+    );
     for (const waitMs of waitsMs) {
       if (waitMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
@@ -2509,9 +2515,7 @@ export const handleCreateTaskStatus = async (
         creator,
         title: effectiveTitle,
         actionId,
-        ...(storedRecord !== null
-          ? { createdNotBeforeMs: storedRecord.recordedAtMs - 600_000 }
-          : {}),
+        createdNotBeforeMs,
       });
       const created = oldestIssueOf(
         (matches ?? [])
@@ -2578,6 +2582,11 @@ const handleCreateIssueImpl = async (
   body: Record<string, unknown>,
   resumeAdoptedCreation: () => Promise<ConsoleOperationResponse>,
 ): Promise<ConsoleOperationResponse> => {
+  const createdIssueListingNotBeforeMs = createdIssueListingNotBeforeMsOf(
+    context.priorAttempt?.recordedAtMs ?? null,
+    Date.now(),
+    body.enqueuedAgeMs,
+  );
   const actionStoreDir =
     context.consoleActionStoreDir ?? context.consoleDataOutputDir;
   const title = body.title;
@@ -2735,9 +2744,7 @@ const handleCreateIssueImpl = async (
         creator: assignee,
         title: effectiveTitle,
         actionId,
-        ...(context.priorAttempt?.recordedAtMs !== undefined
-          ? { createdNotBeforeMs: context.priorAttempt.recordedAtMs - 600_000 }
-          : {}),
+        createdNotBeforeMs: createdIssueListingNotBeforeMs,
       });
       const marker = createActionMarkerLine(actionId);
       return {
