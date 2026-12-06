@@ -429,6 +429,12 @@ describe('useConsoleItemDetailData related pull request read retry', () => {
     expect(result.current.relatedPullRequests[0].commits).toEqual(
       commitFixture,
     );
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      true,
+    );
+    expect(result.current.relatedPullRequests[0].commitsAreUnconfirmed).toBe(
+      true,
+    );
   });
 
   it('clears the errors and shows the data when a related pull request read succeeds on retry', async () => {

@@ -383,6 +383,30 @@ describe('ConsoleItemDetail', () => {
     );
   });
 
+  it('tells that the shown related pull request files and commits are a saved copy the server has not confirmed', () => {
+    const { getByRole } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        relatedPullRequests={consoleRelatedPullRequestsFixture.map(
+          (pullRequest) => ({
+            pullRequest,
+            files: [],
+            filesAreLoading: false,
+            filesError: null,
+            filesAreUnconfirmed: true,
+            commits: [],
+            commitsAreLoading: false,
+            commitsError: null,
+          }),
+        )}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      /Saved copy shown for changed files of PR #\d+: the latest is not confirmed by the server/,
+    );
+  });
+
   it('names a related pull request by its number when its own read failed', () => {
     const { getByRole } = render(
       <ConsoleItemDetail

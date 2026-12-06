@@ -157,6 +157,7 @@ export const useConsoleItemDetailData = (
               files: value,
               filesAreLoading: false,
               filesError: null,
+              filesAreUnconfirmed: false,
             }),
           onFailure: (cause) => {
             const cachedFiles = caches.files.peek(relatedKey);
@@ -167,6 +168,7 @@ export const useConsoleItemDetailData = (
                     files: cachedFiles,
                     filesAreLoading: false,
                     filesError: null,
+                    filesAreUnconfirmed: true,
                   }
                 : {
                     filesAreLoading: false,
@@ -188,6 +190,7 @@ export const useConsoleItemDetailData = (
               commits: value,
               commitsAreLoading: false,
               commitsError: null,
+              commitsAreUnconfirmed: false,
             }),
           onFailure: (cause) => {
             const cachedCommits = caches.commits.peek(relatedKey);
@@ -198,6 +201,7 @@ export const useConsoleItemDetailData = (
                     commits: cachedCommits,
                     commitsAreLoading: false,
                     commitsError: null,
+                    commitsAreUnconfirmed: true,
                   }
                 : {
                     commitsAreLoading: false,

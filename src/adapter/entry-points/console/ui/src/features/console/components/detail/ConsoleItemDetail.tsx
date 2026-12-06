@@ -53,6 +53,8 @@ export type ConsoleRelatedPullRequestView = {
   commits: ConsoleCommit[];
   commitsAreLoading: boolean;
   commitsError: string | null;
+  filesAreUnconfirmed?: boolean;
+  commitsAreUnconfirmed?: boolean;
 };
 
 export type ConsoleItemDetailProps = {
@@ -210,11 +212,19 @@ export const ConsoleItemDetail = ({
     ...relatedPullRequests.flatMap((related) => [
       {
         section: `changed files of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message: related.filesError,
+        message:
+          related.filesError ??
+          (related.filesAreUnconfirmed === true
+            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
+            : null),
       },
       {
         section: `commits of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message: related.commitsError,
+        message:
+          related.commitsError ??
+          (related.commitsAreUnconfirmed === true
+            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
+            : null),
       },
     ]),
   ].flatMap((candidate) =>
