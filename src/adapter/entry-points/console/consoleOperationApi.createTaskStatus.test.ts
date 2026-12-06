@@ -14,6 +14,8 @@ import {
 const ACTION_ID = 'create-status-action-1';
 const ISSUE_URL = 'https://github.com/acme-labs/portal/issues/42';
 const MARKER = `<!-- tdpm-create-action-id: ${ACTION_ID} -->`;
+const RETENTION_MS = 24 * 60 * 60 * 1000;
+const MARGIN_MS = 600_000;
 
 describe('handleCreateTaskStatus', () => {
   let issueRepository: ReturnType<typeof mock<IssueRepository>>;
@@ -57,6 +59,8 @@ describe('handleCreateTaskStatus', () => {
   };
 
   it('answers with the marked issue the server already created for the action id', async () => {
+    const requestedAtMs = Date.parse('2026-03-01T09:00:00.000Z');
+    jest.setSystemTime(requestedAtMs);
     issueRepository.listIssuesCreatedSince.mockResolvedValue([
       {
         url: ISSUE_URL,
@@ -79,6 +83,7 @@ describe('handleCreateTaskStatus', () => {
       creator: 'alice',
       title: 'New task title',
       actionId: ACTION_ID,
+      createdNotBeforeMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
     });
   });
 
@@ -245,21 +250,23 @@ describe('handleCreateTaskStatus', () => {
       expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
         expect.objectContaining({
           actionId: ACTION_ID,
-          createdNotBeforeMs: recordedAtMs - 600_000,
+          createdNotBeforeMs: recordedAtMs - MARGIN_MS,
         }),
       );
     });
 
-    it('omits createdNotBeforeMs when the action store holds no record for the action id', async () => {
+    it('passes createdNotBeforeMs of the request time minus the action result retention and ten minutes when the action store holds no record for the action id', async () => {
+      const requestedAtMs = Date.now();
+
       await run(statusBody());
 
-      const queries = issueRepository.listIssuesCreatedSince.mock.calls.map(
-        ([query]) => query,
+      const bounds = issueRepository.listIssuesCreatedSince.mock.calls.map(
+        ([query]) => query.createdNotBeforeMs,
       );
-      expect(queries.length).toBeGreaterThan(0);
-      for (const query of queries) {
-        expect(query).not.toHaveProperty('createdNotBeforeMs');
-      }
+      expect(bounds.length).toBeGreaterThan(0);
+      expect(bounds).toEqual(
+        bounds.map(() => requestedAtMs - RETENTION_MS - MARGIN_MS),
+      );
     });
   });
 });

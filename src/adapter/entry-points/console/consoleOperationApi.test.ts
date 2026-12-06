@@ -6780,6 +6780,14 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleCreateIssue', () => {
+    afterEach(() => {
+      expect(
+        issueRepository.listIssuesCreatedSince.mock.calls
+          .map(([query]) => query)
+          .filter((query) => typeof query.createdNotBeforeMs !== 'number'),
+      ).toEqual([]);
+    });
+
     it.each([
       'Owner/a/issues/1/../../../../Other/Repo',
       '../user',
@@ -8806,6 +8814,126 @@ describe('consoleOperationApi', () => {
         const [listingQuery] =
           issueRepository.listIssuesCreatedSince.mock.calls[0];
         expect(listingQuery).not.toHaveProperty('since');
+      });
+
+      describe('creation-time bound of the creator listing', () => {
+        const retentionMs = 24 * 60 * 60 * 1000;
+        const marginMs = 600_000;
+        const requestedAtMs = Date.parse('2026-03-01T09:00:00.000Z');
+
+        beforeEach(() => {
+          jest.setSystemTime(requestedAtMs);
+        });
+
+        const listingBounds = (): Array<number | undefined> =>
+          issueRepository.listIssuesCreatedSince.mock.calls.map(
+            ([query]) => query.createdNotBeforeMs,
+          );
+
+        it('bounds the pre-create lookup of a fresh request with no stored record at the request time minus the action result retention and ten minutes', async () => {
+          issueRepository.createNewIssue.mockResolvedValueOnce(77);
+
+          const response = await runCreate(
+            createBody('Fresh bounded task', 'fresh-bounded-lookup'),
+          );
+
+          expect(response.statusCode).toBe(200);
+          expect(listingBounds().length).toBeGreaterThan(0);
+          expect(listingBounds()).toEqual(
+            listingBounds().map(() => requestedAtMs - retentionMs - marginMs),
+          );
+        });
+
+        it('bounds every listing of a fresh request whose create is ambiguous and whose listing window finds nothing at the request time minus the action result retention and ten minutes', async () => {
+          issueRepository.createNewIssue
+            .mockRejectedValueOnce(ambiguousFailure())
+            .mockResolvedValueOnce(77);
+
+          const response = await runCreate(
+            createBody('Fresh unlisted task', 'fresh-bounded-window'),
+          );
+
+          expect(response).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(listingBounds()).toEqual(
+            Array.from(
+              { length: 13 },
+              () => requestedAtMs - retentionMs - marginMs,
+            ),
+          );
+        });
+
+        it('bounds every listing of a fresh request that adopts the issue found after an ambiguous create at the request time minus the action result retention and ten minutes', async () => {
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce([]);
+          issueRepository.createNewIssue.mockRejectedValueOnce(
+            ambiguousFailure(),
+          );
+          issueRepository.listIssuesCreatedSince.mockResolvedValueOnce(
+            listedMatch('Fresh adopted task', 'fresh-bounded-adopt'),
+          );
+
+          const response = await runCreate(
+            createBody('Fresh adopted task', 'fresh-bounded-adopt'),
+          );
+
+          expect(response).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(listingBounds()).toEqual([
+            requestedAtMs - retentionMs - marginMs,
+            requestedAtMs - retentionMs - marginMs,
+          ]);
+        });
+
+        it('bounds every listing of a request with a prior attempt record at the recorded time minus ten minutes', async () => {
+          const recordedAtMs = requestedAtMs - 3 * 60 * 60 * 1000;
+          const priorCreatedUrl =
+            'https://github.com/acme-labs/portal/issues/77';
+          issueRepository.listIssuesCreatedSince.mockResolvedValue([
+            {
+              url: 'https://github.com/acme-labs/portal/issues/70',
+              title: 'Prior attempt task',
+              number: '70',
+              body: `Task body\n\n${markerLine('prior-attempt-bound')}`,
+            },
+            {
+              url: priorCreatedUrl,
+              title: 'Prior attempt task',
+              number: '77',
+              body: `Task body\n\n${markerLine('prior-attempt-bound')}`,
+            },
+          ]);
+          const context: ConsoleOperationContext = {
+            ...listingContext(),
+            actionOnceClaimed: true,
+            priorAttempt: {
+              recordedAtMs,
+              statusCode: 500,
+              body: {
+                ok: false,
+                issueCreated: true,
+                issueUrl: priorCreatedUrl,
+                completedSteps: [],
+                duplicateCheckPending: true,
+              },
+            },
+          };
+
+          const pending = handleCreateIssue(
+            context,
+            createBody('Prior attempt task', 'prior-attempt-bound'),
+          );
+          await jest.runAllTimersAsync();
+          await pending;
+
+          expect(listingBounds().length).toBeGreaterThan(0);
+          expect(listingBounds()).toEqual(
+            listingBounds().map(() => recordedAtMs - marginMs),
+          );
+        });
       });
 
       it('does not adopt a same-title issue without the marker and recreates once under the same actionId', async () => {
@@ -15380,6 +15508,14 @@ describe('consoleOperationApi', () => {
     });
   });
   describe('handleCreateIssue idempotent retry contract', () => {
+    afterEach(() => {
+      expect(
+        issueRepository.listIssuesCreatedSince.mock.calls
+          .map(([query]) => query)
+          .filter((query) => typeof query.createdNotBeforeMs !== 'number'),
+      ).toEqual([]);
+    });
+
     const storyProject = (): Project => ({
       ...project,
       story: {
