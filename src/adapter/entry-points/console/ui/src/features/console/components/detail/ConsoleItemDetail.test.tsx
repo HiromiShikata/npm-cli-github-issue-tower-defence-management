@@ -1163,6 +1163,22 @@ describe('ConsoleItemDetail', () => {
     expect(descriptionButton).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('keeps the description panel collapsed and hides the comments while a cached copy is being refreshed', () => {
+    const { getByRole, queryByText, getByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        comments={consoleCommentsFixture}
+        commentsAreLoading={true}
+        commentsError={null}
+      />,
+    );
+    const descriptionButton = getByRole('button', { name: /description/i });
+    expect(descriptionButton).toHaveAttribute('aria-expanded', 'false');
+    expect(getByText('Loading comments...')).toBeInTheDocument();
+    expect(queryByText(consoleCommentsFixture[0].body)).toBeNull();
+  });
+
   it('expands the description panel when comments failed to load', () => {
     const { getByRole } = render(
       <ConsoleItemDetail

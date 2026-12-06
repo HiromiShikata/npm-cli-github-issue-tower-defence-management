@@ -164,7 +164,7 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    !commentsAreLoading && commentsError === null && comments.length > 0;
+    commentsError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
