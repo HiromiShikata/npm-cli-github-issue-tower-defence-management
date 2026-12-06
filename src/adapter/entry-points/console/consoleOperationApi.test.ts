@@ -1057,6 +1057,35 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(2);
     });
 
+    it('does not repost the triage close comment when closing the pull request fails and the action is retried', async () => {
+      const actionId = 'triage-close-retry-1';
+      issueRepository.closePullRequest
+        .mockRejectedValueOnce(new Error('close failed'))
+        .mockResolvedValueOnce(undefined);
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        actionId,
+        issueUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_c',
+        commentBody: 'closing',
+      };
+      const operation = (attemptContext: ConsoleOperationContext) =>
+        handleTriage(attemptContext, body);
+      const first = await runConsoleOperationOnce(context, actionId, operation);
+      const second = await runConsoleOperationOnce(
+        context,
+        actionId,
+        operation,
+      );
+
+      expect(first?.statusCode).not.toBe(200);
+      expect(first?.body).toMatchObject({ commentPosted: true });
+      expect(second?.statusCode).toBe(200);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.closePullRequest).toHaveBeenCalledTimes(2);
+    });
+
     it('does not approve or merge again when status update fails after merge', async () => {
       const actionId = 'review-merge-retry-1';
       issueRepository.updateStatus
