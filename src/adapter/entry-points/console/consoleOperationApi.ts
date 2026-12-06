@@ -1471,11 +1471,14 @@ const handleTriageImpl = async (
         throw error;
       }
       return {
-        statusCode: 500,
+        statusCode: 502,
         body: {
           ok: false,
           commentPosted: true,
           error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof GitHubRateLimitError
+            ? { rateLimitResetAt: error.rateLimitResetAt }
+            : {}),
         },
       };
     }
