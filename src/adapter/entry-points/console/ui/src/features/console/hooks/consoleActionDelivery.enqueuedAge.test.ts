@@ -11,7 +11,9 @@ import {
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
 const CREATED_ISSUE_URL = 'https://github.com/acme/portal/issues/42';
-const ENQUEUED_AT_MS = Date.parse('2026-02-26T09:00:00.000Z');
+const DEVICE_NOW_MS = Date.parse('2026-02-26T09:00:00.000Z');
+const QUEUED_AGE_MS = 25 * 60 * 60 * 1000;
+const ENQUEUED_AT_MS = DEVICE_NOW_MS - QUEUED_AGE_MS;
 
 const makeAction = (
   apiPath: string,
@@ -51,19 +53,39 @@ const sentBodies = (
       return typeof body === 'string' ? JSON.parse(body) : {};
     });
 
-describe('console action delivery queued time', () => {
+describe('console action delivery queued age', () => {
   let originalFetch: typeof fetch;
 
   beforeEach(() => {
     originalFetch = global.fetch;
+    jest.useFakeTimers({
+      now: DEVICE_NOW_MS,
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'performance',
+        'hrtime',
+      ],
+    });
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     global.fetch = originalFetch;
     setAttachmentTaskDeliverer(null);
   });
 
-  it('sends the queued time of a create action as enqueuedAtMs in the create request', async () => {
+  it('sends the device-measured age of a create action queued 25 hours ago as enqueuedAgeMs and no enqueuedAtMs in the create request', async () => {
     const fetchMock = jest.fn(async () =>
       response(200, { ok: true, issueUrl: CREATED_ISSUE_URL }),
     );
@@ -80,13 +102,14 @@ describe('console action delivery queued time', () => {
     );
 
     expect(
-      sentBodies(fetchMock, CREATE_ISSUE_OPERATION_PATH).map(
-        (body) => body.enqueuedAtMs,
-      ),
-    ).toEqual([ENQUEUED_AT_MS]);
+      sentBodies(fetchMock, CREATE_ISSUE_OPERATION_PATH).map((body) => ({
+        enqueuedAgeMs: body.enqueuedAgeMs,
+        carriesEnqueuedAtMs: 'enqueuedAtMs' in body,
+      })),
+    ).toEqual([{ enqueuedAgeMs: QUEUED_AGE_MS, carriesEnqueuedAtMs: false }]);
   });
 
-  it('sends the queued time of a create action as enqueuedAtMs in the create task status request', async () => {
+  it('sends the device-measured age of a create action queued 25 hours ago as enqueuedAgeMs and no enqueuedAtMs in the create task status request', async () => {
     const fetchMock = jest.fn(async () =>
       response(200, { ok: true, url: CREATED_ISSUE_URL }),
     );
@@ -104,13 +127,14 @@ describe('console action delivery queued time', () => {
     );
 
     expect(
-      sentBodies(fetchMock, CREATE_TASK_STATUS_PATH).map(
-        (body) => body.enqueuedAtMs,
-      ),
-    ).toEqual([ENQUEUED_AT_MS]);
+      sentBodies(fetchMock, CREATE_TASK_STATUS_PATH).map((body) => ({
+        enqueuedAgeMs: body.enqueuedAgeMs,
+        carriesEnqueuedAtMs: 'enqueuedAtMs' in body,
+      })),
+    ).toEqual([{ enqueuedAgeMs: QUEUED_AGE_MS, carriesEnqueuedAtMs: false }]);
   });
 
-  it('sends the queued time of a held create with stored attachment files as enqueuedAtMs in the create request', async () => {
+  it('sends the device-measured age of a held create with stored attachment files as enqueuedAgeMs and no enqueuedAtMs in the create request', async () => {
     await attachmentBlobStore.putAttachments('queued-action-1', [
       new File(['bytes'], 'a.txt', { type: 'text/plain' }),
     ]);
@@ -132,13 +156,14 @@ describe('console action delivery queued time', () => {
     await attachmentBlobStore.deleteAttachments('queued-action-1');
 
     expect(
-      sentBodies(fetchMock, CREATE_ISSUE_OPERATION_PATH).map(
-        (body) => body.enqueuedAtMs,
-      ),
-    ).toEqual([ENQUEUED_AT_MS]);
+      sentBodies(fetchMock, CREATE_ISSUE_OPERATION_PATH).map((body) => ({
+        enqueuedAgeMs: body.enqueuedAgeMs,
+        carriesEnqueuedAtMs: 'enqueuedAtMs' in body,
+      })),
+    ).toEqual([{ enqueuedAgeMs: QUEUED_AGE_MS, carriesEnqueuedAtMs: false }]);
   });
 
-  it('sends no enqueuedAtMs in the request of an action for another endpoint', async () => {
+  it('sends neither enqueuedAgeMs nor enqueuedAtMs in the request of an action for another endpoint', async () => {
     const fetchMock = jest.fn(async () => response(200, { ok: true }));
     global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -155,8 +180,9 @@ describe('console action delivery queued time', () => {
     const bodies = sentBodies(fetchMock, '/api/comment');
     expect({
       sent: bodies.length,
-      carryingEnqueuedAt: bodies.filter((body) => 'enqueuedAtMs' in body)
-        .length,
-    }).toEqual({ sent: 1, carryingEnqueuedAt: 0 });
+      carryingQueuedField: bodies.filter(
+        (body) => 'enqueuedAtMs' in body || 'enqueuedAgeMs' in body,
+      ).length,
+    }).toEqual({ sent: 1, carryingQueuedField: 0 });
   });
 });

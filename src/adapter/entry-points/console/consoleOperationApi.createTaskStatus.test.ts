@@ -269,50 +269,56 @@ describe('handleCreateTaskStatus', () => {
       );
     });
 
-    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window and a valid queued time, minus ten minutes', async () => {
+    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window and the time a valid queued age reaches back to, minus ten minutes', async () => {
       const hourMs = 60 * 60 * 1000;
       const dayMs = 24 * hourMs;
       const requestedAtMs = recordedAtMs + 5_000;
       const rows: Array<{
         label: string;
         hasRecord: boolean;
-        enqueuedAtMs: unknown;
+        enqueuedAgeMs: unknown;
         expectedBoundMs: number;
       }> = [
         {
           label: 'no record and queued three days before the request',
           hasRecord: false,
-          enqueuedAtMs: requestedAtMs - 3 * dayMs,
+          enqueuedAgeMs: 3 * dayMs,
           expectedBoundMs: requestedAtMs - 3 * dayMs - MARGIN_MS,
         },
         {
           label: 'no record and queued one hour before the request',
           hasRecord: false,
-          enqueuedAtMs: requestedAtMs - hourMs,
+          enqueuedAgeMs: hourMs,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
         {
-          label: 'a record and no queued time',
+          label: 'a record and no queued age',
           hasRecord: true,
-          enqueuedAtMs: undefined,
+          enqueuedAgeMs: undefined,
           expectedBoundMs: recordedAtMs - MARGIN_MS,
         },
         {
-          label: 'a record and a queued time older than the record',
+          label: 'a record and a queued age reaching before the record',
           hasRecord: true,
-          enqueuedAtMs: recordedAtMs - 2 * dayMs,
-          expectedBoundMs: recordedAtMs - 2 * dayMs - MARGIN_MS,
+          enqueuedAgeMs: 5_000 + 2 * dayMs,
+          expectedBoundMs: requestedAtMs - (5_000 + 2 * dayMs) - MARGIN_MS,
         },
         {
-          label: 'no record and a queued time in the future',
+          label: 'no record and a negative queued age',
           hasRecord: false,
-          enqueuedAtMs: requestedAtMs + hourMs,
+          enqueuedAgeMs: -hourMs,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
         {
-          label: 'no record and a queued time sent as a string',
+          label: 'no record and a queued age sent as a string',
           hasRecord: false,
-          enqueuedAtMs: String(requestedAtMs - 3 * dayMs),
+          enqueuedAgeMs: String(3 * dayMs),
+          expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
+        },
+        {
+          label: 'no record and an infinite queued age',
+          hasRecord: false,
+          enqueuedAgeMs: Number.POSITIVE_INFINITY,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
       ];
@@ -339,8 +345,8 @@ describe('handleCreateTaskStatus', () => {
           );
         }
         const overrides: Record<string, unknown> = { actionId };
-        if (row.enqueuedAtMs !== undefined) {
-          overrides.enqueuedAtMs = row.enqueuedAtMs;
+        if (row.enqueuedAgeMs !== undefined) {
+          overrides.enqueuedAgeMs = row.enqueuedAgeMs;
         }
 
         await run(statusBody(overrides));

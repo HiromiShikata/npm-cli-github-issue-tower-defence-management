@@ -8935,50 +8935,57 @@ describe('consoleOperationApi', () => {
           );
         });
 
-        it('bounds every listing at the earlier of the stored record time or the retention window and a valid queued time, minus ten minutes', async () => {
+        it('bounds every listing at the earlier of the stored record time or the retention window and the time a valid queued age reaches back to, minus ten minutes', async () => {
           const hourMs = 60 * 60 * 1000;
           const dayMs = 24 * hourMs;
           const recordedAtMs = requestedAtMs - 3 * hourMs;
           const rows: Array<{
             label: string;
             priorRecordedAtMs: number | null;
-            enqueuedAtMs: unknown;
+            enqueuedAgeMs: unknown;
             expectedBoundMs: number;
           }> = [
             {
               label: 'no record and queued three days before the request',
               priorRecordedAtMs: null,
-              enqueuedAtMs: requestedAtMs - 3 * dayMs,
+              enqueuedAgeMs: 3 * dayMs,
               expectedBoundMs: requestedAtMs - 3 * dayMs - marginMs,
             },
             {
               label: 'no record and queued one hour before the request',
               priorRecordedAtMs: null,
-              enqueuedAtMs: requestedAtMs - hourMs,
+              enqueuedAgeMs: hourMs,
               expectedBoundMs: requestedAtMs - retentionMs - marginMs,
             },
             {
-              label: 'a record and no queued time',
+              label: 'a record and no queued age',
               priorRecordedAtMs: recordedAtMs,
-              enqueuedAtMs: undefined,
+              enqueuedAgeMs: undefined,
               expectedBoundMs: recordedAtMs - marginMs,
             },
             {
-              label: 'a record and a queued time older than the record',
+              label: 'a record and a queued age reaching before the record',
               priorRecordedAtMs: recordedAtMs,
-              enqueuedAtMs: recordedAtMs - 2 * dayMs,
-              expectedBoundMs: recordedAtMs - 2 * dayMs - marginMs,
+              enqueuedAgeMs: 3 * hourMs + 2 * dayMs,
+              expectedBoundMs:
+                requestedAtMs - (3 * hourMs + 2 * dayMs) - marginMs,
             },
             {
-              label: 'no record and a queued time in the future',
+              label: 'no record and a negative queued age',
               priorRecordedAtMs: null,
-              enqueuedAtMs: requestedAtMs + hourMs,
+              enqueuedAgeMs: -hourMs,
               expectedBoundMs: requestedAtMs - retentionMs - marginMs,
             },
             {
-              label: 'no record and a queued time sent as a string',
+              label: 'no record and a queued age sent as a string',
               priorRecordedAtMs: null,
-              enqueuedAtMs: String(requestedAtMs - 3 * dayMs),
+              enqueuedAgeMs: String(3 * dayMs),
+              expectedBoundMs: requestedAtMs - retentionMs - marginMs,
+            },
+            {
+              label: 'no record and an infinite queued age',
+              priorRecordedAtMs: null,
+              enqueuedAgeMs: Number.POSITIVE_INFINITY,
               expectedBoundMs: requestedAtMs - retentionMs - marginMs,
             },
           ];
@@ -9034,8 +9041,8 @@ describe('consoleOperationApi', () => {
             const body: Record<string, unknown> = {
               ...createBody(title, actionId),
             };
-            if (row.enqueuedAtMs !== undefined) {
-              body.enqueuedAtMs = row.enqueuedAtMs;
+            if (row.enqueuedAgeMs !== undefined) {
+              body.enqueuedAgeMs = row.enqueuedAgeMs;
             }
 
             const pending = handleCreateIssue(context, body);
@@ -9059,10 +9066,11 @@ describe('consoleOperationApi', () => {
           );
         });
 
-        it('finds the issue an earlier attempt created more than the action result retention ago and creates no duplicate when the retry carries the queued time', async () => {
-          const createdAtMs = requestedAtMs;
-          const retryAtMs = createdAtMs + 25 * 60 * 60 * 1000;
-          const enqueuedAtMs = createdAtMs - 60_000;
+        it('finds the issue an earlier attempt created more than the action result retention ago and creates no duplicate when the retry carries the queued age', async () => {
+          const queuedAtMs = requestedAtMs;
+          const createdAtMs = queuedAtMs + 30_000;
+          const retryAtMs = queuedAtMs + 25 * 60 * 60 * 1000;
+          const enqueuedAgeMs = 25 * 60 * 60 * 1000 + 30_000;
           const title = 'Held create task';
           const actionId = 'held-create-retried';
           jest.setSystemTime(retryAtMs);
@@ -9077,7 +9085,7 @@ describe('consoleOperationApi', () => {
 
           const pending = handleCreateIssue(listingContext(), {
             ...createBody(title, actionId),
-            enqueuedAtMs,
+            enqueuedAgeMs,
           });
           await jest.runAllTimersAsync();
           const response = await pending;
