@@ -1,3 +1,10 @@
+## [2.239.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.3...v2.239.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** restore lastCommentUpdatedAt as a Date from the issues cache ([#3944](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3944)) ([2b36f3a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2b36f3a63f03bffcbe5d6a16295be4cd2cea878f))
+
 ## [2.239.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.2...v2.239.3) (2026-12-06)
 
 
