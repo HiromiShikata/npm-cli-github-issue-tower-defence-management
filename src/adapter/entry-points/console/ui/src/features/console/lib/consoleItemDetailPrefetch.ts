@@ -1,3 +1,4 @@
+import type { ConsoleTabName } from '../logic/types';
 import {
   type ConsoleApiClient,
   ConsoleNetworkError,
@@ -6,12 +7,11 @@ import {
   hasLocalItemDetailCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
-import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
-import type { ConsoleTabName } from '../logic/types';
 import {
   setConsoleImagePrefetchDeferral,
   sharedConsoleImagePrefetcher,
 } from './consoleImagePrefetch';
+import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,

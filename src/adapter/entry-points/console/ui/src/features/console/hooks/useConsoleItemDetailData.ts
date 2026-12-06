@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
+import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
@@ -11,7 +12,6 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleTabName,
 } from '../logic/types';
-import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleResource } from './useConsoleResource';
