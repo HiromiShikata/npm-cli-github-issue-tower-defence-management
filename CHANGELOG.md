@@ -1,3 +1,10 @@
+## [2.240.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.0...v2.240.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** refetch detail resources when an item is opened ([#3943](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3943)) ([145ea1c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/145ea1cd4ccd40a0d5288cf35ddf61ac6b2747aa))
+
 # [2.240.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.6...v2.240.0) (2026-12-06)
 
 
