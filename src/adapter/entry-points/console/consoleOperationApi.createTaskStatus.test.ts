@@ -269,55 +269,65 @@ describe('handleCreateTaskStatus', () => {
       );
     });
 
-    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window and the time a valid queued age reaches back to, minus ten minutes', async () => {
-      const hourMs = 60 * 60 * 1000;
+    it('passes createdNotBeforeMs of the earlier of the stored record time or the retention window minus ten minutes and the time a valid queued age reaches back to minus one hour', async () => {
+      const minuteMs = 60 * 1000;
+      const hourMs = 60 * minuteMs;
       const dayMs = 24 * hourMs;
+      const clockStepToleranceMs = hourMs;
       const requestedAtMs = recordedAtMs + 5_000;
       const rows: Array<{
         label: string;
-        hasRecord: boolean;
+        recordedAgoMs: number | null;
         enqueuedAgeMs: unknown;
         expectedBoundMs: number;
       }> = [
         {
           label: 'no record and queued three days before the request',
-          hasRecord: false,
+          recordedAgoMs: null,
           enqueuedAgeMs: 3 * dayMs,
-          expectedBoundMs: requestedAtMs - 3 * dayMs - MARGIN_MS,
+          expectedBoundMs: requestedAtMs - 3 * dayMs - clockStepToleranceMs,
         },
         {
           label: 'no record and queued one hour before the request',
-          hasRecord: false,
+          recordedAgoMs: null,
           enqueuedAgeMs: hourMs,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
         {
-          label: 'a record and no queued age',
-          hasRecord: true,
+          label: 'a record from two hours before the request and no queued age',
+          recordedAgoMs: 2 * hourMs,
           enqueuedAgeMs: undefined,
-          expectedBoundMs: recordedAtMs - MARGIN_MS,
+          expectedBoundMs: requestedAtMs - 2 * hourMs - MARGIN_MS,
         },
         {
-          label: 'a record and a queued age reaching before the record',
-          hasRecord: true,
-          enqueuedAgeMs: 5_000 + 2 * dayMs,
-          expectedBoundMs: requestedAtMs - (5_000 + 2 * dayMs) - MARGIN_MS,
+          label:
+            'a record from two hours before the request and a queued age reaching before the record',
+          recordedAgoMs: 2 * hourMs,
+          enqueuedAgeMs: 2 * dayMs,
+          expectedBoundMs: requestedAtMs - 2 * dayMs - clockStepToleranceMs,
+        },
+        {
+          label:
+            'a record from five minutes before the request and a queued age of six minutes',
+          recordedAgoMs: 5 * minuteMs,
+          enqueuedAgeMs: 6 * minuteMs,
+          expectedBoundMs: requestedAtMs - 6 * minuteMs - clockStepToleranceMs,
         },
         {
           label: 'no record and a negative queued age',
-          hasRecord: false,
+          recordedAgoMs: null,
           enqueuedAgeMs: -hourMs,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
         {
           label: 'no record and a queued age sent as a string',
-          hasRecord: false,
+          recordedAgoMs: null,
           enqueuedAgeMs: String(3 * dayMs),
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
         {
           label: 'no record and an infinite queued age',
-          hasRecord: false,
+          recordedAgoMs: null,
           enqueuedAgeMs: Number.POSITIVE_INFINITY,
           expectedBoundMs: requestedAtMs - RETENTION_MS - MARGIN_MS,
         },
@@ -332,16 +342,17 @@ describe('handleCreateTaskStatus', () => {
         const actionId = `queued-status-${index}`;
         jest.setSystemTime(requestedAtMs);
         issueRepository.listIssuesCreatedSince.mockClear();
-        if (row.hasRecord) {
+        if (row.recordedAgoMs !== null) {
+          const rowRecordedAtMs = requestedAtMs - row.recordedAgoMs;
           writeConsoleActionRecord(
             consoleDataOutputDir,
             actionId,
             {
-              recordedAtMs,
+              recordedAtMs: rowRecordedAtMs,
               statusCode: 200,
               body: { ok: false, issueCreated: false },
             },
-            recordedAtMs,
+            rowRecordedAtMs,
           );
         }
         const overrides: Record<string, unknown> = { actionId };

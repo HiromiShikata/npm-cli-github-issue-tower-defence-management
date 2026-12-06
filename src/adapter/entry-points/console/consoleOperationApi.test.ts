@@ -8935,10 +8935,11 @@ describe('consoleOperationApi', () => {
           );
         });
 
-        it('bounds every listing at the earlier of the stored record time or the retention window and the time a valid queued age reaches back to, minus ten minutes', async () => {
-          const hourMs = 60 * 60 * 1000;
+        it('bounds every listing at the earlier of the stored record time or the retention window minus ten minutes and the time a valid queued age reaches back to minus one hour', async () => {
+          const minuteMs = 60 * 1000;
+          const hourMs = 60 * minuteMs;
           const dayMs = 24 * hourMs;
-          const recordedAtMs = requestedAtMs - 3 * hourMs;
+          const clockStepToleranceMs = hourMs;
           const rows: Array<{
             label: string;
             priorRecordedAtMs: number | null;
@@ -8949,7 +8950,7 @@ describe('consoleOperationApi', () => {
               label: 'no record and queued three days before the request',
               priorRecordedAtMs: null,
               enqueuedAgeMs: 3 * dayMs,
-              expectedBoundMs: requestedAtMs - 3 * dayMs - marginMs,
+              expectedBoundMs: requestedAtMs - 3 * dayMs - clockStepToleranceMs,
             },
             {
               label: 'no record and queued one hour before the request',
@@ -8958,17 +8959,26 @@ describe('consoleOperationApi', () => {
               expectedBoundMs: requestedAtMs - retentionMs - marginMs,
             },
             {
-              label: 'a record and no queued age',
-              priorRecordedAtMs: recordedAtMs,
+              label:
+                'a record from two hours before the request and no queued age',
+              priorRecordedAtMs: requestedAtMs - 2 * hourMs,
               enqueuedAgeMs: undefined,
-              expectedBoundMs: recordedAtMs - marginMs,
+              expectedBoundMs: requestedAtMs - 2 * hourMs - marginMs,
             },
             {
-              label: 'a record and a queued age reaching before the record',
-              priorRecordedAtMs: recordedAtMs,
-              enqueuedAgeMs: 3 * hourMs + 2 * dayMs,
+              label:
+                'a record from two hours before the request and a queued age reaching before the record',
+              priorRecordedAtMs: requestedAtMs - 2 * hourMs,
+              enqueuedAgeMs: 2 * dayMs,
+              expectedBoundMs: requestedAtMs - 2 * dayMs - clockStepToleranceMs,
+            },
+            {
+              label:
+                'a record from five minutes before the request and a queued age of six minutes',
+              priorRecordedAtMs: requestedAtMs - 5 * minuteMs,
+              enqueuedAgeMs: 6 * minuteMs,
               expectedBoundMs:
-                requestedAtMs - (3 * hourMs + 2 * dayMs) - marginMs,
+                requestedAtMs - 6 * minuteMs - clockStepToleranceMs,
             },
             {
               label: 'no record and a negative queued age',
@@ -9073,6 +9083,39 @@ describe('consoleOperationApi', () => {
           const enqueuedAgeMs = 25 * 60 * 60 * 1000 + 30_000;
           const title = 'Held create task';
           const actionId = 'held-create-retried';
+          jest.setSystemTime(retryAtMs);
+          issueRepository.listIssuesCreatedSince.mockImplementation(
+            async (query) =>
+              typeof query.createdNotBeforeMs === 'number' &&
+              query.createdNotBeforeMs <= createdAtMs
+                ? listedMatch(title, actionId)
+                : [],
+          );
+          issueRepository.createNewIssue.mockResolvedValue(78);
+
+          const pending = handleCreateIssue(listingContext(), {
+            ...createBody(title, actionId),
+            enqueuedAgeMs,
+          });
+          await jest.runAllTimersAsync();
+          const response = await pending;
+
+          expect(response).toEqual({
+            statusCode: 200,
+            body: { ok: true, issueUrl: recoveredUrl },
+          });
+          expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
+        });
+
+        it('finds the issue an earlier attempt created and creates no duplicate when the device clock ran fifty minutes ahead while the create was queued and was corrected before the retry', async () => {
+          const minuteMs = 60 * 1000;
+          const hourMs = 60 * minuteMs;
+          const queuedAtMs = requestedAtMs;
+          const createdAtMs = queuedAtMs + 2_000;
+          const retryAtMs = queuedAtMs + 25 * hourMs;
+          const enqueuedAgeMs = 25 * hourMs - 50 * minuteMs;
+          const title = 'Clock stepped held create task';
+          const actionId = 'held-create-clock-stepped';
           jest.setSystemTime(retryAtMs);
           issueRepository.listIssuesCreatedSince.mockImplementation(
             async (query) =>
