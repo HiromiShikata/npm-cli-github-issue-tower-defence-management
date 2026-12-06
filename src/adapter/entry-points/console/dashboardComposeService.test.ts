@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   buildComposeDashboardInput,
+  parseTdpmCacheData,
   readProjectRowWithFreshness,
 } from './dashboardComposeService';
 import { CLOSE_EVENTS_FILE_NAME } from './consoleCloseEventStore';
@@ -1125,5 +1126,35 @@ describe('buildComposeDashboardInput display labels for colliding project names'
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('parseTdpmCacheData date fields of the cached issues', () => {
+  it('reads every date field of a cached issue as a Date', () => {
+    const cacheData = parseTdpmCacheData({
+      lastFetchedAt: '2026-06-26T12:05:00.000Z',
+      project: { story: { stories: [] } },
+      issues: [
+        {
+          nameWithOwner: 'o/r',
+          url: 'https://github.com/o/r/issues/1',
+          title: 't',
+          number: 1,
+          createdAt: '2026-07-01T00:00:00.000Z',
+          updatedAt: '2026-07-06T00:00:00.000Z',
+          nextActionDate: '2026-12-02T00:00:00.000Z',
+          completionDate50PercentConfidence: '2026-12-03T00:00:00.000Z',
+          lastCommentUpdatedAt: '2026-11-30T12:34:56.000Z',
+        },
+      ],
+    });
+
+    expect(cacheData?.issues[0]).toMatchObject({
+      createdAt: new Date('2026-07-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-07-06T00:00:00.000Z'),
+      nextActionDate: new Date('2026-12-02T00:00:00.000Z'),
+      completionDate50PercentConfidence: new Date('2026-12-03T00:00:00.000Z'),
+      lastCommentUpdatedAt: new Date('2026-11-30T12:34:56.000Z'),
+    });
   });
 });

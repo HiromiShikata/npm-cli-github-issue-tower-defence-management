@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Issue } from '../../../domain/entities/Issue';
+import { restoreIssueDateFields } from '../../repositories/ProjectIssuesCacheRepository';
 import {
   CODEX_SEVEN_DAY_WINDOW_DIR_NAME,
   CodexSevenDayWindowState,
@@ -152,7 +153,7 @@ type TdpmCacheData = {
   storyColorMap: Map<string, string>;
 };
 
-const parseTdpmCacheData = (raw: unknown): TdpmCacheData | null => {
+export const parseTdpmCacheData = (raw: unknown): TdpmCacheData | null => {
   if (!isRecord(raw)) return null;
   const lastFetchedAt =
     typeof raw.lastFetchedAt === 'string' ? raw.lastFetchedAt : null;
@@ -174,7 +175,14 @@ const parseTdpmCacheData = (raw: unknown): TdpmCacheData | null => {
       }
     }
   }
-  return { lastFetchedAt, issues: raw.issues, storyColorMap };
+  return {
+    lastFetchedAt,
+    issues: raw.issues.map((issue: Issue): Issue => ({
+      ...issue,
+      ...restoreIssueDateFields(issue),
+    })),
+    storyColorMap,
+  };
 };
 
 export const readProjectRowWithFreshness = (
