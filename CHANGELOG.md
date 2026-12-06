@@ -1,3 +1,10 @@
+## [2.238.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.9...v2.238.10) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** close remaining audit findings ([#3931](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3931)) ([b3bea0e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b3bea0ea4e50629ed98a41fe7f9a38575440a2a4))
+
 ## [2.238.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.8...v2.238.9) (2026-12-06)
 
 
