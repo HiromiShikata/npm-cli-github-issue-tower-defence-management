@@ -1,3 +1,11 @@
+## [2.240.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.1...v2.240.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** never close tasks when a story is deleted ([#3954](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3954)) ([1f80b0c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f80b0c30d64b1f3452d2f21dbd2a5ea8ab545b1))
+* **console:** show displayed snapshot time as offline bar data time ([#3948](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3948)) ([3fa2693](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3fa269326c11439d116ea4615c22ac92189557b3))
+
 ## [2.240.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.0...v2.240.1) (2026-12-06)
 
 
