@@ -856,6 +856,7 @@ export type ConsoleCreateIssueRequest = {
   agentOptionId?: string | null;
   body?: string | null;
   referenceUrl?: string | null;
+  enqueuedAtMs?: number;
 };
 
 export const STORY_COLOR_OPERATION_PATH = '/api/storycolor';
