@@ -9,9 +9,20 @@ export const CREATED_ISSUE_LISTING_MARGIN_MS = 600_000;
 export const createdIssueListingNotBeforeMsOf = (
   priorRecordedAtMs: number | null,
   requestedAtMs: number,
-): number =>
-  (priorRecordedAtMs ?? requestedAtMs - ACTION_RESULT_RETENTION_MS) -
-  CREATED_ISSUE_LISTING_MARGIN_MS;
+  requestedEnqueuedAtMs: unknown,
+): number => {
+  const recordBoundMs =
+    priorRecordedAtMs ?? requestedAtMs - ACTION_RESULT_RETENTION_MS;
+  const enqueuedAtMs =
+    typeof requestedEnqueuedAtMs === 'number' &&
+    Number.isFinite(requestedEnqueuedAtMs) &&
+    requestedEnqueuedAtMs <= requestedAtMs
+      ? requestedEnqueuedAtMs
+      : recordBoundMs;
+  return (
+    Math.min(recordBoundMs, enqueuedAtMs) - CREATED_ISSUE_LISTING_MARGIN_MS
+  );
+};
 
 export type ConsoleActionRecord = {
   recordedAtMs: number;

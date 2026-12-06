@@ -2503,6 +2503,7 @@ export const handleCreateTaskStatus = async (
     const createdNotBeforeMs = createdIssueListingNotBeforeMsOf(
       storedRecord?.recordedAtMs ?? null,
       Date.now(),
+      body.enqueuedAtMs,
     );
     for (const waitMs of waitsMs) {
       if (waitMs > 0) {
@@ -2584,6 +2585,7 @@ const handleCreateIssueImpl = async (
   const createdIssueListingNotBeforeMs = createdIssueListingNotBeforeMsOf(
     context.priorAttempt?.recordedAtMs ?? null,
     Date.now(),
+    body.enqueuedAtMs,
   );
   const actionStoreDir =
     context.consoleActionStoreDir ?? context.consoleDataOutputDir;
