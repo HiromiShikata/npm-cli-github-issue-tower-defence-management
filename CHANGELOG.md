@@ -1,3 +1,10 @@
+## [2.240.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.4...v2.240.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** stop retrying attachment uploads that can never succeed ([#3957](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3957)) ([3742cf5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3742cf5968e3c005e4bfb4e47f908a3a401d869b))
+
 ## [2.240.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.3...v2.240.4) (2026-12-06)
 
 
