@@ -1,3 +1,10 @@
+## [2.238.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.11...v2.238.12) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** resolve daily security scan findings for ws and npm-bundled packages ([#3937](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3937)) ([6b3a955](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6b3a955e070d190588ac7434569fdb7fd7f0cba8))
+
 ## [2.238.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.10...v2.238.11) (2026-12-06)
 
 
