@@ -435,7 +435,6 @@ describe('story writes during issue cache warm-up', () => {
           : {
               pjcode: 'acme',
               storyOptionId: 'opt-a',
-              deleteChildTasks: false,
               nameWithOwner: 'acme/portal',
             },
       );

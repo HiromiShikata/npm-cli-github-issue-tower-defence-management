@@ -1494,7 +1494,7 @@ describe('ConsoleStoryList', () => {
       ).toHaveLength(0);
     });
 
-    it('calls onDeleteStory with storyOptionId and deleteChildTasks false when Keep child tasks is confirmed', async () => {
+    it('calls onDeleteStory with only the storyOptionId when Keep child tasks is confirmed', async () => {
       const onDeleteStory = jest.fn().mockResolvedValue(undefined);
       const { getAllByRole } = render(
         <ConsoleStoryList {...defaultProps} onDeleteStory={onDeleteStory} />,
@@ -1510,7 +1510,7 @@ describe('ConsoleStoryList', () => {
       await act(async () => {
         fireEvent.click(confirmButton);
       });
-      expect(onDeleteStory).toHaveBeenCalledWith('1491051e', false);
+      expect(onDeleteStory).toHaveBeenCalledWith('1491051e');
     });
 
     it('closes the dialog after a successful delete', async () => {

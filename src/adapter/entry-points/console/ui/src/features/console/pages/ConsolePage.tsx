@@ -2447,7 +2447,7 @@ export const ConsolePage = () => {
   );
 
   const handleStoryDelete = useCallback(
-    async (storyOptionId: string, deleteChildTasks: boolean): Promise<void> => {
+    async (storyOptionId: string): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
@@ -2455,7 +2455,7 @@ export const ConsolePage = () => {
         storyEntries.filter((entry) => entry.storyOptionId !== storyOptionId),
       );
       await runStoryWrite(() =>
-        postConsoleDeleteStory({ pjcode, storyOptionId, deleteChildTasks }),
+        postConsoleDeleteStory({ pjcode, storyOptionId }),
       );
     },
     [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
@@ -3121,10 +3121,9 @@ export const ConsolePage = () => {
             }
             onDeleteStory={
               selectedItemStoryEntry !== null
-                ? async (deleteChildTasks: boolean) => {
+                ? async () => {
                     await handleStoryDelete(
                       selectedItemStoryEntry.storyOptionId,
-                      deleteChildTasks,
                     );
                     if (selectedItemKey !== null) {
                       advanceToNext(selectedItemKey);

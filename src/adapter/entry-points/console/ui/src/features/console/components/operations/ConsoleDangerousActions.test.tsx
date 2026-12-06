@@ -115,7 +115,7 @@ describe('ConsoleDangerousActions', () => {
       expect(queryByText('Delete with child tasks')).toBeNull();
     });
 
-    it('calls onDeleteStory with false when Keep child tasks is confirmed', async () => {
+    it('calls onDeleteStory with no argument when Keep child tasks is confirmed', async () => {
       const onDeleteStory = jest.fn().mockResolvedValue(undefined);
       const { getByText } = render(
         <ConsoleDangerousActions
@@ -130,7 +130,7 @@ describe('ConsoleDangerousActions', () => {
         fireEvent.click(getByText('Keep child tasks'));
       });
       expect(onDeleteStory).toHaveBeenCalledTimes(1);
-      expect(onDeleteStory).toHaveBeenCalledWith(false);
+      expect(onDeleteStory).toHaveBeenCalledWith();
     });
 
     it('shows loading state while deleting', async () => {
