@@ -325,7 +325,7 @@ export type ConsoleItemDetailContainerProps = {
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
   onCommentError?: ConsoleCommentErrorHandler;
-  onDeleteStory?: ((deleteChildTasks: boolean) => Promise<void>) | null;
+  onDeleteStory?: (() => Promise<void>) | null;
   storyNameForDeletion?: string | null;
   storyEntries?: ConsoleStoryEntry[];
   commentFoldSettings?: CommentFoldSettings;

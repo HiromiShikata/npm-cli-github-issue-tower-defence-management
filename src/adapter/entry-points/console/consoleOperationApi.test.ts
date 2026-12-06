@@ -12574,7 +12574,7 @@ describe('consoleOperationApi', () => {
       expect(getAllIssuesOrder).toBeLessThan(updateStoryListOrder);
     });
 
-    it('closes a task whose fresh story is the deleted option with not_planned by default', async () => {
+    it('clears the story field of a task whose fresh story is the deleted option by default and closes no task', async () => {
       const p = projectWithStoriesToDelete();
       const taskY = freshTask(202, 'opt_remove');
       const taskZ = freshTask(203, 'opt_keep');
@@ -12590,17 +12590,20 @@ describe('consoleOperationApi', () => {
       await response.backgroundTask;
 
       expect(response.statusCode).toBe(200);
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
-        taskY.url,
-        'not_planned',
-      );
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
-        taskZ.url,
+      expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
         expect.anything(),
+        'storyField',
+        taskY,
       );
+      expect(issueRepository.clearProjectField).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        taskZ,
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
     });
 
-    it('clears the story field of a task whose fresh story is the deleted option when deleteChildTasks is false', async () => {
+    it('clears the story field of a task whose fresh story is the deleted option', async () => {
       const p = projectWithStoriesToDelete();
       const taskInRemoved = freshTask(204, 'opt_remove');
       const taskMoved = freshTask(205, 'opt_keep');
@@ -12612,7 +12615,6 @@ describe('consoleOperationApi', () => {
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
         storyOptionId: 'opt_remove',
-        deleteChildTasks: false,
       });
       await response.backgroundTask;
 
@@ -12759,7 +12761,7 @@ describe('consoleOperationApi', () => {
       expect(calledProject.story?.fieldId).toBe('fresh_field_id');
     });
 
-    it('uses the freshly-fetched project fieldId, not the stale cached fieldId, when clearing the story field on open tasks in the background with deleteChildTasks false', async () => {
+    it('uses the freshly-fetched project fieldId, not the stale cached fieldId, when clearing the story field on open tasks in the background', async () => {
       const staleProject: Project = {
         ...projectWithStoriesToDelete(),
         story: {
@@ -12850,7 +12852,6 @@ describe('consoleOperationApi', () => {
         {
           pjcode: 'acme',
           storyOptionId: 'opt_remove',
-          deleteChildTasks: false,
         },
       );
       await response.backgroundTask;
@@ -13073,41 +13074,6 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(200);
     });
 
-    it('closes open tasks assigned to the story when the story is deleted', async () => {
-      const p = projectWithStoriesToDelete();
-      const { story } = p;
-      if (story === null) throw new Error('test fixture must have story');
-      const storyToRemove = story.stories.find((s) => s.id === 'opt_remove');
-      if (storyToRemove === undefined)
-        throw new Error('test fixture must have opt_remove story');
-      const openTask: Issue = {
-        ...mock<Issue>(),
-        url: 'https://github.com/acme-labs/ops/issues/100',
-        isClosed: false,
-        isPr: false,
-      };
-      const storyObjectMap: StoryObjectMap = new Map([
-        [
-          storyToRemove.id,
-          { story: storyToRemove, storyIssue: null, issues: [openTask] },
-        ],
-      ]);
-      issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
-      mockFreshStoryMembership(storyObjectMap);
-
-      const response = await handleDeleteStory(deleteStoryContext(p), {
-        pjcode: 'acme',
-        storyOptionId: 'opt_remove',
-      });
-      await response.backgroundTask;
-
-      expect(response.statusCode).toBe(200);
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
-        'https://github.com/acme-labs/ops/issues/100',
-        'not_planned',
-      );
-    });
-
     it('does not close tasks that are already closed when the story is deleted', async () => {
       const p = projectWithStoriesToDelete();
       const { story } = p;
@@ -13137,44 +13103,6 @@ describe('consoleOperationApi', () => {
       await response.backgroundTask;
 
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
-    });
-
-    it('returns 200 even when closing a task throws after story deletion', async () => {
-      const p = projectWithStoriesToDelete();
-      const { story } = p;
-      if (story === null) throw new Error('test fixture must have story');
-      const storyToRemove = story.stories.find((s) => s.id === 'opt_remove');
-      if (storyToRemove === undefined)
-        throw new Error('test fixture must have opt_remove story');
-      const openTask: Issue = {
-        ...mock<Issue>(),
-        url: 'https://github.com/acme-labs/ops/issues/102',
-        isClosed: false,
-        isPr: false,
-      };
-      const storyObjectMap: StoryObjectMap = new Map([
-        [
-          storyToRemove.id,
-          { story: storyToRemove, storyIssue: null, issues: [openTask] },
-        ],
-      ]);
-      issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
-      mockFreshStoryMembership(storyObjectMap);
-      issueRepository.closeIssueByUrl.mockRejectedValue(
-        new Error('network error'),
-      );
-
-      const response = await handleDeleteStory(deleteStoryContext(p), {
-        pjcode: 'acme',
-        storyOptionId: 'opt_remove',
-      });
-      await response.backgroundTask;
-
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
-        'https://github.com/acme-labs/ops/issues/102',
-        'not_planned',
-      );
-      expect(response.statusCode).toBe(200);
     });
 
     it('does not close pull requests assigned to the story when the story is deleted', async () => {
@@ -13423,7 +13351,7 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(200);
     });
 
-    it('clears the story field on open tasks when deleteChildTasks is false', async () => {
+    it('clears the story field on open tasks', async () => {
       const p = projectWithStoriesToDelete();
       const { story } = p;
       if (story === null) throw new Error('test fixture must have story');
@@ -13448,7 +13376,6 @@ describe('consoleOperationApi', () => {
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
         storyOptionId: 'opt_remove',
-        deleteChildTasks: false,
       });
       await response.backgroundTask;
 
@@ -13464,7 +13391,7 @@ describe('consoleOperationApi', () => {
       );
     });
 
-    it('closes the story issue even when deleteChildTasks is false', async () => {
+    it('closes the story issue even', async () => {
       const p = projectWithStoriesToDelete();
       const { story } = p;
       if (story === null) throw new Error('test fixture must have story');
@@ -13485,7 +13412,6 @@ describe('consoleOperationApi', () => {
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
         storyOptionId: 'opt_remove',
-        deleteChildTasks: false,
       });
       await response.backgroundTask;
 
@@ -13495,7 +13421,7 @@ describe('consoleOperationApi', () => {
       );
     });
 
-    it('returns 200 even when clearProjectField throws when deleteChildTasks is false', async () => {
+    it('returns 200 even when clearProjectField throws', async () => {
       const p = projectWithStoriesToDelete();
       const { story } = p;
       if (story === null) throw new Error('test fixture must have story');
@@ -13523,14 +13449,13 @@ describe('consoleOperationApi', () => {
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
         storyOptionId: 'opt_remove',
-        deleteChildTasks: false,
       });
       await response.backgroundTask;
 
       expect(response.statusCode).toBe(200);
     });
 
-    it('does not call clearProjectField for closed tasks when deleteChildTasks is false', async () => {
+    it('does not call clearProjectField for closed tasks', async () => {
       const p = projectWithStoriesToDelete();
       const { story } = p;
       if (story === null) throw new Error('test fixture must have story');
@@ -13555,47 +13480,9 @@ describe('consoleOperationApi', () => {
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
         storyOptionId: 'opt_remove',
-        deleteChildTasks: false,
       });
       await response.backgroundTask;
 
-      expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
-    });
-
-    it('closes open tasks when deleteChildTasks is true', async () => {
-      const p = projectWithStoriesToDelete();
-      const { story } = p;
-      if (story === null) throw new Error('test fixture must have story');
-      const storyToRemove = story.stories.find((s) => s.id === 'opt_remove');
-      if (storyToRemove === undefined)
-        throw new Error('test fixture must have opt_remove story');
-      const openTask: Issue = {
-        ...mock<Issue>(),
-        url: 'https://github.com/acme-labs/ops/issues/105',
-        isClosed: false,
-        isPr: false,
-      };
-      const storyObjectMap: StoryObjectMap = new Map([
-        [
-          storyToRemove.id,
-          { story: storyToRemove, storyIssue: null, issues: [openTask] },
-        ],
-      ]);
-      issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
-      mockFreshStoryMembership(storyObjectMap);
-
-      const response = await handleDeleteStory(deleteStoryContext(p), {
-        pjcode: 'acme',
-        storyOptionId: 'opt_remove',
-        deleteChildTasks: true,
-      });
-      await response.backgroundTask;
-
-      expect(response.statusCode).toBe(200);
-      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
-        'https://github.com/acme-labs/ops/issues/105',
-        'not_planned',
-      );
       expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
     });
 

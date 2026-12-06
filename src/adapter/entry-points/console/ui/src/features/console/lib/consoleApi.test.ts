@@ -731,7 +731,6 @@ describe('story write helpers return the story list the server answered with', (
         postConsoleDeleteStory({
           pjcode: 'acme',
           storyOptionId: 'opt_a',
-          deleteChildTasks: false,
         }),
     ],
     [
@@ -821,12 +820,11 @@ describe('postConsoleAddStory', () => {
 });
 
 describe('postConsoleDeleteStory', () => {
-  it('posts the storyOptionId and deleteChildTasks to the deletestory endpoint', async () => {
+  it('posts only the pjcode and storyOptionId to the deletestory endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleDeleteStory({
       pjcode: 'acme',
       storyOptionId: 'opt_abc',
-      deleteChildTasks: true,
     });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(DELETE_STORY_OPERATION_PATH);
@@ -834,22 +832,6 @@ describe('postConsoleDeleteStory', () => {
     expect(JSON.parse((init as { body: string }).body)).toEqual({
       pjcode: 'acme',
       storyOptionId: 'opt_abc',
-      deleteChildTasks: true,
-    });
-  });
-
-  it('sends deleteChildTasks false when keeping child tasks', async () => {
-    const fetchMock = mockFetchOnce({ ok: true });
-    await postConsoleDeleteStory({
-      pjcode: 'acme',
-      storyOptionId: 'opt_abc',
-      deleteChildTasks: false,
-    });
-    const [, init] = fetchMock.mock.calls[0];
-    expect(JSON.parse((init as { body: string }).body)).toEqual({
-      pjcode: 'acme',
-      storyOptionId: 'opt_abc',
-      deleteChildTasks: false,
     });
   });
 
@@ -862,7 +844,6 @@ describe('postConsoleDeleteStory', () => {
       postConsoleDeleteStory({
         pjcode: 'acme',
         storyOptionId: '',
-        deleteChildTasks: true,
       }),
     ).rejects.toThrow('storyOptionId is required');
   });

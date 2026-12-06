@@ -363,10 +363,7 @@ export type ConsoleStoryListProps = {
     direction: 'up' | 'down',
   ) => Promise<void>;
   onSortStoriesByColor: () => Promise<void>;
-  onDeleteStory: (
-    storyOptionId: string,
-    deleteChildTasks: boolean,
-  ) => Promise<void>;
+  onDeleteStory: (storyOptionId: string) => Promise<void>;
   onRenameStory: (storyOptionId: string, newName: string) => Promise<void>;
   onUpdateDescription: (
     storyOptionId: string,
@@ -532,16 +529,13 @@ export const ConsoleStoryList = ({
     return <p className="console-list-message">Loading stories...</p>;
   }
 
-  const handleDeleteConfirm = async (
-    storyOptionId: string,
-    deleteChildTasks: boolean,
-  ): Promise<void> => {
+  const handleDeleteConfirm = async (storyOptionId: string): Promise<void> => {
     setDeleteStates((prev) => ({
       ...prev,
       [storyOptionId]: { isDeleting: true, error: null },
     }));
     try {
-      await onDeleteStory(storyOptionId, deleteChildTasks);
+      await onDeleteStory(storyOptionId);
       setDeleteConfirmOptionId(null);
       setDeleteStates((prev) => ({
         ...prev,
@@ -919,9 +913,7 @@ export const ConsoleStoryList = ({
           storyName={deleteEntry.storyName}
           isDeleting={activeDeleteState.isDeleting}
           deleteError={activeDeleteState.error}
-          onConfirm={() =>
-            void handleDeleteConfirm(deleteEntry.storyOptionId, false)
-          }
+          onConfirm={() => void handleDeleteConfirm(deleteEntry.storyOptionId)}
           onCancel={() => {
             setDeleteConfirmOptionId(null);
             setDeleteStates({});

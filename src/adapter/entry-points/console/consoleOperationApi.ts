@@ -4206,7 +4206,6 @@ const handleDeletedStoryItemsInBackground = async (
   storyFieldId: string,
   issueRepository: IssueRepository,
   storyObjectMap: StoryObjectMap,
-  deleteChildTasks: boolean,
 ): Promise<void> => {
   const storyIssue = storyObjectMap.get(storyOption.id)?.storyIssue ?? null;
   if (storyIssue !== null) {
@@ -4220,24 +4219,13 @@ const handleDeletedStoryItemsInBackground = async (
   const storyTasks = storyObjectMap.get(storyOption.id)?.issues ?? [];
   for (const task of storyTasks) {
     if (!task.isClosed && !task.isPr) {
-      if (deleteChildTasks) {
-        try {
-          await issueRepository.closeIssueByUrl(task.url, 'not_planned');
-        } catch (e) {
-          console.error(
-            `Failed to close task after story deletion: ${task.url}`,
-            e,
-          );
-        }
-      } else {
-        try {
-          await issueRepository.clearProjectField(project, storyFieldId, task);
-        } catch (e) {
-          console.error(
-            `Failed to clear story field on task after story deletion: ${task.url}`,
-            e,
-          );
-        }
+      try {
+        await issueRepository.clearProjectField(project, storyFieldId, task);
+      } catch (e) {
+        console.error(
+          `Failed to clear story field on task after story deletion: ${task.url}`,
+          e,
+        );
       }
       removeFromConsoleLists(context, pjcode, task.itemId);
     }
@@ -4344,7 +4332,6 @@ const handleDeleteStoryUnlocked = async (
       storyIssue: cachedStoryObjectMap.get(storyOption.id)?.storyIssue ?? null,
     });
   }
-  const deleteChildTasks = body.deleteChildTasks !== false;
   const filteredStories = freshStories.filter((s) => s.id !== storyOptionId);
   await projectRepository.updateStoryList(
     projectWithFreshStoryFieldId,
@@ -4359,7 +4346,6 @@ const handleDeleteStoryUnlocked = async (
     projectWithFreshStoryFieldId.story.fieldId,
     issueRepository,
     storyObjectMap,
-    deleteChildTasks,
   );
   backgroundTask.catch((e) =>
     console.error('Background delete story cleanup failed:', e),

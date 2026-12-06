@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 export type ConsoleDangerousActionsProps = {
   onDeleteAllComments: () => void;
-  onDeleteStory?: ((deleteChildTasks: boolean) => Promise<void>) | null;
+  onDeleteStory?: (() => Promise<void>) | null;
   storyNameForDeletion?: string | null;
 };
 
@@ -31,7 +31,7 @@ export const ConsoleDangerousActions = ({
     setIsStoryDeleting(true);
     setStoryDeleteError(null);
     try {
-      await onDeleteStory(false);
+      await onDeleteStory();
     } catch (err) {
       setStoryDeleteError(err instanceof Error ? err.message : String(err));
       setIsStoryDeleting(false);
