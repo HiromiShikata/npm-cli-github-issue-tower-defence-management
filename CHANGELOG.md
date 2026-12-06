@@ -1,3 +1,10 @@
+## [2.238.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.8...v2.238.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn to 7.1.1 ([#3932](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3932)) ([ac4b74a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ac4b74aaad2da5cf008fffcf8a5d91425e76f95f))
+
 ## [2.238.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.7...v2.238.8) (2026-12-05)
 
 
