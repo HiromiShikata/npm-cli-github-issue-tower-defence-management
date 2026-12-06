@@ -88,14 +88,28 @@ const listPayload = (pjcode: string, tab: string, items: FixtureItem[]) => ({
   })),
 });
 
+type HeldListResponse = {
+  pjcode: string;
+  tab: string;
+  release: Promise<void>;
+};
+
 const createHarness = (
   projectTabItems: ProjectTabItems,
   actionableCounts: ActionableCounts,
+  heldListResponse: HeldListResponse | null = null,
 ): jest.Mock =>
   jest.fn(async (url: string, init?: { method?: string }) => {
     const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
       const [, pjcode, tab] = listMatch;
+      if (
+        heldListResponse !== null &&
+        heldListResponse.pjcode === pjcode &&
+        heldListResponse.tab === tab
+      ) {
+        await heldListResponse.release;
+      }
       return {
         ok: true,
         status: 200,
@@ -126,6 +140,7 @@ const createHarness = (
 const renderTimerModeConsoleAndSwitchProject = async (
   projectTabItems: ProjectTabItems,
   actionableCounts: ActionableCounts,
+  heldListResponse: HeldListResponse | null = null,
 ): Promise<jest.SpyInstance> => {
   window.history.replaceState({}, '', '/projects/acme/prs');
   localStorage.setItem(
@@ -135,6 +150,7 @@ const renderTimerModeConsoleAndSwitchProject = async (
   global.fetch = createHarness(
     projectTabItems,
     actionableCounts,
+    heldListResponse,
   ) as unknown as typeof fetch;
   const pushStateSpy = jest.spyOn(window.history, 'pushState');
   jest.useFakeTimers({ now: 0 });
@@ -236,6 +252,55 @@ test('timer-mode switch that lands on a tab whose fresh snapshot has no pending 
       awaitingOwnerCounts: { acme: 1, beta: 1 },
     },
   );
+
+  await waitFor(() => {
+    expect(window.location.pathname).toBe('/projects/beta/prs');
+  });
+  await waitFor(() => {
+    expect(window.location.hash).toBe(
+      `#item/${betaAwaitingOwnerItem.projectItemId}`,
+    );
+  });
+});
+
+test("timer-mode switch that lands on a tab with no pending items moves to the first non-empty tab when that tab's snapshot arrives after the landed tab's", async () => {
+  localStorage.setItem(
+    overlayStorageKey('beta'),
+    JSON.stringify({
+      [betaTodoByHumanItem.projectItemId]: {
+        done: true,
+        mode: 'todo-by-human',
+        ts: Date.parse(snapshotGeneratedAt) + 1000,
+      },
+    }),
+  );
+  let releaseBetaAwaitingOwnerList = (): void => undefined;
+  const betaAwaitingOwnerListRelease = new Promise<void>((resolve) => {
+    releaseBetaAwaitingOwnerList = resolve;
+  });
+  await renderTimerModeConsoleAndSwitchProject(
+    {
+      acme: { prs: [acmeAwaitingOwnerItem] },
+      beta: {
+        'todo-by-human': [betaTodoByHumanItem],
+        prs: [betaAwaitingOwnerItem],
+      },
+    },
+    {
+      todoByHumanCounts: { acme: 0, beta: 1 },
+      awaitingOwnerCounts: { acme: 1, beta: 1 },
+    },
+    { pjcode: 'beta', tab: 'prs', release: betaAwaitingOwnerListRelease },
+  );
+  await act(async () => {
+    await settlePersistence();
+  });
+  expect(window.location.pathname).toBe('/projects/beta/todo-by-human');
+
+  await act(async () => {
+    releaseBetaAwaitingOwnerList();
+    await settlePersistence();
+  });
 
   await waitFor(() => {
     expect(window.location.pathname).toBe('/projects/beta/prs');
