@@ -38,26 +38,50 @@ export const useConsoleResource = <T>(
     setIsLoading(true);
     setError(null);
     setIsUnconfirmedCopy(false);
-    return startLoadWithNetworkRetry<T>({
+    let stopped = false;
+    let networkSettled = false;
+    let localCopyShown = false;
+    if (existing === undefined) {
+      void cache.readLocal(url).then((localCopy) => {
+        if (stopped || networkSettled || localCopy === undefined) {
+          return;
+        }
+        localCopyShown = true;
+        setData(localCopy);
+        setError(null);
+        setIsLoading(false);
+      });
+    }
+    const retrying = startLoadWithNetworkRetry<T>({
       load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
       onSuccess: (value) => {
+        networkSettled = true;
         setData(value);
         setError(null);
         setIsUnconfirmedCopy(isConsoleResourceServedFromLocalCopy(url));
         setIsLoading(false);
       },
       onFailure: (cause) => {
-        const shownCopy = cache.peek(key);
-        if (shownCopy !== undefined) {
-          setData(shownCopy);
+        if (existing !== undefined) {
+          setData(existing);
           setError(null);
+          setIsUnconfirmedCopy(true);
+        } else if (localCopyShown) {
+          console.warn(
+            'Failed to refresh a resource; the stored copy stays shown:',
+            cause,
+          );
           setIsUnconfirmedCopy(true);
         } else {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
         setIsLoading(false);
       },
-    }).stop;
+    });
+    return () => {
+      stopped = true;
+      retrying.stop();
+    };
   }, [cache, key, url, priorityGate]);
 
   return { data, isLoading, error, isUnconfirmedCopy };

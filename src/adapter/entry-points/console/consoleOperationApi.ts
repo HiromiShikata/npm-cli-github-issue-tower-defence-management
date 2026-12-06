@@ -6,7 +6,10 @@ import {
   type Project,
 } from '../../../domain/entities/Project';
 import { sortFieldOptionsByColor } from '../../../domain/entities/FieldOptionColorOrder';
-import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
+import {
+  buildStoryObjectMap,
+  type StoryObjectMap,
+} from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import {
   type IssueRepository,
@@ -4313,19 +4316,34 @@ const handleDeleteStoryUnlocked = async (
   const projectRepository = context.resolveProjectRepository(project.url);
   const proxyUrl = `https://github.com/${projectOwner}/${projectOwner}/issues/0`;
   const issueRepository = context.resolveIssueRepository(proxyUrl);
-  const [resolved, storyObjectMap] = await Promise.all([
-    resolveFreshStoryOption(
-      projectRepository,
-      project,
-      storyOptionId,
-      `story option "${storyOptionId}" not found in project`,
-    ),
-    issueRepository.getStoryObjectMap(project),
-  ]);
+  const [resolved, cachedStoryObjectMap, freshIssuesResult] = await Promise.all(
+    [
+      resolveFreshStoryOption(
+        projectRepository,
+        project,
+        storyOptionId,
+        `story option "${storyOptionId}" not found in project`,
+      ),
+      issueRepository.getStoryObjectMap(project),
+      issueRepository.getAllIssues(project.id, { refresh: true }),
+    ],
+  );
   if (isOperationResponse(resolved)) {
     return resolved;
   }
   const { storyOption, freshStories, projectWithFreshStoryFieldId } = resolved;
+  const freshStoryObjectMap = buildStoryObjectMap({
+    project: projectWithFreshStoryFieldId,
+    issues: freshIssuesResult.issues,
+  });
+  const storyObjectMap: StoryObjectMap = new Map(freshStoryObjectMap);
+  const freshStoryObject = freshStoryObjectMap.get(storyOption.id);
+  if (freshStoryObject !== undefined) {
+    storyObjectMap.set(storyOption.id, {
+      ...freshStoryObject,
+      storyIssue: cachedStoryObjectMap.get(storyOption.id)?.storyIssue ?? null,
+    });
+  }
   const deleteChildTasks = body.deleteChildTasks !== false;
   const filteredStories = freshStories.filter((s) => s.id !== storyOptionId);
   await projectRepository.updateStoryList(

@@ -2,6 +2,7 @@ import {
   ConsoleNetworkError,
   consoleItemDetailCacheKeys,
   createConsoleApiClient,
+  createConsoleLocalCopyReaders,
   fetchProjectList,
   hasLocalCopyForKeys,
   isConsoleResourceServedFromLocalCopy,
@@ -309,5 +310,67 @@ describe('readJsonWithLocalCopy', () => {
     }
 
     await expect(readLocalItemMarkdownSources(itemUrl)).resolves.toBeNull();
+  });
+});
+
+describe('createConsoleLocalCopyReaders', () => {
+  const originalResponse = globalThis.Response;
+
+  beforeAll(() => {
+    Object.defineProperty(globalThis, 'Response', {
+      value: FakeResponse,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterAll(() => {
+    Object.defineProperty(globalThis, 'Response', {
+      value: originalResponse,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    removeFakeCaches();
+  });
+
+  it('parses the stored item body and comments the same way the network read does', async () => {
+    const { entries } = installFakeCaches();
+    const itemUrl = 'https://github.com/o/r/issues/1';
+    const encoded = encodeURIComponent(itemUrl);
+    entries.set(
+      `/api/itembody?url=${encoded}`,
+      JSON.stringify({ body: 'stored body' }),
+    );
+    entries.set(
+      `/api/comments?url=${encoded}`,
+      JSON.stringify({
+        comments: [
+          { id: 3, author: 'octocat', body: 'hi', createdAt: '2026-11-28' },
+        ],
+      }),
+    );
+    const readers = createConsoleLocalCopyReaders();
+
+    await expect(readers.readItemBody(itemUrl)).resolves.toBe('stored body');
+    await expect(readers.readComments(itemUrl)).resolves.toEqual([
+      { id: 3, author: 'octocat', body: 'hi', createdAt: '2026-11-28' },
+    ]);
+  });
+
+  it('reports no copy for an item that was never stored and when Cache Storage is unavailable', async () => {
+    const itemUrl = 'https://github.com/o/r/issues/2';
+    installFakeCaches();
+    const readers = createConsoleLocalCopyReaders();
+    const missing = await readers.readComments(itemUrl);
+    removeFakeCaches();
+    const unavailable = await readers.readItemBody(itemUrl);
+
+    expect({ missing, unavailable }).toEqual({
+      missing: undefined,
+      unavailable: undefined,
+    });
   });
 });

@@ -12491,8 +12491,143 @@ describe('consoleOperationApi', () => {
         getProject,
       });
       issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: [],
+        project: projectWithStoriesToDelete(),
+        cacheUsed: false,
+      });
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
       issueRepository.clearProjectField.mockResolvedValue(undefined);
+    });
+
+    const mockFreshIssues = (issues: Issue[]): void => {
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues,
+        project: projectWithStoriesToDelete(),
+        cacheUsed: false,
+      });
+    };
+
+    const mockFreshStoryMembership = (storyObjectMap: StoryObjectMap): void => {
+      const tasks = storyObjectMap.get('opt_remove')?.issues ?? [];
+      mockFreshIssues(
+        tasks.map((task) =>
+          Object.assign(task, { storyOptionId: 'opt_remove' }),
+        ),
+      );
+    };
+
+    const freshTask = (
+      number: number,
+      storyOptionId: string,
+      overrides: Partial<Issue> = {},
+    ): Issue => ({
+      ...mock<Issue>(),
+      url: `https://github.com/acme-labs/ops/issues/${number}`,
+      itemId: `PVTI_fresh_${number}`,
+      storyOptionId,
+      isClosed: false,
+      isPr: false,
+      ...overrides,
+    });
+
+    const staleStoryObjectMapListing = (tasks: Issue[]): StoryObjectMap => {
+      const { story } = projectWithStoriesToDelete();
+      const storyToRemove = story?.stories.find((s) => s.id === 'opt_remove');
+      if (storyToRemove === undefined)
+        throw new Error('test fixture must have opt_remove story');
+      return new Map([
+        [
+          storyToRemove.id,
+          { story: storyToRemove, storyIssue: null, issues: tasks },
+        ],
+      ]);
+    };
+
+    it('does not close a task listed under the deleted option in the cache when its fresh story is another option', async () => {
+      const p = projectWithStoriesToDelete();
+      const staleTask = freshTask(201, 'opt_remove');
+      const movedTask = freshTask(201, 'opt_keep');
+      issueRepository.getStoryObjectMap.mockResolvedValue(
+        staleStoryObjectMapListing([staleTask]),
+      );
+      mockFreshIssues([movedTask]);
+
+      const response = await handleDeleteStory(deleteStoryContext(p), {
+        pjcode: 'acme',
+        storyOptionId: 'opt_remove',
+      });
+      await response.backgroundTask;
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        movedTask.url,
+        expect.anything(),
+      );
+      expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
+      expect(issueRepository.getAllIssues).toHaveBeenCalledWith(p.id, {
+        refresh: true,
+      });
+      const getAllIssuesOrder =
+        issueRepository.getAllIssues.mock.invocationCallOrder[0];
+      const updateStoryListOrder = updateStoryList.mock.invocationCallOrder[0];
+      expect(getAllIssuesOrder).toBeLessThan(updateStoryListOrder);
+    });
+
+    it('closes a task whose fresh story is the deleted option with not_planned by default', async () => {
+      const p = projectWithStoriesToDelete();
+      const taskY = freshTask(202, 'opt_remove');
+      const taskZ = freshTask(203, 'opt_keep');
+      issueRepository.getStoryObjectMap.mockResolvedValue(
+        staleStoryObjectMapListing([]),
+      );
+      mockFreshIssues([taskY, taskZ]);
+
+      const response = await handleDeleteStory(deleteStoryContext(p), {
+        pjcode: 'acme',
+        storyOptionId: 'opt_remove',
+      });
+      await response.backgroundTask;
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        taskY.url,
+        'not_planned',
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalledWith(
+        taskZ.url,
+        expect.anything(),
+      );
+    });
+
+    it('clears the story field of a task whose fresh story is the deleted option when deleteChildTasks is false', async () => {
+      const p = projectWithStoriesToDelete();
+      const taskInRemoved = freshTask(204, 'opt_remove');
+      const taskMoved = freshTask(205, 'opt_keep');
+      issueRepository.getStoryObjectMap.mockResolvedValue(
+        staleStoryObjectMapListing([taskMoved]),
+      );
+      mockFreshIssues([taskInRemoved, taskMoved]);
+
+      const response = await handleDeleteStory(deleteStoryContext(p), {
+        pjcode: 'acme',
+        storyOptionId: 'opt_remove',
+        deleteChildTasks: false,
+      });
+      await response.backgroundTask;
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
+        expect.anything(),
+        'storyField',
+        taskInRemoved,
+      );
+      expect(issueRepository.clearProjectField).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        taskMoved,
+      );
+      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
     });
 
     it('calls updateStoryList with the filtered list and returns 200', async () => {
@@ -12705,6 +12840,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(
         {
@@ -12852,6 +12988,7 @@ describe('consoleOperationApi', () => {
         [storyToRemove.id, { story: storyToRemove, storyIssue, issues: [] }],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -12880,6 +13017,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -12955,6 +13093,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -12989,6 +13128,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -13019,6 +13159,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
       issueRepository.closeIssueByUrl.mockRejectedValue(
         new Error('network error'),
       );
@@ -13056,6 +13197,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -13083,6 +13225,7 @@ describe('consoleOperationApi', () => {
         [storyToRemove.id, { story: storyToRemove, storyIssue, issues: [] }],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
       let resolveCloseIssue!: () => void;
       const closeIssuePromise = new Promise<void>((resolve) => {
         resolveCloseIssue = resolve;
@@ -13175,6 +13318,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const tabsWithItem = ['todo-by-human', 'queued'];
       for (const tab of tabsWithItem) {
@@ -13217,6 +13361,7 @@ describe('consoleOperationApi', () => {
         [storyToRemove.id, { story: storyToRemove, storyIssue, issues: [] }],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const tabsWithItem = ['stories', 'workflow-blocker'];
       for (const tab of tabsWithItem) {
@@ -13262,6 +13407,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const ctx: ConsoleOperationContext = {
         ...deleteStoryContext(p),
@@ -13297,6 +13443,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -13333,6 +13480,7 @@ describe('consoleOperationApi', () => {
         [storyToRemove.id, { story: storyToRemove, storyIssue, issues: [] }],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -13367,6 +13515,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
       issueRepository.clearProjectField.mockRejectedValue(
         new Error('network error'),
       );
@@ -13401,6 +13550,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',
@@ -13432,6 +13582,7 @@ describe('consoleOperationApi', () => {
         ],
       ]);
       issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+      mockFreshStoryMembership(storyObjectMap);
 
       const response = await handleDeleteStory(deleteStoryContext(p), {
         pjcode: 'acme',

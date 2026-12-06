@@ -248,3 +248,35 @@ describe('ResourceCache refresh', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ResourceCache local copy', () => {
+  it('reads the local copy through the given reader without touching the memory cache', async () => {
+    const cache = new ResourceCache<string>(
+      async () => 'network',
+      async (url) => `local:${url}`,
+    );
+
+    await expect(cache.readLocal('u')).resolves.toBe('local:u');
+    expect(cache.peek('k')).toBeUndefined();
+  });
+
+  it('reports no local copy when no reader is given', async () => {
+    const cache = new ResourceCache<string>(async () => 'network');
+
+    await expect(cache.readLocal('u')).resolves.toBeUndefined();
+  });
+
+  it('reports no local copy and logs when the reader fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const cache = new ResourceCache<string>(
+      async () => 'network',
+      async () => {
+        throw new Error('unreadable');
+      },
+    );
+
+    await expect(cache.readLocal('u')).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});

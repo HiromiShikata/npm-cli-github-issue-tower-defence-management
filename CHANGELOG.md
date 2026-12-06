@@ -1,3 +1,38 @@
+## [2.239.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.5...v2.239.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** close only tasks whose live story is the deleted option ([#3946](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3946)) ([e6c764d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e6c764d838170b43ad70ec2959205a79441276e3))
+
+## [2.239.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.4...v2.239.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** show stored item detail first and bound foreground reads on slow links ([#3945](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3945)) ([16d4e03](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/16d4e0376790a61a13f2f8cd2ec4e392d7a32ab7))
+
+## [2.239.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.3...v2.239.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** restore lastCommentUpdatedAt as a Date from the issues cache ([#3944](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3944)) ([2b36f3a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2b36f3a63f03bffcbe5d6a16295be4cd2cea878f))
+
+## [2.239.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.2...v2.239.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** stop re-sending a submit that keeps timing out while the console is reachable ([#3942](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3942)) ([473eb0f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/473eb0ff9d0613eca680bf451a8dc86e5327d68f))
+
+## [2.239.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.1...v2.239.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** keep re-sending failed submits without an attempt cap and clear delivered errors ([#3941](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3941)) ([7813637](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7813637ab14255acfe89ab656911f68fd0d21c8f))
+
 ## [2.239.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.0...v2.239.1) (2026-12-06)
 
 

@@ -1,3 +1,5 @@
+import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
+
 export type ConsoleBackgroundRequestPriority = 'visible' | 'speculative';
 
 export type ConsoleRequestPriorityGate = {
@@ -5,6 +7,7 @@ export type ConsoleRequestPriorityGate = {
   tryStartBackground: (
     priority?: ConsoleBackgroundRequestPriority,
   ) => (() => void) | null;
+  isForegroundPending: () => boolean;
   onForegroundStart: (listener: () => void) => () => void;
   onBackgroundMayStart: (
     listener: () => void,
@@ -15,6 +18,8 @@ export type ConsoleRequestPriorityGate = {
 export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 2;
 export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 6;
 export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
+export const CONSOLE_FOREGROUND_READ_LIMIT_MS =
+  CONSOLE_DETAIL_READ_TIMEOUT_MS + 5000;
 
 export const createConsoleRequestPriorityGate = (options: {
   backgroundLimit: number;
@@ -99,6 +104,7 @@ export const createConsoleRequestPriorityGate = (options: {
         notifyBackgroundMayStart();
       };
     },
+    isForegroundPending: (): boolean => pendingForegroundCount > 0,
     onForegroundStart: (listener): (() => void) => {
       foregroundStartListeners.add(listener);
       return () => foregroundStartListeners.delete(listener);
@@ -132,4 +138,5 @@ export const sharedConsoleRequestPriorityGate =
   createConsoleRequestPriorityGate({
     backgroundLimit: CONSOLE_BACKGROUND_REQUEST_LIMIT,
     visibleBackgroundLimit: CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
+    foregroundPriorityMs: CONSOLE_FOREGROUND_READ_LIMIT_MS,
   });
