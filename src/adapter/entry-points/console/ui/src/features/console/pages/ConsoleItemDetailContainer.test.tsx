@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import {
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
@@ -166,6 +167,114 @@ const findCommentsPanelToggle = (container: HTMLElement): HTMLElement => {
     throw new Error('Comments panel toggle is not rendered');
   }
   return toggle as HTMLElement;
+};
+
+type ItemDetailProps = ComponentProps<typeof ConsoleItemDetailContainer>;
+
+const NetworkOperationsDetail = () => {
+  useConsoleOverlay('acme');
+  const operations = useConsoleOperations('acme');
+  return (
+    <ConsoleItemDetailContainer
+      tab="todo-by-human"
+      item={issueItem}
+      caches={buildCaches()}
+      operations={operations}
+      statusOptions={consoleStatusOptionsFixture}
+      storyOptions={[]}
+      agentOptions={[]}
+      storyColors={consoleStoryColorsFixture}
+      storyName="TDPM Console port"
+      overlayStatus={null}
+      now={Date.parse('2026-06-19T12:00:00.000Z')}
+      onQueueAction={jest.fn()}
+      pjcode="acme"
+    />
+  );
+};
+
+const DurableSubmitQueueHarness = ({
+  tab,
+  item,
+  storyOptions,
+  agentOptions,
+}: Pick<ItemDetailProps, 'tab' | 'item' | 'storyOptions' | 'agentOptions'>) => {
+  const actionQueue = useConsoleActionQueue({
+    projectCode: 'acme',
+  });
+  const operations = useConsoleOperations('acme');
+  return (
+    <ConsoleItemDetailContainer
+      tab={tab}
+      item={item}
+      caches={buildCaches({
+        prFiles: tab === 'prs' ? consoleChangedFilesFixture : [],
+      })}
+      operations={operations}
+      statusOptions={consoleStatusOptionsFixture}
+      storyOptions={storyOptions}
+      agentOptions={agentOptions}
+      storyColors={consoleStoryColorsFixture}
+      storyName="TDPM Console port"
+      overlayStatus={null}
+      now={Date.parse('2026-06-19T12:00:00.000Z')}
+      onQueueAction={(input) => {
+        actionQueue.enqueue({
+          message: 'test action',
+          color: 'blue',
+          commit: input.commit,
+          commitWithActionId: input.commitWithActionId,
+          offline: input.offline,
+          advance: () => {},
+        });
+      }}
+      pjcode="acme"
+    />
+  );
+};
+
+const RealQueueHarness = ({
+  item,
+  operations,
+  queueHandles,
+}: {
+  item: ItemDetailProps['item'];
+  operations: ConsoleOperationsApi;
+  queueHandles: { undoFirstPending: () => void };
+}) => {
+  const actionQueue = useConsoleActionQueue({
+    projectCode: 'acme',
+  });
+  queueHandles.undoFirstPending = () => {
+    actionQueue.undo(actionQueue.pending[0].id);
+  };
+  return (
+    <ConsoleItemDetailContainer
+      tab="todo-by-human"
+      item={item}
+      caches={buildCaches()}
+      operations={operations}
+      statusOptions={consoleStatusOptionsFixture}
+      storyOptions={[]}
+      agentOptions={[]}
+      storyColors={consoleStoryColorsFixture}
+      storyName="TDPM Console port"
+      overlayStatus={null}
+      now={Date.parse('2026-06-19T12:00:00.000Z')}
+      onQueueAction={(input) => {
+        actionQueue.enqueue({
+          message: 'Set depended issue URL',
+          color: 'blue',
+          commit: input.commit,
+          onUncommitted: input.onUncommitted,
+          offline: input.offline,
+          advance: () => {},
+          revertAdvance: input.revertAdvance,
+        });
+      }}
+      pjcode="acme"
+    />
+  );
 };
 
 describe('ConsoleItemDetailContainer', () => {
@@ -3717,27 +3826,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     );
 
   const renderIssueDetailWithNetworkOperations = () => {
-    const NetworkOperationsDetail = () => {
-      useConsoleOverlay('acme');
-      const operations = useConsoleOperations('acme');
-      return (
-        <ConsoleItemDetailContainer
-          tab="todo-by-human"
-          item={issueItem}
-          caches={buildCaches()}
-          operations={operations}
-          statusOptions={consoleStatusOptionsFixture}
-          storyOptions={[]}
-          agentOptions={[]}
-          storyColors={consoleStoryColorsFixture}
-          storyName="TDPM Console port"
-          overlayStatus={null}
-          now={Date.parse('2026-06-19T12:00:00.000Z')}
-          onQueueAction={jest.fn()}
-          pjcode="acme"
-        />
-      );
-    };
     return render(<NetworkOperationsDetail />);
   };
 
@@ -4529,42 +4617,15 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         };
       });
       global.fetch = fetchMock as unknown as typeof fetch;
-      const QueueHarness = () => {
-        const actionQueue = useConsoleActionQueue({
-          projectCode: 'acme',
-        });
-        const operations = useConsoleOperations('acme');
-        return (
-          <ConsoleItemDetailContainer
+      try {
+        const view = render(
+          <DurableSubmitQueueHarness
             tab={tab}
             item={item}
-            caches={buildCaches({
-              prFiles: tab === 'prs' ? consoleChangedFilesFixture : [],
-            })}
-            operations={operations}
-            statusOptions={consoleStatusOptionsFixture}
             storyOptions={storyOptions}
             agentOptions={agentOptions}
-            storyColors={consoleStoryColorsFixture}
-            storyName="TDPM Console port"
-            overlayStatus={null}
-            now={Date.parse('2026-06-19T12:00:00.000Z')}
-            onQueueAction={(input) => {
-              actionQueue.enqueue({
-                message: 'test action',
-                color: 'blue',
-                commit: input.commit,
-                commitWithActionId: input.commitWithActionId,
-                offline: input.offline,
-                advance: () => {},
-              });
-            }}
-            pjcode="acme"
-          />
+          />,
         );
-      };
-      try {
-        const view = render(<QueueHarness />);
         await perform(view);
         await waitFor(async () => {
           expect(await readDurableSubmits()).not.toHaveLength(0);
@@ -5218,42 +5279,13 @@ describe('ConsoleItemDetailContainer depended issue save outcomes and reopened p
         throw new Error('The queue harness has not rendered yet');
       },
     };
-    const QueueHarness = () => {
-      const actionQueue = useConsoleActionQueue({
-        projectCode: 'acme',
-      });
-      queueHandles.undoFirstPending = () => {
-        actionQueue.undo(actionQueue.pending[0].id);
-      };
-      return (
-        <ConsoleItemDetailContainer
-          tab="todo-by-human"
-          item={itemWithDependedIssues}
-          caches={buildCaches()}
-          operations={operations}
-          statusOptions={consoleStatusOptionsFixture}
-          storyOptions={[]}
-          agentOptions={[]}
-          storyColors={consoleStoryColorsFixture}
-          storyName="TDPM Console port"
-          overlayStatus={null}
-          now={Date.parse('2026-06-19T12:00:00.000Z')}
-          onQueueAction={(input) => {
-            actionQueue.enqueue({
-              message: 'Set depended issue URL',
-              color: 'blue',
-              commit: input.commit,
-              onUncommitted: input.onUncommitted,
-              offline: input.offline,
-              advance: () => {},
-              revertAdvance: input.revertAdvance,
-            });
-          }}
-          pjcode="acme"
-        />
-      );
-    };
-    const view = render(<QueueHarness />);
+    const view = render(
+      <RealQueueHarness
+        item={itemWithDependedIssues}
+        operations={operations}
+        queueHandles={queueHandles}
+      />,
+    );
     return { view, queueHandles };
   };
 

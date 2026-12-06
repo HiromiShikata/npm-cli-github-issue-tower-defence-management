@@ -1475,6 +1475,27 @@ describe('useConsoleOperations', () => {
   });
 });
 
+const CheckboxToggleMarkdownHarness = ({
+  pjcode,
+  caches,
+}: {
+  pjcode: string;
+  caches: ConsoleCaches;
+}) => {
+  const operations = useConsoleOperations(pjcode, caches);
+  const onCheckboxToggle = useCallback(
+    (checkboxIndex: number) => {
+      void checkboxIndex;
+      void operations.issueBodyUpdate;
+    },
+    [operations],
+  );
+  return createElement(ConsoleMarkdownContent, {
+    body: 'See `foo` for details.',
+    onCheckboxToggle,
+  });
+};
+
 describe('useConsoleOperations returned object referential stability', () => {
   it('returns the same operations object across a rerender when pjcode and caches are unchanged', () => {
     localStorage.clear();
@@ -1492,27 +1513,6 @@ describe('useConsoleOperations returned object referential stability', () => {
   });
 
   it('keeps the markdown-rendered inline code DOM node stable when the checkbox-toggle callback is rebuilt from an unstable operations object on a once-per-second refresh', () => {
-    const CheckboxToggleMarkdownHarness = ({
-      pjcode,
-      caches,
-    }: {
-      pjcode: string;
-      caches: ConsoleCaches;
-    }) => {
-      const operations = useConsoleOperations(pjcode, caches);
-      const onCheckboxToggle = useCallback(
-        (checkboxIndex: number) => {
-          void checkboxIndex;
-          void operations.issueBodyUpdate;
-        },
-        [operations],
-      );
-      return createElement(ConsoleMarkdownContent, {
-        body: 'See `foo` for details.',
-        onCheckboxToggle,
-      });
-    };
-
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const caches = buildOperationCaches();
