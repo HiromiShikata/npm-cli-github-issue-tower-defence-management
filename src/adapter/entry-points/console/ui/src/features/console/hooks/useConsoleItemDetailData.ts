@@ -54,6 +54,7 @@ export type ConsoleItemDetailData = {
   pullRequestStatusError: string | null;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
+  unconfirmedSections: string[];
 };
 
 export const useConsoleItemDetailData = (
@@ -188,7 +189,23 @@ export const useConsoleItemDetailData = (
     };
   }, [caches, isPr, relatedPullRequests]);
 
+  const unconfirmedSections = [
+    { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
+    {
+      section: 'pull request status',
+      isUnconfirmed: isPr && prStatus.isUnconfirmedCopy,
+    },
+    { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
+    { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
+    {
+      section: 'changed files',
+      isUnconfirmed: isPr && files.isUnconfirmedCopy,
+    },
+    { section: 'commits', isUnconfirmed: isPr && commits.isUnconfirmedCopy },
+  ].flatMap(({ section, isUnconfirmed }) => (isUnconfirmed ? [section] : []));
+
   return {
+    unconfirmedSections,
     state: state.data,
     body: body.data,
     bodyIsLoading: body.isLoading,

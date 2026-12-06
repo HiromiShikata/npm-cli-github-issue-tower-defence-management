@@ -274,10 +274,34 @@ export const announceServerReachable = (): void => {
   }
 };
 
+const localCopyServedRequestUrlsByResourceUrl = new Map<string, Set<string>>();
+
+export const isConsoleResourceServedFromLocalCopy = (
+  resourceUrl: string,
+): boolean =>
+  (localCopyServedRequestUrlsByResourceUrl.get(resourceUrl)?.size ?? 0) > 0;
+
+const recordResourceSource = (
+  resourceUrl: string,
+  requestUrl: string,
+  isLocalCopy: boolean,
+): void => {
+  const requestUrls =
+    localCopyServedRequestUrlsByResourceUrl.get(resourceUrl) ??
+    new Set<string>();
+  if (isLocalCopy) {
+    requestUrls.add(requestUrl);
+  } else {
+    requestUrls.delete(requestUrl);
+  }
+  localCopyServedRequestUrlsByResourceUrl.set(resourceUrl, requestUrls);
+};
+
 export const readJsonWithLocalCopy = async (
   url: string,
   readFromNetwork: () => Promise<unknown>,
   serveOnNetworkFailure = true,
+  onSource?: (isLocalCopy: boolean) => void,
 ): Promise<unknown> => {
   let payload: unknown;
   try {
@@ -289,8 +313,10 @@ export const readJsonWithLocalCopy = async (
     if (!isUnreachable || !serveOnNetworkFailure) throw cause;
     const localCopy = await matchLocalCopyJson(url);
     if (localCopy === undefined) throw cause;
+    onSource?.(true);
     return localCopy;
   }
+  onSource?.(false);
   void storeLocalCopyJson(url, payload);
   announceServerReachable();
   return payload;
@@ -332,6 +358,7 @@ const requestJson = async (
       return response.json();
     },
     serveOnNetworkFailure && !(signal?.aborted ?? false),
+    (isLocalCopy) => recordResourceSource(resourceUrl, url, isLocalCopy),
   );
 };
 

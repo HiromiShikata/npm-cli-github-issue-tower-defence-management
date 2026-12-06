@@ -79,7 +79,7 @@ export class ResourceCache<T> {
   };
 
   refresh = (key: string, url: string): Promise<T> => {
-    const pending = this.refreshInFlight.get(key) ?? this.inFlight.get(key);
+    const pending = this.refreshInFlight.get(key);
     if (pending !== undefined) {
       return pending;
     }

@@ -4,6 +4,7 @@ import {
   createConsoleApiClient,
   fetchProjectList,
   hasLocalCopyForKeys,
+  isConsoleResourceServedFromLocalCopy,
   readJsonWithLocalCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
@@ -202,6 +203,25 @@ describe('readJsonWithLocalCopy', () => {
         'https://github.com/o/r/issues/1',
       ),
     ).rejects.toBeInstanceOf(ConsoleNetworkError);
+  });
+
+  it('reports a resource as served from the local copy after a network failure and as confirmed again after a network success', async () => {
+    const { entries } = installFakeCaches();
+    const resourceUrl = 'https://github.com/o/r/issues/1';
+    entries.set(URL_KEY, JSON.stringify({ comments: [] }));
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+    await createConsoleApiClient().fetchComments(resourceUrl);
+    expect(isConsoleResourceServedFromLocalCopy(resourceUrl)).toBe(true);
+
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ comments: [] }),
+    })) as unknown as typeof fetch;
+    await createConsoleApiClient().fetchComments(resourceUrl);
+    expect(isConsoleResourceServedFromLocalCopy(resourceUrl)).toBe(false);
   });
 
   it('lists the detail cache keys of an issue and of a pull request', () => {

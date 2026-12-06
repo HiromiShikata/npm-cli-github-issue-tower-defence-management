@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isConsoleResourceServedFromLocalCopy } from '../lib/consoleApi';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -10,6 +11,7 @@ export type ConsoleResourceState<T> = {
   data: T;
   isLoading: boolean;
   error: string | null;
+  isUnconfirmedCopy: boolean;
 };
 
 export const useConsoleResource = <T>(
@@ -23,6 +25,7 @@ export const useConsoleResource = <T>(
   const [data, setData] = useState<T>(cached ?? fallback);
   const [isLoading, setIsLoading] = useState<boolean>(key !== null);
   const [error, setError] = useState<string | null>(null);
+  const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
 
   useEffect(() => {
     if (key === null || url === null) {
@@ -34,19 +37,28 @@ export const useConsoleResource = <T>(
     }
     setIsLoading(true);
     setError(null);
+    setIsUnconfirmedCopy(false);
     return startLoadWithNetworkRetry<T>({
       load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
       onSuccess: (value) => {
         setData(value);
         setError(null);
+        setIsUnconfirmedCopy(isConsoleResourceServedFromLocalCopy(url));
         setIsLoading(false);
       },
       onFailure: (cause) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        const shownCopy = cache.peek(key);
+        if (shownCopy !== undefined) {
+          setData(shownCopy);
+          setError(null);
+          setIsUnconfirmedCopy(true);
+        } else {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
         setIsLoading(false);
       },
     }).stop;
   }, [cache, key, url, priorityGate]);
 
-  return { data, isLoading, error };
+  return { data, isLoading, error, isUnconfirmedCopy };
 };

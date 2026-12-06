@@ -65,6 +65,30 @@ describe('useConsoleResource', () => {
     expect(result.current.data).toBe('fresh');
   });
 
+  it('keeps showing the cached copy and flags it as unconfirmed when the newer request fails', async () => {
+    const cache = new ResourceCache<string>(async () => {
+      throw new Error('server unreachable');
+    });
+    cache.seed('k', 'cached copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBe('cached copy');
+    expect(result.current.error).toBeNull();
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+  });
+
+  it('does not flag a copy as unconfirmed once the newer response arrives', async () => {
+    const cache = new ResourceCache<string>(async () => 'fresh');
+    cache.seed('k', 'cached copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('fresh'));
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
   it('loads the resource and exposes loading then data', async () => {
     const cache = new ResourceCache<string>(async () => 'loaded');
     const { result } = renderHook(() =>

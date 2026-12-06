@@ -178,6 +178,28 @@ describe('ResourceCache refresh', () => {
     expect(cache.peek('k')).toBe('old');
   });
 
+  it('does not reuse a load that started before the refresh, so the refresh reflects the server now', async () => {
+    let serverValue = 'before';
+    const resolvers: Array<(value: string) => void> = [];
+    const fetcher = jest.fn(
+      (): Promise<string> =>
+        new Promise<string>((resolve) => {
+          const captured = serverValue;
+          resolvers.push(() => resolve(captured));
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+    const earlierLoad = cache.load('k', 'u');
+    serverValue = 'after';
+    const refreshed = cache.refresh('k', 'u');
+    for (const resolve of resolvers) {
+      resolve('');
+    }
+    await earlierLoad;
+    await expect(refreshed).resolves.toBe('after');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('notifies subscribers of refreshed values until they unsubscribe', async () => {
     const cache = new ResourceCache<string>(async () => 'value');
     const listener = jest.fn();

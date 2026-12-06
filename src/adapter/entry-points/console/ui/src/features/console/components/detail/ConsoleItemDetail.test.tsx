@@ -326,6 +326,20 @@ describe('ConsoleItemDetail', () => {
     );
   });
 
+  it('tells that the shown comments are a saved copy the server could not confirm', () => {
+    const { getByRole } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        comments={consoleCommentsFixture}
+        unconfirmedSections={['comments']}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      'Failed to load comments: the server could not confirm the latest, showing the saved copy',
+    );
+  });
+
   it('reports a failed pull request status read on a pull request item', () => {
     const { getByRole } = render(
       <ConsoleItemDetail

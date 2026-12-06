@@ -52,6 +52,9 @@ export type ConsoleRelatedPullRequestView = {
   commitsError: string | null;
 };
 
+const UNCONFIRMED_COPY_MESSAGE =
+  'the server could not confirm the latest, showing the saved copy';
+
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
   storyName: string | null;
@@ -72,6 +75,7 @@ export type ConsoleItemDetailProps = {
   commitsAreLoading: boolean;
   commitsError: string | null;
   stateError: string | null;
+  unconfirmedSections?: string[];
   pullRequestStatus: ConsolePullRequestStatus | null;
   pullRequestStatusError: string | null;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
@@ -118,6 +122,7 @@ export const ConsoleItemDetail = ({
   commitsAreLoading,
   commitsError,
   stateError,
+  unconfirmedSections = [],
   pullRequestStatus,
   pullRequestStatusError,
   relatedPullRequests,
@@ -198,6 +203,10 @@ export const ConsoleItemDetail = ({
       section: 'related pull requests',
       message: item.isPr ? null : relatedPullRequestsError,
     },
+    ...unconfirmedSections.map((section) => ({
+      section,
+      message: UNCONFIRMED_COPY_MESSAGE,
+    })),
     ...relatedPullRequests.flatMap((related) => [
       {
         section: `changed files of ${relatedPullRequestLabel(related.pullRequest.url)}`,
