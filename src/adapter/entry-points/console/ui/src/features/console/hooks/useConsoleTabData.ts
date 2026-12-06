@@ -327,20 +327,24 @@ export const forgetInFlightConsoleListRequests = (): void => {
   projectRefreshInFlight.clear();
 };
 
-const waitForForegroundIdle = (
+const acquireListRequestSlot = (
   gate: ConsoleRequestPriorityGate,
-): Promise<void> =>
-  new Promise<void>((resolve) => {
-    if (!gate.isForegroundPending()) {
-      resolve();
+  waitForForegroundIdle: boolean,
+): Promise<() => void> =>
+  new Promise<() => void>((resolve) => {
+    const takeSlot = (): (() => void) =>
+      gate.tryStartBackground('visible') ?? (() => undefined);
+    if (!waitForForegroundIdle || !gate.isForegroundPending()) {
+      resolve(takeSlot());
       return;
     }
     const stopListening = gate.onBackgroundMayStart(() => {
       if (gate.isForegroundPending()) {
         return;
       }
+      const slot = takeSlot();
       stopListening();
-      resolve();
+      resolve(slot);
     }, 'visible');
   });
 
@@ -520,16 +524,14 @@ export const useConsoleTabData = (
     const load = async (): Promise<FetchSnapshotsResult> => {
       listLoadInFlight = true;
       try {
-        if (hasFinishedFirstLoad) {
-          await waitForForegroundIdle(sharedConsoleRequestPriorityGate);
-          if (cancelled) {
-            throw new Error('The list load was cancelled');
-          }
-        }
         if (releaseListRequestSlot === null) {
-          releaseListRequestSlot =
-            sharedConsoleRequestPriorityGate.tryStartBackground('visible') ??
-            (() => undefined);
+          releaseListRequestSlot = await acquireListRequestSlot(
+            sharedConsoleRequestPriorityGate,
+            hasFinishedFirstLoad,
+          );
+        }
+        if (cancelled) {
+          throw new Error('The list load was cancelled');
         }
         return await loadSnapshots();
       } finally {
