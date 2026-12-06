@@ -1,3 +1,6 @@
+export const CONSOLE_UNCONFIRMED_COPY_MESSAGE =
+  'the latest is not confirmed by the server';
+
 export type ConsoleFetchFailure = {
   section: string;
   message: string;
@@ -50,8 +53,9 @@ export const ConsoleFetchFailureAlert = ({
     <div role="alert" className="console-detail-fetch-error">
       {groupConsoleFetchFailuresByMessage(failures).map((group) => (
         <p key={group.message} className="console-detail-fetch-error-line">
-          Failed to load {formatConsoleFetchFailureSections(group.sections)}:{' '}
-          {group.message}
+          {group.message === CONSOLE_UNCONFIRMED_COPY_MESSAGE
+            ? `Saved copy shown for ${formatConsoleFetchFailureSections(group.sections)}: ${group.message}`
+            : `Failed to load ${formatConsoleFetchFailureSections(group.sections)}: ${group.message}`}
         </p>
       ))}
     </div>

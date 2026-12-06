@@ -1,5 +1,8 @@
 import { render } from '@testing-library/react';
-import { ConsoleFetchFailureAlert } from './ConsoleFetchFailureAlert';
+import {
+  CONSOLE_UNCONFIRMED_COPY_MESSAGE,
+  ConsoleFetchFailureAlert,
+} from './ConsoleFetchFailureAlert';
 
 const rateLimit = 'API rate limit already exceeded';
 
@@ -38,6 +41,21 @@ describe('ConsoleFetchFailureAlert', () => {
     expect(getByRole('alert')).toHaveTextContent(
       `Failed to load item state, description and comments: ${rateLimit}`,
     );
+  });
+
+  it('says a saved copy is shown instead of a failed load for an unconfirmed copy', () => {
+    const { getByRole } = render(
+      <ConsoleFetchFailureAlert
+        failures={[
+          { section: 'comments', message: CONSOLE_UNCONFIRMED_COPY_MESSAGE },
+          { section: 'description', message: CONSOLE_UNCONFIRMED_COPY_MESSAGE },
+        ]}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      'Saved copy shown for comments and description: the latest is not confirmed by the server',
+    );
+    expect(getByRole('alert')).not.toHaveTextContent('Failed to load');
   });
 
   it('keeps distinct causes on their own lines inside the one alert', () => {

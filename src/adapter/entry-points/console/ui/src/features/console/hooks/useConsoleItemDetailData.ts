@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -147,36 +148,60 @@ export const useConsoleItemDetailData = (
       const relatedKey = pullRequest.url;
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleChangedFile[]>({
-          load: () => caches.files.refresh(relatedKey, pullRequest.url),
+          load: () =>
+            sharedConsoleRequestPriorityGate.runForeground(() =>
+              caches.files.refresh(relatedKey, pullRequest.url),
+            ),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               files: value,
               filesAreLoading: false,
               filesError: null,
             }),
-          onFailure: (cause) =>
-            updateView(pullRequest.url, {
-              filesAreLoading: false,
-              filesError:
-                cause instanceof Error ? cause.message : String(cause),
-            }),
+          onFailure: (cause) => {
+            const cachedFiles = caches.files.peek(relatedKey);
+            updateView(
+              pullRequest.url,
+              cachedFiles !== undefined
+                ? { files: cachedFiles, filesAreLoading: false, filesError: null }
+                : {
+                    filesAreLoading: false,
+                    filesError:
+                      cause instanceof Error ? cause.message : String(cause),
+                  },
+            );
+          },
         }).stop,
       );
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleCommit[]>({
-          load: () => caches.commits.refresh(relatedKey, pullRequest.url),
+          load: () =>
+            sharedConsoleRequestPriorityGate.runForeground(() =>
+              caches.commits.refresh(relatedKey, pullRequest.url),
+            ),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               commits: value,
               commitsAreLoading: false,
               commitsError: null,
             }),
-          onFailure: (cause) =>
-            updateView(pullRequest.url, {
-              commitsAreLoading: false,
-              commitsError:
-                cause instanceof Error ? cause.message : String(cause),
-            }),
+          onFailure: (cause) => {
+            const cachedCommits = caches.commits.peek(relatedKey);
+            updateView(
+              pullRequest.url,
+              cachedCommits !== undefined
+                ? {
+                    commits: cachedCommits,
+                    commitsAreLoading: false,
+                    commitsError: null,
+                  }
+                : {
+                    commitsAreLoading: false,
+                    commitsError:
+                      cause instanceof Error ? cause.message : String(cause),
+                  },
+            );
+          },
         }).stop,
       );
     }

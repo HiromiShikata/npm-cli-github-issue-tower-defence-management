@@ -34,7 +34,10 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
 import type { ConsoleFetchFailure } from './ConsoleFetchFailureAlert';
-import { ConsoleFetchFailureAlert } from './ConsoleFetchFailureAlert';
+import {
+  CONSOLE_UNCONFIRMED_COPY_MESSAGE,
+  ConsoleFetchFailureAlert,
+} from './ConsoleFetchFailureAlert';
 import type { ConsoleAddInlineComment } from './ConsoleFileDiff';
 import { ConsoleItemIcon } from './ConsoleItemIcon';
 import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
@@ -51,9 +54,6 @@ export type ConsoleRelatedPullRequestView = {
   commitsAreLoading: boolean;
   commitsError: string | null;
 };
-
-const UNCONFIRMED_COPY_MESSAGE =
-  'the server could not confirm the latest, showing the saved copy';
 
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
@@ -205,7 +205,7 @@ export const ConsoleItemDetail = ({
     },
     ...unconfirmedSections.map((section) => ({
       section,
-      message: UNCONFIRMED_COPY_MESSAGE,
+      message: CONSOLE_UNCONFIRMED_COPY_MESSAGE,
     })),
     ...relatedPullRequests.flatMap((related) => [
       {

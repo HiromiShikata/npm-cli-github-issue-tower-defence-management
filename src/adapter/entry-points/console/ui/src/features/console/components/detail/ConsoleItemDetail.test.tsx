@@ -336,7 +336,7 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load comments: the server could not confirm the latest, showing the saved copy',
+      'Saved copy shown for comments: the latest is not confirmed by the server',
     );
   });
 
