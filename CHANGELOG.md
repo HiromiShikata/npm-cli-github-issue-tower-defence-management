@@ -1,3 +1,10 @@
+## [2.239.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.2...v2.239.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** stop re-sending a submit that keeps timing out while the console is reachable ([#3942](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3942)) ([473eb0f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/473eb0ff9d0613eca680bf451a8dc86e5327d68f))
+
 ## [2.239.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.1...v2.239.2) (2026-12-06)
 
 
