@@ -1,3 +1,10 @@
+## [2.239.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.0...v2.239.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** open Awaiting Owner tab on timer switch to a project without Todo by human items ([#3940](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3940)) ([0cc61d2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0cc61d20ef893efeaca9c8e9af622ad05c00d438))
+
 # [2.239.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.13...v2.239.0) (2026-12-06)
 
 
