@@ -189,6 +189,11 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       lockfileKey: 'node_modules/handlebars',
       requiredMinimumVersion: '4.7.10',
     },
+    {
+      packageName: 'ws',
+      lockfileKey: 'node_modules/ws',
+      requiredMinimumVersion: '8.23.0',
+    },
   ];
 
   it('resolves every direct and overridden CVE dependency at or above its patched version threshold in package-lock.json', () => {
@@ -287,6 +292,12 @@ describe('direct and overridden dependency patched-version thresholds', () => {
     const overriddenVersion = readPackageJsonOverrideVersion('handlebars');
 
     expect(isVersionAtLeast(overriddenVersion, '4.7.10')).toBe(true);
+  });
+
+  it('pins ws to at or above its patched version threshold via a package.json override', () => {
+    const overriddenVersion = readPackageJsonOverrideVersion('ws');
+
+    expect(isVersionAtLeast(overriddenVersion, '8.23.0')).toBe(true);
   });
 
   it('pins glob to at or above its patched version threshold via a package.json override', () => {
