@@ -79,6 +79,21 @@ describe('useConsoleResource', () => {
     expect(result.current.isUnconfirmedCopy).toBe(true);
   });
 
+  it('flags the response as an unconfirmed copy when the fetch was served from the local copy', async () => {
+    const cache = new ResourceCache<string>(
+      async () => 'served from local copy',
+      undefined,
+      (url) => url === 'u',
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() =>
+      expect(result.current.data).toBe('served from local copy'),
+    );
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+  });
+
   it('does not flag a copy as unconfirmed once the newer response arrives', async () => {
     const cache = new ResourceCache<string>(async () => 'fresh');
     cache.seed('k', 'cached copy');

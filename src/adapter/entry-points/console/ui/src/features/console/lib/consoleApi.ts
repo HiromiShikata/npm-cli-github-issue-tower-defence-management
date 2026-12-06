@@ -306,27 +306,25 @@ export const announceServerReachable = (): void => {
   }
 };
 
-const localCopyServedRequestUrlsByResourceUrl = new Map<string, Set<string>>();
+const localCopyServedRequestUrls = new Set<string>();
 
 export const isConsoleResourceServedFromLocalCopy = (
+  apiPath: string,
   resourceUrl: string,
 ): boolean =>
-  (localCopyServedRequestUrlsByResourceUrl.get(resourceUrl)?.size ?? 0) > 0;
+  localCopyServedRequestUrls.has(
+    consoleItemDetailCacheKey(apiPath, resourceUrl),
+  );
 
 const recordResourceSource = (
-  resourceUrl: string,
   requestUrl: string,
   isLocalCopy: boolean,
 ): void => {
-  const requestUrls =
-    localCopyServedRequestUrlsByResourceUrl.get(resourceUrl) ??
-    new Set<string>();
   if (isLocalCopy) {
-    requestUrls.add(requestUrl);
+    localCopyServedRequestUrls.add(requestUrl);
   } else {
-    requestUrls.delete(requestUrl);
+    localCopyServedRequestUrls.delete(requestUrl);
   }
-  localCopyServedRequestUrlsByResourceUrl.set(resourceUrl, requestUrls);
 };
 
 export const readJsonWithLocalCopy = async (
@@ -398,7 +396,7 @@ const requestJson = async (
         signal,
       ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
-    (isLocalCopy) => recordResourceSource(resourceUrl, url, isLocalCopy),
+    (isLocalCopy) => recordResourceSource(url, isLocalCopy),
   );
 };
 

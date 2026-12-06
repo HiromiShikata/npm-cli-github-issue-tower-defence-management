@@ -157,7 +157,9 @@ export const useConsoleItemDetailData = (
               files: value,
               filesAreLoading: false,
               filesError: null,
-              filesAreUnconfirmed: false,
+              filesAreUnconfirmed: caches.files.wasServedFromLocalCopy(
+                pullRequest.url,
+              ),
             }),
           onFailure: (cause) => {
             const cachedFiles = caches.files.peek(relatedKey);
@@ -190,7 +192,9 @@ export const useConsoleItemDetailData = (
               commits: value,
               commitsAreLoading: false,
               commitsError: null,
-              commitsAreUnconfirmed: false,
+              commitsAreUnconfirmed: caches.commits.wasServedFromLocalCopy(
+                pullRequest.url,
+              ),
             }),
           onFailure: (cause) => {
             const cachedCommits = caches.commits.peek(relatedKey);

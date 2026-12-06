@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { isConsoleResourceServedFromLocalCopy } from '../lib/consoleApi';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -59,7 +58,7 @@ export const useConsoleResource = <T>(
         networkSettled = true;
         setData(value);
         setError(null);
-        setIsUnconfirmedCopy(isConsoleResourceServedFromLocalCopy(url));
+        setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
       },
       onFailure: (cause) => {

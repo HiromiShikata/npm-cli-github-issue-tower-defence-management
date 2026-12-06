@@ -15,7 +15,11 @@ export class ResourceCache<T> {
   constructor(
     private readonly fetcher: ResourceFetcher<T>,
     private readonly localReader?: (url: string) => Promise<T | undefined>,
+    private readonly servedFromLocalCopy?: (url: string) => boolean,
   ) {}
+
+  wasServedFromLocalCopy = (url: string): boolean =>
+    this.servedFromLocalCopy?.(url) ?? false;
 
   readLocal = async (url: string): Promise<T | undefined> => {
     if (this.localReader === undefined) {

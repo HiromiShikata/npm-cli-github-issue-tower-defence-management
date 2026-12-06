@@ -437,6 +437,36 @@ describe('useConsoleItemDetailData related pull request read retry', () => {
     );
   });
 
+  it('flags related pull request files and commits as unconfirmed when the reads were served from the local copy', async () => {
+    const caches: ConsoleCaches = {
+      ...buildCaches([linkedPullRequest]),
+      files: new ResourceCache<ConsoleChangedFile[]>(
+        async () => changedFileFixture,
+        undefined,
+        () => true,
+      ),
+      commits: new ResourceCache<ConsoleCommit[]>(
+        async () => commitFixture,
+        undefined,
+        () => true,
+      ),
+    };
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await advanceTimersBy(0);
+
+    expect(result.current.relatedPullRequests[0].files).toEqual(
+      changedFileFixture,
+    );
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      true,
+    );
+    expect(result.current.relatedPullRequests[0].commitsAreUnconfirmed).toBe(
+      true,
+    );
+  });
+
   it('clears the errors and shows the data when a related pull request read succeeds on retry', async () => {
     const fetchPrFiles = jest
       .fn(async (): Promise<ConsoleChangedFile[]> => changedFileFixture)

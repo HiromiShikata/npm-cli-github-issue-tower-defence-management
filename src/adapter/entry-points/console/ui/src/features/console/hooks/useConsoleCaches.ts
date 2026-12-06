@@ -3,6 +3,7 @@ import {
   type ConsoleApiClient,
   createConsoleApiClient,
   createConsoleLocalCopyReaders,
+  isConsoleResourceServedFromLocalCopy,
 } from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
 import type {
@@ -31,30 +32,41 @@ export const useConsoleCaches = (): ConsoleCaches => {
     const local = createConsoleLocalCopyReaders();
     const caches: ConsoleCaches = {
       client,
-      body: new ResourceCache<string>(client.fetchItemBody, local.readItemBody),
+      body: new ResourceCache<string>(
+        client.fetchItemBody,
+        local.readItemBody,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/itembody', url),
+      ),
       comments: new ResourceCache<ConsoleComment[]>(
         client.fetchComments,
         local.readComments,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/comments', url),
       ),
       files: new ResourceCache<ConsoleChangedFile[]>(
         client.fetchPrFiles,
         local.readPrFiles,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/prfiles', url),
       ),
       commits: new ResourceCache<ConsoleCommit[]>(
         client.fetchPrCommits,
         local.readPrCommits,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/prcommits', url),
       ),
       relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(
         client.fetchRelatedPrs,
         local.readRelatedPrs,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/relatedprs', url),
       ),
       state: new ResourceCache<ConsoleIssueState>(
         client.fetchIssueState,
         local.readIssueState,
+        (url) => isConsoleResourceServedFromLocalCopy('/api/issuetitle', url),
       ),
       prStatus: new ResourceCache<ConsolePullRequestStatus>(
         client.fetchPullRequestStatus,
         local.readPullRequestStatus,
+        (url) =>
+          isConsoleResourceServedFromLocalCopy('/api/pullrequeststatus', url),
       ),
     };
     return caches;

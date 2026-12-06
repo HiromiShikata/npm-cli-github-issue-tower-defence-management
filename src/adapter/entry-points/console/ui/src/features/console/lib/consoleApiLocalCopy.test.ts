@@ -214,7 +214,12 @@ describe('readJsonWithLocalCopy', () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
     await createConsoleApiClient().fetchComments(resourceUrl);
-    expect(isConsoleResourceServedFromLocalCopy(resourceUrl)).toBe(true);
+    expect(
+      isConsoleResourceServedFromLocalCopy('/api/comments', resourceUrl),
+    ).toBe(true);
+    expect(
+      isConsoleResourceServedFromLocalCopy('/api/itembody', resourceUrl),
+    ).toBe(false);
 
     global.fetch = jest.fn(async () => ({
       ok: true,
@@ -222,7 +227,9 @@ describe('readJsonWithLocalCopy', () => {
       json: async () => ({ comments: [] }),
     })) as unknown as typeof fetch;
     await createConsoleApiClient().fetchComments(resourceUrl);
-    expect(isConsoleResourceServedFromLocalCopy(resourceUrl)).toBe(false);
+    expect(
+      isConsoleResourceServedFromLocalCopy('/api/comments', resourceUrl),
+    ).toBe(false);
   });
 
   it('lists the detail cache keys of an issue and of a pull request', () => {
