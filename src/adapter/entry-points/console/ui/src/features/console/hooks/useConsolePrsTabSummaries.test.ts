@@ -318,4 +318,23 @@ describe('useConsolePrsTabSummaries', () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(result.current['id-1']).toContain('タスクのゴール:');
   });
+
+  it('updates a shown summary when the detail fetch refreshes the shared comments cache', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const item = makeItem('id-1', 1);
+    const cache = new ResourceCache<ConsoleComment[]>(async () =>
+      makeComments('Newer comment from the detail fetch'),
+    );
+    cache.seed('owner/repo#1', makeComments('Stale comment'));
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true, gate),
+    );
+    await waitFor(() => expect(result.current['id-1']).toBe('Stale comment'));
+    await act(async () => {
+      await cache.refresh('owner/repo#1', item.url);
+    });
+    await waitFor(() =>
+      expect(result.current['id-1']).toBe('Newer comment from the detail fetch'),
+    );
+  });
 });

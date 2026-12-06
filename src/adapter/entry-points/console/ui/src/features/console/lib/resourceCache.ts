@@ -7,6 +7,8 @@ export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly prefetchInFlight = new Set<string>();
+  private readonly refreshInFlight = new Map<string, Promise<T>>();
+  private readonly listeners = new Set<(key: string) => void>();
 
   constructor(private readonly fetcher: ResourceFetcher<T>) {}
 
@@ -74,6 +76,37 @@ export class ResourceCache<T> {
     }
     this.inFlight.set(key, promise);
     return promise;
+  };
+
+  refresh = (key: string, url: string): Promise<T> => {
+    const pending = this.refreshInFlight.get(key) ?? this.inFlight.get(key);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const promise: Promise<T> = this.fetcher(url)
+      .then((value) => {
+        this.cache.set(key, value);
+        for (const listener of this.listeners) {
+          listener(key);
+        }
+        return value;
+      })
+      .finally(() => {
+        if (this.refreshInFlight.get(key) === promise) {
+          this.refreshInFlight.delete(key);
+        }
+      });
+    this.refreshInFlight.set(key, promise);
+    return promise;
+  };
+
+  subscribeToRefreshed = (
+    listener: (key: string) => void,
+  ): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
 
   prefetch = (key: string, url: string): void => {

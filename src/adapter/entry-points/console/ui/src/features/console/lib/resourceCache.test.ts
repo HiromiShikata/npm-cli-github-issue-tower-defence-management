@@ -147,3 +147,45 @@ describe('runWithConcurrency', () => {
     expect(maxActive).toBeLessThanOrEqual(2);
   });
 });
+
+describe('ResourceCache refresh', () => {
+  it('fetches again even when a copy is cached and stores the newer value', async () => {
+    let serverValue = 'old';
+    const fetcher = jest.fn(async () => serverValue);
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    serverValue = 'new';
+    await expect(cache.refresh('k', 'u')).resolves.toBe('new');
+    expect(cache.peek('k')).toBe('new');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one request between concurrent refreshes of the same key', async () => {
+    const fetcher = jest.fn(async () => 'value');
+    const cache = new ResourceCache<string>(fetcher);
+    await Promise.all([cache.refresh('k', 'u'), cache.refresh('k', 'u')]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cached copy when the refresh fails', async () => {
+    const fetcher = jest
+      .fn<Promise<string>, []>()
+      .mockResolvedValueOnce('old')
+      .mockRejectedValueOnce(new Error('offline'));
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    await expect(cache.refresh('k', 'u')).rejects.toThrow('offline');
+    expect(cache.peek('k')).toBe('old');
+  });
+
+  it('notifies subscribers of refreshed values until they unsubscribe', async () => {
+    const cache = new ResourceCache<string>(async () => 'value');
+    const listener = jest.fn();
+    const unsubscribe = cache.subscribeToRefreshed(listener);
+    await cache.refresh('k', 'u');
+    expect(listener).toHaveBeenCalledWith('k');
+    unsubscribe();
+    await cache.refresh('k2', 'u');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

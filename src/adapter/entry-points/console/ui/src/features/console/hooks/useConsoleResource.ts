@@ -22,7 +22,7 @@ export const useConsoleResource = <T>(
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
   const [isLoading, setIsLoading] = useState<boolean>(
-    key !== null && cached === undefined,
+    key !== null,
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -33,14 +33,11 @@ export const useConsoleResource = <T>(
     const existing = cache.peek(key);
     if (existing !== undefined) {
       setData(existing);
-      setIsLoading(false);
-      setError(null);
-      return;
     }
     setIsLoading(true);
     setError(null);
     return startLoadWithNetworkRetry<T>({
-      load: () => priorityGate.runForeground(() => cache.load(key, url)),
+      load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
       onSuccess: (value) => {
         setData(value);
         setError(null);
