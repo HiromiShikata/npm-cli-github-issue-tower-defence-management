@@ -43,6 +43,27 @@ export const ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
 
+const RATE_LIMITED_HTTP_STATUS = 429;
+
+const PERMANENT_POLICY_FAILURE_PATTERNS = [
+  /asset upload policy request\b.*?\bfailed with HTTP (\d{3})\b/,
+  /asset upload policy request for\b.*?\bfailed with HTTP status (\d{3})\b/,
+];
+
+export const isPermanentAttachmentUploadFailure = (
+  errorText: string,
+): boolean =>
+  PERMANENT_POLICY_FAILURE_PATTERNS.some((pattern) => {
+    const match = pattern.exec(errorText);
+    if (match === null) {
+      return false;
+    }
+    const status = Number(match[1]);
+    return (
+      status >= 400 && status <= 499 && status !== RATE_LIMITED_HTTP_STATUS
+    );
+  });
+
 export const sanitizeAttachmentFileName = (fileName: string): string => {
   const base = fileName.split('/').pop() ?? '';
   const sanitized = base.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -94,10 +115,11 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     fileName: string,
     exitCode: number | 'none',
     errorText: string,
+    permanent: boolean = isPermanentAttachmentUploadFailure(errorText),
   ): void {
     const singleLineErrorText = errorText.trim().replace(/\s*[\r\n]+\s*/g, ' ');
     this.writeLogLine(
-      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} error=${singleLineErrorText}`,
+      `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} failureKind=${permanent ? 'permanent' : 'transient'} error=${singleLineErrorText}`,
     );
   }
 
@@ -261,16 +283,21 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             };
           }
           const error = record?.error ?? fallbackError;
+          const permanent =
+            record?.error !== undefined &&
+            isPermanentAttachmentUploadFailure(record.error);
           this.logUploadFailure(
             request.issueOrPullRequestUrl,
             file.fileName,
             result.exitCode,
             error,
+            permanent,
           );
           return {
             fileName: file.fileName,
             status: 'failed' as const,
             error,
+            permanent,
           };
         },
       );

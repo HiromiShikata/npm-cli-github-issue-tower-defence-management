@@ -6,6 +6,7 @@ import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
+import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
@@ -6776,6 +6777,82 @@ describe('consoleOperationApi', () => {
       expect(received[0].issueOrPullRequestUrl).toBe(
         'https://github.com/o/r/issues/9999',
       );
+    });
+
+    it('rejects a batch request whose file has an empty contentBase64 with HTTP 400 and does not call the repository', async () => {
+      const uploadAttachment = jest.fn(async () => 'unused');
+      const response = await handleAttachmentUpload(
+        uploadContext(uploadAttachment),
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          files: [{ fileName: 'empty.txt', contentBase64: '' }],
+        },
+      );
+      expect(response).toEqual({
+        statusCode: 400,
+        body: { error: 'files must contain fileName and contentBase64' },
+      });
+      expect(uploadAttachment).not.toHaveBeenCalled();
+    });
+
+    it('rejects a batch request without files with HTTP 400', async () => {
+      const response = await handleAttachmentUpload(
+        uploadContext(async () => 'unused'),
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          files: [],
+        },
+      );
+      expect(response).toEqual({
+        statusCode: 400,
+        body: { error: 'files is required' },
+      });
+    });
+
+    it('returns the batch results unchanged, including the permanent flag of each failed file', async () => {
+      const results: IssueAttachmentUploadResult[] = [
+        {
+          fileName: 'ok.png',
+          status: 'uploaded',
+          markdown: '![ok.png](https://github.com/user-attachments/assets/a)',
+        },
+        {
+          fileName: 'huge.png',
+          status: 'failed',
+          error:
+            'asset upload policy request to https://github.com/upload/policies/assets failed with HTTP 422',
+          permanent: true,
+        },
+        {
+          fileName: 'limited.png',
+          status: 'failed',
+          error: 'rate-limited (HTTP 429)',
+          permanent: false,
+        },
+      ];
+      const response = await handleAttachmentUpload(
+        {
+          ...context,
+          issueAttachmentRepository: {
+            uploadAttachment: async () => results,
+          },
+        },
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          files: [
+            { fileName: 'ok.png', contentBase64: 'AQ==' },
+            { fileName: 'huge.png', contentBase64: 'Ag==' },
+            { fileName: 'limited.png', contentBase64: 'Aw==' },
+          ],
+        },
+      );
+      expect(response).toEqual({
+        statusCode: 200,
+        body: { ok: true, results },
+      });
     });
   });
 

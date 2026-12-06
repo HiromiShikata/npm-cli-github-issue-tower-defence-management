@@ -1188,7 +1188,16 @@ export const startConsoleE2eHarness = async (options?: {
     slowCommentsCount?: number;
   };
   createNewIssueError?: Error;
-  uploadAttachmentFailure?: { fileName: string; error: string };
+  uploadAttachmentFailure?: {
+    fileName: string;
+    error: string;
+    permanent?: boolean;
+  };
+  uploadAttachmentFailures?: {
+    fileName: string;
+    error: string;
+    permanent: boolean;
+  }[];
   holdUploadAttachment?: boolean;
   secondProjectAwaitingOwnerItemTitle?: string;
 }): Promise<ConsoleE2eHarness> => {
@@ -1350,19 +1359,29 @@ export const startConsoleE2eHarness = async (options?: {
           });
         }
         await uploadAttachmentRelease;
-        const uploaded = files.map((file) =>
-          options?.uploadAttachmentFailure?.fileName === file.fileName
+        const configuredFailures = [
+          ...(options?.uploadAttachmentFailure === undefined
+            ? []
+            : [options.uploadAttachmentFailure]),
+          ...(options?.uploadAttachmentFailures ?? []),
+        ];
+        const uploaded = files.map((file) => {
+          const failure = configuredFailures.find(
+            (configured) => configured.fileName === file.fileName,
+          );
+          return failure === undefined
             ? {
-                fileName: file.fileName,
-                status: 'failed' as const,
-                error: options.uploadAttachmentFailure.error,
-              }
-            : {
                 fileName: file.fileName,
                 status: 'uploaded' as const,
                 markdown: `![${file.fileName}](https://example.com/${file.fileName})`,
-              },
-        );
+              }
+            : {
+                fileName: file.fileName,
+                status: 'failed' as const,
+                error: failure.error,
+                permanent: failure.permanent === true,
+              };
+        });
         return 'files' in request
           ? uploaded
           : uploaded[0].status === 'uploaded'

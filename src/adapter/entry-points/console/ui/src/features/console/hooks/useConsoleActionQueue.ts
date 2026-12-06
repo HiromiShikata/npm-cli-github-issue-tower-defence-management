@@ -10,6 +10,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  ConsoleAttachmentPermanentFailureError,
   ConsoleOperationRejectedError,
   isNetworkError,
   setElapsedCommentFailureHandler,
@@ -391,8 +392,9 @@ export const useConsoleActionQueue = (
       if (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
-          cause instanceof ConsoleOperationRejectedError &&
-          isDefinitiveRefusalStatus(cause.httpStatus)
+          cause instanceof ConsoleAttachmentPermanentFailureError ||
+          (cause instanceof ConsoleOperationRejectedError &&
+            isDefinitiveRefusalStatus(cause.httpStatus))
         )
       ) {
         return;

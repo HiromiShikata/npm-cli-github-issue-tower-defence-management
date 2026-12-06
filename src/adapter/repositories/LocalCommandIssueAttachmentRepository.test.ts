@@ -6,6 +6,7 @@ import {
   LocalCommandRunnerOptions,
 } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
+  isPermanentAttachmentUploadFailure,
   LocalCommandIssueAttachmentRepository,
   relabelAttachmentMarkdown,
   resolveAttachmentExtension,
@@ -287,7 +288,12 @@ describe('LocalCommandIssueAttachmentRepository', () => {
           status: 'uploaded',
           markdown: '![first.png](https://github.com/user-attachments/first)',
         },
-        { fileName: 'broken.png', status: 'failed', error: 'upload failed' },
+        {
+          fileName: 'broken.png',
+          status: 'failed',
+          error: 'upload failed',
+          permanent: false,
+        },
         {
           fileName: 'last.txt',
           status: 'uploaded',
@@ -313,7 +319,12 @@ describe('LocalCommandIssueAttachmentRepository', () => {
           status: 'uploaded',
           markdown: '![first.png](https://github.com/user-attachments/first)',
         },
-        { fileName: 'missing.txt', status: 'failed', error: 'command stderr' },
+        {
+          fileName: 'missing.txt',
+          status: 'failed',
+          error: 'command stderr',
+          permanent: false,
+        },
       ],
     },
     {
@@ -377,6 +388,7 @@ describe('LocalCommandIssueAttachmentRepository', () => {
           fileName: 'broken.png',
           status: 'failed',
           error: 'distinctive partial upload failure',
+          permanent: false,
         },
       ],
     },
@@ -430,7 +442,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
   const resolveGithubToken = (): string => 'default-token';
   const ISSUE_URL = 'https://github.com/acme/repo/issues/9';
   const LOG_LINE_PATTERN =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\d+) error=(.*)$/;
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\d+) failureKind=(permanent|transient) error=(.*)$/;
 
   const buildRepository = async (
     runner: LocalCommandRunner,
@@ -492,7 +504,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
       expect(match?.[1]).toBe(ISSUE_URL);
       expect(match?.[2]).toBe('Screen Shot.png');
       expect(match?.[3]).toBe(expectedExitCode);
-      expect(match?.[4]).toBe(expectedError);
+      expect(match?.[5]).toBe(expectedError);
     },
   );
 
@@ -550,7 +562,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
     expect(match?.[1]).toBe(ISSUE_URL);
     expect(match?.[2]).toBe('broken.png');
     expect(match?.[3]).toBe('2');
-    expect(match?.[4]).toBe('json error');
+    expect(match?.[5]).toBe('json error');
   });
 
   it.each([
@@ -591,7 +603,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
       for (const match of matches) {
         expect(match?.[1]).toBe(ISSUE_URL);
         expect(match?.[3]).toBe(String(exitCode));
-        expect(match?.[4]).toBe(expectedError);
+        expect(match?.[5]).toBe(expectedError);
       }
     },
   );
@@ -633,7 +645,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
 
       expect(logLines).toHaveLength(expectedFiles.length);
       const matches = logLines.map((line) =>
-        /^\S+ console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\S+) error=(.*)$/.exec(
+        /^\S+ console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\S+) failureKind=(permanent|transient) error=(.*)$/.exec(
           line,
         ),
       );
@@ -641,7 +653,7 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
       for (const match of matches) {
         expect(match?.[1]).toBe(ISSUE_URL);
         expect(match?.[3]).toBe('none');
-        expect(match?.[4]).toBe('Command was killed with SIGTERM: timeout');
+        expect(match?.[5]).toBe('Command was killed with SIGTERM: timeout');
       }
     },
   );
@@ -667,5 +679,547 @@ describe('LocalCommandIssueAttachmentRepository failure log', () => {
     expect(logLines).toHaveLength(1);
     expect(logLines[0]).not.toMatch(/[\r\n]/);
     expect(logLines[0]).toContain('error=first line second line third line');
+  });
+});
+
+const POLICY_URL = 'https://github.com/upload/policies/assets';
+
+const policyFailedText = (status: number): string =>
+  `asset upload policy request to ${POLICY_URL} failed with HTTP ${status}`;
+
+const classificationCases: {
+  name: string;
+  errorText: string;
+  permanent: boolean;
+}[] = [
+  ...[400, 401, 403, 404, 413, 422].map((status) => ({
+    name: `policy request failed with HTTP ${status}`,
+    errorText: policyFailedText(status),
+    permanent: true,
+  })),
+  {
+    name: 'policy request failed with HTTP 499',
+    errorText: policyFailedText(499),
+    permanent: true,
+  },
+  {
+    name: 'policy request variant sentence with HTTP status 422',
+    errorText: `The asset upload policy request for ${POLICY_URL} failed with HTTP status 422.`,
+    permanent: true,
+  },
+  {
+    name: 'policy request variant sentence with HTTP status 429',
+    errorText: `The asset upload policy request for ${POLICY_URL} failed with HTTP status 429.`,
+    permanent: false,
+  },
+  {
+    name: 'policy request variant sentence with HTTP status 500',
+    errorText: `The asset upload policy request for ${POLICY_URL} failed with HTTP status 500.`,
+    permanent: false,
+  },
+  {
+    name: 'policy request rate-limited with HTTP 429',
+    errorText: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 429 wording',
+    errorText: policyFailedText(429),
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 408',
+    errorText: policyFailedText(408),
+    permanent: true,
+  },
+  {
+    name: 'policy request failed with HTTP 500',
+    errorText: policyFailedText(500),
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 502',
+    errorText: policyFailedText(502),
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 503',
+    errorText: policyFailedText(503),
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 399',
+    errorText: policyFailedText(399),
+    permanent: false,
+  },
+  {
+    name: 'policy request failed with HTTP 600',
+    errorText: policyFailedText(600),
+    permanent: false,
+  },
+  {
+    name: 'an attach-stage failure',
+    errorText: 'attaching the file to the issue comment form failed',
+    permanent: false,
+  },
+  {
+    name: 'a timeout',
+    errorText: 'Command was killed with SIGTERM: timeout',
+    permanent: false,
+  },
+  {
+    name: 'no per-file result',
+    errorText:
+      'no per-file result was reported by browser automation (node exit code 1)',
+    permanent: false,
+  },
+  {
+    name: 'a network change abort',
+    errorText: 'page.goto: net::ERR_NETWORK_CHANGED at https://github.com/',
+    permanent: false,
+  },
+  {
+    name: 'an unrelated HTTP 422 text',
+    errorText: 'comment request failed with HTTP 422',
+    permanent: false,
+  },
+  { name: 'an empty text', errorText: '', permanent: false },
+];
+
+describe('isPermanentAttachmentUploadFailure', () => {
+  it.each(classificationCases)(
+    'classifies $name',
+    ({ errorText, permanent }) => {
+      expect(isPermanentAttachmentUploadFailure(errorText)).toBe(permanent);
+    },
+  );
+});
+
+describe('LocalCommandIssueAttachmentRepository failure classification', () => {
+  const resolveGithubToken = (): string => 'default-token';
+  const ISSUE_URL = 'https://github.com/acme/repo/issues/9';
+  const CLASSIFIED_LOG_LINE_PATTERN =
+    /^\S+ console attachment upload failed: url=(\S+) file=(.+?) exitCode=(\S+) failureKind=(permanent|transient) error=(.*)$/;
+
+  const buildRepository = async (
+    runner: LocalCommandRunner,
+  ): Promise<{
+    repository: LocalCommandIssueAttachmentRepository;
+    logLines: string[];
+  }> => {
+    const root = await mkdtemp(join(tmpdir(), 'attachment-test-root-'));
+    const logLines: string[] = [];
+    return {
+      repository: new LocalCommandIssueAttachmentRepository(
+        runner,
+        resolveGithubToken,
+        root,
+        (line) => logLines.push(line),
+      ),
+      logLines,
+    };
+  };
+
+  it.each(classificationCases)(
+    'marks a batch file failure for $name with its permanent flag and logs the failure kind',
+    async ({ errorText, permanent }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async (_program, args) => ({
+          stdout: JSON.stringify({
+            filePath: args[1],
+            status: 'failed',
+            error: errorText,
+          }),
+          stderr: '',
+          exitCode: 3,
+        }),
+        spawnInteractive: jest.fn(),
+      });
+
+      const results = await repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [{ fileName: 'big.png', content: new Uint8Array([1]) }],
+      });
+
+      expect(results).toEqual([
+        {
+          fileName: 'big.png',
+          status: 'failed',
+          error: errorText.trim(),
+          permanent,
+        },
+      ]);
+      expect(logLines).toHaveLength(1);
+      const match = CLASSIFIED_LOG_LINE_PATTERN.exec(logLines[0]);
+      expect(match?.[2]).toBe('big.png');
+      expect(match?.[3]).toBe('3');
+      expect(match?.[4]).toBe(permanent ? 'permanent' : 'transient');
+    },
+  );
+
+  it('classifies each file of one batch on its own and logs one classified line per failed file', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async (_program, args) => {
+        const paths = args.slice(1, -1);
+        return {
+          stdout: [
+            {
+              filePath: paths[0],
+              status: 'uploaded',
+              markdown: '![attachment](https://github.com/user-attachments/a)',
+            },
+            {
+              filePath: paths[1],
+              status: 'failed',
+              error: policyFailedText(422),
+            },
+            {
+              filePath: paths[2],
+              status: 'failed',
+              error: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
+            },
+          ]
+            .map((line) => JSON.stringify(line))
+            .join('\n'),
+          stderr: '',
+          exitCode: 2,
+        };
+      },
+      spawnInteractive: jest.fn(),
+    });
+
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'ok.png', content: new Uint8Array([1]) },
+        { fileName: 'huge.png', content: new Uint8Array([2]) },
+        { fileName: 'limited.png', content: new Uint8Array([3]) },
+      ],
+    });
+
+    expect(results).toEqual([
+      {
+        fileName: 'ok.png',
+        status: 'uploaded',
+        markdown: '![ok.png](https://github.com/user-attachments/a)',
+      },
+      {
+        fileName: 'huge.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: true,
+      },
+      {
+        fileName: 'limited.png',
+        status: 'failed',
+        error: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
+        permanent: false,
+      },
+    ]);
+    expect(
+      logLines.map((line) => {
+        const match = CLASSIFIED_LOG_LINE_PATTERN.exec(line);
+        return [match?.[2], match?.[4]];
+      }),
+    ).toEqual([
+      ['huge.png', 'permanent'],
+      ['limited.png', 'transient'],
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'a permanent policy failure text on the stderr of a file without a record',
+      stderr: `${policyFailedText(413)}\n`,
+      permanent: false,
+    },
+    {
+      name: 'a transient text on the stderr of a file without a record',
+      stderr: 'something transient\n',
+      permanent: false,
+    },
+  ])(
+    'classifies the stderr fallback for $name',
+    async ({ stderr, permanent }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => ({ stdout: '', stderr, exitCode: 1 }),
+        spawnInteractive: jest.fn(),
+      });
+
+      const results = await repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [{ fileName: 'a.png', content: new Uint8Array([1]) }],
+      });
+
+      expect(results).toEqual([
+        {
+          fileName: 'a.png',
+          status: 'failed',
+          error: stderr.trim(),
+          permanent,
+        },
+      ]);
+      expect(CLASSIFIED_LOG_LINE_PATTERN.exec(logLines[0])?.[4]).toBe(
+        permanent ? 'permanent' : 'transient',
+      );
+    },
+  );
+
+  it('keeps a file without a record of its own transient when the stderr carries the policy failure text of another file', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async (_program, args) => ({
+        stdout: JSON.stringify({
+          filePath: args[1],
+          status: 'failed',
+          error: policyFailedText(422),
+        }),
+        stderr: `${policyFailedText(422)}\n`,
+        exitCode: 3,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'a.png', content: new Uint8Array([1]) },
+        { fileName: 'b.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(results).toEqual([
+      {
+        fileName: 'a.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: true,
+      },
+      {
+        fileName: 'b.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+    ]);
+    expect(
+      logLines.map((line) => {
+        const match = CLASSIFIED_LOG_LINE_PATTERN.exec(line);
+        return [match?.[2], match?.[4]];
+      }),
+    ).toEqual([
+      ['a.png', 'permanent'],
+      ['b.png', 'transient'],
+    ]);
+  });
+
+  it('classifies every file transient when no file has a record and the stderr carries a policy failure text', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({
+        stdout: '',
+        stderr: `${policyFailedText(422)}\n`,
+        exitCode: 3,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'a.png', content: new Uint8Array([1]) },
+        { fileName: 'b.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(results).toEqual([
+      {
+        fileName: 'a.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+      {
+        fileName: 'b.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+    ]);
+    expect(
+      logLines.map((line) => CLASSIFIED_LOG_LINE_PATTERN.exec(line)?.[4]),
+    ).toEqual(['transient', 'transient']);
+  });
+
+  it.each([
+    {
+      name: 'a permanent policy failure',
+      stderr: policyFailedText(422),
+      kind: 'permanent',
+    },
+    {
+      name: 'a rate limit',
+      stderr: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
+      kind: 'transient',
+    },
+  ])(
+    'logs the failure kind for the single path with $name',
+    async ({ stderr, kind }) => {
+      const { repository, logLines } = await buildRepository({
+        runCommand: async () => ({ stdout: '', stderr, exitCode: 1 }),
+        spawnInteractive: jest.fn(),
+      });
+
+      await expect(
+        repository.uploadAttachment({
+          issueOrPullRequestUrl: ISSUE_URL,
+          fileName: 'a.png',
+          content: new Uint8Array([1]),
+        }),
+      ).rejects.toThrow(UPLOAD_COMMAND);
+
+      expect(logLines).toHaveLength(1);
+      expect(CLASSIFIED_LOG_LINE_PATTERN.exec(logLines[0])?.[4]).toBe(kind);
+      expect(CLASSIFIED_LOG_LINE_PATTERN.exec(logLines[0])?.[5]).toBe(stderr);
+    },
+  );
+
+  it('logs a transient failure kind for the empty markdown output of the single path', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({ stdout: '\n', stderr: '', exitCode: 0 }),
+      spawnInteractive: jest.fn(),
+    });
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        fileName: 'a.png',
+        content: new Uint8Array([1]),
+      }),
+    ).rejects.toThrow(`${UPLOAD_COMMAND} returned no markdown`);
+
+    expect(CLASSIFIED_LOG_LINE_PATTERN.exec(logLines[0])?.[4]).toBe(
+      'transient',
+    );
+  });
+
+  it('logs a transient failure kind for every file when the command runner rejects with a text that mentions a permanent policy failure only in a timeout', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => {
+        throw new Error('Command was killed with SIGTERM: timeout');
+      },
+      spawnInteractive: jest.fn(),
+    });
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [
+          { fileName: 'a.png', content: new Uint8Array([1]) },
+          { fileName: 'b.png', content: new Uint8Array([2]) },
+        ],
+      }),
+    ).rejects.toThrow('timeout');
+
+    expect(
+      logLines.map((line) => CLASSIFIED_LOG_LINE_PATTERN.exec(line)?.[4]),
+    ).toEqual(['transient', 'transient']);
+  });
+
+  it('logs the permanent failure kind for every file when the command runner rejects with a permanent policy failure text', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => {
+        throw new Error(policyFailedText(422));
+      },
+      spawnInteractive: jest.fn(),
+    });
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: ISSUE_URL,
+        files: [
+          { fileName: 'a.png', content: new Uint8Array([1]) },
+          { fileName: 'b.png', content: new Uint8Array([2]) },
+        ],
+      }),
+    ).rejects.toThrow('HTTP 422');
+
+    expect(
+      logLines.map((line) => CLASSIFIED_LOG_LINE_PATTERN.exec(line)?.[4]),
+    ).toEqual(['permanent', 'permanent']);
+  });
+});
+
+describe('LocalCommandIssueAttachmentRepository behavior kept by the failure classification', () => {
+  const ISSUE_URL = 'https://github.com/acme/repo/issues/9';
+
+  const runBatch = async (
+    stdoutFor: (paths: string[]) => string,
+    stderr: string,
+    exitCode: number,
+  ): Promise<{ results: unknown; logLines: string[] }> => {
+    const root = await mkdtemp(join(tmpdir(), 'attachment-test-root-'));
+    const logLines: string[] = [];
+    const repository = new LocalCommandIssueAttachmentRepository(
+      {
+        runCommand: async (_program, args) => ({
+          stdout: stdoutFor(args.slice(1, -1)),
+          stderr,
+          exitCode,
+        }),
+        spawnInteractive: jest.fn(),
+      },
+      () => 'default-token',
+      root,
+      (line) => logLines.push(line),
+    );
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'first.png', content: new Uint8Array([1]) },
+        { fileName: 'broken.png', content: new Uint8Array([2]) },
+      ],
+    });
+    return { results, logLines };
+  };
+
+  it('keeps the file name, status and error text of each batch result and the markdown of an uploaded file', async () => {
+    const { results } = await runBatch(
+      (paths) =>
+        [
+          {
+            filePath: paths[0],
+            status: 'uploaded',
+            markdown: '![attachment](https://github.com/user-attachments/a)',
+          },
+          { filePath: paths[1], status: 'failed', error: 'pinned reason' },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join('\n'),
+      '',
+      2,
+    );
+
+    expect(results).toMatchObject([
+      {
+        fileName: 'first.png',
+        status: 'uploaded',
+        markdown: '![first.png](https://github.com/user-attachments/a)',
+      },
+      { fileName: 'broken.png', status: 'failed', error: 'pinned reason' },
+    ]);
+  });
+
+  it('keeps logging the time, url, file name, exit code and single line error text of a failed file', async () => {
+    const { logLines } = await runBatch(
+      () => '',
+      'first line\nsecond line\n',
+      4,
+    );
+
+    expect(logLines).toHaveLength(2);
+    expect(logLines[1]).toMatch(
+      new RegExp(
+        `^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z console attachment upload failed: url=${ISSUE_URL} file=broken\\.png exitCode=4 .*error=first line second line$`,
+      ),
+    );
   });
 });

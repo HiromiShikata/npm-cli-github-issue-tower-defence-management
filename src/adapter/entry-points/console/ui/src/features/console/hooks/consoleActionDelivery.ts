@@ -9,6 +9,7 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   announceServerReachable,
+  ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
@@ -842,8 +843,9 @@ const persistedSubmitQueue =
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     isDefinitiveRefusal: (cause: unknown): boolean =>
-      cause instanceof ConsoleOperationRejectedError &&
-      isDefinitiveRefusalStatus(cause.httpStatus),
+      cause instanceof ConsoleAttachmentPermanentFailureError ||
+      (cause instanceof ConsoleOperationRejectedError &&
+        isDefinitiveRefusalStatus(cause.httpStatus)),
     describeFailure: (cause: unknown): string =>
       cause instanceof Error ? cause.message : String(cause),
   });

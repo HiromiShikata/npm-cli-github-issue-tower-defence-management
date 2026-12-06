@@ -12788,6 +12788,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
   ): AttachmentSubmissionProgress => ({
     issueUrl: priorIssueUrl,
     uploadedMarkdownByFileName: new Map(priorUploaded),
+    permanentFailureByFileName: new Map(),
     commentedFileNames: new Set(priorCommented),
   });
 
