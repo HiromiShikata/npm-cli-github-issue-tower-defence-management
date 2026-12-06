@@ -5,7 +5,7 @@
   "main": "bin/index.js",
   "scripts": {
     "prebuild": "npm run doctor && npm run build:console-ui",
-    "doctor:node-version": "check-node-version --node 24 --npx 11 --npm 11",
+    "doctor:node-version": "check-node-version --node 26 --npx 11 --npm 11",
     "doctor": "npm run doctor:node-version",
     "prettier": "prettier --write --ignore-unknown '**/*'",
     "lint": "eslint src --cache --cache-strategy content",
@@ -108,7 +108,7 @@
     "prettier": "^3.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "semantic-release": "^25.0.9",
+    "semantic-release": "^26.0.1",
     "storybook": "^10.6.9",
     "tailwind-merge": "^3.7.1",
     "tailwindcss": "^4.3.5",
