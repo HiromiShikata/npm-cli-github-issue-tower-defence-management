@@ -55,6 +55,11 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const refreshServerSettings = useCallback(async (): Promise<void> => {
     if (pendingLocalSettingsRef.current !== null) {
       const pending = pendingLocalSettingsRef.current;
+      if (
+        localSaveCountRef.current > 0 ||
+        latestLocalSaveIdRef.current !== pending.saveId
+      )
+        return;
       try {
         const serverSettings = await saveConsoleTimerSettings(pending.settings);
         if (

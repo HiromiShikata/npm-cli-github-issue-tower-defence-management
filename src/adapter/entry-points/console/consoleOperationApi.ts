@@ -2477,6 +2477,7 @@ export const handleCreateTaskStatus = async (
   const waitsMs: readonly number[] = [0, ...CREATED_ISSUE_LISTING_DELAYS_MS];
   try {
     const creator = await issueRepository.getAuthenticatedUserLogin();
+    const storedRecord = readStoredActionRecordFor(context, actionId);
     for (const waitMs of waitsMs) {
       if (waitMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
@@ -2487,6 +2488,9 @@ export const handleCreateTaskStatus = async (
         creator,
         title: effectiveTitle,
         actionId,
+        ...(storedRecord !== null
+          ? { createdNotBeforeMs: storedRecord.recordedAtMs - 600_000 }
+          : {}),
       });
       const created = oldestIssueOf(
         (matches ?? [])
