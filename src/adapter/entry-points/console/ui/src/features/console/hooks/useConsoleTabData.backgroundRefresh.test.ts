@@ -201,6 +201,49 @@ describe('background list refresh', () => {
     }).toEqual({ whileRetryInFlight: null, afterRetry: true });
   });
 
+  it('lets no item detail prefetch start in the gap between a foreground read settling and a held-back list load starting', async () => {
+    let failing = true;
+    const answerList: Array<() => void> = [];
+    global.fetch = jest.fn(async () => {
+      if (failing) {
+        throw new TypeError('Failed to fetch');
+      }
+      return new Promise((resolve) => {
+        answerList.push(() => resolve(respondOk()));
+      });
+    }) as unknown as typeof fetch;
+    renderHook(() => useConsoleTabData('acme'));
+    await flush(0);
+    let settleForeground: (() => void) | undefined;
+    const foreground = sharedConsoleRequestPriorityGate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          settleForeground = resolve;
+        }),
+    );
+    await flush(1000);
+    failing = false;
+    const detailPrefetchStarts: boolean[] = [];
+    const stopObserving = sharedConsoleRequestPriorityGate.onBackgroundMayStart(
+      () => {
+        const slot = sharedConsoleRequestPriorityGate.tryStartBackground();
+        detailPrefetchStarts.push(slot !== null);
+        slot?.();
+      },
+    );
+
+    settleForeground?.();
+    await foreground;
+    await flush(0);
+    stopObserving();
+    for (const answer of answerList) {
+      answer();
+    }
+    await flush(0);
+
+    expect(detailPrefetchStarts.includes(true)).toBe(false);
+  });
+
   it('records the time of the last successful refresh and exposes it', async () => {
     jest.setSystemTime(new Date('2026-06-19T10:00:00.000Z'));
     global.fetch = jest.fn(async () => respondOk()) as unknown as typeof fetch;
