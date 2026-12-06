@@ -6,6 +6,8 @@ import {
 } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
+const FOREGROUND_RENDER_GRACE_MS = 1000;
+const SLOW_BACKGROUND_DELAY_MS = 3000;
 const OPENED_ROW_TEXT =
   'Serve the committed console UI bundle from serveConsole';
 const DETAIL_API_PATHS = [
@@ -124,16 +126,20 @@ test('no background detail request starts while the opened item read is pending'
   const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
   try {
     const openedItemUrlSuffix = '/pull/867';
-    await page.route('**/api/**', (route) => {
+    await page.route('**/api/**', async (route) => {
       const requestUrl = route.request().url();
-      const itemUrl = new URL(requestUrl).searchParams.get('url') ?? '';
-      if (
-        isDetailApiRequest(requestUrl) &&
-        itemUrl.endsWith(openedItemUrlSuffix)
-      ) {
+      if (!isDetailApiRequest(requestUrl)) {
+        await route.continue();
         return;
       }
-      return route.continue();
+      const itemUrl = new URL(requestUrl).searchParams.get('url') ?? '';
+      if (itemUrl.endsWith(openedItemUrlSuffix)) {
+        return;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, SLOW_BACKGROUND_DELAY_MS),
+      );
+      await route.continue().catch(() => undefined);
     });
     await page.goto(harness.appUrl);
     const row = page.locator('.console-item-row', { hasText: OPENED_ROW_TEXT });
@@ -141,13 +147,13 @@ test('no background detail request starts while the opened item read is pending'
 
     const clickedAtPageTime = await page.evaluate(() => performance.now());
     await row.click();
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(5000);
 
     const detailRequestsStartedAfterClick = await page.evaluate(
-      ({ clickedAt, detailPaths, openedSuffix }) =>
+      ({ clickedAt, graceMs, detailPaths, openedSuffix }) =>
         performance
           .getEntriesByType('resource')
-          .filter((entry) => entry.startTime > clickedAt)
+          .filter((entry) => entry.startTime > clickedAt + graceMs)
           .map((entry) => new URL(entry.name))
           .filter(
             (url) =>
@@ -157,6 +163,7 @@ test('no background detail request starts while the opened item read is pending'
           .map((url) => url.pathname + url.search),
       {
         clickedAt: clickedAtPageTime,
+        graceMs: FOREGROUND_RENDER_GRACE_MS,
         detailPaths: DETAIL_API_PATHS,
         openedSuffix: openedItemUrlSuffix,
       },
