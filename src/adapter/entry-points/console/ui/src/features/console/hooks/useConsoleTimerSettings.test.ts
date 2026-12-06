@@ -557,5 +557,119 @@ describe('useConsoleTimerSettings', () => {
         jest.useRealTimers();
       }
     });
+
+    it('starts a newer save only after the in-flight pending re-post settles and posts the newer value last', async () => {
+      let resolveRepostA: (value: typeof settingsA) => void = () => undefined;
+      const repostPendingA = new Promise<typeof settingsA>((resolve) => {
+        resolveRepostA = resolve;
+      });
+      let resolveB: (value: typeof settingsB) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((resolve) => {
+        resolveB = resolve;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(repostPendingA)
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        expect(countCallsWith(settingsA)).toBe(2);
+
+        saveFrom(result, settingsB, 20);
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(countCallsWith(settingsB)).toBe(0);
+
+        await act(async () => {
+          resolveRepostA(settingsA);
+          await repostPendingA;
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect(countCallsWith(settingsB)).toBe(1);
+
+        await act(async () => {
+          resolveB(settingsB);
+          await savePendingB;
+          await Promise.resolve();
+        });
+
+        const postedValues = jest
+          .mocked(saveConsoleTimerSettings)
+          .mock.calls.map(([called]) => called);
+        expect(postedValues).toEqual([settingsA, settingsA, settingsB]);
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+        expect(result.current.timerMode).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('posts only the newer value overall when a refresh tick happens while the newer save is in flight', async () => {
+      let resolveB: (value: typeof settingsB) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((resolve) => {
+        resolveB = resolve;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsB, 20);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        await act(async () => {
+          resolveB(settingsB);
+          await savePendingB;
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30_000);
+        });
+
+        const postedValues = jest
+          .mocked(saveConsoleTimerSettings)
+          .mock.calls.map(([called]) => called);
+        expect(postedValues).toEqual([settingsA, settingsB]);
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });
