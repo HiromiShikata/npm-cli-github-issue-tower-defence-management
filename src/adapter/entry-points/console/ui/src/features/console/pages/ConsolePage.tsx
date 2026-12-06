@@ -71,6 +71,7 @@ import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
+  ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
@@ -229,6 +230,7 @@ type AttachmentProgressSnapshot = {
   uploaded: Record<string, string>;
   commented: string[];
   postCreationStepsIncomplete?: boolean;
+  permanentFailures: Record<string, string>;
 };
 
 const progressSnapshotOf = (
@@ -238,6 +240,7 @@ const progressSnapshotOf = (
   uploaded: Object.fromEntries(progress.uploadedMarkdownByFileName),
   commented: Array.from(progress.commentedFileNames),
   postCreationStepsIncomplete: progress.postCreationStepsIncomplete === true,
+  permanentFailures: Object.fromEntries(progress.permanentFailureByFileName),
 });
 
 export const persistAttachmentProgress = (
@@ -267,6 +270,11 @@ const progressFromSnapshot = (
     ...(snapshot.postCreationStepsIncomplete === true
       ? { postCreationStepsIncomplete: true }
       : {}),
+    permanentFailureByFileName: new Map(
+      Object.entries(snapshot.permanentFailures ?? {}).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    ),
     commentedFileNames: new Set(
       Array.isArray(snapshot.commented)
         ? snapshot.commented.filter((name) => typeof name === 'string')
@@ -323,6 +331,9 @@ const attachmentSubmissionError = (
     notices.length > 0
       ? notices.join(' ')
       : 'The task was created, but some attachments were not added. Retry to add them.';
+  if (progress.permanentFailuresOnly === true) {
+    return new ConsoleAttachmentPermanentFailureError(message);
+  }
   return progress.networkFailed === true
     ? new ConsoleNetworkError(message)
     : new Error(message);
@@ -367,6 +378,8 @@ export type AttachmentSubmissionProgress = {
   postCreationStepsIncomplete?: boolean;
   uploadedMarkdownByFileName: Map<string, string>;
   commentedFileNames: Set<string>;
+  permanentFailureByFileName: Map<string, string>;
+  permanentFailuresOnly?: boolean;
   networkFailed?: boolean;
   onProgress?: (progress: AttachmentSubmissionProgress) => void;
 };
@@ -385,6 +398,7 @@ export const createEmptyAttachmentSubmissionProgress =
     issueUrl: null,
     uploadedMarkdownByFileName: new Map(),
     commentedFileNames: new Set(),
+    permanentFailureByFileName: new Map(),
   });
 
 export class TaskCreationUnconfirmedError extends Error {}
@@ -393,11 +407,19 @@ export const buildCreatedWithAttachmentFailureMessage = (
   issueUrl: string,
   failedAttachments: { fileName: string; reason: string }[],
   commentPostError: string | null,
+  permanentFailures: { fileName: string; reason: string }[] = [],
 ): string => {
   const sentences: string[] = [];
   if (failedAttachments.length > 0) {
     sentences.push(
       `${failedAttachments.length} file(s) failed to upload and will be retried automatically until they are delivered: ${failedAttachments
+        .map(({ fileName, reason }) => `${fileName} (${reason})`)
+        .join(', ')}.`,
+    );
+  }
+  if (permanentFailures.length > 0) {
+    sentences.push(
+      `${permanentFailures.length} file(s) could not be attached and will not be retried; attach them again to the task: ${permanentFailures
         .map(({ fileName, reason }) => `${fileName} (${reason})`)
         .join(', ')}.`,
     );
@@ -610,7 +632,9 @@ const sendIssueWithAttachments = async (
     }
 
     const filesStillPending = files.filter(
-      (file) => !progress.uploadedMarkdownByFileName.has(file.name),
+      (file) =>
+        !progress.uploadedMarkdownByFileName.has(file.name) &&
+        !progress.permanentFailureByFileName.has(file.name),
     );
     const uploadResults = await Promise.allSettled(
       filesStillPending.map(async (file) => {
@@ -635,15 +659,23 @@ const sendIssueWithAttachments = async (
           result.value.markdown,
         );
       } else {
-        failedAttachments.push({
+        const failure = {
           fileName: filesStillPending[index].name,
           reason:
             result.reason instanceof Error
               ? result.reason.message
               : String(result.reason),
-        });
-        if (isTransportFailure(result.reason)) {
-          progress.networkFailed = true;
+        };
+        if (result.reason instanceof ConsoleAttachmentPermanentFailureError) {
+          progress.permanentFailureByFileName.set(
+            failure.fileName,
+            failure.reason,
+          );
+        } else {
+          failedAttachments.push(failure);
+          if (isTransportFailure(result.reason)) {
+            progress.networkFailed = true;
+          }
         }
       }
     });
@@ -682,11 +714,25 @@ const sendIssueWithAttachments = async (
       }
     }
 
-    if (failedAttachments.length > 0 || commentPostError !== null) {
+    const permanentFailures = Array.from(
+      progress.permanentFailureByFileName,
+      ([fileName, reason]) => ({ fileName, reason }),
+    );
+    progress.permanentFailuresOnly =
+      permanentFailures.length > 0 &&
+      failedAttachments.length === 0 &&
+      commentPostError === null &&
+      progress.postCreationStepsIncomplete !== true;
+    if (
+      failedAttachments.length > 0 ||
+      permanentFailures.length > 0 ||
+      commentPostError !== null
+    ) {
       const message = buildCreatedWithAttachmentFailureMessage(
         issueUrl,
         failedAttachments,
         commentPostError,
+        permanentFailures,
       );
       console.error(message);
       onNotice?.(message);

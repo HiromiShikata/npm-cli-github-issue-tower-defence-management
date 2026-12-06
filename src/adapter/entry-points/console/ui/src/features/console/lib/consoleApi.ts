@@ -869,6 +869,13 @@ export const encodeAttachmentContent = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
+export class ConsoleAttachmentPermanentFailureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConsoleAttachmentPermanentFailureError';
+  }
+}
+
 export const attachmentMarkdownFromResult = (raw: string): string => {
   let parsed: unknown;
   try {
@@ -887,11 +894,14 @@ export const attachmentMarkdownFromResult = (raw: string): string => {
   ) {
     return element.markdown;
   }
-  throw new Error(
+  const reason =
     isRecord(element) && typeof element.error === 'string'
       ? element.error
-      : 'failed to upload file',
-  );
+      : 'failed to upload file';
+  if (isRecord(element) && element.permanent === true) {
+    throw new ConsoleAttachmentPermanentFailureError(reason);
+  }
+  throw new Error(reason);
 };
 
 export function postConsoleAttachment(
@@ -929,7 +939,11 @@ export async function postConsoleAttachment(
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new Error(await readOperationErrorReason(response));
+      const reason = await readOperationErrorReason(response);
+      if (response.status === 400) {
+        throw new ConsoleAttachmentPermanentFailureError(reason);
+      }
+      throw new Error(reason);
     }
     const payload: unknown = await response.json();
     if (isRecord(payload) && typeof payload.markdown === 'string') {
