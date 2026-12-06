@@ -109,18 +109,6 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       ) {
         break;
       }
-      if (
-        query.createdNotBeforeMs !== undefined &&
-        page > 1 &&
-        pageItems.some(
-          (item) =>
-            item.pull_request === undefined &&
-            item.title === query.title &&
-            (item.body ?? '').includes(createActionMarkerLine(query.actionId)),
-        )
-      ) {
-        break;
-      }
       if (pageItems.length < 100) break;
     }
     const marker = createActionMarkerLine(query.actionId);

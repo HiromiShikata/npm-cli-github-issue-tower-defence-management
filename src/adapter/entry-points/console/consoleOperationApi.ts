@@ -332,6 +332,11 @@ const readStoredActionRecordFor = (
     : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
 };
 
+const elapsedCommentRetryTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
+
 const scheduleElapsedCommentRetry = (
   context: ConsoleOperationContext,
   actionId: string,
@@ -348,8 +353,11 @@ const scheduleElapsedCommentRetry = (
       : 0;
   const delayMs = ELAPSED_COMMENT_RETRY_DELAYS_MS[attempt];
   if (retry === null || delayMs === undefined) return false;
+  const previousTimer = elapsedCommentRetryTimers.get(actionId);
+  if (previousTimer !== undefined) clearTimeout(previousTimer);
+  const remainingDelayMs = Math.max(0, record.recordedAtMs + delayMs - nowMs);
   const timer = setTimeout(() => {
-    if (attempt > 0 && record.recordedAtMs >= nowMs) return;
+    elapsedCommentRetryTimers.delete(actionId);
     const currentRecord =
       readStoredActionRecordFor(context, actionId) ?? record;
     if (
@@ -410,7 +418,8 @@ const scheduleElapsedCommentRetry = (
         );
       },
     );
-  }, delayMs);
+  }, remainingDelayMs);
+  elapsedCommentRetryTimers.set(actionId, timer);
   if (typeof timer.unref === 'function') timer.unref();
   return true;
 };
