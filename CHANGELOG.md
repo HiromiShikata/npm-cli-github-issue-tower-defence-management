@@ -1,3 +1,10 @@
+# [2.239.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.13...v2.239.0) (2026-12-06)
+
+
+### Features
+
+* **console:** automatically re-send failed submits and add retry all ([#3939](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3939)) ([7a69b7f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7a69b7f381215e963d2855956847be6c521aa18f))
+
 ## [2.238.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.238.12...v2.238.13) (2026-12-06)
 
 
