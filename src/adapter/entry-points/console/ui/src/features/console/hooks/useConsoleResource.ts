@@ -21,9 +21,7 @@ export const useConsoleResource = <T>(
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
-  const [isLoading, setIsLoading] = useState<boolean>(
-    key !== null,
-  );
+  const [isLoading, setIsLoading] = useState<boolean>(key !== null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

@@ -334,7 +334,9 @@ describe('useConsolePrsTabSummaries', () => {
       await cache.refresh('owner/repo#1', item.url);
     });
     await waitFor(() =>
-      expect(result.current['id-1']).toBe('Newer comment from the detail fetch'),
+      expect(result.current['id-1']).toBe(
+        'Newer comment from the detail fetch',
+      ),
     );
   });
 });

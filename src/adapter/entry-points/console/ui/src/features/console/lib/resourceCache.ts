@@ -100,9 +100,7 @@ export class ResourceCache<T> {
     return promise;
   };
 
-  subscribeToRefreshed = (
-    listener: (key: string) => void,
-  ): (() => void) => {
+  subscribeToRefreshed = (listener: (key: string) => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
