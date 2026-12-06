@@ -1,5 +1,6 @@
 import {
   attachmentMarkdownFromResult,
+  ConsoleAttachmentPermanentFailureError,
   postConsoleAttachment,
 } from './consoleApi';
 
@@ -140,5 +141,191 @@ describe('postConsoleAttachment', () => {
       globalThis.fetch = originalFetch;
       jest.useRealTimers();
     }
+  });
+});
+
+describe('attachmentMarkdownFromResult failure classes', () => {
+  const failedResult = (extra: Record<string, unknown>): string =>
+    JSON.stringify([
+      {
+        fileName: 'A.png',
+        status: 'failed',
+        error: 'distinctive failure reason',
+        ...extra,
+      },
+    ]);
+
+  it('throws a ConsoleAttachmentPermanentFailureError carrying the reason for a failed file flagged permanent', () => {
+    let thrown: unknown;
+    try {
+      attachmentMarkdownFromResult(failedResult({ permanent: true }));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).name).toBe('ConsoleAttachmentPermanentFailureError');
+    expect((thrown as Error).message).toBe('distinctive failure reason');
+  });
+
+  it.each([
+    { name: 'flagged transient', extra: { permanent: false } },
+    { name: 'without a permanent flag', extra: {} },
+    { name: 'with a non-boolean permanent value', extra: { permanent: 'true' } },
+  ])('throws a plain Error with the reason for a failed file $name', ({ extra }) => {
+    let thrown: unknown;
+    try {
+      attachmentMarkdownFromResult(failedResult(extra));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+    expect((thrown as Error).message).toBe('distinctive failure reason');
+  });
+
+  it('throws a plain Error with the default text when a failed permanent file has no reason', () => {
+    let thrown: unknown;
+    try {
+      attachmentMarkdownFromResult(
+        JSON.stringify([
+          { fileName: 'A.png', status: 'failed', permanent: true },
+        ]),
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as Error).message).toBe('failed to upload file');
+  });
+
+  it('throws a plain Error with the default text for an empty results list', () => {
+    let thrown: unknown;
+    try {
+      attachmentMarkdownFromResult('[]');
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+    expect((thrown as Error).message).toBe('failed to upload file');
+  });
+});
+
+describe('postConsoleAttachment failure responses', () => {
+  const respondWith = (status: number, payload: unknown): void => {
+    globalThis.fetch = jest.fn(
+      async () =>
+        ({
+          ok: status >= 200 && status < 300,
+          status,
+          text: async () => JSON.stringify(payload),
+          json: async () => payload,
+        }) as Response,
+    );
+  };
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const upload = (): Promise<string> =>
+    postConsoleAttachment({
+      pjcode: 'acme',
+      url: 'https://github.com/o/r/issues/1',
+      files: [{ fileName: 'empty.txt', contentBase64: '' }],
+    });
+
+  it('throws a ConsoleAttachmentPermanentFailureError with the server reason for HTTP 400', async () => {
+    respondWith(400, { error: 'files must contain fileName and contentBase64' });
+
+    const thrown = await upload().then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+    expect((thrown as Error).message).toBe(
+      'files must contain fileName and contentBase64',
+    );
+  });
+
+  it('throws the raw body as the reason for an HTTP 400 without a JSON error field', async () => {
+    globalThis.fetch = jest.fn(
+      async () =>
+        ({
+          ok: false,
+          status: 400,
+          text: async () => 'plain bad request',
+        }) as Response,
+    );
+
+    const thrown = await upload().then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+    expect((thrown as Error).message).toBe('plain bad request');
+  });
+
+  it.each([401, 403, 404, 413, 422, 429, 500, 502, 503])(
+    'throws a plain Error with the server reason for HTTP %s',
+    async (status) => {
+      respondWith(status, { error: `reason for ${status}` });
+
+      const thrown = await upload().then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+      expect((thrown as Error).message).toBe(`reason for ${status}`);
+    },
+  );
+
+  it('throws the HTTP status text when the failure response has no body', async () => {
+    globalThis.fetch = jest.fn(
+      async () =>
+        ({ ok: false, status: 503, text: async () => '' }) as Response,
+    );
+
+    await expect(upload()).rejects.toThrow('HTTP 503');
+  });
+
+  it('throws when a successful response carries no results', async () => {
+    respondWith(200, { ok: true });
+
+    await expect(upload()).rejects.toThrow(
+      'attachment results were not returned',
+    );
+  });
+
+  it('keeps the permanent flag of a failed file in the results returned for the batch', async () => {
+    respondWith(200, {
+      ok: true,
+      results: [
+        {
+          fileName: 'huge.png',
+          status: 'failed',
+          error: 'policy failed with HTTP 422',
+          permanent: true,
+        },
+      ],
+    });
+
+    const raw = await upload();
+
+    expect(JSON.parse(raw)).toEqual([
+      {
+        fileName: 'huge.png',
+        status: 'failed',
+        error: 'policy failed with HTTP 422',
+        permanent: true,
+      },
+    ]);
+    expect(() => attachmentMarkdownFromResult(raw)).toThrow(
+      ConsoleAttachmentPermanentFailureError,
+    );
   });
 });

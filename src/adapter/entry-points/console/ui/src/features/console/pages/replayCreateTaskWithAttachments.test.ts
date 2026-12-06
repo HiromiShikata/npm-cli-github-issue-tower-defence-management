@@ -99,6 +99,7 @@ describe('replayCreateTaskWithAttachments', () => {
       issueUrl: 'https://github.com/acme/repo/issues/9',
       uploadedMarkdownByFileName: new Map([['a.txt', '![a.txt](https://x/a)']]),
       commentedFileNames: new Set(['a.txt']),
+      permanentFailureByFileName: new Map(),
     };
     persistAttachmentProgress('action-1', progress);
     progress.onProgress?.(progress);
@@ -113,6 +114,40 @@ describe('replayCreateTaskWithAttachments', () => {
       uploaded: { 'a.txt': '![a.txt](https://x/a)' },
       commented: ['a.txt'],
       postCreationStepsIncomplete: false,
+      permanentFailures: {},
+    });
+    localStorage.clear();
+  });
+
+  it('saves the permanent failures of the progress into the persisted entry', async () => {
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'action-1',
+        actionId: 'action-1',
+        apiPath: '/console-create-task-with-attachments',
+        requestBody: { pjcode: 'acme', attachmentCount: 2 },
+        message: 'Create task',
+        color: 'blue',
+        enqueuedAt: 0,
+      },
+    ] as unknown as ConsoleOfflineQueuedAction[]);
+    const progress: AttachmentSubmissionProgress = {
+      actionId: 'action-1',
+      issueUrl: 'https://github.com/acme/repo/issues/9',
+      uploadedMarkdownByFileName: new Map([['a.txt', '![a.txt](https://x/a)']]),
+      commentedFileNames: new Set(['a.txt']),
+      permanentFailureByFileName: new Map([['b.txt', 'HTTP 422 reason']]),
+    };
+    persistAttachmentProgress('action-1', progress);
+    progress.onProgress?.(progress);
+
+    await whenPersistedWritesSettled();
+    const stored = (await durableSubmitQueueStore.listActions()) as Array<{
+      id: string;
+      requestBody: { progress?: { permanentFailures?: unknown } };
+    }>;
+    expect(stored[0]?.requestBody.progress?.permanentFailures).toEqual({
+      'b.txt': 'HTTP 422 reason',
     });
     localStorage.clear();
   });
