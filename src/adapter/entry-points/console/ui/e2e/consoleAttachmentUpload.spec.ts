@@ -318,3 +318,47 @@ test('keeps text typed after returning to the task during an upload', async ({
     await harness.stop();
   }
 });
+
+test('shows the reason and the automatic retry of an attachment that failed while creating a task', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    uploadAttachmentFailure: {
+      fileName: FAILED_FILE_NAME,
+      error: UPLOAD_FAILURE_REASON,
+    },
+  });
+
+  try {
+    await page.goto(harness.appRootUrl);
+    await page.getByRole('button', { name: 'Create new task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create new task' });
+    await dialog.getByLabel('Title').fill('Task with a failing attachment');
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: FAILED_FILE_NAME,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('failed attachment'),
+    });
+    await dialog.getByRole('button', { name: 'Create' }).click();
+
+    const notice = page.getByText(
+      new RegExp(
+        `will be retried automatically until they are delivered: ${escapeRegExp(FAILED_FILE_NAME)} \\(${escapeRegExp(UPLOAD_FAILURE_REASON)}\\)`,
+      ),
+    );
+    await expect(notice.first()).toBeVisible({ timeout: 20000 });
+
+    const screenshotDirectory = process.env.CONSOLE_E2E_SCREENSHOT_DIR;
+    if (screenshotDirectory !== undefined) {
+      await page.screenshot({
+        path: path.join(
+          screenshotDirectory,
+          'create-task-attachment-failure.png',
+        ),
+        fullPage: false,
+      });
+    }
+  } finally {
+    await harness.stop();
+  }
+});
