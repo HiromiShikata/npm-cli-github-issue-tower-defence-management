@@ -41,6 +41,17 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
     saveId: number;
   } | null>(null);
 
+  const postChainRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  const enqueueSettingsPost = useCallback(
+    <T>(post: () => Promise<T>): Promise<T> => {
+      const result = postChainRef.current.then(post, post);
+      postChainRef.current = result.catch(() => undefined);
+      return result;
+    },
+    [],
+  );
+
   useEffect(() => {
     isOpenRef.current = isOpen;
   }, [isOpen]);
@@ -61,8 +72,12 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       )
         return;
       try {
-        const serverSettings = await saveConsoleTimerSettings(pending.settings);
+        const serverSettings = await enqueueSettingsPost(async () => {
+          if (latestLocalSaveIdRef.current !== pending.saveId) return null;
+          return saveConsoleTimerSettings(pending.settings);
+        });
         if (
+          serverSettings !== null &&
           pendingLocalSettingsRef.current?.saveId === pending.saveId &&
           latestLocalSaveIdRef.current === pending.saveId
         ) {
@@ -92,14 +107,16 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       return;
     }
     try {
-      const migratedSettings = await saveConsoleTimerSettings(localSettings);
+      const migratedSettings = await enqueueSettingsPost(() =>
+        saveConsoleTimerSettings(localSettings),
+      );
       localStorage.setItem(TIMER_SETTINGS_SERVER_MIGRATION_KEY, '1');
       applyServerSettings(migratedSettings);
     } catch (error: unknown) {
       console.error('Failed to migrate console timer settings:', error);
       throw error;
     }
-  }, [applyServerSettings]);
+  }, [applyServerSettings, enqueueSettingsPost]);
 
   useEffect(() => {
     void refreshServerSettings().catch(() => undefined);
@@ -129,7 +146,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       const saveId = latestLocalSaveIdRef.current + 1;
       latestLocalSaveIdRef.current = saveId;
       localSaveCountRef.current += 1;
-      void saveConsoleTimerSettings(currentDraft)
+      void enqueueSettingsPost(() => saveConsoleTimerSettings(currentDraft))
         .then((serverSettings) => {
           if (saveId === latestLocalSaveIdRef.current) {
             pendingLocalSettingsRef.current = null;
@@ -152,7 +169,7 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       return currentDraft;
     });
     setIsOpen(false);
-  }, [applyServerSettings]);
+  }, [applyServerSettings, enqueueSettingsPost]);
 
   const toggleDraftTimerMode = useCallback((enabled: boolean) => {
     setDraft((prev) => ({ ...prev, timerMode: enabled }));
