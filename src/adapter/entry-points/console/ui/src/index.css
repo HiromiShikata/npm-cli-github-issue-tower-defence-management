@@ -222,7 +222,8 @@ body {
 }
 
 .console-tab-refreshinfo {
-  white-space: nowrap;
+  max-width: 6rem;
+  line-height: 1.2;
 }
 
 .console-tab-settings {
