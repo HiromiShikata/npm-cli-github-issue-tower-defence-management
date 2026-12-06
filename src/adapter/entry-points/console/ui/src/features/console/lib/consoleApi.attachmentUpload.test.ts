@@ -339,3 +339,38 @@ describe('postConsoleAttachment failure responses', () => {
     );
   });
 });
+
+describe('postConsoleAttachment single-file request shape', () => {
+  it('sends a single-file request as a files array of length 1 without a top-level fileName', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        ({
+          ok: true,
+          json: async () => ({ ok: true, results: [] }),
+        }) as Response,
+    );
+    globalThis.fetch = fetchMock;
+    try {
+      await postConsoleAttachment({
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        fileName: 'single.png',
+        contentBase64: 'AQI=',
+      });
+
+      const sentBody: unknown = JSON.parse(
+        String(fetchMock.mock.calls[0]?.[1]?.body),
+      );
+      expect(sentBody).toEqual({
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        fileName: 'single.png',
+        contentBase64: 'AQI=',
+        files: [{ fileName: 'single.png', contentBase64: 'AQI=' }],
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
