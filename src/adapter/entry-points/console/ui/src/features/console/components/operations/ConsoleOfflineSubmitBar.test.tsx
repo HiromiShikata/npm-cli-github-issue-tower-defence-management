@@ -23,7 +23,7 @@ const baseProps = (
   overrides: Partial<ConsoleOfflineSubmitBarProps> = {},
 ): ConsoleOfflineSubmitBarProps => ({
   isOnline: true,
-  lastOnlineAt: null,
+  dataGeneratedAt: null,
   nextCheckAt: null,
   queued: [],
   failed: [],
@@ -93,6 +93,30 @@ describe('formatLocalClock', () => {
 });
 
 describe('ConsoleOfflineSubmitBar', () => {
+  it.each<[string, string | null, string]>([
+    [
+      'the displayed snapshot time in the local clock',
+      new Date(2026, 10, 29, 12, 47).toISOString(),
+      '⚡ Offline · data 12:47 · next check 13:51',
+    ],
+    [
+      'a placeholder when no snapshot time is available',
+      null,
+      '⚡ Offline · data --:-- · next check 13:51',
+    ],
+  ])('shows %s as the data time', (_name, dataGeneratedAt, expected) => {
+    const { container } = render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({
+          isOnline: false,
+          dataGeneratedAt,
+          nextCheckAt: new Date(2026, 10, 29, 13, 51).toISOString(),
+        })}
+      />,
+    );
+    expect(container.textContent).toBe(expected);
+  });
+
   it('renders nothing when online with nothing queued or failed', () => {
     const { container } = render(<ConsoleOfflineSubmitBar {...baseProps()} />);
     expect(container.innerHTML).toBe('');
@@ -103,7 +127,7 @@ describe('ConsoleOfflineSubmitBar', () => {
       <ConsoleOfflineSubmitBar
         {...baseProps({
           isOnline: false,
-          lastOnlineAt: new Date(2026, 10, 29, 13, 42).toISOString(),
+          dataGeneratedAt: new Date(2026, 10, 29, 13, 42).toISOString(),
           nextCheckAt: new Date(2026, 10, 29, 13, 51).toISOString(),
         })}
       />,
@@ -120,7 +144,7 @@ describe('ConsoleOfflineSubmitBar', () => {
       <ConsoleOfflineSubmitBar
         {...baseProps({
           isOnline: false,
-          lastOnlineAt: new Date(2026, 10, 29, 13, 42).toISOString(),
+          dataGeneratedAt: new Date(2026, 10, 29, 13, 42).toISOString(),
           nextCheckAt: new Date(2026, 10, 29, 13, 51).toISOString(),
           queued: queuedItems,
           onDiscard,

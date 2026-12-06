@@ -17284,3 +17284,166 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
     );
   });
 });
+
+describe('ConsolePage offline bar data time', () => {
+  const pullRequestTitle = 'Add serveConsole subcommand';
+
+  type ServerState = {
+    isDown: boolean;
+    generatedAt: string;
+  };
+
+  const installServer = (server: ServerState): jest.Mock => {
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      if (server.isDown) {
+        throw new TypeError('Failed to fetch');
+      }
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...listPayload(listMatch[1]),
+            generatedAt: server.generatedAt,
+          }),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      if (url.startsWith('/api/projectreadmeconfig')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ maximumPreparingIssuesCount: 3 }),
+        };
+      }
+      if (init?.method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const installListCache = (generatedAt: string): void => {
+    const cache = {
+      put: jest.fn(),
+      match: jest.fn(
+        async (url: string) =>
+          new Response(
+            JSON.stringify({
+              ...listPayload(url.split('/').slice(-2)[0]),
+              generatedAt,
+            }),
+            { headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    };
+    Object.defineProperty(global, 'caches', {
+      writable: true,
+      configurable: true,
+      value: { open: jest.fn(async () => cache) },
+    });
+  };
+
+  const offlineBarText = async (
+    view: ReturnType<typeof render>,
+  ): Promise<string | null> => {
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('.console-offline-bar'),
+      ).not.toBeNull();
+    });
+    return (
+      view.container.querySelector('.console-offline-bar')?.textContent ?? null
+    );
+  };
+
+  const goOfflineByFailedComment = async (
+    view: ReturnType<typeof render>,
+    server: ServerState,
+  ): Promise<void> => {
+    await waitFor(() => {
+      expect(view.getByText(pullRequestTitle)).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByText(pullRequestTitle));
+    const commentBox = await view.findByPlaceholderText('Leave a comment…');
+    server.isDown = true;
+    fireEvent.change(commentBox, { target: { value: 'held while offline' } });
+    fireEvent.click(view.getByText('Comment'));
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    Object.defineProperty(global, 'caches', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    });
+  });
+
+  it('shows the generatedAt of the latest refreshed list, not the mount time, when the page goes offline after hours online', async () => {
+    jest.useFakeTimers();
+    const server: ServerState = {
+      isDown: false,
+      generatedAt: new Date(2026, 10, 29, 10, 46).toISOString(),
+    };
+    const fetchMock = installServer(server);
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(view.getByText(pullRequestTitle)).toBeInTheDocument();
+    });
+
+    const listReadsBefore = fetchMock.mock.calls.filter(([url]) =>
+      /list\.json/.test(url),
+    ).length;
+    server.generatedAt = new Date(2026, 10, 29, 12, 47).toISOString();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+    });
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length,
+      ).toBeGreaterThan(listReadsBefore);
+    });
+
+    await goOfflineByFailedComment(view, server);
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('.console-offline-bar')?.textContent,
+      ).toContain('data 12:47');
+    });
+  });
+
+  it('shows the generatedAt of the cached list served while the server is unreachable, not the mount time', async () => {
+    installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
+    const server: ServerState = { isDown: true, generatedAt: '' };
+    installServer(server);
+    const view = render(<ConsolePage />);
+
+    await goOfflineByFailedComment(view, server);
+    expect(await offlineBarText(view)).toContain('data 08:15');
+  });
+
+  it('shows a placeholder as the data time when the displayed snapshot carries no generatedAt', async () => {
+    const server: ServerState = { isDown: false, generatedAt: '' };
+    installServer(server);
+    const view = render(<ConsolePage />);
+
+    await goOfflineByFailedComment(view, server);
+    expect(await offlineBarText(view)).toContain('data --:--');
+  });
+});
