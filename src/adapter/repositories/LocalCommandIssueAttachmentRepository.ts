@@ -43,7 +43,7 @@ export const ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
 
-const RETRYABLE_CLIENT_ERROR_STATUSES = [408, 429];
+const RATE_LIMITED_HTTP_STATUS = 429;
 
 const PERMANENT_POLICY_FAILURE_PATTERNS = [
   /asset upload policy request\b.*?\bfailed with HTTP (\d{3})\b/,
@@ -60,9 +60,7 @@ export const isPermanentAttachmentUploadFailure = (
     }
     const status = Number(match[1]);
     return (
-      status >= 400 &&
-      status <= 499 &&
-      !RETRYABLE_CLIENT_ERROR_STATUSES.includes(status)
+      status >= 400 && status <= 499 && status !== RATE_LIMITED_HTTP_STATUS
     );
   });
 
