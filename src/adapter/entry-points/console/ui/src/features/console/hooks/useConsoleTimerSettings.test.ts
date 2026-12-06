@@ -384,4 +384,58 @@ describe('useConsoleTimerSettings', () => {
       jest.useRealTimers();
     }
   });
+
+  it('does not let an older pending refresh overwrite a newer local save', async () => {
+    const settingsA = { timerMode: true, projectMinutes: { acme: 10 } };
+    const settingsB = { timerMode: false, projectMinutes: { acme: 20 } };
+    let resolveRefresh!: (value: typeof settingsA) => void;
+    const refreshPending = new Promise<typeof settingsA>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.useFakeTimers();
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValueOnce(new Error('initial save failed'))
+      .mockReturnValueOnce(refreshPending)
+      .mockResolvedValueOnce(settingsB);
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsA.timerMode);
+        result.current.changeDraftMinutes('acme', 10);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsB.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      resolveRefresh(settingsA);
+      await act(async () => {
+        await refreshPending;
+        await Promise.resolve();
+      });
+
+      expect(result.current.timerMode).toBe(false);
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      expect(saveConsoleTimerSettings).toHaveBeenCalledWith(settingsB);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

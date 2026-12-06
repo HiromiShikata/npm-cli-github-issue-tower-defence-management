@@ -21,6 +21,7 @@ import {
   postConsoleOperation,
   postConsoleReorderStory,
   postConsoleReviewComment,
+  setElapsedCommentFailureHandler,
   postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
@@ -501,6 +502,37 @@ describe('createConsoleApiClient', () => {
 });
 
 describe('postConsoleOperation', () => {
+  it('notifies the registered handler when the server keeps an elapsed comment pending', async () => {
+    const handler = jest.fn();
+    setElapsedCommentFailureHandler(handler);
+    mockFetchOnce({ ok: true, elapsedCommentFailed: true });
+    try {
+      await postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(null);
+    } finally {
+      setElapsedCommentFailureHandler(null);
+    }
+  });
+
+  it('does not throw when the elapsed-comment failure handler is cleared', async () => {
+    setElapsedCommentFailureHandler(null);
+    mockFetchOnce({ ok: true, elapsedCommentFailed: true });
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+      }),
+    ).resolves.toEqual({ ok: true, elapsedCommentFailed: true });
+  });
+
   it('posts a JSON body to the operation endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleOperation('/api/review', {
@@ -933,6 +965,19 @@ describe('postConsoleComment', () => {
     url: 'https://github.com/o/r/issues/1',
     body: 'ok',
   };
+
+  it('notifies the registered handler for an elapsed-comment failure response', async () => {
+    const handler = jest.fn();
+    setElapsedCommentFailureHandler(handler);
+    mockFetchOnce({ ok: true, elapsedCommentFailed: true, comment: null });
+    try {
+      await postConsoleComment(request);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(request.url);
+    } finally {
+      setElapsedCommentFailureHandler(null);
+    }
+  });
 
   it('returns posted true with the comment on success', async () => {
     mockFetchOnce({

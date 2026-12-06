@@ -40,6 +40,7 @@ import {
   handleReview,
   handleReviewComment,
   runConsoleOperationOnce,
+  resumeConsoleElapsedCommentRetries,
   handleSetDependedIssueUrl,
   handleStoryAdd,
   handleStoryColor,
@@ -454,6 +455,137 @@ describe('consoleOperationApi', () => {
   };
 
   describe('handleReview', () => {
+    it('includes an automatic-pending signal when the elapsed comment has failed', async () => {
+      issueRepository.createCommentByUrl.mockRejectedValue(
+        new Error('temporary failure'),
+      );
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'close',
+        actionId: 'elapsed-comment-pending-signal',
+        prUrl: 'https://github.com/HiromiShikata/r/pull/1',
+        projectItemId: 'PVTI_elapsed_totally_wrong',
+        openedToActionMs: 192_000,
+        elapsedAction: 'close',
+      });
+      expect(response.body).toMatchObject({
+        elapsedCommentFailed: true,
+        elapsedCommentPending: true,
+      });
+    });
+
+    it('resumes a stored elapsed-comment retry after an in-memory restart', async () => {
+      jest.useFakeTimers();
+      const actionId = 'elapsed-comment-resume-1';
+      const itemUrl = 'https://github.com/HiromiShikata/r/issues/1';
+      const elapsedAction = { openedToActionMs: 192_000, action: 'close' };
+      const nowMs = 1_700_000_000_000;
+      jest.setSystemTime(nowMs);
+      issueRepository.createCommentByUrl.mockResolvedValue({
+        id: 1,
+        author: 'HiromiShikata',
+        body: formatConsoleElapsedTimeLine(elapsedAction),
+        createdAt: new Date(nowMs),
+      });
+      consoleActionResultStore.writeConsoleActionRecord(baseDir, actionId, {
+        recordedAtMs: nowMs,
+        statusCode: 200,
+        body: {
+          ok: true,
+          elapsedCommentFailed: true,
+          elapsedCommentRetry: { itemUrl, elapsedAction },
+        },
+      }, nowMs);
+      try {
+        jest.clearAllTimers();
+        expect(resumeConsoleElapsedCommentRetries(context, nowMs)).toBe(1);
+        await jest.advanceTimersByTimeAsync(30_000);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          itemUrl,
+          formatConsoleElapsedTimeLine(elapsedAction),
+        );
+        expect(
+          consoleActionResultStore.readConsoleActionRecords(baseDir, nowMs + 30_000)[
+            actionId
+          ].body,
+        ).toMatchObject({ elapsedCommentPosted: true });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('uses the persisted attempt stage and skips records that are not due', async () => {
+      jest.useFakeTimers();
+      const nowMs = 1_700_000_000_000;
+      jest.setSystemTime(nowMs);
+      const retry = {
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/2',
+        elapsedAction: { openedToActionMs: 1, action: 'close' },
+      };
+      consoleActionResultStore.writeConsoleActionRecord(baseDir, 'due', {
+        recordedAtMs: nowMs - 600_000,
+        statusCode: 200,
+        body: { elapsedCommentFailed: true, elapsedCommentRetry: retry, elapsedCommentRetryAttempt: 2 },
+      }, nowMs);
+      consoleActionResultStore.writeConsoleActionRecord(baseDir, 'future', {
+        recordedAtMs: nowMs,
+        statusCode: 200,
+        body: { elapsedCommentFailed: true, elapsedCommentRetry: retry, elapsedCommentRetryAttempt: 2 },
+      }, nowMs);
+      try {
+        expect(resumeConsoleElapsedCommentRetries(context, nowMs)).toBe(2);
+        await jest.advanceTimersByTimeAsync(599_999);
+        expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it.each([
+      ['already posted', { elapsedCommentPosted: true }],
+      ['past all retry stages', { elapsedCommentRetryAttempt: 5 }],
+    ])('does not resume a %s record', async (_name, extraBody) => {
+      const retry = {
+        itemUrl: 'https://github.com/HiromiShikata/r/issues/3',
+        elapsedAction: { openedToActionMs: 1, action: 'close' },
+      };
+      consoleActionResultStore.writeConsoleActionRecord(baseDir, _name, {
+        recordedAtMs: Date.now(),
+        statusCode: 200,
+        body: { elapsedCommentFailed: true, elapsedCommentRetry: retry, ...extraBody },
+      }, Date.now());
+      expect(resumeConsoleElapsedCommentRetries(context, Date.now())).toBe(0);
+    });
+
+    it('persists an incremented attempt after an automatic retry fails', async () => {
+      jest.useFakeTimers();
+      const nowMs = 1_700_000_000_000;
+      jest.setSystemTime(nowMs);
+      issueRepository.createCommentByUrl.mockRejectedValue(new Error('still down'));
+      const actionId = 'elapsed-comment-resume-failure';
+      consoleActionResultStore.writeConsoleActionRecord(baseDir, actionId, {
+        recordedAtMs: nowMs,
+        statusCode: 200,
+        body: {
+          elapsedCommentFailed: true,
+          elapsedCommentRetry: {
+            itemUrl: 'https://github.com/HiromiShikata/r/issues/4',
+            elapsedAction: { openedToActionMs: 1, action: 'close' },
+          },
+        },
+      }, nowMs);
+      try {
+        resumeConsoleElapsedCommentRetries(context, nowMs);
+        await jest.advanceTimersByTimeAsync(30_000);
+        const record = consoleActionResultStore.readConsoleActionRecords(baseDir, nowMs + 30_000)[actionId];
+        expect(record.body.elapsedCommentRetryAttempt).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('retries a failed elapsed comment and retries only that comment on resend', async () => {
       const actionId = 'elapsed-comment-retry-1';
       issueRepository.createCommentByUrl

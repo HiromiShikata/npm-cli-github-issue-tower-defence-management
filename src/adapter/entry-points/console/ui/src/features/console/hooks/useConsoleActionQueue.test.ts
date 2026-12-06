@@ -4,6 +4,7 @@ import { flushClientDiagnostics } from '../lib/clientDiagnostics';
 import {
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
+  postConsoleOperation,
 } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
@@ -442,6 +443,78 @@ describe('useConsoleActionQueue', () => {
       putAction.mockRestore();
     }
   });
+
+  it('surfaces the server elapsed-comment pending signal through the queue error', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, elapsedCommentFailed: true }),
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useConsoleActionQueue());
+    const action = makeAction({
+      commit: () =>
+        postConsoleOperation('/api/triage', {
+          pjcode: 'acme',
+          action: 'close',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_1',
+        }).then(() => undefined),
+    });
+    act(() => result.current.enqueue(action));
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+      await flushMicrotasks();
+    });
+    expect(result.current.error).toEqual([
+      expect.objectContaining({
+        message: 'Elapsed time comment was not posted',
+        reason: 'The server will retry automatically.',
+        retry: undefined,
+      }),
+    ]);
+  });
+
+  it.each([
+    ['network failure', new TypeError('Failed to fetch')],
+    ['HTTP failure', new Error('HTTP 500')],
+  ])(
+    'surfaces a direct-send %s after durable persistence fails and retries it',
+    async (_name, firstError) => {
+      jest
+        .spyOn(durableSubmitQueueStore, 'putAction')
+        .mockRejectedValue(new Error('IndexedDB is unavailable'));
+      const commit = jest
+        .fn<Promise<void>, []>()
+        .mockRejectedValueOnce(firstError)
+        .mockResolvedValueOnce(undefined);
+      try {
+        const { result } = renderHook(() => useConsoleActionQueue());
+        act(() => {
+          result.current.enqueue(makeAction({ commit, offline: [offlinePayload] }));
+        });
+        await act(async () => {
+          await flushMicrotasks();
+        });
+
+        expect(result.current.pending).toHaveLength(0);
+        expect(result.current.error).toEqual([
+          expect.objectContaining({
+            message: 'Approved — PR #851',
+            retry: expect.any(Function),
+          }),
+        ]);
+        const retry = result.current.error[0]?.retry;
+        await act(async () => {
+          retry?.();
+          await flushMicrotasks();
+        });
+        expect(commit).toHaveBeenCalledTimes(2);
+        expect(result.current.error).toHaveLength(0);
+      } finally {
+        jest.restoreAllMocks();
+      }
+    },
+  );
 
   it.each([
     ['set status', closeOfflinePayload],
