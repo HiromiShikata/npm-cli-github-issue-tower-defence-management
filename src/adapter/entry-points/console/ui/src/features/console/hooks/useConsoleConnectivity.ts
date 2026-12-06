@@ -4,23 +4,6 @@ import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
-export const CONSOLE_LAST_ONLINE_AT_KEY = 'console-last-online-at';
-
-const readLastOnlineAt = (): string | null => {
-  try {
-    return localStorage.getItem(CONSOLE_LAST_ONLINE_AT_KEY);
-  } catch {
-    return null;
-  }
-};
-
-const writeLastOnlineAt = (value: string): void => {
-  try {
-    localStorage.setItem(CONSOLE_LAST_ONLINE_AT_KEY, value);
-  } catch (cause: unknown) {
-    console.warn('Failed to store the last online time:', cause);
-  }
-};
 
 export const CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS = 10_000;
 
@@ -44,7 +27,6 @@ export const probeConsoleOnline = async (): Promise<void> => {
 
 export type ConsoleConnectivity = {
   isOnline: boolean;
-  lastOnlineAt: string | null;
   nextCheckAt: string | null;
   lastProbeError: string | null;
   reportOffline: (cause?: unknown) => void;
@@ -59,9 +41,6 @@ export const useConsoleConnectivity = (options: {
 }): ConsoleConnectivity => {
   const probeOnline = options.probeOnline ?? probeConsoleOnline;
   const [isOnline, setIsOnline] = useState(true);
-  const [lastOnlineAt, setLastOnlineAt] = useState<string | null>(
-    readLastOnlineAt,
-  );
   const [nextCheckAt, setNextCheckAt] = useState<string | null>(null);
   const [lastProbeError, setLastProbeError] = useState<string | null>(null);
 
@@ -100,9 +79,6 @@ export const useConsoleConnectivity = (options: {
     clearTimer();
     setIsOnline(true);
     setLastProbeError(null);
-    const onlineAt = new Date().toISOString();
-    writeLastOnlineAt(onlineAt);
-    setLastOnlineAt(onlineAt);
     setNextCheckAt(null);
     if (wasOffline) {
       recordClientDiagnostic({
@@ -226,7 +202,6 @@ export const useConsoleConnectivity = (options: {
 
   return {
     isOnline,
-    lastOnlineAt,
     nextCheckAt,
     lastProbeError,
     reportOffline,

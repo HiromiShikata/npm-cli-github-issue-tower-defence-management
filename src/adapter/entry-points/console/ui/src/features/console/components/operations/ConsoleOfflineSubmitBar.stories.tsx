@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConsoleOfflineSubmitBar } from './ConsoleOfflineSubmitBar';
 
-const LAST_ONLINE = '2026-11-29T04:42:00.000Z';
+const DATA_GENERATED_AT = '2026-11-29T04:42:00.000Z';
 const NEXT_CHECK = '2026-11-29T04:51:00.000Z';
 
 const queued = [
@@ -23,7 +23,7 @@ const meta: Meta<typeof ConsoleOfflineSubmitBar> = {
   component: ConsoleOfflineSubmitBar,
   args: {
     isOnline: true,
-    lastOnlineAt: LAST_ONLINE,
+    dataGeneratedAt: DATA_GENERATED_AT,
     nextCheckAt: NEXT_CHECK,
     queued: [],
     failed: [],

@@ -14,7 +14,7 @@ export type ConsoleOfflineSubmitBarFlush = {
 
 export type ConsoleOfflineSubmitBarProps = {
   isOnline: boolean;
-  lastOnlineAt: string | null;
+  dataGeneratedAt: string | null;
   nextCheckAt: string | null;
   queued: ConsoleOfflineSubmitBarItem[];
   failed: ConsoleOfflineSubmitBarItem[];
@@ -129,7 +129,7 @@ export const ConsoleOfflineSubmitBar = (
     );
   }
 
-  const clock = `data ${formatLocalClock(props.lastOnlineAt)} · next check ${formatLocalClock(props.nextCheckAt)}`;
+  const clock = `data ${formatLocalClock(props.dataGeneratedAt)} · next check ${formatLocalClock(props.nextCheckAt)}`;
   if (props.queued.length === 0) {
     return (
       <div className="console-offline-bar" data-state="offline">

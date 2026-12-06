@@ -2925,7 +2925,7 @@ export const ConsolePage = () => {
       />
       <ConsoleOfflineSubmitBar
         isOnline={actionQueue.consoleOnline}
-        lastOnlineAt={actionQueue.consoleLastOnlineAt}
+        dataGeneratedAt={generatedAt}
         nextCheckAt={actionQueue.consoleNextCheckAt}
         queued={offlineBarQueued}
         failed={offlineBarFailed}
