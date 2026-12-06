@@ -929,9 +929,9 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
 
   it.each([
     {
-      name: 'a permanent policy failure on the stderr of a file without a record',
+      name: 'a permanent policy failure text on the stderr of a file without a record',
       stderr: `${policyFailedText(413)}\n`,
-      permanent: true,
+      permanent: false,
     },
     {
       name: 'a transient text on the stderr of a file without a record',
@@ -964,6 +964,90 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
       );
     },
   );
+
+  it('keeps a file without a record of its own transient when the stderr carries the policy failure text of another file', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async (_program, args) => ({
+        stdout: JSON.stringify({
+          filePath: args[1],
+          status: 'failed',
+          error: policyFailedText(422),
+        }),
+        stderr: `${policyFailedText(422)}\n`,
+        exitCode: 3,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'a.png', content: new Uint8Array([1]) },
+        { fileName: 'b.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(results).toEqual([
+      {
+        fileName: 'a.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: true,
+      },
+      {
+        fileName: 'b.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+    ]);
+    expect(
+      logLines.map((line) => {
+        const match = CLASSIFIED_LOG_LINE_PATTERN.exec(line);
+        return [match?.[2], match?.[4]];
+      }),
+    ).toEqual([
+      ['a.png', 'permanent'],
+      ['b.png', 'transient'],
+    ]);
+  });
+
+  it('classifies every file transient when no file has a record and the stderr carries a policy failure text', async () => {
+    const { repository, logLines } = await buildRepository({
+      runCommand: async () => ({
+        stdout: '',
+        stderr: `${policyFailedText(422)}\n`,
+        exitCode: 3,
+      }),
+      spawnInteractive: jest.fn(),
+    });
+
+    const results = await repository.uploadAttachment({
+      issueOrPullRequestUrl: ISSUE_URL,
+      files: [
+        { fileName: 'a.png', content: new Uint8Array([1]) },
+        { fileName: 'b.png', content: new Uint8Array([2]) },
+      ],
+    });
+
+    expect(results).toEqual([
+      {
+        fileName: 'a.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+      {
+        fileName: 'b.png',
+        status: 'failed',
+        error: policyFailedText(422),
+        permanent: false,
+      },
+    ]);
+    expect(
+      logLines.map((line) => CLASSIFIED_LOG_LINE_PATTERN.exec(line)?.[4]),
+    ).toEqual(['transient', 'transient']);
+  });
 
   it.each([
     {
