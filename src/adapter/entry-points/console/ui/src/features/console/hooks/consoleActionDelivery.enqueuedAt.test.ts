@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { replayCreateTaskWithAttachments } from '../pages/ConsolePage';
 import {
   CREATE_ISSUE_OPERATION_PATH,
@@ -104,6 +105,34 @@ describe('console action delivery queued time', () => {
 
     expect(
       sentBodies(fetchMock, CREATE_TASK_STATUS_PATH).map(
+        (body) => body.enqueuedAtMs,
+      ),
+    ).toEqual([ENQUEUED_AT_MS]);
+  });
+
+  it('sends the queued time of a held create with stored attachment files as enqueuedAtMs in the create request', async () => {
+    await attachmentBlobStore.putAttachments('queued-action-1', [
+      new File(['bytes'], 'a.txt', { type: 'text/plain' }),
+    ]);
+    const fetchMock = jest.fn(async () =>
+      response(200, { ok: true, issueUrl: CREATED_ISSUE_URL }),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    setAttachmentTaskDeliverer(replayCreateTaskWithAttachments);
+
+    await deliverConsoleAction(
+      makeAction('/console-create-task-with-attachments', {
+        pjcode: 'acme',
+        nameWithOwner: 'acme/portal',
+        title: 'New task',
+        attachmentCount: 1,
+        actionId: 'queued-action-1',
+      }),
+    ).catch(() => undefined);
+    await attachmentBlobStore.deleteAttachments('queued-action-1');
+
+    expect(
+      sentBodies(fetchMock, CREATE_ISSUE_OPERATION_PATH).map(
         (body) => body.enqueuedAtMs,
       ),
     ).toEqual([ENQUEUED_AT_MS]);
