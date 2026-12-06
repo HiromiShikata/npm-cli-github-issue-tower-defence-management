@@ -19,6 +19,7 @@ import {
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
+import { isDefinitiveRefusalStatus } from '../logic/failedSubmitAutoRetry';
 import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
@@ -628,6 +629,7 @@ const deliverConsoleActionRequest = async (
           'boolean'
         ? (payload as { commentPosted: boolean }).commentPosted
         : null,
+      response.status,
     );
   }
   if (
@@ -821,6 +823,9 @@ const persistedSubmitQueue =
     },
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
+    isDefinitiveRefusal: (cause: unknown): boolean =>
+      cause instanceof ConsoleOperationRejectedError &&
+      isDefinitiveRefusalStatus(cause.httpStatus),
     describeFailure: (cause: unknown): string =>
       cause instanceof Error ? cause.message : String(cause),
   });
@@ -857,7 +862,9 @@ export const hasPendingPersistedConsoleActionsAhead = (
 export const retryFailedPersistedConsoleAction = (id: string): void => {
   savePersistedConsoleActions(
     loadPersistedConsoleActions().map((action) =>
-      action.id === id ? { ...action, failedReason: undefined } : action,
+      action.id === id
+        ? { ...action, failedReason: undefined, definitiveRefusal: undefined }
+        : action,
     ),
   );
 };

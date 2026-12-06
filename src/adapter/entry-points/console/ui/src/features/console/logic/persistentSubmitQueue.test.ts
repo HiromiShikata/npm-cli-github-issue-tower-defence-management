@@ -298,4 +298,33 @@ describe('persistentSubmitQueue', () => {
       delivered: ['a', 'b'],
     });
   });
+
+  it('marks a rejected entry as a definitive refusal only when the classifier says so', async () => {
+    class RefusedError extends Error {}
+    const storage = createSharedStorage();
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store: createStore(storage),
+      deliver: async (entryToSend) => {
+        throw entryToSend.id === 'refused'
+          ? new RefusedError('HTTP 422')
+          : new ServerRejectedError('HTTP 500');
+      },
+      isNetworkFailure,
+      describeFailure,
+      isDefinitiveRefusal: (cause) => cause instanceof RefusedError,
+    });
+    queue.enqueue(entry('refused'));
+    queue.enqueue(entry('transient'));
+    await queue.flush();
+    expect(
+      JSON.parse(storage.read() ?? '[]').map((stored: TestEntry) => [
+        stored.id,
+        stored.failedReason,
+        stored.definitiveRefusal,
+      ]),
+    ).toEqual([
+      ['refused', 'HTTP 422', true],
+      ['transient', 'HTTP 500', undefined],
+    ]);
+  });
 });

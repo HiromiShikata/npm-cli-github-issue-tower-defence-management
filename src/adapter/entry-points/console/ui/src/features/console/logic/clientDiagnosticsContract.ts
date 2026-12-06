@@ -4,6 +4,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'submit_held_offline',
   'submit_removed',
   'submit_marked_failed',
+  'submit_auto_retried',
   'mount_snapshot',
   'queue_load_failed',
   'connectivity_changed',

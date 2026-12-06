@@ -1,0 +1,276 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
+import { act, renderHook } from '@testing-library/react';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import { FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS } from '../logic/failedSubmitAutoRetry';
+import {
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} from './consoleActionDelivery';
+import {
+  type ConsoleOfflineQueuedAction,
+  useConsoleActionQueue,
+} from './useConsoleActionQueue';
+
+const CREATE_PATH = '/api/createissue';
+const ACTION_ID = 'create-task-1';
+const TWO_MINUTES_MS = 2 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+const FIRST_BACKOFF_MS = 30_000;
+
+const failedCreateTask = (
+  overrides: Partial<ConsoleOfflineQueuedAction> = {},
+): ConsoleOfflineQueuedAction => ({
+  id: ACTION_ID,
+  actionId: ACTION_ID,
+  message: 'Creating task — "x"',
+  color: 'blue',
+  enqueuedAt: 1,
+  itemUrl: '',
+  projectItemId: '',
+  itemNumber: 0,
+  repo: 'o/r',
+  nameWithOwner: 'o/r',
+  isPr: false,
+  apiPath: CREATE_PATH,
+  requestBody: { pjcode: 'acme', title: 'x', nameWithOwner: 'o/r' },
+  failedReason: 'GitHub could not be reached to confirm the task creation.',
+  ...overrides,
+});
+
+const jsonResponse = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => JSON.stringify(body),
+  json: async () => body,
+});
+
+const recordedDiagnostics: Array<{
+  type: string;
+  reason?: string;
+  actionId?: string;
+}> = [];
+
+jest.mock('../lib/clientDiagnostics', () => {
+  const actual = jest.requireActual('../lib/clientDiagnostics');
+  return {
+    ...actual,
+    flushClientDiagnostics: jest.fn(() => Promise.resolve()),
+    recordClientDiagnostic: (draft: {
+      type: string;
+      reason?: string;
+      actionId?: string;
+    }) => {
+      recordedDiagnostics.push(draft);
+    },
+  };
+});
+
+jest.mock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
+
+const installCreateFetch = (
+  answerFor: (attempt: number) => ReturnType<typeof jsonResponse>,
+) => {
+  const submitActionIds: unknown[] = [];
+  global.fetch = jest.fn((url: string, init?: RequestInit) => {
+    if (url === CREATE_PATH) {
+      submitActionIds.push(
+        (JSON.parse(String(init?.body)) as { actionId: unknown }).actionId,
+      );
+      return Promise.resolve(answerFor(submitActionIds.length));
+    }
+    return Promise.resolve(jsonResponse(200, {}));
+  }) as unknown as typeof fetch;
+  return submitActionIds;
+};
+
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    for (let round = 0; round < 10; round += 1) {
+      await whenPersistedWritesSettled();
+      await new Promise<void>((resolve) => {
+        realSetImmediate(resolve);
+      });
+    }
+  });
+};
+
+const advanceByMs = async (ms: number): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+  await settle();
+};
+
+describe('useConsoleActionQueue automatic re-send of failed submits', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    jest.useFakeTimers();
+    localStorage.clear();
+    recordedDiagnostics.length = 0;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('re-sends a failed entry persisted by the previous version on page load with its own actionId and removes it once the server answers', async () => {
+    const submitActionIds = installCreateFetch(() =>
+      jsonResponse(200, {
+        ok: true,
+        issueUrl: 'https://github.com/o/r/issues/1',
+      }),
+    );
+    setPersistedConsoleActionsForStory([failedCreateTask()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    expect({
+      submitActionIds,
+      failedIds: result.current.consoleFailedSubmits.map((s) => s.id),
+      queuedIds: result.current.consoleQueuedSubmits.map((s) => s.id),
+      stored: (await durableSubmitQueueStore.listActions()).map((a) => a.id),
+      autoRetried: recordedDiagnostics
+        .filter((d) => d.type === 'submit_auto_retried')
+        .map((d) => [d.actionId, d.reason]),
+    }).toEqual({
+      submitActionIds: [ACTION_ID],
+      failedIds: [],
+      queuedIds: [],
+      stored: [],
+      autoRetried: [[ACTION_ID, 'page_load#1']],
+    });
+  });
+
+  it('re-sends again after the backoff when the server still answers HTTP 500, reusing the same actionId, and removes the entry on success', async () => {
+    const submitActionIds = installCreateFetch((attempt) =>
+      attempt < 3
+        ? jsonResponse(500, { error: 'listing failed' })
+        : jsonResponse(200, {
+            ok: true,
+            issueUrl: 'https://github.com/o/r/issues/1',
+          }),
+    );
+    setPersistedConsoleActionsForStory([failedCreateTask()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    const failedAfterFirstAttempt = result.current.consoleFailedSubmits.length;
+    await advanceByMs(FIRST_BACKOFF_MS);
+    const failedAfterSecondAttempt = result.current.consoleFailedSubmits.length;
+    await advanceByMs(FIRST_BACKOFF_MS * 2);
+
+    expect({
+      failedAfterFirstAttempt,
+      failedAfterSecondAttempt,
+      submitActionIds,
+      failedAtEnd: result.current.consoleFailedSubmits.length,
+      stored: (await durableSubmitQueueStore.listActions()).length,
+    }).toEqual({
+      failedAfterFirstAttempt: 1,
+      failedAfterSecondAttempt: 1,
+      submitActionIds: [ACTION_ID, ACTION_ID, ACTION_ID],
+      failedAtEnd: 0,
+      stored: 0,
+    });
+  });
+
+  it('stops re-sending after the attempt cap while the server keeps answering HTTP 500', async () => {
+    const submitActionIds = installCreateFetch(() =>
+      jsonResponse(500, { error: 'listing failed' }),
+    );
+    setPersistedConsoleActionsForStory([failedCreateTask()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    for (let step = 0; step < 30; step += 1) {
+      await advanceByMs(TWO_MINUTES_MS);
+    }
+
+    expect({
+      sends: submitActionIds.length,
+      failedAtEnd: result.current.consoleFailedSubmits.length,
+    }).toEqual({
+      sends: FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS,
+      failedAtEnd: 1,
+    });
+  });
+
+  it('does not re-send an entry the server refused with HTTP 4xx, keeps it listed, and re-sends it on retry all', async () => {
+    const submitActionIds = installCreateFetch((attempt) =>
+      attempt === 1
+        ? jsonResponse(422, { error: 'Validation failed' })
+        : jsonResponse(200, {
+            ok: true,
+            issueUrl: 'https://github.com/o/r/issues/1',
+          }),
+    );
+    setPersistedConsoleActionsForStory([failedCreateTask()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    await advanceByMs(ONE_HOUR_MS);
+    const sendsBeforeRetryAll = submitActionIds.length;
+    const refused = result.current.consoleFailedSubmits.map((s) => [
+      s.id,
+      s.failedReason,
+      s.definitiveRefusal,
+    ]);
+
+    act(() => {
+      result.current.retryAllFailedSubmits();
+    });
+    await settle();
+
+    expect({
+      sendsBeforeRetryAll,
+      refused,
+      submitActionIds,
+      failedAtEnd: result.current.consoleFailedSubmits.length,
+    }).toEqual({
+      sendsBeforeRetryAll: 1,
+      refused: [[ACTION_ID, 'Validation failed', true]],
+      submitActionIds: [ACTION_ID, ACTION_ID],
+      failedAtEnd: 0,
+    });
+  });
+
+  it('retries every failed entry with one retry all call', async () => {
+    const submitActionIds = installCreateFetch(() =>
+      jsonResponse(200, {
+        ok: true,
+        issueUrl: 'https://github.com/o/r/issues/1',
+      }),
+    );
+    setPersistedConsoleActionsForStory([
+      failedCreateTask({ id: 'a', actionId: 'a', definitiveRefusal: true }),
+      failedCreateTask({ id: 'b', actionId: 'b', definitiveRefusal: true }),
+    ]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    const sendsBeforeRetryAll = submitActionIds.length;
+    act(() => {
+      result.current.retryAllFailedSubmits();
+    });
+    await settle();
+
+    expect({
+      sendsBeforeRetryAll,
+      submitActionIds,
+      failedAtEnd: result.current.consoleFailedSubmits.length,
+    }).toEqual({
+      sendsBeforeRetryAll: 0,
+      submitActionIds: ['a', 'b'],
+      failedAtEnd: 0,
+    });
+  });
+});

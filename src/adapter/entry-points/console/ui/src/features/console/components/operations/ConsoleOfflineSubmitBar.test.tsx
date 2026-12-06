@@ -29,6 +29,7 @@ const baseProps = (
   failed: [],
   flush: null,
   onRetry: () => undefined,
+  onRetryAll: () => undefined,
   onDiscard: () => undefined,
   ...overrides,
 });
@@ -182,5 +183,16 @@ describe('ConsoleOfflineSubmitBar', () => {
       screen.getByRole('button', { name: 'Discard #35356 comment "ok"' }),
     );
     expect(onDiscard).toHaveBeenCalledWith('c');
+  });
+
+  it('calls onRetryAll once from the collapsed failed bar, without expanding the list', () => {
+    const onRetryAll = jest.fn();
+    render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ failed: failedItems, onRetryAll })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry all' }));
+    expect(onRetryAll).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,7 +5,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { flushClientDiagnostics } from '../lib/clientDiagnostics';
+import {
+  flushClientDiagnostics,
+  recordClientDiagnostic,
+} from '../lib/clientDiagnostics';
 import {
   ConsoleOperationRejectedError,
   isNetworkError,
@@ -22,9 +25,18 @@ import {
   type ConsoleToastColor,
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
+import {
+  type FailedSubmitAutoRetryState,
+  type FailedSubmitAutoRetryTrigger,
+  nextAutoRetryAt,
+  recordAutoRetryAttempt,
+  resetAutoRetryAttempts,
+  selectAutoRetryableSubmits,
+} from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
+  actionDiagnosticFields,
   diagnoseOfflinePayloadsHeld,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
@@ -34,6 +46,7 @@ import {
   markPersistedSubmitFailed,
   persistConsoleAction,
   persistConsoleActionAndWait,
+  queueCountFields,
   releasePersistedConsoleActions,
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
@@ -63,6 +76,7 @@ export type ConsoleOfflineQueuedAction = {
   color: ConsoleToastColor;
   enqueuedAt: number;
   failedReason?: string;
+  definitiveRefusal?: boolean;
   saveFailedMessage?: string;
 } & ConsoleOfflinePayload;
 
@@ -222,6 +236,7 @@ export type ConsoleActionQueue = {
   consoleProbeError: string | null;
   consoleFlushProgress: ConsoleFlushProgress | null;
   retryFailedSubmit: (id: string) => void;
+  retryAllFailedSubmits: () => void;
   reportNetworkUnavailable: () => void;
   persistFailedSubmit: (submit: ConsoleOfflineQueuedAction) => void;
   discardSubmit: (id: string) => void;
@@ -253,6 +268,12 @@ export const useConsoleActionQueue = (
   const offlineJudgedRef = useRef(false);
   const reconnectedAtRef = useRef<number | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
+  const autoRetryRef = useRef<(trigger: FailedSubmitAutoRetryTrigger) => void>(
+    () => undefined,
+  );
+  const autoRetryStateRef = useRef<FailedSubmitAutoRetryState>(new Map());
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pageLoadAutoRetryRequestedRef = useRef(false);
   const connectivity = useConsoleConnectivity({
     onOnline: () => {
       if (offlineJudgedRef.current) {
@@ -261,6 +282,8 @@ export const useConsoleActionQueue = (
       }
       resumeConsoleItemDetailPrefetch();
       replayRef.current();
+      resetAutoRetryAttempts(autoRetryStateRef.current);
+      autoRetryRef.current('online');
       void flushClientDiagnostics();
     },
   });
@@ -301,6 +324,10 @@ export const useConsoleActionQueue = (
       if (networkRetryTimerRef.current !== null) {
         clearTimeout(networkRetryTimerRef.current);
         networkRetryTimerRef.current = null;
+      }
+      if (autoRetryTimerRef.current !== null) {
+        clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
       }
     };
   }, []);
@@ -356,6 +383,7 @@ export const useConsoleActionQueue = (
     ): void => {
       syncPersistedSubmits();
       if (kind === 'network') return;
+      if (autoRetryStateRef.current.has(action.id)) return;
       appendError({
         message: action.message,
         reason: errorReason(cause),
@@ -797,6 +825,7 @@ export const useConsoleActionQueue = (
       }).then((outcome) => {
         syncPersistedSubmits();
         setFlushProgress(null);
+        scheduleFailedSubmitAutoRetry();
         if (outcome === 'offline') {
           reconnectedAtRef.current = null;
           pauseConsoleItemDetailPrefetch();
@@ -819,8 +848,66 @@ export const useConsoleActionQueue = (
         }
       });
     };
+    const scheduleFailedSubmitAutoRetry = (): void => {
+      if (autoRetryTimerRef.current !== null) {
+        clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
+      const now = Date.now();
+      const dueAt = nextAutoRetryAt(
+        loadPersistedConsoleActions(),
+        autoRetryStateRef.current,
+        now,
+      );
+      if (dueAt === null) return;
+      autoRetryTimerRef.current = setTimeout(
+        () => {
+          autoRetryTimerRef.current = null;
+          autoRetryRef.current('backoff');
+        },
+        Math.max(0, dueAt - now),
+      );
+    };
+    const autoRetryFailedSubmits = (
+      trigger: FailedSubmitAutoRetryTrigger,
+    ): void => {
+      const now = Date.now();
+      const due = selectAutoRetryableSubmits(
+        loadPersistedConsoleActions(),
+        autoRetryStateRef.current,
+        now,
+        trigger,
+      );
+      if (due.length === 0) {
+        scheduleFailedSubmitAutoRetry();
+        return;
+      }
+      for (const submit of due) {
+        const attempt = recordAutoRetryAttempt(
+          autoRetryStateRef.current,
+          submit.id,
+          now,
+        );
+        recordClientDiagnostic({
+          type: 'submit_auto_retried',
+          reason: `${trigger}#${attempt}`,
+          ...actionDiagnosticFields(submit),
+          ...queueCountFields(loadPersistedConsoleActions()),
+        });
+        retryFailedPersistedConsoleAction(submit.id);
+      }
+      syncPersistedSubmits();
+      replay();
+    };
     replayRef.current = replay;
+    autoRetryRef.current = autoRetryFailedSubmits;
     replay();
+    if (!pageLoadAutoRetryRequestedRef.current) {
+      pageLoadAutoRetryRequestedRef.current = true;
+      void whenConsoleActionQueueHydrated().then(() => {
+        autoRetryRef.current('page_load');
+      });
+    }
     void flushClientDiagnostics();
     const deliverPending = (): void => {
       const entries = Array.from(pendingEntriesRef.current.values());
@@ -872,12 +959,17 @@ export const useConsoleActionQueue = (
     };
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
+      if (document.visibilityState === 'visible') {
+        autoRetryRef.current('visible');
+      }
     };
     const onWindowOnline = (): void => {
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
       }
       replayRef.current();
+      resetAutoRetryAttempts(autoRetryStateRef.current);
+      autoRetryRef.current('online');
       void flushClientDiagnostics();
     };
     window.addEventListener('online', onWindowOnline);
@@ -905,6 +997,15 @@ export const useConsoleActionQueue = (
     },
     [syncPersistedSubmits],
   );
+  const retryAllFailedSubmits = useCallback((): void => {
+    for (const submit of loadPersistedConsoleActions()) {
+      if (submit.failedReason === undefined) continue;
+      autoRetryStateRef.current.delete(submit.id);
+      retryFailedPersistedConsoleAction(submit.id);
+    }
+    syncPersistedSubmits();
+    replayRef.current();
+  }, [syncPersistedSubmits]);
   const reportNetworkUnavailable = useCallback((): void => {
     pauseConsoleItemDetailPrefetch();
     reportNetworkFailure();
@@ -948,6 +1049,7 @@ export const useConsoleActionQueue = (
     consoleProbeError: connectivity.lastProbeError,
     consoleFlushProgress: flushProgress,
     retryFailedSubmit,
+    retryAllFailedSubmits,
     reportNetworkUnavailable,
     persistFailedSubmit,
     discardSubmit,

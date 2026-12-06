@@ -1,6 +1,7 @@
 export type PersistentSubmitEntry = {
   id: string;
   failedReason?: string;
+  definitiveRefusal?: boolean;
 };
 
 export type PersistentSubmitQueueStore<T extends PersistentSubmitEntry> = {
@@ -13,6 +14,7 @@ export type PersistentSubmitQueueOptions<T extends PersistentSubmitEntry> = {
   deliver: (entry: T) => Promise<void>;
   isNetworkFailure: (cause: unknown) => boolean;
   describeFailure: (cause: unknown) => string;
+  isDefinitiveRefusal?: (cause: unknown) => boolean;
 };
 
 export type PersistentSubmitFlushOutcome = 'drained' | 'offline';
@@ -59,7 +61,13 @@ const updateEntry = <T extends PersistentSubmitEntry>(
 export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
   options: PersistentSubmitQueueOptions<T>,
 ): PersistentSubmitQueue<T> => {
-  const { store, deliver, isNetworkFailure, describeFailure } = options;
+  const {
+    store,
+    deliver,
+    isNetworkFailure,
+    describeFailure,
+    isDefinitiveRefusal,
+  } = options;
   let activeFlush: Promise<PersistentSubmitFlushOutcome> | null = null;
 
   const runFlush = async (
@@ -79,6 +87,9 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         updateEntry(store, next.id, (entry) => ({
           ...entry,
           failedReason: reason,
+          ...(isDefinitiveRefusal?.(cause) === true
+            ? { definitiveRefusal: true }
+            : {}),
         }));
         listeners.onFailed?.(next, cause, 'rejected');
         continue;
