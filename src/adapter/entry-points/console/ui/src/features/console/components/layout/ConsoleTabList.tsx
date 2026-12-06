@@ -1,6 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatRefreshInterval, formatSnapshotAge } from '../../logic/relativeTime';
+import {
+  formatRefreshInterval,
+  formatSnapshotAge,
+} from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
 
 export type ConsoleTabBarProps = {

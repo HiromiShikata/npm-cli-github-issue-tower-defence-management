@@ -6,7 +6,8 @@ import {
 } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
-const OPENED_ROW_TEXT = 'Serve the committed console UI bundle from serveConsole';
+const OPENED_ROW_TEXT =
+  'Serve the committed console UI bundle from serveConsole';
 const DETAIL_API_PATHS = [
   '/api/itembody',
   '/api/comments',
@@ -126,7 +127,10 @@ test('no background detail request starts while the opened item read is pending'
     await page.route('**/api/**', (route) => {
       const requestUrl = route.request().url();
       const itemUrl = new URL(requestUrl).searchParams.get('url') ?? '';
-      if (isDetailApiRequest(requestUrl) && itemUrl.endsWith(openedItemUrlSuffix)) {
+      if (
+        isDetailApiRequest(requestUrl) &&
+        itemUrl.endsWith(openedItemUrlSuffix)
+      ) {
         return;
       }
       return route.continue();

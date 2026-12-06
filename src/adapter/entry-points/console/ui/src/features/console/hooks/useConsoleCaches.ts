@@ -31,10 +31,7 @@ export const useConsoleCaches = (): ConsoleCaches => {
     const local = createConsoleLocalCopyReaders();
     const caches: ConsoleCaches = {
       client,
-      body: new ResourceCache<string>(
-        client.fetchItemBody,
-        local.readItemBody,
-      ),
+      body: new ResourceCache<string>(client.fetchItemBody, local.readItemBody),
       comments: new ResourceCache<ConsoleComment[]>(
         client.fetchComments,
         local.readComments,

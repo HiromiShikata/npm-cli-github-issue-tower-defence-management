@@ -29,7 +29,9 @@ describe('console last refresh time', () => {
   });
 
   it('reports a storage failure and returns null', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const getItem = jest
       .spyOn(Storage.prototype, 'getItem')
       .mockImplementation(() => {
