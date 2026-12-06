@@ -96,7 +96,7 @@ export const useConsolePrsTabSummaries = (
           .load(key, item.url, controller.signal)
           .then((comments) => {
             settle();
-            summarize(item, comments);
+            summarize(item, commentsCache.peek(key) ?? comments);
           })
           .catch((cause: unknown) => {
             settle();

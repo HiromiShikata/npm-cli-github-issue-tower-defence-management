@@ -339,4 +339,37 @@ describe('useConsolePrsTabSummaries', () => {
       ),
     );
   });
+
+  it('keeps the newer summary when an older summary load resolves after the detail refresh', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const item = makeItem('id-1', 1);
+    const resolvers: Array<() => void> = [];
+    let serverBody = 'Older comment';
+    const cache = new ResourceCache<ConsoleComment[]>(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          const captured = serverBody;
+          resolvers.push(() => resolve(makeComments(captured)));
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true, gate),
+    );
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    serverBody = 'Newer comment';
+    let refreshed: Promise<ConsoleComment[]> | undefined;
+    act(() => {
+      refreshed = cache.refresh('owner/repo#1', item.url);
+    });
+    resolvers[1]();
+    await act(async () => {
+      await refreshed;
+    });
+    await waitFor(() => expect(result.current['id-1']).toBe('Newer comment'));
+    await act(async () => {
+      resolvers[0]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current['id-1']).toBe('Newer comment');
+  });
 });
