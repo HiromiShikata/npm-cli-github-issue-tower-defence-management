@@ -5,6 +5,7 @@ export const ACTION_RESULTS_FILE_NAME = '.console-action-results.json';
 export const ACTION_RESULT_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const ACTION_RESULT_LIMIT = 1000;
 export const CREATED_ISSUE_LISTING_MARGIN_MS = 600_000;
+export const HELD_ACTION_CLOCK_STEP_TOLERANCE_MS = 60 * 60 * 1000;
 
 export const createdIssueListingNotBeforeMsOf = (
   priorRecordedAtMs: number | null,
@@ -12,14 +13,21 @@ export const createdIssueListingNotBeforeMsOf = (
   requestedEnqueuedAgeMs: unknown,
 ): number => {
   const recordBoundMs =
-    priorRecordedAtMs ?? requestedAtMs - ACTION_RESULT_RETENTION_MS;
-  const queuedAtMs =
-    typeof requestedEnqueuedAgeMs === 'number' &&
-    Number.isFinite(requestedEnqueuedAgeMs) &&
-    requestedEnqueuedAgeMs >= 0
-      ? requestedAtMs - requestedEnqueuedAgeMs
-      : recordBoundMs;
-  return Math.min(recordBoundMs, queuedAtMs) - CREATED_ISSUE_LISTING_MARGIN_MS;
+    (priorRecordedAtMs ?? requestedAtMs - ACTION_RESULT_RETENTION_MS) -
+    CREATED_ISSUE_LISTING_MARGIN_MS;
+  if (
+    typeof requestedEnqueuedAgeMs !== 'number' ||
+    !Number.isFinite(requestedEnqueuedAgeMs) ||
+    requestedEnqueuedAgeMs < 0
+  ) {
+    return recordBoundMs;
+  }
+  return Math.min(
+    recordBoundMs,
+    requestedAtMs -
+      requestedEnqueuedAgeMs -
+      HELD_ACTION_CLOCK_STEP_TOLERANCE_MS,
+  );
 };
 
 export type ConsoleActionRecord = {
