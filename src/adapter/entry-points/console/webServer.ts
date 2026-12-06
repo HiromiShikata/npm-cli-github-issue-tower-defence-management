@@ -105,6 +105,7 @@ import {
   handleTimer,
   handleTriage,
   runConsoleOperationOnce,
+  resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
 import {
@@ -2201,6 +2202,14 @@ export const startWebServer = async (
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
   const server = createWebServer(options);
+  const retryContext = operationContextOf(options);
+  if (retryContext !== null) {
+    try {
+      resumeConsoleElapsedCommentRetries(retryContext);
+    } catch (error) {
+      console.error('Failed to resume elapsed comment retries:', error);
+    }
+  }
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     const onListening = (): void => {

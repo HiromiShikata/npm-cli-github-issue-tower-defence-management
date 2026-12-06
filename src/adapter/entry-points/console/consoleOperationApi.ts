@@ -262,7 +262,7 @@ const successAfterElapsedTimeComment = async (
           ? { elapsedCommentPosted: true }
           : {}),
         ...(elapsedCommentPosted === 'failed'
-          ? { elapsedCommentFailed: true }
+          ? { elapsedCommentFailed: true, elapsedCommentPending: true }
           : {}),
       },
     },
@@ -275,6 +275,165 @@ const successAfterElapsedTimeComment = async (
 type ConsoleElapsedCommentRetry = {
   itemUrl: string;
   elapsedAction: ConsoleElapsedTimeAction;
+};
+
+const ELAPSED_COMMENT_RETRY_DELAYS_MS = [
+  30_000, 120_000, 600_000, 1_800_000, 7_200_000,
+] as const;
+
+const elapsedCommentFailureBody = (
+  body: Record<string, unknown>,
+  retryAttempt: number,
+): Record<string, unknown> => {
+  const result: Record<string, unknown> = {
+    ...body,
+    elapsedCommentRetryAttempt: retryAttempt,
+  };
+  if (ELAPSED_COMMENT_RETRY_DELAYS_MS[retryAttempt] === undefined) {
+    delete result.elapsedCommentPending;
+  } else {
+    result.elapsedCommentPending = true;
+  }
+  return result;
+};
+
+const writeActionRecord = (
+  context: ConsoleOperationContext,
+  actionId: string,
+  response: { statusCode: number; body: unknown },
+  recordedAtMs: number,
+): ConsoleActionRecord => {
+  const body = isRecord(response.body) ? response.body : {};
+  const record = { recordedAtMs, statusCode: response.statusCode, body };
+  if (
+    context.consoleDataOutputDir === null ||
+    !writeConsoleActionRecord(
+      context.consoleDataOutputDir,
+      actionId,
+      record,
+      recordedAtMs,
+    )
+  ) {
+    inMemoryActionRecords.set(actionId, record);
+  }
+  return record;
+};
+
+const readStoredActionRecordFor = (
+  context: ConsoleOperationContext,
+  actionId: string,
+): ConsoleActionRecord | null => {
+  const records =
+    context.consoleDataOutputDir === null
+      ? null
+      : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+  return context.consoleDataOutputDir === null
+    ? (inMemoryActionRecords.get(actionId) ?? null)
+    : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+};
+
+const scheduleElapsedCommentRetry = (
+  context: ConsoleOperationContext,
+  actionId: string,
+  record: ConsoleActionRecord,
+  nowMs: number,
+): boolean => {
+  if (record.body.elapsedCommentPosted === true) return false;
+  const retry = readElapsedCommentRetry(record.body);
+  const attempt =
+    typeof record.body.elapsedCommentRetryAttempt === 'number' &&
+    Number.isInteger(record.body.elapsedCommentRetryAttempt) &&
+    record.body.elapsedCommentRetryAttempt >= 0
+      ? record.body.elapsedCommentRetryAttempt
+      : 0;
+  const delayMs = ELAPSED_COMMENT_RETRY_DELAYS_MS[attempt];
+  if (retry === null || delayMs === undefined) return false;
+  const timer = setTimeout(() => {
+    if (attempt > 0 && record.recordedAtMs >= nowMs) return;
+    const currentRecord =
+      readStoredActionRecordFor(context, actionId) ?? record;
+    if (
+      currentRecord === null ||
+      currentRecord.body.elapsedCommentPosted === true
+    )
+      return;
+    void successAfterElapsedTimeComment(
+      context.resolveIssueRepository(retry.itemUrl),
+      retry.itemUrl,
+      retry.elapsedAction,
+    ).then(
+      (response) => {
+        const nextBody = isRecord(response.body) ? response.body : {};
+        writeActionRecord(
+          context,
+          actionId,
+          {
+            ...response,
+            body: {
+              ...nextBody,
+              ...(nextBody.elapsedCommentFailed === true
+                ? elapsedCommentFailureBody(nextBody, attempt + 1)
+                : {}),
+            },
+          },
+          Date.now(),
+        );
+        const nextRecord = readStoredActionRecordFor(context, actionId);
+        if (nextRecord !== null) {
+          scheduleElapsedCommentRetry(
+            context,
+            actionId,
+            nextRecord,
+            Date.now(),
+          );
+        }
+      },
+      (error: unknown) => {
+        console.error('[elapsed-comment-retry] retry failed:', error);
+        const failedBody = {
+          ...currentRecord.body,
+        };
+        const failedRecord = writeActionRecord(
+          context,
+          actionId,
+          {
+            statusCode: 200,
+            body: elapsedCommentFailureBody(failedBody, attempt + 1),
+          },
+          Date.now(),
+        );
+        scheduleElapsedCommentRetry(
+          context,
+          actionId,
+          failedRecord,
+          Date.now(),
+        );
+      },
+    );
+  }, delayMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  return true;
+};
+
+export const resumeConsoleElapsedCommentRetries = (
+  context: ConsoleOperationContext,
+  nowMs = Date.now(),
+): number => {
+  const records =
+    context.consoleDataOutputDir === null
+      ? [...inMemoryActionRecords.entries()]
+      : Object.entries(
+          readConsoleActionRecords(context.consoleDataOutputDir, nowMs),
+        );
+  let scheduledCount = 0;
+  for (const [actionId, record] of records) {
+    if (
+      record.body.elapsedCommentFailed === true &&
+      scheduleElapsedCommentRetry(context, actionId, record, nowMs)
+    )
+      scheduledCount += 1;
+  }
+  return scheduledCount;
 };
 
 const withElapsedCommentRetryData = (
@@ -1992,25 +2151,13 @@ export const runConsoleOperationOnce = async (
     context.consoleDataOutputDir === null
       ? (inMemoryActionRecords.get(actionId) ?? null)
       : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
-  const elapsedRetryDelaysMs = [
-    30_000, 120_000, 600_000, 1_800_000, 7_200_000,
-  ] as const;
-  let automaticElapsedRetryCount = 0;
-  const readStoredActionRecord = (): ConsoleActionRecord | null => {
-    const currentRecords =
-      context.consoleDataOutputDir === null
-        ? null
-        : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
-    return context.consoleDataOutputDir === null
-      ? (inMemoryActionRecords.get(actionId) ?? null)
-      : (currentRecords?.[actionId] ??
-          inMemoryActionRecords.get(actionId) ??
-          null);
-  };
-  const recordActionResult = (response: {
-    statusCode: number;
-    body: unknown;
-  }): void => {
+  const recordActionResult = (
+    response: {
+      statusCode: number;
+      body: unknown;
+    },
+    retryAttempt?: number,
+  ): void => {
     const body = isRecord(response.body) ? response.body : {};
     const done =
       response.statusCode >= 200 &&
@@ -2022,46 +2169,28 @@ export const runConsoleOperationOnce = async (
       body.merged === true ||
       body.elapsedCommentFailed === true
     ) {
-      const record = {
-        recordedAtMs: Date.now(),
-        statusCode: response.statusCode,
-        body,
-      };
-      if (context.consoleDataOutputDir === null) {
-        inMemoryActionRecords.set(actionId, record);
-      } else if (
-        !writeConsoleActionRecord(
-          context.consoleDataOutputDir,
-          actionId,
-          record,
-          Date.now(),
-        )
-      ) {
-        inMemoryActionRecords.set(actionId, record);
-      }
+      const record = writeActionRecord(
+        context,
+        actionId,
+        {
+          ...response,
+          body: {
+            ...body,
+            ...(body.elapsedCommentFailed === true
+              ? elapsedCommentFailureBody(
+                  body,
+                  retryAttempt ??
+                    (typeof body.elapsedCommentRetryAttempt === 'number'
+                      ? body.elapsedCommentRetryAttempt
+                      : 0),
+                )
+              : {}),
+          },
+        },
+        Date.now(),
+      );
       if (body.elapsedCommentFailed === true) {
-        const retry = readElapsedCommentRetry(body);
-        const retryDelayMs = elapsedRetryDelaysMs[automaticElapsedRetryCount];
-        if (retry !== null && retryDelayMs !== undefined) {
-          automaticElapsedRetryCount += 1;
-          const retryTimer = setTimeout(() => {
-            const currentRecord = readStoredActionRecord();
-            if (
-              currentRecord?.body.elapsedCommentPosted === true ||
-              currentRecord?.body.commentPosted === true
-            ) {
-              return;
-            }
-            void successAfterElapsedTimeComment(
-              context.resolveIssueRepository(retry.itemUrl),
-              retry.itemUrl,
-              retry.elapsedAction,
-            ).then(recordActionResult);
-          }, retryDelayMs);
-          if (typeof retryTimer.unref === 'function') {
-            retryTimer.unref();
-          }
-        }
+        scheduleElapsedCommentRetry(context, actionId, record, Date.now());
       }
     }
   };
@@ -2073,7 +2202,7 @@ export const runConsoleOperationOnce = async (
         retry.itemUrl,
         retry.elapsedAction,
       );
-      recordActionResult(retryResponse);
+      recordActionResult(retryResponse, 1);
       return options.markDuplicate
         ? duplicateResponse(retryResponse)
         : retryResponse;
@@ -2572,6 +2701,9 @@ const handleCreateIssueImpl = async (
         creator: assignee,
         title: effectiveTitle,
         actionId,
+        ...(context.priorAttempt?.recordedAtMs !== undefined
+          ? { createdNotBeforeMs: context.priorAttempt.recordedAtMs - 600_000 }
+          : {}),
       });
       const marker = createActionMarkerLine(actionId);
       return {

@@ -12,6 +12,7 @@ import {
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
+  notifyElapsedCommentFailure,
 } from '../lib/consoleApi';
 import {
   durableSubmitQueueStore,
@@ -637,6 +638,7 @@ const deliverConsoleActionRequest = async (
         : null,
     );
   }
+  notifyElapsedCommentFailure(payload, action.itemUrl);
   return payload;
 };
 

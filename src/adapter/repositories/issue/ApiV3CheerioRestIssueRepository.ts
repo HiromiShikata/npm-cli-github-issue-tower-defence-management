@@ -1252,10 +1252,13 @@ export class ApiV3CheerioRestIssueRepository
       isRepoArchived: item.isRepoArchived,
       stateReason: item.stateReason,
       commentCount: item.commentCount,
-      lastCommentId: item.lastCommentId ?? null,
-      lastCommentUpdatedAt: item.lastCommentUpdatedAt
-        ? new Date(item.lastCommentUpdatedAt)
-        : null,
+      lastCommentId: item.lastCommentId,
+      lastCommentUpdatedAt:
+        item.lastCommentUpdatedAt === null
+          ? null
+          : item.lastCommentUpdatedAt === undefined
+            ? undefined
+            : new Date(item.lastCommentUpdatedAt),
     };
   };
   private restoreIssuesFromCache = (rawIssues: unknown): Issue[] | null => {
@@ -1803,6 +1806,7 @@ export class ApiV3CheerioRestIssueRepository
     creator: string;
     title: string;
     actionId: string;
+    createdNotBeforeMs?: number;
   }): Promise<
     {
       url: string;

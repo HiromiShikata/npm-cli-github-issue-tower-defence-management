@@ -57,10 +57,13 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       const pending = pendingLocalSettingsRef.current;
       try {
         const serverSettings = await saveConsoleTimerSettings(pending.settings);
-        if (pendingLocalSettingsRef.current?.saveId === pending.saveId) {
+        if (
+          pendingLocalSettingsRef.current?.saveId === pending.saveId &&
+          latestLocalSaveIdRef.current === pending.saveId
+        ) {
           pendingLocalSettingsRef.current = null;
+          applyServerSettings(serverSettings);
         }
-        applyServerSettings(serverSettings);
       } catch {
         return;
       }

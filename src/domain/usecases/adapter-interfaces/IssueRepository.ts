@@ -138,6 +138,7 @@ export interface IssueRepository {
     creator: string;
     title: string;
     actionId: string;
+    createdNotBeforeMs?: number;
   }) => Promise<
     {
       url: string;

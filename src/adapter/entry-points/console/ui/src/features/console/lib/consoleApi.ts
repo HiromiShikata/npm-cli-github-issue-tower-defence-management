@@ -113,6 +113,23 @@ const getNumber = (value: unknown): number =>
 
 const getBoolean = (value: unknown): boolean => value === true;
 
+let elapsedCommentFailureHandler: ((url: string | null) => void) | null = null;
+
+export const setElapsedCommentFailureHandler = (
+  handler: ((url: string | null) => void) | null,
+): void => {
+  elapsedCommentFailureHandler = handler;
+};
+
+export const notifyElapsedCommentFailure = (
+  body: unknown,
+  url: string | null,
+): void => {
+  if (isRecord(body) && body.elapsedCommentFailed === true) {
+    elapsedCommentFailureHandler?.(url);
+  }
+};
+
 const CONSOLE_API_CACHE_NAME = 'console-api-v1';
 
 const consoleItemDetailCacheKey = (
@@ -554,7 +571,9 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
         : null,
     );
   }
-  return await response.json();
+  const payload: unknown = await response.json();
+  notifyElapsedCommentFailure(payload, null);
+  return payload;
 };
 
 const isTimerSettings = (value: unknown): value is TimerSettings => {
@@ -657,6 +676,7 @@ export const postConsoleComment = async (
     };
   }
   const payload: unknown = await response.json();
+  notifyElapsedCommentFailure(payload, request.url);
   if (!isRecord(payload)) {
     return {
       posted: false,

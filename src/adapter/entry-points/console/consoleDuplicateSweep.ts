@@ -312,6 +312,7 @@ export const createDuplicateSweeper = (
           creator,
           title: record.title,
           actionId: record.actionId,
+          createdNotBeforeMs: record.createdAtMs - 600_000,
         });
         const openUrls = openUrlsMarkedFor(
           listed,
@@ -423,6 +424,7 @@ export const createDuplicateSweeper = (
         creator,
         title: record.title,
         actionId: record.actionId,
+        createdNotBeforeMs: record.createdAtMs - 600_000,
       });
       const openUrls = openUrlsMarkedFor(listed, marker);
       let keptIssueUrl = record.keptIssueUrl;
