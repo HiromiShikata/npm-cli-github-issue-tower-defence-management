@@ -490,7 +490,9 @@ describe('useConsoleActionQueue', () => {
       try {
         const { result } = renderHook(() => useConsoleActionQueue());
         act(() => {
-          result.current.enqueue(makeAction({ commit, offline: [offlinePayload] }));
+          result.current.enqueue(
+            makeAction({ commit, offline: [offlinePayload] }),
+          );
         });
         await act(async () => {
           await flushMicrotasks();
