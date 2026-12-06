@@ -1,3 +1,10 @@
+## [2.239.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.4...v2.239.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **console:** show stored item detail first and bound foreground reads on slow links ([#3945](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3945)) ([16d4e03](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/16d4e0376790a61a13f2f8cd2ec4e392d7a32ab7))
+
 ## [2.239.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.239.3...v2.239.4) (2026-12-06)
 
 
