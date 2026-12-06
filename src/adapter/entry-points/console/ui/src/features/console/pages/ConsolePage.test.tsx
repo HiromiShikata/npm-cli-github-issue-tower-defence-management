@@ -8806,6 +8806,15 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
     await waitFor(() => {
       expect(window.location.hash).toBe('#item/PVTI_NT2');
     });
+    const deleteStoryCall = (
+      fetchMock.mock.calls as unknown as [string, { body: string }][]
+    ).find(([url]) => url === '/api/deletestory');
+    if (deleteStoryCall === undefined)
+      throw new Error('expected a request to /api/deletestory');
+    expect(JSON.parse(deleteStoryCall[1].body)).toEqual({
+      pjcode: 'acme',
+      storyOptionId: expect.any(String),
+    });
   });
 });
 
