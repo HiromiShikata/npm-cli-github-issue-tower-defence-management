@@ -509,7 +509,7 @@ const askServerWhetherTaskCreated = async (
         nameWithOwner: action.requestBody.nameWithOwner,
         title: action.requestBody.title,
         actionId: action.id,
-        enqueuedAtMs: action.enqueuedAt,
+        enqueuedAgeMs: Date.now() - action.enqueuedAt,
       }),
     });
   } catch (cause: unknown) {
@@ -600,7 +600,7 @@ const deliverConsoleActionRequest = async (
         ...action.requestBody,
         actionId: action.id,
         ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
-          ? { enqueuedAtMs: action.enqueuedAt }
+          ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
           : {}),
       }),
       signal,

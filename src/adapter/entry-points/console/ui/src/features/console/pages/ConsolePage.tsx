@@ -497,7 +497,14 @@ const sendIssueWithAttachments = async (
       let lastServerVersion: string | null = null;
       const outcome = await createIssueWithRetry(
         async (request) => {
-          const response = await postConsoleCreateIssue(request);
+          const response = await postConsoleCreateIssue(
+            progress.enqueuedAtMs === undefined
+              ? request
+              : {
+                  ...request,
+                  enqueuedAgeMs: Date.now() - progress.enqueuedAtMs,
+                },
+          );
           if (typeof response === 'string') {
             lastHttpStatus = 200;
             lastServerVersion = null;
@@ -515,9 +522,6 @@ const sendIssueWithAttachments = async (
           actionId,
           agentOptionId: agentOptionId ?? null,
           body: body ?? null,
-          ...(progress.enqueuedAtMs === undefined
-            ? {}
-            : { enqueuedAtMs: progress.enqueuedAtMs }),
         },
       );
       if (outcome.kind === 'notCreated') {
