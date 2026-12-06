@@ -8,7 +8,7 @@ type AttachmentUploadRequest = {
 
 type AttachmentUploadResult =
   | { fileName: string; status: 'uploaded'; markdown: string }
-  | { fileName: string; status: 'failed'; error: string };
+  | { fileName: string; status: 'failed'; error: string; permanent: boolean };
 
 const uploadContext = (
   uploadAttachment: (
@@ -110,11 +110,13 @@ describe('multi-file console attachment upload contract', () => {
                   fileName: file.fileName,
                   status: 'failed' as const,
                   error: 'upload failed',
+                  permanent: false,
                 }
               : {
                   fileName: file.fileName,
                   status: 'failed' as const,
                   error: 'command stderr',
+                  permanent: false,
                 },
         ),
       ),
@@ -143,11 +145,13 @@ describe('multi-file console attachment upload contract', () => {
             fileName: 'broken.png',
             status: 'failed',
             error: 'upload failed',
+            permanent: false,
           },
           {
             fileName: 'last.png',
             status: 'failed',
             error: 'command stderr',
+            permanent: false,
           },
         ],
       },
@@ -161,6 +165,7 @@ describe('multi-file console attachment upload contract', () => {
           fileName: file.fileName,
           status: 'failed' as const,
           error: 'upload timed out',
+          permanent: false,
         })),
       ),
       {
@@ -182,11 +187,13 @@ describe('multi-file console attachment upload contract', () => {
             fileName: 'waiting.png',
             status: 'failed',
             error: 'upload timed out',
+            permanent: false,
           },
           {
             fileName: 'also-waiting.png',
             status: 'failed',
             error: 'upload timed out',
+            permanent: false,
           },
         ],
       },

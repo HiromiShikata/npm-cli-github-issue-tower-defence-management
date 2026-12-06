@@ -283,7 +283,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     );
     jest
       .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({ posted: false, error: 'boom' });
+      .mockResolvedValue({ posted: false, error: 'boom', rateLimitResetAt: null });
     const notices: string[] = [];
 
     await createIssueWithAttachments(
@@ -496,7 +496,7 @@ describe('replayCreateTaskWithAttachments with permanent attachment failures', (
     );
     jest
       .spyOn(consoleApi, 'postConsoleComment')
-      .mockResolvedValue({ posted: false, error: 'boom' });
+      .mockResolvedValue({ posted: false, error: 'boom', rateLimitResetAt: null });
 
     const thrown = await settled(replayCreateTaskWithAttachments(makeAction({})));
 
