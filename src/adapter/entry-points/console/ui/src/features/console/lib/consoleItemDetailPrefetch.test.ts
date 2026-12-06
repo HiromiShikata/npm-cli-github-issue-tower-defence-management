@@ -436,6 +436,56 @@ describe('createItemDetailPrefetcher', () => {
     });
   });
 
+  it('fetches the related pull requests of an issue that lists open pull requests, with the files and commits of each', async () => {
+    const { client, calls } = createClient();
+    client.fetchRelatedPrs = async (url) => {
+      calls.push({ method: 'fetchRelatedPrs', url });
+      return [
+        { url: 'https://github.com/o/r/pull/9' },
+        { url: 'https://github.com/o/r/pull/10' },
+      ] as never;
+    };
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+    });
+    const targets = itemDetailTargetsFromListPayload({
+      items: [
+        {
+          url: 'https://github.com/o/r/issues/2',
+          isPr: false,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/pull/9'],
+        },
+        { url: 'https://github.com/o/r/issues/3', isPr: false },
+      ],
+    });
+
+    await prefetcher.enqueue(targets);
+    await flushAll();
+
+    const methodsFor = (url: string) =>
+      calls.filter((call) => call.url === url).map((call) => call.method);
+    expect({
+      issueWithRelated: methodsFor('https://github.com/o/r/issues/2'),
+      issueWithout: methodsFor('https://github.com/o/r/issues/3'),
+      relatedPr9: methodsFor('https://github.com/o/r/pull/9'),
+      relatedPr10: methodsFor('https://github.com/o/r/pull/10'),
+    }).toEqual({
+      issueWithRelated: [
+        'fetchItemBody',
+        'fetchComments',
+        'fetchIssueState',
+        'fetchRelatedPrs',
+      ],
+      issueWithout: ['fetchItemBody', 'fetchComments', 'fetchIssueState'],
+      relatedPr9: ['fetchPrFiles', 'fetchPrCommits'],
+      relatedPr10: ['fetchPrFiles', 'fetchPrCommits'],
+    });
+  });
+
   it('never runs more than the configured number of item fetches at once', async () => {
     const { client, maxInFlight } = createClient();
     const prefetcher = createItemDetailPrefetcher({
