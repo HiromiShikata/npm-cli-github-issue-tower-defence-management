@@ -1,13 +1,13 @@
 import {
-  FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS,
+  FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
   type FailedSubmitAutoRetryState,
+  failedSubmitAutoRetryDelayMs,
   isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
   resetAutoRetryAttempts,
   selectAutoRetryableSubmits,
 } from './failedSubmitAutoRetry';
-import { NETWORK_RETRY_MAX_DELAY_MS } from './networkRetrySchedule';
 
 describe('isDefinitiveRefusalStatus', () => {
   it.each<[number | null, boolean]>([
@@ -71,26 +71,24 @@ describe('selectAutoRetryableSubmits', () => {
     ).toEqual(entries);
   });
 
-  it('stops selecting an entry once the attempt cap is reached, for every trigger', () => {
+  it('keeps selecting an entry however many attempts it already had, once its backoff elapsed', () => {
     const state: FailedSubmitAutoRetryState = new Map();
-    for (let n = 0; n < FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS; n += 1) {
+    for (let n = 0; n < 1000; n += 1) {
       recordAutoRetryAttempt(state, 'a', 0);
     }
-    for (const trigger of [
-      'page_load',
-      'online',
-      'visible',
-      'backoff',
-    ] as const) {
-      expect(
-        selectAutoRetryableSubmits([failed('a')], state, 10 ** 9, trigger),
-      ).toEqual([]);
-    }
+    expect(
+      selectAutoRetryableSubmits(
+        [failed('a')],
+        state,
+        FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
+        'backoff',
+      ),
+    ).toEqual([failed('a')]);
   });
 
   it('selects the entry again after the attempts are reset', () => {
     const state: FailedSubmitAutoRetryState = new Map();
-    for (let n = 0; n < FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS; n += 1) {
+    for (let n = 0; n < 20; n += 1) {
       recordAutoRetryAttempt(state, 'a', 0);
     }
     resetAutoRetryAttempts(state);
@@ -100,16 +98,34 @@ describe('selectAutoRetryableSubmits', () => {
   });
 });
 
+describe('failedSubmitAutoRetryDelayMs', () => {
+  it.each<[number, number]>([
+    [0, 30_000],
+    [1, 60_000],
+    [2, 120_000],
+    [3, 300_000],
+    [4, 300_000],
+    [10_000, 300_000],
+  ])('after %s attempts the delay is %s ms', (attempts, expected) => {
+    expect(failedSubmitAutoRetryDelayMs(attempts)).toBe(expected);
+  });
+
+  it('rejects a negative or fractional attempt count', () => {
+    expect(() => failedSubmitAutoRetryDelayMs(-1)).toThrow(RangeError);
+    expect(() => failedSubmitAutoRetryDelayMs(1.5)).toThrow(RangeError);
+  });
+});
+
 describe('recordAutoRetryAttempt', () => {
-  it('backs off 30, 60, then 120 seconds and never more than the maximum delay', () => {
+  it('schedules the next attempt with the capped backoff and never later than the ceiling', () => {
     const state: FailedSubmitAutoRetryState = new Map();
     const delays: number[] = [];
-    for (let n = 0; n < FAILED_SUBMIT_AUTO_RETRY_MAX_ATTEMPTS; n += 1) {
+    for (let n = 0; n < 12; n += 1) {
       recordAutoRetryAttempt(state, 'a', 0);
       delays.push(state.get('a')?.nextAttemptAt ?? -1);
     }
-    expect(delays.slice(0, 3)).toEqual([30_000, 60_000, 120_000]);
-    expect(Math.max(...delays)).toBe(NETWORK_RETRY_MAX_DELAY_MS);
+    expect(delays.slice(0, 4)).toEqual([30_000, 60_000, 120_000, 300_000]);
+    expect(Math.max(...delays)).toBe(FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS);
   });
 
   it('counts attempts per entry', () => {
