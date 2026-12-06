@@ -31,6 +31,79 @@ describe('useConsoleResource', () => {
     expect(gate.tryStartBackground()).not.toBeNull();
   });
 
+  it('requests the current resource again when a copy is already cached and replaces the shown data with the newer response', async () => {
+    let serverValue = 'old comments';
+    const fetcher = jest.fn(async () => serverValue);
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    serverValue = 'new comments';
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('new comments'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.isLoading).toBe(false);
+    expect(cache.peek('k')).toBe('new comments');
+  });
+
+  it('reports the resource as still loading while the newer response for an already cached copy has not arrived', async () => {
+    let resolveFetch: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    cache.seed('k', 'prefetched copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(resolveFetch).toBeDefined());
+    act(() => resolveFetch?.('fresh'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBe('fresh');
+  });
+
+  it('keeps showing the cached copy and flags it as unconfirmed when the newer request fails', async () => {
+    const cache = new ResourceCache<string>(async () => {
+      throw new Error('server unreachable');
+    });
+    cache.seed('k', 'cached copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBe('cached copy');
+    expect(result.current.error).toBeNull();
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+  });
+
+  it('flags the response as an unconfirmed copy when the fetch was served from the local copy', async () => {
+    const cache = new ResourceCache<string>(
+      async () => 'served from local copy',
+      undefined,
+      (url) => url === 'u',
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() =>
+      expect(result.current.data).toBe('served from local copy'),
+    );
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+  });
+
+  it('does not flag a copy as unconfirmed once the newer response arrives', async () => {
+    const cache = new ResourceCache<string>(async () => 'fresh');
+    cache.seed('k', 'cached copy');
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('fresh'));
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
   it('loads the resource and exposes loading then data', async () => {
     const cache = new ResourceCache<string>(async () => 'loaded');
     const { result } = renderHook(() =>
@@ -301,5 +374,46 @@ describe('useConsoleResource network retry', () => {
     await dispatchEventInAct(document, new Event('visibilitychange'));
     await flushAsync(60000);
     expect(requestedUrls(fetcher)).toEqual(['u', 'u']);
+  });
+
+  it('flags a stored copy shown while the first network read is pending and clears the flag when the response arrives', async () => {
+    let resolveFetch: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = resolve;
+        }),
+      async () => 'stored copy',
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.data).toBe('stored copy'));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+    act(() => resolveFetch?.('fresh'));
+    await waitFor(() => expect(result.current.data).toBe('fresh'));
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
+  it('flags a stored copy that arrives after the refresh already failed and drops the error', async () => {
+    let resolveLocal: ((value: string) => void) | undefined;
+    const cache = new ResourceCache<string>(
+      async () => {
+        throw new Error('server error');
+      },
+      () =>
+        new Promise<string>((resolve) => {
+          resolveLocal = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsoleResource(cache, 'k', 'u', 'fallback'),
+    );
+    await waitFor(() => expect(result.current.error).toBe('server error'));
+    act(() => resolveLocal?.('late stored copy'));
+    await waitFor(() => expect(result.current.data).toBe('late stored copy'));
+    expect(result.current.error).toBeNull();
+    expect(result.current.isUnconfirmedCopy).toBe(true);
   });
 });

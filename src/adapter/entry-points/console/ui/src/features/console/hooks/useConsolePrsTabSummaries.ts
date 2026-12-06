@@ -59,6 +59,17 @@ export const useConsolePrsTabSummaries = (
       }
     };
 
+    const itemsByKey = new Map(items.map((item) => [cacheKey(item), item]));
+    const unsubscribeFromRefreshed = commentsCache.subscribeToRefreshed(
+      (key) => {
+        const item = itemsByKey.get(key);
+        const comments = commentsCache.peek(key);
+        if (item !== undefined && comments !== undefined) {
+          summarize(item, comments);
+        }
+      },
+    );
+
     const startPending = (): void => {
       if (cancelled) return;
       while (pendingItems.length > 0) {
@@ -85,7 +96,7 @@ export const useConsolePrsTabSummaries = (
           .load(key, item.url, controller.signal)
           .then((comments) => {
             settle();
-            summarize(item, comments);
+            summarize(item, commentsCache.peek(key) ?? comments);
           })
           .catch((cause: unknown) => {
             settle();
@@ -138,6 +149,7 @@ export const useConsolePrsTabSummaries = (
 
     return () => {
       cancelled = true;
+      unsubscribeFromRefreshed();
       unsubscribe?.();
       unsubscribeForeground?.();
       pendingItems.length = 0;

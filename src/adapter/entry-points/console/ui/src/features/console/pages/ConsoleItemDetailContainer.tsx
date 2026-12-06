@@ -1269,6 +1269,7 @@ export const ConsoleItemDetailContainer = ({
       pullRequestStatusError={detail.pullRequestStatusError}
       relatedPullRequests={detail.relatedPullRequests}
       relatedPullRequestsError={detail.relatedPullRequestsError}
+      unconfirmedSections={detail.unconfirmedSections}
       now={now}
       buildImageProxyUrl={resolveImageProxyUrl}
       renderReferenceLink={renderReferenceLink}

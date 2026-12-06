@@ -306,10 +306,32 @@ export const announceServerReachable = (): void => {
   }
 };
 
+const localCopyServedRequestUrls = new Set<string>();
+
+export const isConsoleResourceServedFromLocalCopy = (
+  apiPath: string,
+  resourceUrl: string,
+): boolean =>
+  localCopyServedRequestUrls.has(
+    consoleItemDetailCacheKey(apiPath, resourceUrl),
+  );
+
+const recordResourceSource = (
+  requestUrl: string,
+  isLocalCopy: boolean,
+): void => {
+  if (isLocalCopy) {
+    localCopyServedRequestUrls.add(requestUrl);
+  } else {
+    localCopyServedRequestUrls.delete(requestUrl);
+  }
+};
+
 export const readJsonWithLocalCopy = async (
   url: string,
   readFromNetwork: () => Promise<unknown>,
   serveOnNetworkFailure = true,
+  onSource?: (isLocalCopy: boolean) => void,
 ): Promise<unknown> => {
   let payload: unknown;
   try {
@@ -321,8 +343,10 @@ export const readJsonWithLocalCopy = async (
     if (!isUnreachable || !serveOnNetworkFailure) throw cause;
     const localCopy = await matchLocalCopyJson(url);
     if (localCopy === undefined) throw cause;
+    onSource?.(true);
     return localCopy;
   }
+  onSource?.(false);
   void storeLocalCopyJson(url, payload);
   announceServerReachable();
   return payload;
@@ -372,6 +396,7 @@ const requestJson = async (
         signal,
       ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
+    (isLocalCopy) => recordResourceSource(url, isLocalCopy),
   );
 };
 

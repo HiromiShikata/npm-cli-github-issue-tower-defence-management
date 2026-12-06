@@ -385,6 +385,88 @@ describe('useConsoleItemDetailData related pull request read retry', () => {
     }
   });
 
+  it('requests the related pull request files and commits again on open even when copies are cached', async () => {
+    const fetchPrFiles = jest.fn(
+      async (): Promise<ConsoleChangedFile[]> => changedFileFixture,
+    );
+    const fetchPrCommits = jest.fn(
+      async (): Promise<ConsoleCommit[]> => commitFixture,
+    );
+    const caches = buildRelatedReadCaches(fetchPrFiles, fetchPrCommits);
+    caches.files.seed(linkedPullRequest.url, []);
+    caches.commits.seed(linkedPullRequest.url, []);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await advanceTimersBy(0);
+
+    expect(fetchPrFiles).toHaveBeenCalledTimes(1);
+    expect(fetchPrCommits).toHaveBeenCalledTimes(1);
+    expect(result.current.relatedPullRequests[0].files.length).toBe(1);
+    expect(result.current.relatedPullRequests[0].commits.length).toBe(1);
+  });
+
+  it('keeps the cached related pull request files and commits shown when the newer read fails', async () => {
+    const fetchPrFiles = jest.fn(async (): Promise<ConsoleChangedFile[]> => {
+      throw new ConsoleNetworkError(networkFailureMessage);
+    });
+    const fetchPrCommits = jest.fn(async (): Promise<ConsoleCommit[]> => {
+      throw new ConsoleNetworkError(networkFailureMessage);
+    });
+    const caches = buildRelatedReadCaches(fetchPrFiles, fetchPrCommits);
+    caches.files.seed(linkedPullRequest.url, changedFileFixture);
+    caches.commits.seed(linkedPullRequest.url, commitFixture);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await advanceTimersBy(0);
+
+    expect(result.current.relatedPullRequests[0].filesError).toBeNull();
+    expect(result.current.relatedPullRequests[0].files).toEqual(
+      changedFileFixture,
+    );
+    expect(result.current.relatedPullRequests[0].commitsError).toBeNull();
+    expect(result.current.relatedPullRequests[0].commits).toEqual(
+      commitFixture,
+    );
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      true,
+    );
+    expect(result.current.relatedPullRequests[0].commitsAreUnconfirmed).toBe(
+      true,
+    );
+  });
+
+  it('flags related pull request files and commits as unconfirmed when the reads were served from the local copy', async () => {
+    const caches: ConsoleCaches = {
+      ...buildCaches([linkedPullRequest]),
+      files: new ResourceCache<ConsoleChangedFile[]>(
+        async () => changedFileFixture,
+        undefined,
+        () => true,
+      ),
+      commits: new ResourceCache<ConsoleCommit[]>(
+        async () => commitFixture,
+        undefined,
+        () => true,
+      ),
+    };
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await advanceTimersBy(0);
+
+    expect(result.current.relatedPullRequests[0].files).toEqual(
+      changedFileFixture,
+    );
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      true,
+    );
+    expect(result.current.relatedPullRequests[0].commitsAreUnconfirmed).toBe(
+      true,
+    );
+  });
+
   it('clears the errors and shows the data when a related pull request read succeeds on retry', async () => {
     const fetchPrFiles = jest
       .fn(async (): Promise<ConsoleChangedFile[]> => changedFileFixture)

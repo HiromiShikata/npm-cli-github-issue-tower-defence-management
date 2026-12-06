@@ -148,6 +148,107 @@ describe('runWithConcurrency', () => {
   });
 });
 
+describe('ResourceCache refresh', () => {
+  it('fetches again even when a copy is cached and stores the newer value', async () => {
+    let serverValue = 'old';
+    const fetcher = jest.fn(async () => serverValue);
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    serverValue = 'new';
+    await expect(cache.refresh('k', 'u')).resolves.toBe('new');
+    expect(cache.peek('k')).toBe('new');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one request between concurrent refreshes of the same key', async () => {
+    const fetcher = jest.fn(async () => 'value');
+    const cache = new ResourceCache<string>(fetcher);
+    await Promise.all([cache.refresh('k', 'u'), cache.refresh('k', 'u')]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cached copy when the refresh fails', async () => {
+    const fetcher = jest
+      .fn<Promise<string>, []>()
+      .mockResolvedValueOnce('old')
+      .mockRejectedValueOnce(new Error('offline'));
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    await expect(cache.refresh('k', 'u')).rejects.toThrow('offline');
+    expect(cache.peek('k')).toBe('old');
+  });
+
+  it('does not reuse a load that started before the refresh, so the refresh reflects the server now', async () => {
+    let serverValue = 'before';
+    const resolvers: Array<(value: string) => void> = [];
+    const fetcher = jest.fn(
+      (): Promise<string> =>
+        new Promise<string>((resolve) => {
+          const captured = serverValue;
+          resolvers.push(() => resolve(captured));
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+    const earlierLoad = cache.load('k', 'u');
+    serverValue = 'after';
+    const refreshed = cache.refresh('k', 'u');
+    for (const resolve of resolvers) {
+      resolve('');
+    }
+    await earlierLoad;
+    await expect(refreshed).resolves.toBe('after');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the newer refreshed value when an older prefetch resolves afterwards', async () => {
+    const resolvers: Array<() => void> = [];
+    let serverValue = 'older';
+    const fetcher = jest.fn(
+      (): Promise<string> =>
+        new Promise<string>((resolve) => {
+          const captured = serverValue;
+          resolvers.push(() => resolve(captured));
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+    cache.prefetch('k', 'u');
+    serverValue = 'newer';
+    const refreshed = cache.refresh('k', 'u');
+    resolvers[1]();
+    await refreshed;
+    resolvers[0]();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.peek('k')).toBe('newer');
+  });
+
+  it('does not let a request that started before an invalidation write its value afterwards', async () => {
+    let resolveFetch: (() => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = () => resolve('stale');
+        }),
+    );
+    const pending = cache.load('k', 'u');
+    cache.invalidate('k');
+    resolveFetch?.();
+    await pending;
+    expect(cache.peek('k')).toBeUndefined();
+  });
+
+  it('notifies subscribers of refreshed values until they unsubscribe', async () => {
+    const cache = new ResourceCache<string>(async () => 'value');
+    const listener = jest.fn();
+    const unsubscribe = cache.subscribeToRefreshed(listener);
+    await cache.refresh('k', 'u');
+    expect(listener).toHaveBeenCalledWith('k');
+    unsubscribe();
+    await cache.refresh('k2', 'u');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ResourceCache local copy', () => {
   it('reads the local copy through the given reader without touching the memory cache', async () => {
     const cache = new ResourceCache<string>(

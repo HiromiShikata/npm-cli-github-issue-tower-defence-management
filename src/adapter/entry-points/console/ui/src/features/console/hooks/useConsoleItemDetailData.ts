@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -54,6 +55,7 @@ export type ConsoleItemDetailData = {
   pullRequestStatusError: string | null;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
+  unconfirmedSections: string[];
 };
 
 export const useConsoleItemDetailData = (
@@ -146,36 +148,72 @@ export const useConsoleItemDetailData = (
       const relatedKey = pullRequest.url;
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleChangedFile[]>({
-          load: () => caches.files.load(relatedKey, pullRequest.url),
+          load: () =>
+            sharedConsoleRequestPriorityGate.runForeground(() =>
+              caches.files.refresh(relatedKey, pullRequest.url),
+            ),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               files: value,
               filesAreLoading: false,
               filesError: null,
+              filesAreUnconfirmed: caches.files.wasServedFromLocalCopy(
+                pullRequest.url,
+              ),
             }),
-          onFailure: (cause) =>
-            updateView(pullRequest.url, {
-              filesAreLoading: false,
-              filesError:
-                cause instanceof Error ? cause.message : String(cause),
-            }),
+          onFailure: (cause) => {
+            const cachedFiles = caches.files.peek(relatedKey);
+            updateView(
+              pullRequest.url,
+              cachedFiles !== undefined
+                ? {
+                    files: cachedFiles,
+                    filesAreLoading: false,
+                    filesError: null,
+                    filesAreUnconfirmed: true,
+                  }
+                : {
+                    filesAreLoading: false,
+                    filesError:
+                      cause instanceof Error ? cause.message : String(cause),
+                  },
+            );
+          },
         }).stop,
       );
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleCommit[]>({
-          load: () => caches.commits.load(relatedKey, pullRequest.url),
+          load: () =>
+            sharedConsoleRequestPriorityGate.runForeground(() =>
+              caches.commits.refresh(relatedKey, pullRequest.url),
+            ),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               commits: value,
               commitsAreLoading: false,
               commitsError: null,
+              commitsAreUnconfirmed: caches.commits.wasServedFromLocalCopy(
+                pullRequest.url,
+              ),
             }),
-          onFailure: (cause) =>
-            updateView(pullRequest.url, {
-              commitsAreLoading: false,
-              commitsError:
-                cause instanceof Error ? cause.message : String(cause),
-            }),
+          onFailure: (cause) => {
+            const cachedCommits = caches.commits.peek(relatedKey);
+            updateView(
+              pullRequest.url,
+              cachedCommits !== undefined
+                ? {
+                    commits: cachedCommits,
+                    commitsAreLoading: false,
+                    commitsError: null,
+                    commitsAreUnconfirmed: true,
+                  }
+                : {
+                    commitsAreLoading: false,
+                    commitsError:
+                      cause instanceof Error ? cause.message : String(cause),
+                  },
+            );
+          },
         }).stop,
       );
     }
@@ -188,7 +226,23 @@ export const useConsoleItemDetailData = (
     };
   }, [caches, isPr, relatedPullRequests]);
 
+  const unconfirmedSections = [
+    { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
+    {
+      section: 'pull request status',
+      isUnconfirmed: isPr && prStatus.isUnconfirmedCopy,
+    },
+    { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
+    { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
+    {
+      section: 'changed files',
+      isUnconfirmed: isPr && files.isUnconfirmedCopy,
+    },
+    { section: 'commits', isUnconfirmed: isPr && commits.isUnconfirmedCopy },
+  ].flatMap(({ section, isUnconfirmed }) => (isUnconfirmed ? [section] : []));
+
   return {
+    unconfirmedSections,
     state: state.data,
     body: body.data,
     bodyIsLoading: body.isLoading,

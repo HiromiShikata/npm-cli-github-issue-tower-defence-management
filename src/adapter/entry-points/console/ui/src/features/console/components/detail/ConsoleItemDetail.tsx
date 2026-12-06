@@ -34,7 +34,10 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
 import type { ConsoleFetchFailure } from './ConsoleFetchFailureAlert';
-import { ConsoleFetchFailureAlert } from './ConsoleFetchFailureAlert';
+import {
+  CONSOLE_UNCONFIRMED_COPY_MESSAGE,
+  ConsoleFetchFailureAlert,
+} from './ConsoleFetchFailureAlert';
 import type { ConsoleAddInlineComment } from './ConsoleFileDiff';
 import { ConsoleItemIcon } from './ConsoleItemIcon';
 import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
@@ -50,6 +53,8 @@ export type ConsoleRelatedPullRequestView = {
   commits: ConsoleCommit[];
   commitsAreLoading: boolean;
   commitsError: string | null;
+  filesAreUnconfirmed?: boolean;
+  commitsAreUnconfirmed?: boolean;
 };
 
 export type ConsoleItemDetailProps = {
@@ -72,6 +77,7 @@ export type ConsoleItemDetailProps = {
   commitsAreLoading: boolean;
   commitsError: string | null;
   stateError: string | null;
+  unconfirmedSections?: string[];
   pullRequestStatus: ConsolePullRequestStatus | null;
   pullRequestStatusError: string | null;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
@@ -118,6 +124,7 @@ export const ConsoleItemDetail = ({
   commitsAreLoading,
   commitsError,
   stateError,
+  unconfirmedSections = [],
   pullRequestStatus,
   pullRequestStatusError,
   relatedPullRequests,
@@ -164,7 +171,7 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    !commentsAreLoading && commentsError === null && comments.length > 0;
+    commentsError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
@@ -198,14 +205,26 @@ export const ConsoleItemDetail = ({
       section: 'related pull requests',
       message: item.isPr ? null : relatedPullRequestsError,
     },
+    ...unconfirmedSections.map((section) => ({
+      section,
+      message: CONSOLE_UNCONFIRMED_COPY_MESSAGE,
+    })),
     ...relatedPullRequests.flatMap((related) => [
       {
         section: `changed files of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message: related.filesError,
+        message:
+          related.filesError ??
+          (related.filesAreUnconfirmed === true
+            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
+            : null),
       },
       {
         section: `commits of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message: related.commitsError,
+        message:
+          related.commitsError ??
+          (related.commitsAreUnconfirmed === true
+            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
+            : null),
       },
     ]),
   ].flatMap((candidate) =>

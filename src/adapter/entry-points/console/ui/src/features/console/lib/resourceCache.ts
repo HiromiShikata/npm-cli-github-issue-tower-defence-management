@@ -7,11 +7,19 @@ export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly prefetchInFlight = new Set<string>();
+  private readonly refreshInFlight = new Map<string, Promise<T>>();
+  private requestSequence = 0;
+  private readonly appliedSequenceByKey = new Map<string, number>();
+  private readonly listeners = new Set<(key: string) => void>();
 
   constructor(
     private readonly fetcher: ResourceFetcher<T>,
     private readonly localReader?: (url: string) => Promise<T | undefined>,
+    private readonly servedFromLocalCopy?: (url: string) => boolean,
   ) {}
+
+  wasServedFromLocalCopy = (url: string): boolean =>
+    this.servedFromLocalCopy?.(url) ?? false;
 
   readLocal = async (url: string): Promise<T | undefined> => {
     if (this.localReader === undefined) {
@@ -24,6 +32,14 @@ export class ResourceCache<T> {
       return undefined;
     }
   };
+
+  private commit(key: string, value: T, sequence: number): void {
+    if ((this.appliedSequenceByKey.get(key) ?? 0) > sequence) {
+      return;
+    }
+    this.appliedSequenceByKey.set(key, sequence);
+    this.cache.set(key, value);
+  }
 
   peek = (key: string): T | undefined => this.cache.get(key);
 
@@ -38,6 +54,7 @@ export class ResourceCache<T> {
     if (pending !== undefined) {
       return pending;
     }
+    const sequence = ++this.requestSequence;
     const fetchPromise = this.fetcher(url, signal);
     let promise: Promise<T>;
     let trackedPromise: Promise<T> | undefined;
@@ -75,7 +92,7 @@ export class ResourceCache<T> {
     }
     promise = promise
       .then((value) => {
-        this.cache.set(key, value);
+        this.commit(key, value, sequence);
         return value;
       })
       .finally(() => {
@@ -91,6 +108,36 @@ export class ResourceCache<T> {
     return promise;
   };
 
+  refresh = (key: string, url: string): Promise<T> => {
+    const pending = this.refreshInFlight.get(key);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const sequence = ++this.requestSequence;
+    const promise: Promise<T> = this.fetcher(url)
+      .then((value) => {
+        this.commit(key, value, sequence);
+        for (const listener of this.listeners) {
+          listener(key);
+        }
+        return value;
+      })
+      .finally(() => {
+        if (this.refreshInFlight.get(key) === promise) {
+          this.refreshInFlight.delete(key);
+        }
+      });
+    this.refreshInFlight.set(key, promise);
+    return promise;
+  };
+
+  subscribeToRefreshed = (listener: (key: string) => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
   prefetch = (key: string, url: string): void => {
     if (
       this.cache.has(key) ||
@@ -100,9 +147,10 @@ export class ResourceCache<T> {
       return;
     }
     this.prefetchInFlight.add(key);
+    const sequence = ++this.requestSequence;
     this.fetcher(url)
       .then((value) => {
-        this.cache.set(key, value);
+        this.commit(key, value, sequence);
       })
       .catch(() => {})
       .finally(() => {
@@ -115,6 +163,7 @@ export class ResourceCache<T> {
   }
 
   invalidate = (key: string): void => {
+    this.appliedSequenceByKey.set(key, ++this.requestSequence);
     this.cache.delete(key);
   };
 }

@@ -326,6 +326,20 @@ describe('ConsoleItemDetail', () => {
     );
   });
 
+  it('tells that the shown comments are a saved copy the server could not confirm', () => {
+    const { getByRole } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        comments={consoleCommentsFixture}
+        unconfirmedSections={['comments']}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      'Saved copy shown for comments: the latest is not confirmed by the server',
+    );
+  });
+
   it('reports a failed pull request status read on a pull request item', () => {
     const { getByRole } = render(
       <ConsoleItemDetail
@@ -366,6 +380,30 @@ describe('ConsoleItemDetail', () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent(
       'Failed to load item state, description and comments: API rate limit already exceeded',
+    );
+  });
+
+  it('tells that the shown related pull request files and commits are a saved copy the server has not confirmed', () => {
+    const { getByRole } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        relatedPullRequests={consoleRelatedPullRequestsFixture.map(
+          (pullRequest) => ({
+            pullRequest,
+            files: [],
+            filesAreLoading: false,
+            filesError: null,
+            filesAreUnconfirmed: true,
+            commits: [],
+            commitsAreLoading: false,
+            commitsError: null,
+          }),
+        )}
+      />,
+    );
+    expect(getByRole('alert')).toHaveTextContent(
+      /Saved copy shown for changed files of PR #\d+: the latest is not confirmed by the server/,
     );
   });
 
@@ -1161,6 +1199,22 @@ describe('ConsoleItemDetail', () => {
     );
     const descriptionButton = getByRole('button', { name: /description/i });
     expect(descriptionButton).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the description panel collapsed and hides the comments while a cached copy is being refreshed', () => {
+    const { getByRole, queryByText, getByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        comments={consoleCommentsFixture}
+        commentsAreLoading={true}
+        commentsError={null}
+      />,
+    );
+    const descriptionButton = getByRole('button', { name: /description/i });
+    expect(descriptionButton).toHaveAttribute('aria-expanded', 'false');
+    expect(getByText('Loading comments...')).toBeInTheDocument();
+    expect(queryByText(consoleCommentsFixture[0].body)).toBeNull();
   });
 
   it('expands the description panel when comments failed to load', () => {

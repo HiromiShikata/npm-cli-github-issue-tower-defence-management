@@ -10,6 +10,7 @@ export type ConsoleResourceState<T> = {
   data: T;
   isLoading: boolean;
   error: string | null;
+  isUnconfirmedCopy: boolean;
 };
 
 export const useConsoleResource = <T>(
@@ -21,10 +22,9 @@ export const useConsoleResource = <T>(
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
-  const [isLoading, setIsLoading] = useState<boolean>(
-    key !== null && cached === undefined,
-  );
+  const [isLoading, setIsLoading] = useState<boolean>(key !== null);
   const [error, setError] = useState<string | null>(null);
+  const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
 
   useEffect(() => {
     if (key === null || url === null) {
@@ -33,41 +33,48 @@ export const useConsoleResource = <T>(
     const existing = cache.peek(key);
     if (existing !== undefined) {
       setData(existing);
-      setIsLoading(false);
-      setError(null);
-      return;
     }
     setIsLoading(true);
     setError(null);
+    setIsUnconfirmedCopy(false);
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
-    void cache.readLocal(url).then((localCopy) => {
-      if (stopped || networkSettled || localCopy === undefined) {
-        return;
-      }
-      localCopyShown = true;
-      setData(localCopy);
-      setError(null);
-      setIsLoading(false);
-    });
+    if (existing === undefined) {
+      void cache.readLocal(url).then((localCopy) => {
+        if (stopped || networkSettled || localCopy === undefined) {
+          return;
+        }
+        localCopyShown = true;
+        setData(localCopy);
+        setError(null);
+        setIsUnconfirmedCopy(true);
+        setIsLoading(false);
+      });
+    }
     const retrying = startLoadWithNetworkRetry<T>({
-      load: () => priorityGate.runForeground(() => cache.load(key, url)),
+      load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
       onSuccess: (value) => {
         networkSettled = true;
         setData(value);
         setError(null);
+        setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
       },
       onFailure: (cause) => {
-        if (localCopyShown) {
+        if (existing !== undefined) {
+          setData(existing);
+          setError(null);
+          setIsUnconfirmedCopy(true);
+        } else if (localCopyShown) {
           console.warn(
             'Failed to refresh a resource; the stored copy stays shown:',
             cause,
           );
-          return;
+          setIsUnconfirmedCopy(true);
+        } else {
+          setError(cause instanceof Error ? cause.message : String(cause));
         }
-        setError(cause instanceof Error ? cause.message : String(cause));
         setIsLoading(false);
       },
     });
@@ -77,5 +84,5 @@ export const useConsoleResource = <T>(
     };
   }, [cache, key, url, priorityGate]);
 
-  return { data, isLoading, error };
+  return { data, isLoading, error, isUnconfirmedCopy };
 };
