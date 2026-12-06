@@ -149,6 +149,66 @@ const buildStaleItemTestIssue = (itemId: string, url: string): Issue => ({
 
 describe('ApiV3CheerioRestIssueRepository', () => {
   describe('convertProjectItemToIssue', () => {
+    it('passes through comment metadata and converts the last comment timestamp', () => {
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = repository.convertProjectItemToIssue({
+        id: 'comment-metadata-1',
+        nameWithOwner: 'HiromiShikata/test-repository',
+        number: 42,
+        title: 'comment metadata',
+        state: 'OPEN',
+        url: 'https://github.com/HiromiShikata/test-repository/issues/42',
+        body: 'body',
+        labels: [],
+        assignees: [],
+        createdAt: '2024-01-01T00:00:00Z',
+        updatedAt: '2024-01-02T00:00:00Z',
+        author: '',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        isRepoArchived: false,
+        stateReason: null,
+        customFields: [],
+        commentCount: 3,
+        lastCommentId: 77,
+        lastCommentUpdatedAt: '2024-01-03T00:00:00.000Z',
+      });
+      expect(result).toMatchObject({
+        commentCount: 3,
+        lastCommentId: 77,
+        lastCommentUpdatedAt: new Date('2024-01-03T00:00:00.000Z'),
+      });
+    });
+
+    it('preserves null comment metadata', () => {
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = repository.convertProjectItemToIssue({
+        id: 'comment-metadata-2',
+        nameWithOwner: 'HiromiShikata/test-repository',
+        number: 43,
+        title: 'null comment metadata',
+        state: 'OPEN',
+        url: 'https://github.com/HiromiShikata/test-repository/issues/43',
+        body: 'body',
+        labels: [],
+        assignees: [],
+        createdAt: '2024-01-01T00:00:00Z',
+        updatedAt: '2024-01-02T00:00:00Z',
+        author: '',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        isRepoArchived: false,
+        stateReason: null,
+        customFields: [],
+        lastCommentId: null,
+        lastCommentUpdatedAt: null,
+      });
+      expect(result).toMatchObject({
+        lastCommentId: null,
+        lastCommentUpdatedAt: null,
+      });
+    });
+
     const testCases: {
       name: string;
       params: Parameters<

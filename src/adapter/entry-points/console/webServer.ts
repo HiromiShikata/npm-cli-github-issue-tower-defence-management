@@ -105,6 +105,7 @@ import {
   handleTimer,
   handleTriage,
   runConsoleOperationOnce,
+  resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
 import {
@@ -962,6 +963,7 @@ const resolveWorkflowStoryAndAgentOptions = async (
 type ProjectActionableCounts = {
   todoByHumanCounts: Record<string, number>;
   awaitingOwnerCounts: Record<string, number>;
+  errors?: Record<string, string>;
 };
 
 const buildActionableCounts = (
@@ -973,20 +975,27 @@ const buildActionableCounts = (
   }
   const todoByHumanCounts: Record<string, number> = {};
   const awaitingOwnerCounts: Record<string, number> = {};
+  const errors: Record<string, string> = {};
   for (const pjcode of options.dashboardProjectNames) {
-    let row: ReturnType<typeof readProjectRowWithFreshness>['row'] = null;
+    let row: ReturnType<typeof readProjectRowWithFreshness>['row'];
     try {
       row = readProjectRowWithFreshness(dashboardDataDir, pjcode).row;
     } catch (error) {
       console.error(
-        `[/api/projects] failed to read the dashboard row for "${pjcode}"; its counts will be 0:`,
+        `[/api/projects] failed to read the dashboard row for "${pjcode}":`,
         error,
       );
+      errors[pjcode] = error instanceof Error ? error.message : String(error);
+      continue;
     }
     todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
     awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
   }
-  return { todoByHumanCounts, awaitingOwnerCounts };
+  return {
+    todoByHumanCounts,
+    awaitingOwnerCounts,
+    ...(Object.keys(errors).length > 0 ? { errors } : {}),
+  };
 };
 
 const handleReadApi = async (
@@ -2193,6 +2202,14 @@ export const startWebServer = async (
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
   const server = createWebServer(options);
+  const retryContext = operationContextOf(options);
+  if (retryContext !== null) {
+    try {
+      resumeConsoleElapsedCommentRetries(retryContext);
+    } catch (error) {
+      console.error('Failed to resume elapsed comment retries:', error);
+    }
+  }
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     const onListening = (): void => {

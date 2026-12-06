@@ -306,7 +306,7 @@ describe('useConsoleTimerSettings', () => {
     }
   });
 
-  it('applies a later server refresh after the local save fails', async () => {
+  it('keeps a failed local save authoritative and retries it on the next refresh', async () => {
     const oldSettings = { timerMode: false, projectMinutes: { acme: 0 } };
     const newSettings = { timerMode: true, projectMinutes: { acme: 20 } };
     localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
@@ -331,14 +331,345 @@ describe('useConsoleTimerSettings', () => {
         await Promise.resolve();
       });
 
+      jest.mocked(saveConsoleTimerSettings).mockResolvedValue(newSettings);
       await act(async () => {
         await jest.advanceTimersByTimeAsync(15_000);
       });
 
-      expect(result.current.timerMode).toBe(false);
-      expect(result.current.projectMinutes).toEqual({ acme: 0 });
+      expect(result.current.timerMode).toBe(true);
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      expect(saveConsoleTimerSettings).toHaveBeenCalledWith(newSettings);
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('does not retry stale failed settings after a later save succeeds', async () => {
+    const settingsA = { timerMode: true, projectMinutes: { acme: 10 } };
+    const settingsB = { timerMode: false, projectMinutes: { acme: 20 } };
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.useFakeTimers();
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce(settingsB);
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsA.timerMode);
+        result.current.changeDraftMinutes('acme', 10);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsB.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      jest.mocked(saveConsoleTimerSettings).mockClear();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      expect(saveConsoleTimerSettings).not.toHaveBeenCalledWith(settingsA);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not let an older pending refresh overwrite a newer local save', async () => {
+    const settingsA = { timerMode: true, projectMinutes: { acme: 10 } };
+    const settingsB = { timerMode: false, projectMinutes: { acme: 20 } };
+    let resolveRefresh!: (value: typeof settingsA) => void;
+    const refreshPending = new Promise<typeof settingsA>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
+    jest.useFakeTimers();
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockRejectedValueOnce(new Error('initial save failed'))
+      .mockReturnValueOnce(refreshPending)
+      .mockResolvedValueOnce(settingsB);
+    try {
+      const { result } = renderHook(() => useConsoleTimerSettings());
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsA.timerMode);
+        result.current.changeDraftMinutes('acme', 10);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settingsB.timerMode);
+        result.current.changeDraftMinutes('acme', 20);
+        result.current.saveSettings();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      resolveRefresh(settingsA);
+      await act(async () => {
+        await refreshPending;
+        await Promise.resolve();
+      });
+
+      expect(result.current.timerMode).toBe(false);
+      expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      expect(saveConsoleTimerSettings).toHaveBeenCalledWith(settingsB);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  describe('refresh while a newer local save is in flight', () => {
+    const settingsA = { timerMode: true, projectMinutes: { acme: 10 } };
+    const settingsB = { timerMode: false, projectMinutes: { acme: 20 } };
+
+    const saveFrom = (
+      result: { current: ReturnType<typeof useConsoleTimerSettings> },
+      settings: typeof settingsA,
+      minutes: number,
+    ): void => {
+      act(() => {
+        result.current.openSettings();
+        result.current.toggleDraftTimerMode(settings.timerMode);
+        result.current.changeDraftMinutes('acme', minutes);
+        result.current.saveSettings();
+      });
+    };
+
+    const countCallsWith = (settings: typeof settingsA): number =>
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mock.calls.filter(
+          ([called]) => JSON.stringify(called) === JSON.stringify(settings),
+        ).length;
+
+    it('does not re-post an older pending value while a newer save is in flight and never re-posts it afterwards', async () => {
+      let resolveB: (value: typeof settingsB) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((resolve) => {
+        resolveB = resolve;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsB, 20);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        expect(countCallsWith(settingsA)).toBe(1);
+
+        await act(async () => {
+          resolveB(settingsB);
+          await savePendingB;
+          await Promise.resolve();
+        });
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+        expect(result.current.timerMode).toBe(false);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        expect(countCallsWith(settingsA)).toBe(1);
+        expect(countCallsWith(settingsB)).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('re-posts the newer value, not the older one, on the next refresh when the newer save fails', async () => {
+      let rejectB: (reason: Error) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((_resolve, reject) => {
+        rejectB = reject;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsB, 20);
+
+        await act(async () => {
+          rejectB(new Error('save B failed'));
+          await savePendingB.catch(() => undefined);
+          await Promise.resolve();
+        });
+        jest
+          .mocked(saveConsoleTimerSettings)
+          .mockImplementation(async (settings) => settings);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+
+        expect(countCallsWith(settingsB)).toBe(2);
+        expect(countCallsWith(settingsA)).toBe(1);
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('starts a newer save only after the in-flight pending re-post settles and posts the newer value last', async () => {
+      let resolveRepostA: (value: typeof settingsA) => void = () => undefined;
+      const repostPendingA = new Promise<typeof settingsA>((resolve) => {
+        resolveRepostA = resolve;
+      });
+      let resolveB: (value: typeof settingsB) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((resolve) => {
+        resolveB = resolve;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(repostPendingA)
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        expect(countCallsWith(settingsA)).toBe(2);
+
+        saveFrom(result, settingsB, 20);
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(countCallsWith(settingsB)).toBe(0);
+
+        await act(async () => {
+          resolveRepostA(settingsA);
+          await repostPendingA;
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect(countCallsWith(settingsB)).toBe(1);
+
+        await act(async () => {
+          resolveB(settingsB);
+          await savePendingB;
+          await Promise.resolve();
+        });
+
+        const postedValues = jest
+          .mocked(saveConsoleTimerSettings)
+          .mock.calls.map(([called]) => called);
+        expect(postedValues).toEqual([settingsA, settingsA, settingsB]);
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+        expect(result.current.timerMode).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('posts only the newer value overall when a refresh tick happens while the newer save is in flight', async () => {
+      let resolveB: (value: typeof settingsB) => void = () => undefined;
+      const savePendingB = new Promise<typeof settingsB>((resolve) => {
+        resolveB = resolve;
+      });
+      localStorage.setItem(
+        'tdpm-timer-settings-server-migration-complete',
+        '1',
+      );
+      jest.useFakeTimers();
+      jest
+        .mocked(saveConsoleTimerSettings)
+        .mockRejectedValueOnce(new Error('save A failed'))
+        .mockReturnValueOnce(savePendingB);
+      try {
+        const { result } = renderHook(() => useConsoleTimerSettings());
+        await act(async () => {
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsA, 10);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        saveFrom(result, settingsB, 20);
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(15_000);
+        });
+        await act(async () => {
+          resolveB(settingsB);
+          await savePendingB;
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(30_000);
+        });
+
+        const postedValues = jest
+          .mocked(saveConsoleTimerSettings)
+          .mock.calls.map(([called]) => called);
+        expect(postedValues).toEqual([settingsA, settingsB]);
+        expect(result.current.projectMinutes).toEqual({ acme: 20 });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });

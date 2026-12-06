@@ -6,6 +6,7 @@ export const findNextPjcodeWithMinutes = (
   projectMinutes: Record<string, number>,
   projectTodoByHumanCounts: Record<string, number>,
   projectAwaitingOwnerCounts: Record<string, number>,
+  projectErrors: Record<string, string> = {},
 ): string | null => {
   if (pjcodes.length === 0) {
     return null;
@@ -18,6 +19,7 @@ export const findNextPjcodeWithMinutes = (
   for (let i = 0; i < count; i++) {
     const index = (startIndex + i) % pjcodes.length;
     const pjcode = pjcodes[index];
+    if (projectErrors[pjcode] !== undefined) continue;
     if (
       (projectMinutes[pjcode] ?? DEFAULT_TIMER_MINUTES) > 0 &&
       ((projectTodoByHumanCounts[pjcode] ?? 0) > 0 ||
@@ -45,6 +47,7 @@ export type ConsoleAutomaticProjectNavigationDecideInput = {
   evaluatedPjcode: string | null;
   projectTodoByHumanCounts: Record<string, number>;
   projectAwaitingOwnerCounts: Record<string, number>;
+  projectErrors?: Record<string, string>;
 };
 
 export type ConsoleAutomaticProjectNavigationDecideResult = {
@@ -64,6 +67,7 @@ export const consoleAutomaticProjectNavigationDecide = (
         input.projectMinutes,
         input.projectTodoByHumanCounts,
         input.projectAwaitingOwnerCounts,
+        input.projectErrors,
       ),
       nextSkipCount: input.skipCount,
       nextEvaluatedPjcode: input.evaluatedPjcode,
@@ -103,6 +107,7 @@ export const consoleAutomaticProjectNavigationDecide = (
   const pjcodesWithMinutes = input.pjcodes.filter(
     (code) =>
       (input.projectMinutes[code] ?? DEFAULT_TIMER_MINUTES) > 0 &&
+      input.projectErrors?.[code] === undefined &&
       ((input.projectTodoByHumanCounts[code] ?? 0) > 0 ||
         (input.projectAwaitingOwnerCounts[code] ?? 0) > 0),
   );
@@ -130,6 +135,7 @@ export const consoleAutomaticProjectNavigationDecide = (
     input.projectMinutes,
     input.projectTodoByHumanCounts,
     input.projectAwaitingOwnerCounts,
+    input.projectErrors,
   );
   if (nextPjcode !== null) {
     return {

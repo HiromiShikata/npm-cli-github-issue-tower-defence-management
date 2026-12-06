@@ -36,6 +36,9 @@ export type ConsoleListItem = {
   createdAt: string;
   updatedAt: string | null;
   bodyDigest: string;
+  commentCount?: number;
+  lastCommentId?: number | null;
+  lastCommentUpdatedAt?: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
 };
@@ -367,31 +370,38 @@ export class GenerateConsoleListsUseCase {
   private projectItem = (
     issue: Issue,
     relatedOpenPullRequestUrls: string[],
-  ): ConsoleListItem => ({
-    number: issue.number,
-    title: issue.title,
-    url: issue.url,
-    repo: issue.nameWithOwner,
-    nameWithOwner: issue.nameWithOwner,
-    projectItemId: issue.itemId,
-    itemId: issue.itemId,
-    isPr: issue.isPr,
-    story: issue.story ?? '',
-    storyOptionId: issue.storyOptionId ?? null,
-    status: issue.status,
-    agent: issue.agent,
-    agentOptionId: issue.agentOptionId ?? null,
-    nextActionDate:
-      issue.nextActionDate === null ? null : issue.nextActionDate.toISOString(),
-    nextActionHour: issue.nextActionHour,
-    dependedIssueUrls: issue.dependedIssueUrls,
-    labels: issue.labels,
-    createdAt: issue.createdAt.toISOString(),
-    updatedAt:
-      issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-    bodyDigest: computeBodyDigest(issue.body),
-    relatedOpenPullRequestUrls,
-  });
+  ): ConsoleListItem => {
+    return {
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      repo: issue.nameWithOwner,
+      nameWithOwner: issue.nameWithOwner,
+      projectItemId: issue.itemId,
+      itemId: issue.itemId,
+      isPr: issue.isPr,
+      story: issue.story ?? '',
+      storyOptionId: issue.storyOptionId ?? null,
+      status: issue.status,
+      agent: issue.agent,
+      agentOptionId: issue.agentOptionId ?? null,
+      nextActionDate:
+        issue.nextActionDate === null
+          ? null
+          : issue.nextActionDate.toISOString(),
+      nextActionHour: issue.nextActionHour,
+      dependedIssueUrls: issue.dependedIssueUrls,
+      labels: issue.labels,
+      createdAt: issue.createdAt.toISOString(),
+      updatedAt:
+        issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
+      bodyDigest: computeBodyDigest(issue.body),
+      commentCount: issue.commentCount,
+      lastCommentId: issue.lastCommentId ?? null,
+      lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
+      relatedOpenPullRequestUrls,
+    };
+  };
 
   private buildFieldOptions = (
     options: FieldOption[],

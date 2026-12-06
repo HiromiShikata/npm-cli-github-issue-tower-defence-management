@@ -312,11 +312,14 @@ describe('GenerateConsoleListsUseCase', () => {
           'agent',
           'agentOptionId',
           'bodyDigest',
+          'commentCount',
           'createdAt',
           'dependedIssueUrls',
           'isPr',
           'itemId',
           'labels',
+          'lastCommentId',
+          'lastCommentUpdatedAt',
           'nameWithOwner',
           'nextActionDate',
           'nextActionHour',
@@ -375,6 +378,24 @@ describe('GenerateConsoleListsUseCase', () => {
       );
       expect(result.prs.items[0]?.bodyDigest).not.toBe(
         computeBodyDigest('different body'),
+      );
+    });
+
+    it('emits comment-change signals for issues without updatedAt', () => {
+      const base = makeIssue({ status: 'Awaiting Owner' });
+      const withComments = run([
+        Object.assign(base, {
+          commentCount: 1,
+          lastCommentId: 10,
+          lastCommentUpdatedAt: new Date('2026-06-14T09:00:00Z'),
+        }),
+      ]).prs.items.find((item) => item.url === base.url);
+      expect(withComments).toEqual(
+        expect.objectContaining({
+          commentCount: 1,
+          lastCommentId: 10,
+          lastCommentUpdatedAt: '2026-06-14T09:00:00.000Z',
+        }),
       );
     });
 

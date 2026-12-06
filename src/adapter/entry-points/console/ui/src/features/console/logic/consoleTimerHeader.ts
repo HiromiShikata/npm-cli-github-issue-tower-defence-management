@@ -19,6 +19,7 @@ export type ConsoleTimerHeaderViewInput = {
   projectMinutes: Record<string, number>;
   projectTodoByHumanCounts: Record<string, number>;
   projectAwaitingOwnerCounts: Record<string, number>;
+  projectErrors?: Record<string, string>;
   timerStartedAtMs: number;
   nowMs: number;
 };
@@ -30,6 +31,7 @@ type ConsoleTimerHeaderViewBuildInput = Omit<
   projectMinutes: Record<string, number | undefined>;
   projectTodoByHumanCounts: Record<string, number | undefined>;
   projectAwaitingOwnerCounts: Record<string, number | undefined>;
+  projectErrors?: Record<string, string>;
 };
 
 const numberRecordWithoutUndefined = (
@@ -71,6 +73,7 @@ export const buildConsoleTimerHeaderView = (
     numberRecordWithoutUndefined(input.projectMinutes),
     numberRecordWithoutUndefined(input.projectTodoByHumanCounts),
     numberRecordWithoutUndefined(input.projectAwaitingOwnerCounts),
+    input.projectErrors,
   );
   const remainingSeconds = Math.max(0, Math.ceil(remainingMilliseconds / 1000));
 

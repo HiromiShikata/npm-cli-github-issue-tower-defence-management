@@ -9,6 +9,7 @@ import { flushClientDiagnostics } from '../lib/clientDiagnostics';
 import {
   ConsoleOperationRejectedError,
   isNetworkError,
+  setElapsedCommentFailureHandler,
 } from '../lib/consoleApi';
 import {
   pauseConsoleItemDetailPrefetch,
@@ -80,6 +81,7 @@ export type ConsoleQueuedAction = {
     sentStepCount: number,
     actionId: string,
   ) => Promise<void>;
+  commitActionId?: string;
   advance: () => void;
   revertAdvance?: () => void;
   optimistic?: () => void;
@@ -368,6 +370,18 @@ export const useConsoleActionQueue = (
   );
 
   useEffect(() => {
+    setElapsedCommentFailureHandler(() => {
+      appendError({
+        message: 'Elapsed time comment was not posted',
+        reason: 'The server will retry automatically.',
+        retry: undefined,
+      });
+    });
+    return () => {
+      setElapsedCommentFailureHandler(null);
+    };
+  }, [appendError]);
+  useEffect(() => {
     setPersistedSubmitFailureHandler((action, cause) => {
       appendError({
         message: action.saveFailedMessage ?? action.message,
@@ -483,10 +497,11 @@ export const useConsoleActionQueue = (
         ? action.commit(sentStepCount)
         : action.commitWithActionId(
             sentStepCount,
-            String(offlinePayloads[0]?.id ?? ''),
+            action.commitActionId ?? String(offlinePayloads[0]?.id ?? ''),
           )
       )
         .then(() => {
+          setError((prev) => prev.filter((error) => error.id !== errorId));
           releaseReloadHoldFor(action);
           for (const payload of offlinePayloads) {
             const id = payload.id ?? '';
@@ -547,6 +562,15 @@ export const useConsoleActionQueue = (
                 action.composerDraft.body,
               );
             }
+            setError((prev) =>
+              prev.filter(
+                (error) =>
+                  !(
+                    error.message === action.message &&
+                    error.reason.startsWith('Could not save to this browser:')
+                  ),
+              ),
+            );
             applyError({
               message: action.message,
               reason,
@@ -704,7 +728,27 @@ export const useConsoleActionQueue = (
           () => {
             persistenceSettled = true;
             persistenceFailed = true;
-            setWriteState({ status: 'failed', attempt: attemptRef.current });
+            for (const submit of persisted) {
+              removePersistedConsoleAction(submit.id, 'delivered');
+              releasePersistedConsoleActions([submit.id]);
+            }
+            releaseReloadHoldFor(entryAction);
+            const directEntryAction: ConsoleQueuedAction = {
+              ...action,
+              offline: undefined,
+              commitActionId: persisted[0]?.id,
+            };
+            const currentEntry = pendingEntriesRef.current.get(id);
+            if (currentEntry !== undefined) {
+              pendingEntriesRef.current.set(id, {
+                ...currentEntry,
+                action: directEntryAction,
+              });
+            }
+            if (undoneEntryIdsRef.current.delete(id)) return;
+            action.advance();
+            action.optimistic?.();
+            commitEntry(id);
           },
         );
       }

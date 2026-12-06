@@ -63,6 +63,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     creator: string;
     title: string;
     actionId: string;
+    createdNotBeforeMs?: number;
   }): Promise<
     {
       url: string;
@@ -78,9 +79,10 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       number: number;
       body: string | null;
       state: string;
+      created_at: string;
       pull_request?: unknown;
     }[] = [];
-    for (let page = 1; page <= 10; page += 1) {
+    for (let page = 1; ; page += 1) {
       const params = new URLSearchParams({
         creator: query.creator,
         state: 'all',
@@ -99,12 +101,22 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
         })
         .json<typeof items>();
       items.push(...pageItems);
+      if (
+        query.createdNotBeforeMs !== undefined &&
+        pageItems.length > 0 &&
+        Date.parse(pageItems[pageItems.length - 1].created_at) <
+          query.createdNotBeforeMs
+      ) {
+        break;
+      }
       if (pageItems.length < 100) break;
     }
     const marker = createActionMarkerLine(query.actionId);
     return items
       .filter(
         (item) =>
+          (query.createdNotBeforeMs === undefined ||
+            Date.parse(item.created_at) >= query.createdNotBeforeMs) &&
           item.pull_request === undefined &&
           item.title === query.title &&
           (item.body ?? '').includes(marker),

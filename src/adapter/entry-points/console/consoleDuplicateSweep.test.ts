@@ -25,6 +25,7 @@ const T0 = Date.parse('2026-01-10T12:00:00Z');
 const KEPT_URL = 'https://github.com/acme-labs/portal/issues/77';
 const ORIGINAL_URL = 'https://github.com/acme-labs/portal/issues/70';
 const ACTION_ID = 'act-1';
+const CREATION_BOUND_MARGIN_MS = 10 * 60 * 1000;
 
 const registration: DuplicateSweepRegistration = {
   actionId: ACTION_ID,
@@ -212,6 +213,7 @@ describe('consoleDuplicateSweep', () => {
         creator: 'alice',
         title: 'Task',
         actionId: ACTION_ID,
+        createdNotBeforeMs: T0 - CREATION_BOUND_MARGIN_MS,
       });
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         ORIGINAL_URL,
@@ -440,6 +442,38 @@ describe('consoleDuplicateSweep', () => {
           expectedListings,
         );
         expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        'the delayed run lookup',
+        { createdAtMs: T0 - 5 * MINUTE_MS, nextDelayIndex: 2 },
+        T0 - 5 * MINUTE_MS + DUPLICATE_SWEEP_DELAYS_MS[2],
+      ],
+      [
+        'the expiry lookup',
+        { createdAtMs: T0 - DUPLICATE_SWEEP_EXPIRY_MS, nextDelayIndex: 0 },
+        T0,
+      ],
+    ])(
+      'passes the creation-time bound of the record to %s',
+      async (_name, seed, fireAtMs) => {
+        seedSweepRecord(seed);
+        nowMs = T0;
+        createSweeper().resume();
+        if (activeTimers.length > 0) {
+          nowMs = fireAtMs;
+          await fireArmedTimer();
+        }
+        await flushAsync();
+
+        expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actionId: ACTION_ID,
+            createdNotBeforeMs: seed.createdAtMs - CREATION_BOUND_MARGIN_MS,
+          }),
+        );
       },
     );
 
@@ -1086,6 +1120,7 @@ describe('consoleDuplicateSweep', () => {
           creator: 'alice',
           title: 'Task',
           actionId: ACTION_ID,
+          createdNotBeforeMs: T0 - CREATION_BOUND_MARGIN_MS,
         });
         expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
         expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(

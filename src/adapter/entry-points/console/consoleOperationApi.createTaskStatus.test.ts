@@ -1,5 +1,9 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { writeConsoleActionRecord } from './consoleActionResultStore';
 import {
   type ConsoleOperationContext,
   handleCreateIssue,
@@ -205,5 +209,57 @@ describe('handleCreateTaskStatus', () => {
     );
 
     expect(response.statusCode).toBe(200);
+  });
+
+  describe('creation-time bound from the stored creation intent', () => {
+    const recordedAtMs = 1_700_000_000_000;
+    let consoleDataOutputDir: string;
+
+    beforeEach(() => {
+      jest.setSystemTime(recordedAtMs + 5_000);
+      consoleDataOutputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'create-task-status-'),
+      );
+      context = { ...context, consoleDataOutputDir };
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      fs.rmSync(consoleDataOutputDir, { recursive: true, force: true });
+    });
+
+    it('passes createdNotBeforeMs of the stored record time minus ten minutes when the action store holds a record for the action id', async () => {
+      writeConsoleActionRecord(
+        consoleDataOutputDir,
+        ACTION_ID,
+        {
+          recordedAtMs,
+          statusCode: 200,
+          body: { ok: false, issueCreated: false },
+        },
+        recordedAtMs,
+      );
+
+      await run(statusBody());
+
+      expect(issueRepository.listIssuesCreatedSince).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionId: ACTION_ID,
+          createdNotBeforeMs: recordedAtMs - 600_000,
+        }),
+      );
+    });
+
+    it('omits createdNotBeforeMs when the action store holds no record for the action id', async () => {
+      await run(statusBody());
+
+      const queries = issueRepository.listIssuesCreatedSince.mock.calls.map(
+        ([query]) => query,
+      );
+      expect(queries.length).toBeGreaterThan(0);
+      for (const query of queries) {
+        expect(query).not.toHaveProperty('createdNotBeforeMs');
+      }
+    });
   });
 });
