@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortFieldOptionsByColor } from '../../../../../../../../domain/entities/FieldOptionColorOrder';
+import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
   insertUploadPlaceholder,
   removePlaceholder,
@@ -1348,6 +1349,62 @@ export const ConsolePage = () => {
     projectAwaitingOwnerCounts,
     projectErrors,
   );
+
+  const timerLandingPjcodeRef = useRef<string | null>(null);
+  const previousLandingCheckPjcodeRef = useRef<string | null>(pjcode);
+  useEffect(() => {
+    if (previousLandingCheckPjcodeRef.current !== pjcode) {
+      previousLandingCheckPjcodeRef.current = pjcode;
+      timerLandingPjcodeRef.current =
+        timerMode && pjcode !== null && explicitlySelectedPjcode !== pjcode
+          ? pjcode
+          : null;
+    }
+    if (
+      timerLandingPjcodeRef.current === null ||
+      timerLandingPjcodeRef.current !== pjcode ||
+      !timerMode
+    ) {
+      return;
+    }
+    const landedTabSnapshotIsFresh = loadedTabs.has(activeTab);
+    if (!landedTabSnapshotIsFresh) {
+      return;
+    }
+    const navigableTabs = CONSOLE_TABS.filter(
+      (tab) => tab.isNavigable !== false,
+    );
+    const advanceTabName = consoleTimerLandedTabAdvanceDecide({
+      landedTabName: activeTab,
+      landedTabSnapshotIsFresh,
+      navigableTabItemCountsInBoardOrder: navigableTabs.map((tab) => ({
+        tabName: tab.name,
+        itemCount: counts[tab.name],
+      })),
+    });
+    const advanceTab = CONSOLE_TABS.find((tab) => tab.name === advanceTabName);
+    if (advanceTab !== undefined) {
+      timerLandingPjcodeRef.current = null;
+      selectTab(advanceTab.name);
+      closeItem();
+      return;
+    }
+    const everyNavigableTabSnapshotIsFresh = navigableTabs.every((tab) =>
+      loadedTabs.has(tab.name),
+    );
+    if (counts[activeTab] > 0 || everyNavigableTabSnapshotIsFresh) {
+      timerLandingPjcodeRef.current = null;
+    }
+  }, [
+    pjcode,
+    timerMode,
+    explicitlySelectedPjcode,
+    activeTab,
+    loadedTabs,
+    counts,
+    selectTab,
+    closeItem,
+  ]);
 
   useConsoleTimerFirstItemAutoOpen(
     timerMode,

@@ -1,0 +1,81 @@
+import { expect, type Page, test } from '@playwright/test';
+import { writeConsoleTimerSettings } from '../../consoleProjectTimerStore';
+import {
+  type ConsoleE2eHarness,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
+
+const ACME_ITEM_TITLE =
+  'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const BETA_AWAITING_OWNER_ITEM_TITLE = 'Review the release notes generator';
+
+const tabByLabel = (page: Page, label: string) =>
+  page.locator('.console-tab', { hasText: label });
+
+const itemRowByText = (page: Page, text: string) =>
+  page.locator('.console-item-row', { hasText: text });
+
+test.describe('console timer-mode landing tab', () => {
+  let harness: ConsoleE2eHarness;
+
+  test.beforeEach(async () => {
+    harness = await startConsoleE2eHarness({
+      secondProjectAwaitingOwnerItemTitle: BETA_AWAITING_OWNER_ITEM_TITLE,
+    });
+  });
+
+  test.afterEach(async () => {
+    await harness.stop();
+  });
+
+  test('a timer-mode automatic switch to a project with only Awaiting Owner items opens its Awaiting Owner tab and the first item detail even while its Todo by human list cannot be fetched', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'tdpm-timer-settings',
+        JSON.stringify({
+          timerMode: true,
+          projectMinutes: { acme: 1, beta: 30 },
+        }),
+      );
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'consoleProjectTimerStart',
+        JSON.stringify({
+          pjcode: 'acme',
+          startedAtMs: Date.now() - 61 * 60 * 1000,
+        }),
+      );
+    });
+    writeConsoleTimerSettings(harness.consoleDataOutputDir, {
+      timerMode: true,
+      projectMinutes: { acme: 1, beta: 30 },
+    });
+    await page.route('**/beta/todo-by-human/list.json*', (route) =>
+      route.abort(),
+    );
+    await page.goto(harness.appRootUrl);
+    await page.clock.install({ time: Date.now() });
+    await tabByLabel(page, 'Workflow Blocker').click();
+    await itemRowByText(page, ACME_ITEM_TITLE).click();
+    await page.locator('.console-composer-input').fill('timer landing');
+    await page
+      .getByRole('button', {
+        name: 'Comment & Awaiting Workspace',
+        exact: true,
+      })
+      .click();
+
+    await expect(page).toHaveURL(/\/projects\/beta\/prs(?:#|$)/);
+    await expect(tabByLabel(page, 'Awaiting Owner')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(page).toHaveURL(/#item\/PVTI_lADOABCD1234zgSECOND0001$/);
+    await expect(page.locator('.console-detail-title')).toContainText(
+      BETA_AWAITING_OWNER_ITEM_TITLE,
+    );
+  });
+});
