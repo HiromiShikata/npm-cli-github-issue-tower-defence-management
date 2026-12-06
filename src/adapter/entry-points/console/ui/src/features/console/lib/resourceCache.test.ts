@@ -200,6 +200,43 @@ describe('ResourceCache refresh', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the newer refreshed value when an older prefetch resolves afterwards', async () => {
+    const resolvers: Array<() => void> = [];
+    let serverValue = 'older';
+    const fetcher = jest.fn(
+      (): Promise<string> =>
+        new Promise<string>((resolve) => {
+          const captured = serverValue;
+          resolvers.push(() => resolve(captured));
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+    cache.prefetch('k', 'u');
+    serverValue = 'newer';
+    const refreshed = cache.refresh('k', 'u');
+    resolvers[1]();
+    await refreshed;
+    resolvers[0]();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.peek('k')).toBe('newer');
+  });
+
+  it('does not let a request that started before an invalidation write its value afterwards', async () => {
+    let resolveFetch: (() => void) | undefined;
+    const cache = new ResourceCache<string>(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFetch = () => resolve('stale');
+        }),
+    );
+    const pending = cache.load('k', 'u');
+    cache.invalidate('k');
+    resolveFetch?.();
+    await pending;
+    expect(cache.peek('k')).toBeUndefined();
+  });
+
   it('notifies subscribers of refreshed values until they unsubscribe', async () => {
     const cache = new ResourceCache<string>(async () => 'value');
     const listener = jest.fn();
