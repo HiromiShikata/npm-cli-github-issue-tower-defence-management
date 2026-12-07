@@ -1,3 +1,10 @@
+## [2.242.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.2...v2.242.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **security:** raise minimatch to 11.0.10 and ignore bundled tar advisories ([#3975](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3975)) ([6f929f2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f929f2fd81ec859b875723d3e26d741002c35ed))
+
 ## [2.242.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.1...v2.242.2) (2026-12-07)
 
 
