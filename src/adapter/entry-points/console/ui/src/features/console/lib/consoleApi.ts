@@ -269,6 +269,15 @@ export class ConsoleUpstreamUnavailableError extends Error {
   }
 }
 
+export class ConsoleServerError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ConsoleServerError';
+    this.status = status;
+  }
+}
+
 const matchLocalCopyJson = async (url: string): Promise<unknown> => {
   if (!('caches' in globalThis)) return undefined;
   try {
@@ -388,6 +397,9 @@ const requestJson = async (
                 errorMessage,
                 response.status,
               );
+            }
+            if (response.status >= 500) {
+              throw new ConsoleServerError(errorMessage, response.status);
             }
             throw new Error(errorMessage);
           }

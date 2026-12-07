@@ -1,5 +1,7 @@
 import {
   ConsoleNetworkError,
+  ConsoleServerError,
+  ConsoleUpstreamUnavailableError,
   consoleItemDetailCacheKeys,
   createConsoleApiClient,
   createConsoleLocalCopyReaders,
@@ -187,6 +189,34 @@ describe('readJsonWithLocalCopy', () => {
     const projects = await fetchProjectList();
 
     expect(projects.pjcodes).toEqual(['stored']);
+  });
+
+  it('classifies a failed item detail read by status without serving the stored copy for statuses other than 502, 503 and 504', async () => {
+    const { entries } = installFakeCaches();
+    entries.set(URL_KEY, JSON.stringify({ comments: [] }));
+    const cases: { status: number; expected: new (...args: never[]) => Error }[] =
+      [
+        { status: 500, expected: ConsoleServerError },
+        { status: 501, expected: ConsoleServerError },
+        { status: 404, expected: Error },
+        { status: 429, expected: Error },
+      ];
+    for (const { status, expected } of cases) {
+      global.fetch = jest.fn(async () => ({
+        ok: false,
+        status,
+        json: async () => {
+          throw new SyntaxError('not json');
+        },
+      })) as unknown as typeof fetch;
+      const rejection = await createConsoleApiClient()
+        .fetchComments('https://github.com/o/r/issues/1')
+        .catch((cause: unknown) => cause);
+      expect(rejection).toBeInstanceOf(expected);
+      expect(rejection instanceof ConsoleServerError).toBe(status >= 500);
+      expect(rejection instanceof ConsoleUpstreamUnavailableError).toBe(false);
+      expect((rejection as Error).message).toBe(`HTTP ${status}`);
+    }
   });
 
   it('throws a network failure instead of serving a stored copy when the local-copy fallback is off, so a prefetch can pause', async () => {

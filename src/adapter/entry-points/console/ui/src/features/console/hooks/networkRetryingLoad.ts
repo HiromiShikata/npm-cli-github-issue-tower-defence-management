@@ -8,6 +8,7 @@ export type NetworkRetryingLoadOptions<T> = {
   onSuccess: (value: T) => void;
   onFailure: (cause: unknown) => void;
   isUnconfirmedValue?: (value: T) => boolean;
+  isRetryableFailure?: (cause: unknown) => boolean;
 };
 
 export const startLoadWithNetworkRetry = <T>(
@@ -61,8 +62,10 @@ export const startLoadWithNetworkRetry = <T>(
         if (cancelled || attempt !== latestAttempt) {
           return;
         }
-        networkFailed = cause instanceof ConsoleNetworkError;
         options.onFailure(cause);
+        networkFailed =
+          cause instanceof ConsoleNetworkError ||
+          (options.isRetryableFailure?.(cause) ?? false);
         if (networkFailed && retryTimer === undefined) {
           scheduleRetry();
         }
