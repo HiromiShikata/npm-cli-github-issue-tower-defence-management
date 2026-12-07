@@ -197,13 +197,22 @@ describe('ConsoleStoryList when the status selection is the default', () => {
     const { container } = render(
       <ConsoleStoryList
         {...baseProps}
+        stories={stories.map((entry) =>
+          entry.storyName === 'Empty'
+            ? {
+                ...entry,
+                openItemCount: 1,
+                items: [makeItem(3, { status: 'Preparation' })],
+              }
+            : entry,
+        )}
         isStatusSelectionDefault={false}
         hideEmptyStories={false}
       />,
     );
-    expect(storyNamesShown(container)).toEqual(['Alpha', 'Empty']);
+    expect(storyNamesShown(container)).toEqual(['Alpha']);
     const rows = storyRows(container);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     for (const row of rows) {
       const { up, down } = moveButtons(row);
       for (const button of [up, down]) {
