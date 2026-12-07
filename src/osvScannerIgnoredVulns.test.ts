@@ -59,8 +59,10 @@ const bundledAdvisoryIds = {
   minimatch: ['GHSA-c859-jr93-m5j4'],
   tar: [
     'GHSA-25mm-r35j-6hgm',
+    'GHSA-343g-5v7x-x325',
     'GHSA-3wwj-8j6r-q339',
     'GHSA-4pf9-5fpx-xmr6',
+    'GHSA-5qxq-cgm8-6j7r',
     'GHSA-6wwr-g865-f46r',
     'GHSA-72fp-85cc-g945',
     'GHSA-7c32-79xj-j3jp',
@@ -85,8 +87,8 @@ const bundledAdvisoryIds = {
 describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
   const allBundledIds = Object.values(bundledAdvisoryIds).flat();
 
-  it('lists 24 distinct bundled advisory ids', () => {
-    expect(new Set(allBundledIds).size).toBe(24);
+  it('lists 26 distinct bundled advisory ids', () => {
+    expect(new Set(allBundledIds).size).toBe(26);
   });
 
   it.each(allBundledIds)(

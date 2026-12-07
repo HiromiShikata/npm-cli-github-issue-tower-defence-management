@@ -252,7 +252,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       const resolvedVersion = readResolvedVersion(packages, key);
       expect({
         key,
-        atLeastPatched: isVersionAtLeast(resolvedVersion, '11.0.8'),
+        atLeastPatched: isVersionAtLeast(resolvedVersion, '11.0.10'),
       }).toEqual({ key, atLeastPatched: true });
     }
   });
@@ -271,7 +271,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       const resolvedVersion = readResolvedVersion(packages, key);
       expect({
         key,
-        atLeastPatched: isVersionAtLeast(resolvedVersion, '11.0.1'),
+        atLeastPatched: isVersionAtLeast(resolvedVersion, '11.0.10'),
       }).toEqual({ key, atLeastPatched: true });
     }
   });
@@ -279,7 +279,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
   it('pins the root minimatch override at or above its patched version threshold', () => {
     const overriddenVersion = readPackageJsonOverrideVersion('minimatch');
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.1')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.10')).toBe(true);
   });
 
   it('pins source-map-js to at or above its patched version threshold via a package.json override', () => {
@@ -336,7 +336,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       'minimatch',
     );
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.10')).toBe(true);
   });
 
   it('pins the scripts/typescript test-exclude minimatch override to its patched version threshold', () => {
@@ -345,7 +345,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       'minimatch',
     );
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.10')).toBe(true);
   });
 
   it('pins the scripts/typescript eslint-plugin-import-x minimatch override to its patched version threshold', () => {
@@ -354,7 +354,7 @@ describe('direct and overridden dependency patched-version thresholds', () => {
       'minimatch',
     );
 
-    expect(isVersionAtLeast(overriddenVersion, '11.0.8')).toBe(true);
+    expect(isVersionAtLeast(overriddenVersion, '11.0.10')).toBe(true);
   });
 
   it('pins undici to at or above its patched version threshold via a package.json override', () => {
