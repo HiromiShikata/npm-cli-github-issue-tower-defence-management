@@ -35,6 +35,37 @@ const storyEntries: ConsoleStoryEntry[] = [
   },
 ];
 
+const manyStoryLabelSuffixes = [
+  '',
+  ' short',
+  ' with a medium description',
+  ' with a longer neutral description',
+  ' 日本語の中立的な説明',
+  ' 日本語の中立的な説明文をここに少し長めに記述する例',
+];
+const manyStoryColors: ConsoleStoryEntry['color'][] = [
+  'BLUE',
+  'GREEN',
+  'GRAY',
+  'RED',
+  'YELLOW',
+];
+const manyStoryEntries: ConsoleStoryEntry[] = Array.from(
+  { length: 51 },
+  (_unused, index) => {
+    const number = String(index + 1).padStart(2, '0');
+    return {
+      storyName: `Sample story ${number}${manyStoryLabelSuffixes[index % manyStoryLabelSuffixes.length]}`,
+      storyOptionId: `opt-sample-${number}`,
+      color: manyStoryColors[index % manyStoryColors.length],
+      description: '',
+      openItemCount: index % 7,
+      storyViewUrl: null,
+      items: [],
+    };
+  },
+);
+
 const agentOptions: ConsoleFieldOption[] = [
   { id: 'agent-developer', name: 'developer', color: 'BLUE' },
   { id: 'agent-chore', name: 'chore', color: 'GRAY' },
@@ -74,6 +105,12 @@ export const NoWorkflowConfigured: Story = {
 export const SingleStory: Story = {
   args: {
     storyEntries: [storyEntries[0]],
+  },
+};
+
+export const ManyStories: Story = {
+  args: {
+    storyEntries: manyStoryEntries,
   },
 };
 
