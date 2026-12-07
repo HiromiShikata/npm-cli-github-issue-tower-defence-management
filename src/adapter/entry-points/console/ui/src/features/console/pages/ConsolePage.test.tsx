@@ -137,9 +137,6 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
-// The persisted submit queue is module state, so a submit a test leaves held
-// in it would otherwise be redelivered to the fetch mock of whichever test
-// runs next, adding create-task and comment requests that test never made.
 afterEach(async () => {
   savePersistedConsoleActions([]);
   await whenPersistedWritesSettled();
