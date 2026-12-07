@@ -162,7 +162,8 @@ const attachFile = async (): Promise<void> => {
   const file = new File(['x'], ATTACHMENT_NAME, { type: 'image/png' });
   (file as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer =
     async () => new Uint8Array([120]).buffer;
-  const fileInput = document.querySelector(
+  const dialog = within(document.body).getByRole('dialog');
+  const fileInput = dialog.querySelector(
     'input[type="file"]',
   ) as HTMLInputElement;
   Object.defineProperty(fileInput, 'files', {
@@ -174,7 +175,7 @@ const attachFile = async (): Promise<void> => {
   });
   await waitFor(() => {
     expect(
-      document.querySelector('.console-task-create-dialog-file-name')
+      dialog.querySelector('.console-task-create-dialog-file-name')
         ?.textContent,
     ).toBe(ATTACHMENT_NAME);
   });
@@ -337,8 +338,8 @@ describe('ConsolePage create-task dialog after Undo', () => {
     fireEvent.change(getByLabelText('Body'), {
       target: { value: 'Comment body' },
     });
-    fireEvent.click(getByRole('button', { name: 'Fleet task' }));
-    fireEvent.click(getByRole('button', { name: 'fleet-operator' }));
+    fireEvent.click(getByRole('button', { name: 'TDPM Console port' }));
+    fireEvent.click(getByRole('button', { name: 'developer' }));
     await attachFile();
     await submitCreate('Comment task');
 
@@ -350,8 +351,8 @@ describe('ConsolePage create-task dialog after Undo', () => {
     await expectRestoredDialog({
       title: 'Comment task',
       body: 'Comment body',
-      story: 'Fleet task',
-      agent: 'fleet-operator',
+      story: 'TDPM Console port',
+      agent: 'developer',
     });
     await act(async () => {
       await jest.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
