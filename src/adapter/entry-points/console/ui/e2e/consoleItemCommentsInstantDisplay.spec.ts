@@ -133,3 +133,111 @@ test('the prefetch stores the comments of every item of the tab in the Cache API
     await harness.stop();
   }
 });
+
+const LOADING_TEXTS = ['Loading comments...', 'Loading description...'];
+
+const installLoadingTextRecorder = (page: Page) =>
+  page.addInitScript((loadingTexts: string[]) => {
+    const recorded = { loadingTextSeen: false };
+    Object.assign(window, { loadingTextRecorder: recorded });
+    const check = () => {
+      const text = document.body?.innerText ?? '';
+      if (loadingTexts.some((loadingText) => text.includes(loadingText))) {
+        recorded.loadingTextSeen = true;
+      }
+    };
+    new MutationObserver(check).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
+    const onFrame = () => {
+      check();
+      requestAnimationFrame(onFrame);
+    };
+    requestAnimationFrame(onFrame);
+  }, LOADING_TEXTS);
+
+const stallDetailApiRequests = (page: Page) =>
+  page.route('**/api/**', (route) => {
+    if (DETAIL_API_PATHS.includes(new URL(route.request().url()).pathname)) {
+      return;
+    }
+    return route.continue();
+  });
+
+test('opening an item whose comments are only in the stored copy never shows a loading text while the network stalls', async ({
+  page,
+}) => {
+  const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appUrl);
+    await waitForServiceWorkerControl(page);
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const cache = await caches.open('console-api-v1');
+          const keys = await cache.keys();
+          return keys.filter((request) => request.url.includes('/api/comments'))
+            .length;
+        }),
+      )
+      .toBeGreaterThan(0);
+
+    const freshPage = await page.context().newPage();
+    await installLoadingTextRecorder(freshPage);
+    await stallDetailApiRequests(freshPage);
+    await freshPage.goto(harness.appUrl);
+    const rows = freshPage.locator('.console-item-row');
+    await expect(rows.first()).toBeVisible();
+
+    const openedAt = Date.now();
+    await rows.first().click();
+    await expect(freshPage.locator('.console-comment').first()).toBeVisible({
+      timeout: 2000,
+    });
+    const visibleAfterMs = Date.now() - openedAt;
+    console.log(
+      `stored-copy-comments-visible-after-open-ms: ${visibleAfterMs}`,
+    );
+
+    expect(visibleAfterMs).toBeLessThan(COMMENTS_VISIBLE_BUDGET_MS);
+    const loadingTextSeen = await freshPage.evaluate(
+      () =>
+        (
+          window as unknown as {
+            loadingTextRecorder: { loadingTextSeen: boolean };
+          }
+        ).loadingTextRecorder.loadingTextSeen,
+    );
+    expect(loadingTextSeen).toBe(false);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('opening an item with no copy anywhere over a stalled network shows the loading comments text after 200 ms', async ({
+  browser,
+}) => {
+  const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
+  const context = await browser.newContext({
+    ...devices['Pixel 7'],
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await context.newPage();
+    await stallDetailApiRequests(page);
+    await page.goto(harness.appUrl);
+    const rows = page.locator('.console-item-row');
+    await expect(rows.first()).toBeVisible();
+
+    await rows.first().click();
+    await page.waitForTimeout(COMMENTS_VISIBLE_BUDGET_MS + 100);
+    await expect(page.getByText('Loading comments...')).toBeVisible();
+    await expect(page.locator('.console-comment')).toHaveCount(0);
+  } finally {
+    await context.close();
+    await harness.stop();
+  }
+});
