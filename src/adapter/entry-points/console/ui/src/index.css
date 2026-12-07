@@ -3264,12 +3264,6 @@ body {
   animation: console-markdown-image-spin 1s linear infinite;
 }
 
-@keyframes console-loading-text-reveal {
-  to {
-    visibility: visible;
-  }
-}
-
 @keyframes console-markdown-image-spin {
   to {
     transform: rotate(360deg);
@@ -3365,8 +3359,12 @@ body {
   color: #8b949e;
   font-size: 0.875rem;
   padding: 8px;
-  visibility: hidden;
-  animation: console-loading-text-reveal 0s 200ms forwards;
+}
+
+.console-comment-reading-stored-copy {
+  min-height: 1.25rem;
+  font-size: 0.875rem;
+  padding: 8px;
 }
 
 .console-comment-empty {
@@ -3548,8 +3546,12 @@ body {
   color: #8b949e;
   font-size: 0.875rem;
   padding: 8px;
-  visibility: hidden;
-  animation: console-loading-text-reveal 0s 200ms forwards;
+}
+
+.console-detail-body-reading-stored-copy {
+  min-height: 1.25rem;
+  font-size: 0.875rem;
+  padding: 8px;
 }
 
 .console-pr-branch {

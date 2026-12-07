@@ -10,6 +10,7 @@ import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 export type ConsoleResourceState<T> = {
   data: T;
   isLoading: boolean;
+  isReadingStoredCopy: boolean;
   error: string | null;
   isUnconfirmedCopy: boolean;
 };
@@ -26,6 +27,9 @@ export const useConsoleResource = <T>(
   const [isLoading, setIsLoading] = useState<boolean>(
     key !== null && cached === undefined,
   );
+  const [isReadingStoredCopy, setIsReadingStoredCopy] = useState<boolean>(
+    key !== null && cached === undefined,
+  );
   const [error, setError] = useState<string | null>(null);
   const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
 
@@ -38,6 +42,7 @@ export const useConsoleResource = <T>(
       setData(existing);
     }
     setIsLoading(existing === undefined);
+    setIsReadingStoredCopy(existing === undefined);
     setError(null);
     setIsUnconfirmedCopy(false);
     let stopped = false;
@@ -47,7 +52,11 @@ export const useConsoleResource = <T>(
     let refreshFailedOnServer = false;
     if (existing === undefined) {
       void cache.readLocal(url).then((localCopy) => {
-        if (stopped || networkSettled || localCopy === undefined) {
+        if (stopped) {
+          return;
+        }
+        setIsReadingStoredCopy(false);
+        if (networkSettled || localCopy === undefined) {
           return;
         }
         localCopyShown = true;
@@ -68,6 +77,7 @@ export const useConsoleResource = <T>(
         (existing !== undefined || localCopyShown),
       onSuccess: (value) => {
         networkSettled = true;
+        setIsReadingStoredCopy(false);
         setData((current) =>
           JSON.stringify(current) === JSON.stringify(value) ? current : value,
         );
@@ -77,6 +87,7 @@ export const useConsoleResource = <T>(
       },
       onFailure: (cause) => {
         refreshFailed = true;
+        setIsReadingStoredCopy(false);
         refreshFailedOnServer = isConsoleServerSideFailure(cause);
         if (existing !== undefined) {
           setData(existing);
@@ -100,5 +111,5 @@ export const useConsoleResource = <T>(
     };
   }, [cache, key, url, priorityGate]);
 
-  return { data, isLoading, error, isUnconfirmedCopy };
+  return { data, isLoading, isReadingStoredCopy, error, isUnconfirmedCopy };
 };

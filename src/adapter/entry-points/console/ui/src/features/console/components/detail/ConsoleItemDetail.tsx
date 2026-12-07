@@ -66,9 +66,11 @@ export type ConsoleItemDetailProps = {
   state: ConsoleIssueState | null;
   body: string;
   bodyIsLoading: boolean;
+  bodyIsReadingStoredCopy?: boolean;
   bodyError: string | null;
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
+  commentsAreReadingStoredCopy?: boolean;
   commentsError: string | null;
   files: ConsoleChangedFile[];
   filesAreLoading: boolean;
@@ -113,9 +115,11 @@ export const ConsoleItemDetail = ({
   state,
   body,
   bodyIsLoading,
+  bodyIsReadingStoredCopy = false,
   bodyError,
   comments,
   commentsAreLoading,
+  commentsAreReadingStoredCopy = false,
   commentsError,
   files,
   filesAreLoading,
@@ -413,6 +417,8 @@ export const ConsoleItemDetail = ({
         >
           {bodyError !== null ? (
             <p className="console-detail-body-notloaded">Not loaded.</p>
+          ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
+            <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (
             <p className="console-detail-body-loading">
               Loading description...
@@ -443,6 +449,7 @@ export const ConsoleItemDetail = ({
           <ConsoleCommentList
             comments={comments}
             isLoading={commentsAreLoading}
+            isReadingStoredCopy={commentsAreReadingStoredCopy}
             error={commentsError}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}
