@@ -1,5 +1,6 @@
 import {
   ConsoleNetworkError,
+  ConsoleRateLimitedError,
   ConsoleServerError,
   ConsoleUpstreamUnavailableError,
   consoleItemDetailCacheKeys,
@@ -8,6 +9,7 @@ import {
   fetchProjectList,
   hasLocalCopyForKeys,
   isConsoleResourceServedFromLocalCopy,
+  isConsoleServerSideFailure,
   readJsonWithLocalCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
@@ -191,7 +193,7 @@ describe('readJsonWithLocalCopy', () => {
     expect(projects.pjcodes).toEqual(['stored']);
   });
 
-  it('classifies a failed item detail read by status without serving the stored copy for statuses other than 502, 503 and 504', async () => {
+  it('classifies a failed item detail read by status without serving the stored copy for statuses other than 502, 503 and 504, and marks 429 as retryable', async () => {
     const { entries } = installFakeCaches();
     entries.set(URL_KEY, JSON.stringify({ comments: [] }));
     const cases: {
@@ -201,7 +203,10 @@ describe('readJsonWithLocalCopy', () => {
       { status: 500, expected: ConsoleServerError },
       { status: 501, expected: ConsoleServerError },
       { status: 404, expected: Error },
-      { status: 429, expected: Error },
+      { status: 429, expected: ConsoleRateLimitedError },
+      { status: 400, expected: Error },
+      { status: 401, expected: Error },
+      { status: 403, expected: Error },
     ];
     for (const { status, expected } of cases) {
       global.fetch = jest.fn(async () => ({
@@ -217,6 +222,9 @@ describe('readJsonWithLocalCopy', () => {
       expect(rejection).toBeInstanceOf(expected);
       expect(rejection instanceof ConsoleServerError).toBe(status >= 500);
       expect(rejection instanceof ConsoleUpstreamUnavailableError).toBe(false);
+      expect(isConsoleServerSideFailure(rejection)).toBe(
+        status >= 500 || status === 429,
+      );
       expect((rejection as Error).message).toBe(`HTTP ${status}`);
     }
   });

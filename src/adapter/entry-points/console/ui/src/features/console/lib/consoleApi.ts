@@ -278,9 +278,21 @@ export class ConsoleServerError extends Error {
   }
 }
 
+export class ConsoleRateLimitedError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ConsoleRateLimitedError';
+    this.status = status;
+  }
+}
+
+const RATE_LIMITED_STATUS = 429;
+
 export const isConsoleServerSideFailure = (cause: unknown): boolean =>
   cause instanceof ConsoleServerError ||
-  cause instanceof ConsoleUpstreamUnavailableError;
+  cause instanceof ConsoleUpstreamUnavailableError ||
+  cause instanceof ConsoleRateLimitedError;
 
 const matchLocalCopyJson = async (url: string): Promise<unknown> => {
   if (!('caches' in globalThis)) return undefined;
@@ -401,6 +413,9 @@ const requestJson = async (
                 errorMessage,
                 response.status,
               );
+            }
+            if (response.status === RATE_LIMITED_STATUS) {
+              throw new ConsoleRateLimitedError(errorMessage, response.status);
             }
             if (response.status >= 500) {
               throw new ConsoleServerError(errorMessage, response.status);
