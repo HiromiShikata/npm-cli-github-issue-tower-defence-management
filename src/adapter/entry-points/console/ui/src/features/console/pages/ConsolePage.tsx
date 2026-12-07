@@ -149,8 +149,10 @@ import {
 } from '../logic/consoleStoryTaskPatch';
 import { buildConsoleTimerHeaderView } from '../logic/consoleTimerHeader';
 import type {
+  ConsoleCommentCreateTaskRestore,
   ConsoleCreateTaskBridge,
   ConsoleCreateTaskDialogSnapshot,
+  ConsoleCreateTaskDraft,
 } from '../logic/createTaskProject';
 import { resolveCreateTaskDialogOptions } from '../logic/createTaskProject';
 import {
@@ -1139,6 +1141,7 @@ export const ConsolePage = () => {
   }, []);
   const commentCreateSnapshotRef =
     useRef<ConsoleCreateTaskDialogSnapshot | null>(null);
+  const commentCreateKeyRef = useRef<string | null>(null);
   useEffect(() => {
     consoleReloadGate.setUnsentInput(
       isDialogOpen || isFleetTaskCreateDialogOpen || createIssueNotice !== null,
@@ -1177,6 +1180,9 @@ export const ConsolePage = () => {
   >();
   const [dialogDraft, setDialogDraft] = useState<
     IssueCreateDraft | undefined
+  >();
+  const [commentCreateTaskRestore, setCommentCreateTaskRestore] = useState<
+    ConsoleCommentCreateTaskRestore | undefined
   >();
   const [dialogSubmitFailure, setDialogSubmitFailure] = useState<{
     pjcode: string;
@@ -1898,8 +1904,9 @@ export const ConsolePage = () => {
         };
   const createTaskBridge = useMemo<ConsoleCreateTaskBridge>(
     () => ({
-      openDialog: () => {
+      openDialog: (commentKey) => {
         commentCreateSnapshotRef.current = createTaskSnapshotRef.current;
+        commentCreateKeyRef.current = commentKey;
         setIsCommentCreateDialogOpen(true);
       },
       closeDialog: () => {
@@ -1908,8 +1915,9 @@ export const ConsolePage = () => {
       getSnapshot: () => commentCreateSnapshotRef.current,
       isDisplayedProject: (target) =>
         createTaskSnapshotRef.current?.pjcode === target,
+      commentCreateTaskRestore,
     }),
-    [],
+    [commentCreateTaskRestore],
   );
   const headerDialogOptions = resolveCreateTaskDialogOptions(
     headerDialogSnapshot,
@@ -2015,6 +2023,43 @@ export const ConsolePage = () => {
     [actionQueue],
   );
 
+  const restoreCreateTaskDraftOnUndo = useCallback(
+    (
+      sourceDialog: IssueCreateSourceDialog,
+      snapshot: ConsoleCreateTaskDialogSnapshot | null,
+      params: IssueCreateParams,
+      commentKey: string | null,
+    ): void => {
+      const draft: ConsoleCreateTaskDraft = {
+        title: params.title,
+        body: params.body,
+        storyName: params.storyName,
+        agentOptionId: params.agentOptionId,
+        files: params.files,
+      };
+      if (sourceDialog === 'header') {
+        setDialogDraft(draft);
+        if (snapshot !== null) {
+          openHeaderCreateDialog(snapshot);
+        }
+        return;
+      }
+      if (sourceDialog === 'fleet') {
+        setFleetDialogDraft(draft);
+        if (snapshot !== null) {
+          setFleetDialogSnapshot(snapshot);
+        }
+        setIsFleetTaskCreateDialogOpen(true);
+        return;
+      }
+      if (commentKey !== null) {
+        setCommentCreateTaskRestore({ commentKey, draft });
+        setIsCommentCreateDialogOpen(true);
+      }
+    },
+    [openHeaderCreateDialog],
+  );
+
   const handleCreateIssueFromDialog = useCallback(
     (
       { storyName, agentOptionId, title, body, files }: IssueCreateParams,
@@ -2043,6 +2088,11 @@ export const ConsolePage = () => {
       const actionId = progress.actionId ?? generateActionId();
       progress.actionId = actionId;
       setCreateIssueNotice(null);
+      const commentKeyAtSubmit =
+        sourceDialog === 'comment' ? commentCreateKeyRef.current : null;
+      if (sourceDialog === 'comment') {
+        setCommentCreateTaskRestore(undefined);
+      }
       enqueueDurableCreateTask(
         capturedPjcode,
         capturedNameWithOwner,
@@ -2055,6 +2105,13 @@ export const ConsolePage = () => {
             color: 'blue',
             staysOnCurrentProject: true,
             offline,
+            onCancel: () =>
+              restoreCreateTaskDraftOnUndo(
+                sourceDialog,
+                snapshot,
+                capturedParams,
+                commentKeyAtSubmit,
+              ),
             commit: () => {
               persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
@@ -2125,6 +2182,7 @@ export const ConsolePage = () => {
       dialogSubmitFailure,
       enqueueDurableCreateTask,
       openHeaderCreateDialog,
+      restoreCreateTaskDraftOnUndo,
     ],
   );
 
@@ -2154,6 +2212,17 @@ export const ConsolePage = () => {
       const actionId = progress.actionId ?? generateActionId();
       progress.actionId = actionId;
       setCreateIssueNotice(null);
+      const commentKeyAtSubmit =
+        sourceDialog === 'comment' ? commentCreateKeyRef.current : null;
+      if (sourceDialog === 'comment') {
+        setCommentCreateTaskRestore(undefined);
+      }
+      const snapshotForUndo =
+        sourceDialog === 'header'
+          ? headerDialogSnapshot
+          : sourceDialog === 'fleet'
+            ? fleetDialogSnapshot
+            : null;
       enqueueDurableCreateTask(
         capturedPjcode,
         nameWithOwner,
@@ -2166,6 +2235,13 @@ export const ConsolePage = () => {
             color: 'blue',
             staysOnCurrentProject: true,
             offline,
+            onCancel: () =>
+              restoreCreateTaskDraftOnUndo(
+                sourceDialog,
+                snapshotForUndo,
+                capturedParams,
+                commentKeyAtSubmit,
+              ),
             commit: () => {
               persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
@@ -2232,6 +2308,9 @@ export const ConsolePage = () => {
       actionQueue,
       fleetDialogSubmitFailure,
       enqueueDurableCreateTask,
+      restoreCreateTaskDraftOnUndo,
+      headerDialogSnapshot,
+      fleetDialogSnapshot,
     ],
   );
 
