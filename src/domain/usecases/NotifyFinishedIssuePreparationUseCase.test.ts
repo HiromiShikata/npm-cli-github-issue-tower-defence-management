@@ -9117,8 +9117,10 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
     const triggerCommentBodies = (): string[] =>
       mockIssueCommentRepository.createComment.mock.calls
-        .map((call) => call[1] as string)
-        .filter((body) =>
+        .flatMap((call: unknown[]) =>
+          typeof call[1] === 'string' ? [call[1]] : [],
+        )
+        .filter((body: string) =>
           body.startsWith('Reactivation trigger fields have been set:'),
         );
 

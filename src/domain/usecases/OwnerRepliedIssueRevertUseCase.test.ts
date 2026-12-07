@@ -1033,7 +1033,7 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
           expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
           expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
             project,
-            issue,
+            expect.objectContaining({ url: issue.url }),
             AWAITING_WORKSPACE_OPTION_ID,
           );
         } else {

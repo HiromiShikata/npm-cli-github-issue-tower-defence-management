@@ -42,7 +42,13 @@ import { isSilentDispatchAllowedByIssueBody } from './isSilentDispatchAllowedByI
 import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
 
 import { isAgentReportBodyFromAgent } from './isAgentReportBody';
-import { REACTIVATION_TRIGGER_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
+import {
+  INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
+import { isGitHubIssueUrl } from './isGitHubIssueUrl';
+import { TrustedAuthorCheck } from './isAgentComment';
 import { isHumanComment } from './isHumanComment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import {
@@ -422,7 +428,45 @@ export class NotifyFinishedIssuePreparationUseCase {
       }
     }
 
-    if (issue.dependedIssueUrls.length > 0) {
+    const isTriggerPending =
+      issue.dependedIssueUrls.length > 0 ||
+      issueReactivationTriggerIsPending(issue, new Date());
+    if (isTriggerPending) {
+      const invalidDependedIssueUrls = issue.dependedIssueUrls.filter(
+        (url) => !isGitHubIssueUrl(url),
+      );
+      const isOwnerDecisionPending = await this.hasPendingOwnerDecision(
+        issue,
+        params.dispatchStartedAt ?? null,
+        isTrustedAuthor,
+      );
+      if (invalidDependedIssueUrls.length > 0 || isOwnerDecisionPending) {
+        issue.status = AWAITING_OWNER_STATUS_NAME;
+        await this.issueRepository.update(issue, project);
+        await this.issueRepository.updateStatus(
+          project,
+          issue,
+          awaitingOwnerStatusOption.id,
+        );
+        await this.patchConsoleTab(issue);
+        const addedLines = [
+          ...(invalidDependedIssueUrls.length > 0
+            ? [
+                `${INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD} ${invalidDependedIssueUrls.join(', ')}`,
+              ]
+            : []),
+          ...(isOwnerDecisionPending
+            ? [OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE]
+            : []),
+        ];
+        await this.createCommentWithDedup(
+          issue,
+          [this.formatReactivationTriggerMessage(issue), ...addedLines].join(
+            '\n',
+          ),
+        );
+        return;
+      }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
       await this.issueRepository.update(issue, project);
       await this.issueRepository.updateStatus(
@@ -431,24 +475,14 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
-      console.log(this.formatReactivationTriggerMessage(issue));
-      return;
-    }
-
-    const evaluatedAt = new Date();
-    if (issueReactivationTriggerIsPending(issue, evaluatedAt)) {
-      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption.id,
-      );
-      await this.patchConsoleTab(issue);
-      await this.createCommentWithDedup(
-        issue,
-        this.formatReactivationTriggerMessage(issue),
-      );
+      if (issue.dependedIssueUrls.length > 0) {
+        console.log(this.formatReactivationTriggerMessage(issue));
+      } else {
+        await this.createCommentWithDedup(
+          issue,
+          this.formatReactivationTriggerMessage(issue),
+        );
+      }
       return;
     }
 
@@ -1245,6 +1279,39 @@ export class NotifyFinishedIssuePreparationUseCase {
       item,
       targetTabName,
     });
+  };
+
+  private hasPendingOwnerDecision = async (
+    issue: Issue,
+    dispatchStartedAt: Date | null,
+    isTrustedAuthor: TrustedAuthorCheck,
+  ): Promise<boolean> => {
+    const comments =
+      await this.issueCommentRepository.getCommentsFromIssue(issue);
+    const lastAgentReportSinceDispatch =
+      findLastAgentReportPostedSince(
+        comments,
+        isTrustedAuthor,
+        dispatchStartedAt,
+        issue.agent,
+      ) ??
+      findLastAgentReportPostedSince(
+        comments,
+        isTrustedAuthor,
+        dispatchStartedAt,
+        TRIAGER_AGENT_NAME,
+      );
+    return (
+      (lastAgentReportSinceDispatch !== null &&
+        extractNeedOwnerConfirmationOrApproval(
+          lastAgentReportSinceDispatch.content,
+        )) ||
+      issueHasUnansweredOwnerConfirmationRequest(
+        comments,
+        isTrustedAuthor,
+        issue.agent,
+      )
+    );
   };
 
   private formatReactivationTriggerMessage = (issue: {

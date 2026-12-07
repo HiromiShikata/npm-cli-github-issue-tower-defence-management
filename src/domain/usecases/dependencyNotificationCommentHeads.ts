@@ -15,3 +15,7 @@ export const CIRCULAR_DEPENDENCY_REMOVED_COMMENT_HEAD =
   'Circular dependency removed:';
 export const DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD =
   'Depended issue URL restored to dependency field:';
+export const OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE =
+  'Moved to Awaiting Owner because an owner decision is pending.';
+export const INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD =
+  'Moved to Awaiting Owner because Depended Issue URL is not a GitHub issue URL:';
