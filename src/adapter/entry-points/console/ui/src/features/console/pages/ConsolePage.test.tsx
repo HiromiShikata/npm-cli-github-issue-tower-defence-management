@@ -141,10 +141,7 @@ afterEach(async () => {
   jest.useRealTimers();
   savePersistedConsoleActions([]);
   await whenPersistedWritesSettled();
-  await Promise.race([
-    flushPersistedConsoleActions(),
-    new Promise<void>((resolve) => setTimeout(resolve, 2000)),
-  ]);
+  await flushPersistedConsoleActions();
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
