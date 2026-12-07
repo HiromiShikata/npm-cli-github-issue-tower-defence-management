@@ -117,7 +117,11 @@ export const filterConsoleStoryEntriesByStatusSelection = (
     return stories;
   }
   return stories.flatMap((entry) => {
-    const items = (entry.items ?? []).filter((item) => {
+    const allItems = entry.items ?? [];
+    if (allItems.length === 0) {
+      return [entry];
+    }
+    const items = allItems.filter((item) => {
       const statusKey = isConsoleListItemDone(item) ? 'Done' : item.status;
       return statusKey !== null && effectiveSelection.includes(statusKey);
     });

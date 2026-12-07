@@ -350,6 +350,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           badgeCount: 1,
         },
         {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
+        {
           storyName: 'Waiting on vendor',
           visibleNumbers: [7],
           badgeCount: 1,
@@ -374,6 +379,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           storyName: 'Invoice automation',
           visibleNumbers: [5],
           badgeCount: 1,
+        },
+        {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
         },
         {
           storyName: 'Waiting on vendor',
@@ -422,6 +432,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           visibleNumbers: [6],
           badgeCount: 1,
         },
+        {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
       ],
     },
     {
@@ -436,6 +451,11 @@ describe('buildConsoleStoryRenderEntries', () => {
       expected: [
         {
           storyName: 'Invoice automation',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
+        {
+          storyName: 'Empty planning story',
           visibleNumbers: [],
           badgeCount: 0,
         },

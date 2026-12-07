@@ -182,6 +182,7 @@ describe('consoleStoryStatusSelection', () => {
         selected: ['Done'],
         expected: [
           ['Alpha', ['alpha done']],
+          ['Gamma', []],
           ['Delta', ['delta done']],
         ],
       },
@@ -191,6 +192,7 @@ describe('consoleStoryStatusSelection', () => {
         expected: [
           ['Alpha', ['alpha unread']],
           ['Beta', ['beta running']],
+          ['Gamma', []],
         ],
       },
     ];
