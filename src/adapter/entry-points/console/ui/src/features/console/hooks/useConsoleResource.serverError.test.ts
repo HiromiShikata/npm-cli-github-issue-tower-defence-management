@@ -1,9 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
-import { ConsoleServerError } from '../lib/consoleApi';
+import {
+  ConsoleServerError,
+  ConsoleUpstreamUnavailableError,
+} from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
 import { useConsoleResource } from './useConsoleResource';
 
-type Behaviour = 'confirmed' | 'server error' | 'client error';
+type Behaviour =
+  'confirmed' | 'server error' | 'upstream unavailable' | 'client error';
 
 const buildCache = (
   options: { localCopy?: string; localCopyDelayMs?: number } = {},
@@ -16,6 +20,9 @@ const buildCache = (
   const fetcher = jest.fn<Promise<string>, [string]>(async () => {
     if (behaviour === 'server error') {
       throw new ConsoleServerError('HTTP 500', 500);
+    }
+    if (behaviour === 'upstream unavailable') {
+      throw new ConsoleUpstreamUnavailableError('HTTP 503', 503);
     }
     if (behaviour === 'client error') {
       throw new Error('HTTP 404');
@@ -184,6 +191,22 @@ describe('useConsoleResource when the server answers with a server-side error', 
       await jest.advanceTimersByTimeAsync(0);
     });
     Reflect.deleteProperty(document, 'visibilityState');
+    expect(result.current.data).toBe('server copy');
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
+  it('keeps requesting an in-memory copy when the upstream is unavailable and no stored copy exists', async () => {
+    const server = buildCache();
+    await server.cache.refresh('k', 'u');
+    server.behave('upstream unavailable');
+    const { result } = renderHook(() =>
+      useConsoleResource(server.cache, 'k', 'u', 'fallback'),
+    );
+    await flushAsync(0);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+
+    server.behave('confirmed');
+    await flushAsync(1000);
     expect(result.current.data).toBe('server copy');
     expect(result.current.isUnconfirmedCopy).toBe(false);
   });

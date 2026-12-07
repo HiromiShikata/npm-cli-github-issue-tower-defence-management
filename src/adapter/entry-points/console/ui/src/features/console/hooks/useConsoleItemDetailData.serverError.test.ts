@@ -1,5 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
-import { ConsoleServerError } from '../lib/consoleApi';
+import {
+  ConsoleServerError,
+  ConsoleUpstreamUnavailableError,
+} from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
 import type {
   ConsoleChangedFile,
@@ -68,13 +71,17 @@ const commit = (message: string): ConsoleCommit => ({
   authoredAt: '2026-06-10T00:00:00.000Z',
 });
 
-type Behaviour = 'confirmed' | 'server error' | 'client error';
+type Behaviour =
+  'confirmed' | 'server error' | 'upstream unavailable' | 'client error';
 
 const buildCaches = (behaviourOf: () => Behaviour): ConsoleCaches => {
   const respond = <T>(confirmed: T): T => {
     const behaviour = behaviourOf();
     if (behaviour === 'server error') {
       throw new ConsoleServerError('HTTP 500', 500);
+    }
+    if (behaviour === 'upstream unavailable') {
+      throw new ConsoleUpstreamUnavailableError('HTTP 503', 503);
     }
     if (behaviour === 'client error') {
       throw new Error('HTTP 404');
@@ -152,6 +159,28 @@ describe('useConsoleItemDetailData when a related pull request read fails on the
     expect(confirmedView.filesAreUnconfirmed).toBe(false);
     expect(confirmedView.commitsAreUnconfirmed).toBe(false);
     expect(confirmedView.files[0].path).toBe('server.ts');
+  });
+
+  it('keeps requesting the files and commits when the upstream is unavailable and no stored copy exists', async () => {
+    const behaviour = { current: 'confirmed' as Behaviour };
+    const caches = await primeThenFail(behaviour);
+    behaviour.current = 'upstream unavailable';
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await flushAsync(0);
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      true,
+    );
+
+    behaviour.current = 'confirmed';
+    await flushAsync(1000);
+    expect(result.current.relatedPullRequests[0].filesAreUnconfirmed).toBe(
+      false,
+    );
+    expect(result.current.relatedPullRequests[0].commitsAreUnconfirmed).toBe(
+      false,
+    );
   });
 
   it('does not request again after a client error', async () => {
