@@ -40,6 +40,7 @@ export const useConsoleResource = <T>(
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
+    let refreshFailed = false;
     if (existing === undefined) {
       void cache.readLocal(url).then((localCopy) => {
         if (stopped || networkSettled || localCopy === undefined) {
@@ -48,7 +49,7 @@ export const useConsoleResource = <T>(
         localCopyShown = true;
         setData(localCopy);
         setError(null);
-        setIsUnconfirmedCopy(true);
+        setIsUnconfirmedCopy(refreshFailed);
         setIsLoading(false);
       });
     }
@@ -62,6 +63,7 @@ export const useConsoleResource = <T>(
         setIsLoading(false);
       },
       onFailure: (cause) => {
+        refreshFailed = true;
         if (existing !== undefined) {
           setData(existing);
           setError(null);

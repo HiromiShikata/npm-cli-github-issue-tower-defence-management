@@ -97,6 +97,45 @@ describe('useConsoleResource with a stalled network', () => {
     }).toEqual({ isLoading: false, bodies: ['stored comment'] });
   });
 
+  it('does not flag the stored comments as unconfirmed while the network request is still pending', async () => {
+    const entries = installFakeCaches();
+    entries.set(COMMENTS_KEY, JSON.stringify({ comments: [STORED_COMMENT] }));
+    globalThis.fetch = stalledFetch() as unknown as typeof fetch;
+
+    const { result } = renderHook(() => {
+      const caches = useConsoleCaches();
+      return useConsoleResource(caches.comments, ITEM_URL, ITEM_URL, []);
+    });
+    await flush(100);
+
+    expect({
+      bodies: result.current.data.map((comment) => comment.body),
+      isUnconfirmedCopy: result.current.isUnconfirmedCopy,
+      error: result.current.error,
+    }).toEqual({
+      bodies: ['stored comment'],
+      isUnconfirmedCopy: false,
+      error: null,
+    });
+  });
+
+  it('flags the stored comments as unconfirmed once the refresh has failed', async () => {
+    const entries = installFakeCaches();
+    entries.set(COMMENTS_KEY, JSON.stringify({ comments: [STORED_COMMENT] }));
+    globalThis.fetch = stalledFetch() as unknown as typeof fetch;
+
+    const { result } = renderHook(() => {
+      const caches = useConsoleCaches();
+      return useConsoleResource(caches.comments, ITEM_URL, ITEM_URL, []);
+    });
+    await flush(60000);
+
+    expect({
+      bodies: result.current.data.map((comment) => comment.body),
+      isUnconfirmedCopy: result.current.isUnconfirmedCopy,
+    }).toEqual({ bodies: ['stored comment'], isUnconfirmedCopy: true });
+  });
+
   it('shows the stored description at once while the network request is still pending', async () => {
     const entries = installFakeCaches();
     entries.set(BODY_KEY, JSON.stringify({ body: 'stored description' }));
