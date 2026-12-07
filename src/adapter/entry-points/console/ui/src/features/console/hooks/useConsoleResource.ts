@@ -23,7 +23,9 @@ export const useConsoleResource = <T>(
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
-  const [isLoading, setIsLoading] = useState<boolean>(key !== null);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    key !== null && cached === undefined,
+  );
   const [error, setError] = useState<string | null>(null);
   const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
 
@@ -35,7 +37,7 @@ export const useConsoleResource = <T>(
     if (existing !== undefined) {
       setData(existing);
     }
-    setIsLoading(true);
+    setIsLoading(existing === undefined);
     setError(null);
     setIsUnconfirmedCopy(false);
     let stopped = false;

@@ -108,20 +108,24 @@ const isUnreachable = (cause: unknown): boolean =>
   cause instanceof ConsoleNetworkError ||
   cause instanceof ConsoleUpstreamUnavailableError;
 
-const fetchItemDetail = async (
+type ItemDetailPrefetchStage = 'essentials' | 'remainder';
+
+const ESSENTIALS_REQUEST_COUNT = 2;
+
+const fetchItemEssentials = async (
   client: ConsoleApiClient,
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
 ): Promise<void> => {
-  const body =
+  const [body, comments] = await Promise.all([
     signal === undefined
-      ? await client.fetchItemBody(target.url)
-      : await client.fetchItemBody(target.url, signal);
-  const comments =
+      ? client.fetchItemBody(target.url)
+      : client.fetchItemBody(target.url, signal),
     signal === undefined
-      ? await client.fetchComments(target.url)
-      : await client.fetchComments(target.url, signal);
+      ? client.fetchComments(target.url)
+      : client.fetchComments(target.url, signal),
+  ]);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
@@ -132,6 +136,13 @@ const fetchItemDetail = async (
       console.warn(`Failed to prefetch images for ${target.url}:`, cause);
     }
   }
+};
+
+const fetchItemRemainder = async (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+  signal?: AbortSignal,
+): Promise<void> => {
   if (signal === undefined) {
     await client.fetchIssueState(target.url);
   } else {
@@ -188,7 +199,10 @@ export const createItemDetailPrefetcher = (options: {
     readLocalMarkdownSources,
     gate,
   } = options;
-  const queue: ItemDetailPrefetchTarget[] = [];
+  const queues: Record<ItemDetailPrefetchStage, ItemDetailPrefetchTarget[]> = {
+    essentials: [],
+    remainder: [],
+  };
   const queuedUrls = new Set<string>();
   const relatedPullRequestFollowUps = new Map<
     string,
@@ -198,32 +212,44 @@ export const createItemDetailPrefetcher = (options: {
     string,
     {
       target: ItemDetailPrefetchTarget;
+      stage: ItemDetailPrefetchStage;
       controller: AbortController;
       release: () => void;
     }
   >();
   let inFlight = 0;
+  let inFlightWeight = 0;
+  const weightOf = (stage: ItemDetailPrefetchStage): number =>
+    stage === 'essentials'
+      ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
+      : 1;
   let paused = false;
 
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
+    stage: ItemDetailPrefetchStage,
     signal?: AbortSignal,
   ): Promise<void> => {
     try {
-      await fetchItemDetail(client, target, onMarkdownFetched, signal);
+      if (stage === 'essentials') {
+        await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        queues.remainder.push(target);
+        return;
+      }
+      await fetchItemRemainder(client, target, signal);
       const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
       signatureStore.save(signatures);
       const followUp = relatedPullRequestFollowUps.get(target.url);
       if (followUp !== undefined) {
         relatedPullRequestFollowUps.delete(target.url);
-        queue.push(followUp);
+        queues.essentials.push(followUp);
         return;
       }
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
-        queue.unshift(target);
+        queues[stage].unshift(target);
         if (!paused) {
           paused = true;
           onNetworkFailure();
@@ -247,21 +273,30 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   const pump = (): void => {
-    while (!paused && inFlight < concurrency && queue.length > 0) {
+    while (
+      !paused &&
+      inFlightWeight < concurrency &&
+      queues.essentials.length + queues.remainder.length > 0
+    ) {
+      const stage: ItemDetailPrefetchStage =
+        queues.essentials.length > 0 ? 'essentials' : 'remainder';
+      const weight = weightOf(stage);
+      if (inFlightWeight + weight > concurrency) return;
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
-      const target = queue.shift();
+      const target = queues[stage].shift();
       if (target === undefined) {
         release();
         return;
       }
       inFlight += 1;
+      inFlightWeight += weight;
       const controller = gate === undefined ? undefined : new AbortController();
       if (controller !== undefined) {
-        active.set(target.url, { target, controller, release });
+        active.set(target.url, { target, stage, controller, release });
       }
-      void runTarget(target, controller?.signal).then(
+      void runTarget(target, stage, controller?.signal).then(
         () => {
           if (
             controller !== undefined &&
@@ -271,6 +306,7 @@ export const createItemDetailPrefetcher = (options: {
           }
           active.delete(target.url);
           inFlight -= 1;
+          inFlightWeight -= weight;
           release();
           pump();
         },
@@ -283,6 +319,7 @@ export const createItemDetailPrefetcher = (options: {
           }
           active.delete(target.url);
           inFlight -= 1;
+          inFlightWeight -= weight;
           release();
           pump();
         },
@@ -293,9 +330,10 @@ export const createItemDetailPrefetcher = (options: {
   gate?.onForegroundStart(() => {
     const interrupted = [...active.values()];
     for (const { controller } of interrupted) controller.abort();
-    for (const { target } of interrupted.reverse()) {
-      queue.unshift(target);
+    for (const { target, stage } of interrupted.reverse()) {
+      queues[stage].unshift(target);
       inFlight -= 1;
+      inFlightWeight -= weightOf(stage);
     }
     interrupted.forEach(({ target, release }) => {
       active.delete(target.url);
@@ -309,15 +347,17 @@ export const createItemDetailPrefetcher = (options: {
   const requestRelatedPullRequests = (
     target: ItemDetailPrefetchTarget,
   ): void => {
-    const waitingIndex = queue.findIndex(
-      (waiting) => waiting.url === target.url,
-    );
-    if (waitingIndex >= 0) {
-      queue[waitingIndex] = {
-        ...queue[waitingIndex],
-        loadsRelatedPullRequests: true,
-      };
-      return;
+    for (const waiting of Object.values(queues)) {
+      const waitingIndex = waiting.findIndex(
+        (waitingTarget) => waitingTarget.url === target.url,
+      );
+      if (waitingIndex >= 0) {
+        waiting[waitingIndex] = {
+          ...waiting[waitingIndex],
+          loadsRelatedPullRequests: true,
+        };
+        return;
+      }
     }
     if (active.get(target.url)?.target.loadsRelatedPullRequests === true) {
       return;
@@ -362,7 +402,7 @@ export const createItemDetailPrefetcher = (options: {
           continue;
         }
         queuedUrls.add(target.url);
-        queue.push(target);
+        queues.essentials.push(target);
       }
       pump();
     },
@@ -373,7 +413,8 @@ export const createItemDetailPrefetcher = (options: {
       paused = false;
       pump();
     },
-    pendingCount: (): number => queue.length + inFlight,
+    pendingCount: (): number =>
+      queues.essentials.length + queues.remainder.length + inFlight,
   };
 };
 
