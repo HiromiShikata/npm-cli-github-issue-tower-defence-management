@@ -1,3 +1,10 @@
+## [2.240.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.5...v2.240.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** do not flag a stored copy as unconfirmed while its refresh is pending ([#3961](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3961)) ([dc3ae7b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dc3ae7b4bd3d731b3779ece9901bb2a8c84a1337))
+
 ## [2.240.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.4...v2.240.5) (2026-12-06)
 
 
