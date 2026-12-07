@@ -97,6 +97,7 @@ const ConsoleCommentBodyExpanded = ({
 export type ConsoleCommentListProps = {
   comments: ConsoleComment[];
   isLoading: boolean;
+  isReadingStoredCopy?: boolean;
   error: string | null;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -123,6 +124,7 @@ export type ConsoleCommentListProps = {
 export const ConsoleCommentList = ({
   comments,
   isLoading,
+  isReadingStoredCopy = false,
   error,
   now,
   buildImageProxyUrl,
@@ -211,6 +213,10 @@ export const ConsoleCommentList = ({
 
   if (error !== null) {
     return <p className="console-comment-notloaded">Not loaded.</p>;
+  }
+
+  if (isLoading && isReadingStoredCopy) {
+    return <div className="console-comment-reading-stored-copy" />;
   }
 
   if (isLoading) {

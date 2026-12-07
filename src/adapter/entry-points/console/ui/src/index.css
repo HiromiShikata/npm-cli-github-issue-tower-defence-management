@@ -3361,6 +3361,12 @@ body {
   padding: 8px;
 }
 
+.console-comment-reading-stored-copy {
+  min-height: 1.25rem;
+  font-size: 0.875rem;
+  padding: 8px;
+}
+
 .console-comment-empty {
   color: #8b949e;
   font-size: 0.875rem;
@@ -3538,6 +3544,12 @@ body {
 
 .console-detail-body-loading {
   color: #8b949e;
+  font-size: 0.875rem;
+  padding: 8px;
+}
+
+.console-detail-body-reading-stored-copy {
+  min-height: 1.25rem;
   font-size: 0.875rem;
   padding: 8px;
 }

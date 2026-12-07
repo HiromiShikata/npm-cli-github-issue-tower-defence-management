@@ -42,9 +42,11 @@ export type ConsoleItemDetailData = {
   state: ConsoleIssueState | null;
   body: string;
   bodyIsLoading: boolean;
+  bodyIsReadingStoredCopy: boolean;
   bodyError: string | null;
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
+  commentsAreReadingStoredCopy: boolean;
   commentsError: string | null;
   files: ConsoleChangedFile[];
   filesAreLoading: boolean;
@@ -260,9 +262,11 @@ export const useConsoleItemDetailData = (
     state: state.data,
     body: body.data,
     bodyIsLoading: body.isLoading,
+    bodyIsReadingStoredCopy: body.isReadingStoredCopy,
     bodyError: body.error,
     comments: comments.data,
     commentsAreLoading: comments.isLoading,
+    commentsAreReadingStoredCopy: comments.isReadingStoredCopy,
     commentsError: comments.error,
     files: files.data,
     filesAreLoading: files.isLoading,
