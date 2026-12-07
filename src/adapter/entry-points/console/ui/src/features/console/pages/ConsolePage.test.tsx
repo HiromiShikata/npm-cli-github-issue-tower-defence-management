@@ -14877,6 +14877,127 @@ describe('ConsolePage story status filter', () => {
     expect(queryByText('Running Story')).toBeNull();
   });
 
+  it.each([
+    {
+      label: 'Hide empty is on',
+      hideEmpty: 'true',
+      expectedBadge: '1',
+      expectedFreshStoryRendered: false,
+    },
+    {
+      label: 'Hide empty is off',
+      hideEmpty: 'false',
+      expectedBadge: '2',
+      expectedFreshStoryRendered: true,
+    },
+  ])(
+    'shows a Stories tab badge equal to the rendered story count under a stored status selection when $label',
+    async ({ hideEmpty, expectedBadge, expectedFreshStoryRendered }) => {
+      localStorage.setItem('console-story-selected-statuses', '["Done"]');
+      localStorage.setItem('console-story-hide-empty', hideEmpty);
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const makeStoryItem = (
+        number: number,
+        story: string,
+        status: string,
+      ) => ({
+        number,
+        title: `Task of ${story}`,
+        url: `https://github.com/o/r/issues/${number}`,
+        repo: 'o/r',
+        nameWithOwner: 'o/r',
+        projectItemId: `PVTI_${number}`,
+        itemId: `PVTI_${number}`,
+        isPr: false,
+        relatedOpenPullRequestUrls: [],
+        story,
+        status,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        dependedIssueUrls: [],
+        labels: [],
+        createdAt: '2026-06-18T00:00:00.000Z',
+      });
+      global.fetch = jest.fn(async (url: string) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          const tab = listMatch[1];
+          if (tab === 'stories') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                generatedAt: '2026-06-19T00:00:00.000Z',
+                statusOptions: [
+                  { id: 'd', name: 'Done', color: 'GREEN' },
+                  { id: 'p', name: 'Preparation', color: 'ORANGE' },
+                ],
+                stories: [
+                  {
+                    storyName: 'Completed Story',
+                    storyOptionId: 'st1',
+                    color: 'BLUE',
+                    openItemCount: 0,
+                    storyViewUrl: null,
+                    items: [makeStoryItem(901, 'Completed Story', 'Done')],
+                  },
+                  {
+                    storyName: 'Running Story',
+                    storyOptionId: 'st2',
+                    color: 'BLUE',
+                    openItemCount: 1,
+                    storyViewUrl: null,
+                    items: [makeStoryItem(902, 'Running Story', 'Preparation')],
+                  },
+                  {
+                    storyName: 'Fresh Story',
+                    storyOptionId: 'st3',
+                    color: 'RED',
+                    openItemCount: 0,
+                    storyViewUrl: null,
+                    items: [],
+                  },
+                ],
+                defaultNameWithOwner: 'o/r',
+                storyOrder: [],
+              }),
+            };
+          }
+          return { ok: true, status: 200, json: async () => listPayload(tab) };
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        };
+      }) as unknown as typeof fetch;
+
+      const { findByText, findByRole, queryByText } = render(<ConsolePage />);
+
+      expect(await findByText('Completed Story')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(queryByText('Running Story')).toBeNull();
+      });
+      if (expectedFreshStoryRendered) {
+        expect(await findByText('Fresh Story')).toBeInTheDocument();
+      } else {
+        expect(queryByText('Fresh Story')).toBeNull();
+      }
+      const storiesTab = await findByRole('link', { name: /^Stories/ });
+      await waitFor(() => {
+        expect(storiesTab).toHaveTextContent(`Stories${expectedBadge}`);
+      });
+    },
+  );
+
   it('initializes the status checkboxes from console-story-selected-statuses in localStorage', async () => {
     localStorage.setItem('console-story-selected-statuses', '["Done"]');
     installStoriesFetch();
