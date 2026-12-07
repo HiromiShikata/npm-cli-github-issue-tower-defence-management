@@ -42,6 +42,7 @@ export const useConsoleResource = <T>(
     let networkSettled = false;
     let localCopyShown = false;
     let refreshFailed = false;
+    let refreshFailedOnServer = false;
     if (existing === undefined) {
       void cache.readLocal(url).then((localCopy) => {
         if (stopped || networkSettled || localCopy === undefined) {
@@ -52,6 +53,9 @@ export const useConsoleResource = <T>(
         setError(null);
         setIsUnconfirmedCopy(refreshFailed);
         setIsLoading(false);
+        if (refreshFailedOnServer) {
+          retrying.retryAfterFailure();
+        }
       });
     }
     const retrying = startLoadWithNetworkRetry<T>({
@@ -71,6 +75,7 @@ export const useConsoleResource = <T>(
       },
       onFailure: (cause) => {
         refreshFailed = true;
+        refreshFailedOnServer = cause instanceof ConsoleServerError;
         if (existing !== undefined) {
           setData(existing);
           setError(null);

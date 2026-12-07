@@ -13,7 +13,7 @@ export type NetworkRetryingLoadOptions<T> = {
 
 export const startLoadWithNetworkRetry = <T>(
   options: NetworkRetryingLoadOptions<T>,
-): { stop: () => void; reload: () => void } => {
+): { stop: () => void; reload: () => void; retryAfterFailure: () => void } => {
   let cancelled = false;
   let latestAttempt = 0;
   let networkFailed = false;
@@ -94,5 +94,14 @@ export const startLoadWithNetworkRetry = <T>(
     window.removeEventListener('online', reloadWhileNetworkFailed);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
-  return { stop, reload: () => load(false) };
+  const retryAfterFailure = (): void => {
+    if (cancelled) {
+      return;
+    }
+    networkFailed = true;
+    if (retryTimer === undefined) {
+      scheduleRetry();
+    }
+  };
+  return { stop, reload: () => load(false), retryAfterFailure };
 };
