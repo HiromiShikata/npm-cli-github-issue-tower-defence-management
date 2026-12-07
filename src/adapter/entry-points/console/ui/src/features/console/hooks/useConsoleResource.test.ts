@@ -75,10 +75,10 @@ describe('useConsoleResource', () => {
     const { result } = renderHook(() =>
       useConsoleResource(cache, 'k', 'u', 'fallback'),
     );
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isUnconfirmedCopy).toBe(true));
+    expect(result.current.isLoading).toBe(false);
     expect(result.current.data).toBe('cached copy');
     expect(result.current.error).toBeNull();
-    expect(result.current.isUnconfirmedCopy).toBe(true);
   });
 
   it('flags the response as an unconfirmed copy when the fetch was served from the local copy', async () => {
