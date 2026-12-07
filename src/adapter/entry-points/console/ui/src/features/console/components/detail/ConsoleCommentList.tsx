@@ -10,7 +10,10 @@ import {
   DEFAULT_COMMENT_FOLD_LATEST_COUNT,
   DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
 } from '../../logic/commentFoldSettings';
-import type { ConsoleCreateTaskBridge } from '../../logic/createTaskProject';
+import type {
+  ConsoleCommentCreateTaskRestore,
+  ConsoleCreateTaskBridge,
+} from '../../logic/createTaskProject';
 import { resolveCreateTaskDialogOptions } from '../../logic/createTaskProject';
 import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
@@ -184,6 +187,28 @@ export const ConsoleCommentList = ({
     });
   };
 
+  const commentCreateTaskRestore = createTaskBridge?.commentCreateTaskRestore;
+  const appliedCommentCreateTaskRestoreRef = useRef<
+    ConsoleCommentCreateTaskRestore | undefined
+  >(undefined);
+  useEffect(() => {
+    if (
+      commentCreateTaskRestore === undefined ||
+      commentCreateTaskRestore === appliedCommentCreateTaskRestoreRef.current
+    ) {
+      return;
+    }
+    const restoredComment = comments.find(
+      (comment) =>
+        buildCommentKey(comment) === commentCreateTaskRestore.commentKey,
+    );
+    if (restoredComment === undefined) {
+      return;
+    }
+    appliedCommentCreateTaskRestoreRef.current = commentCreateTaskRestore;
+    setPendingComment(restoredComment);
+  }, [commentCreateTaskRestore, comments]);
+
   if (error !== null) {
     return <p className="console-comment-notloaded">Not loaded.</p>;
   }
@@ -242,7 +267,7 @@ export const ConsoleCommentList = ({
             className="console-comment-create-workflow-issue"
             onClick={(e) => {
               e.stopPropagation();
-              createTaskBridge?.openDialog();
+              createTaskBridge?.openDialog(buildCommentKey(comment));
               setPendingComment(comment);
             }}
             title="Create workflow improvement issue from this comment"
@@ -263,6 +288,12 @@ export const ConsoleCommentList = ({
     );
   };
 
+  const restoredCommentDraft =
+    pendingComment !== null &&
+    commentCreateTaskRestore !== undefined &&
+    commentCreateTaskRestore.commentKey === buildCommentKey(pendingComment)
+      ? commentCreateTaskRestore.draft
+      : undefined;
   const createDialogOptions = resolveCreateTaskDialogOptions(
     createTaskBridge?.getSnapshot() ?? null,
     { storyEntries: storyEntries ?? [], agentOptions: agentOptions ?? [] },
@@ -310,20 +341,24 @@ export const ConsoleCommentList = ({
             setPendingComment(null);
             createTaskBridge?.closeDialog();
           }}
-          initialDraft={{
-            title: '',
-            body: (() => {
-              const commentBlockquote = formatAsBlockquote(pendingComment.body);
-              if (issueUrl != null && issueTitle != null) {
-                return `${issueUrl}\n\n${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
-              }
-              if (issueTitle != null) {
-                return `${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
-              }
-              return commentBlockquote;
-            })(),
-            agentOptionId: null,
-          }}
+          initialDraft={
+            restoredCommentDraft ?? {
+              title: '',
+              body: (() => {
+                const commentBlockquote = formatAsBlockquote(
+                  pendingComment.body,
+                );
+                if (issueUrl != null && issueTitle != null) {
+                  return `${issueUrl}\n\n${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
+                }
+                if (issueTitle != null) {
+                  return `${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
+                }
+                return commentBlockquote;
+              })(),
+              agentOptionId: null,
+            }
+          }
         />
       )}
     </div>

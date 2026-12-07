@@ -12,11 +12,25 @@ export type ConsoleCreateTaskDialogOptions = {
   agentOptions: ConsoleFieldOption[];
 };
 
+export type ConsoleCreateTaskDraft = {
+  title: string;
+  body: string | null;
+  storyName: string | null;
+  agentOptionId: string | null;
+  files: File[];
+};
+
+export type ConsoleCommentCreateTaskRestore = {
+  commentKey: string;
+  draft: ConsoleCreateTaskDraft;
+};
+
 export type ConsoleCreateTaskBridge = {
-  openDialog: () => void;
+  openDialog: (commentKey: string) => void;
   closeDialog: () => void;
   getSnapshot: () => ConsoleCreateTaskDialogSnapshot | null;
   isDisplayedProject: (pjcode: string) => boolean;
+  commentCreateTaskRestore?: ConsoleCommentCreateTaskRestore;
 };
 
 export const resolveCreateTaskDialogOptions = (
