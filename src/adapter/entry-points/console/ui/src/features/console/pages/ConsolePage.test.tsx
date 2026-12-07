@@ -138,9 +138,13 @@ const listPayload = (tab: string) => ({
 });
 
 afterEach(async () => {
+  jest.useRealTimers();
   savePersistedConsoleActions([]);
   await whenPersistedWritesSettled();
-  jest.useRealTimers();
+  await Promise.race([
+    flushPersistedConsoleActions(),
+    new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+  ]);
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
