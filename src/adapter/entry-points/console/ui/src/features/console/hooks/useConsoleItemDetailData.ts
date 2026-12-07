@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
-import { ConsoleServerError } from '../lib/consoleApi';
+import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
@@ -159,7 +159,7 @@ export const useConsoleItemDetailData = (
           isUnconfirmedValue: () =>
             caches.files.wasServedFromLocalCopy(pullRequest.url),
           isRetryableFailure: (cause) =>
-            cause instanceof ConsoleServerError &&
+            isConsoleServerSideFailure(cause) &&
             caches.files.peek(relatedKey) !== undefined,
           onSuccess: (value) =>
             updateView(pullRequest.url, {
@@ -199,7 +199,7 @@ export const useConsoleItemDetailData = (
           isUnconfirmedValue: () =>
             caches.commits.wasServedFromLocalCopy(pullRequest.url),
           isRetryableFailure: (cause) =>
-            cause instanceof ConsoleServerError &&
+            isConsoleServerSideFailure(cause) &&
             caches.commits.peek(relatedKey) !== undefined,
           onSuccess: (value) =>
             updateView(pullRequest.url, {

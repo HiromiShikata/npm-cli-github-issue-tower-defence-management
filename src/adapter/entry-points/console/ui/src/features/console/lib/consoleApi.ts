@@ -278,6 +278,10 @@ export class ConsoleServerError extends Error {
   }
 }
 
+export const isConsoleServerSideFailure = (cause: unknown): boolean =>
+  cause instanceof ConsoleServerError ||
+  cause instanceof ConsoleUpstreamUnavailableError;
+
 const matchLocalCopyJson = async (url: string): Promise<unknown> => {
   if (!('caches' in globalThis)) return undefined;
   try {

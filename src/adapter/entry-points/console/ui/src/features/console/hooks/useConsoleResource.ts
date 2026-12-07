@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ConsoleServerError } from '../lib/consoleApi';
+import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -62,7 +62,7 @@ export const useConsoleResource = <T>(
       load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
       isUnconfirmedValue: () => cache.wasServedFromLocalCopy(url),
       isRetryableFailure: (cause) =>
-        cause instanceof ConsoleServerError &&
+        isConsoleServerSideFailure(cause) &&
         (existing !== undefined || localCopyShown),
       onSuccess: (value) => {
         networkSettled = true;
@@ -75,7 +75,7 @@ export const useConsoleResource = <T>(
       },
       onFailure: (cause) => {
         refreshFailed = true;
-        refreshFailedOnServer = cause instanceof ConsoleServerError;
+        refreshFailedOnServer = isConsoleServerSideFailure(cause);
         if (existing !== undefined) {
           setData(existing);
           setError(null);
