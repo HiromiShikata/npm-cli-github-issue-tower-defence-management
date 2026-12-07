@@ -1,3 +1,10 @@
+## [2.241.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.0...v2.241.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** restore create-task dialog inputs when Undo is pressed ([#3962](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3962)) ([7c08fbe](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c08fbe59ccd5e563e65580243217cea8c5cf267))
+
 # [2.241.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.6...v2.241.0) (2026-12-07)
 
 
