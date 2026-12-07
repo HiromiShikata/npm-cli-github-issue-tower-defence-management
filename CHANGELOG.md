@@ -1,3 +1,10 @@
+# [2.241.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.6...v2.241.0) (2026-12-07)
+
+
+### Features
+
+* **notify-finished:** route pending owner decisions to Awaiting Owner under a reactivation trigger ([#3963](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3963)) ([23ca8b6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/23ca8b6c1baabd12812f6a6180a49f2d0291d1da))
+
 ## [2.240.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.240.5...v2.240.6) (2026-12-07)
 
 
