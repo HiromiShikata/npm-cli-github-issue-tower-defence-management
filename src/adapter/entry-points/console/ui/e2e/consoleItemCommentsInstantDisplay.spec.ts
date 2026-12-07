@@ -138,14 +138,36 @@ const LOADING_TEXTS = ['Loading comments...', 'Loading description...'];
 
 const installLoadingTextRecorder = (page: Page) =>
   page.addInitScript((loadingTexts: string[]) => {
-    const recorded = { loadingTextSeen: false };
+    const recorded: {
+      loadingTextSeen: boolean;
+      clickedAtMs: number | null;
+      commentShownAtMs: number | null;
+    } = { loadingTextSeen: false, clickedAtMs: null, commentShownAtMs: null };
     Object.assign(window, { loadingTextRecorder: recorded });
+    document.addEventListener(
+      'click',
+      () => {
+        if (recorded.clickedAtMs === null) {
+          recorded.clickedAtMs = performance.now();
+        }
+      },
+      true,
+    );
     const check = () => {
       const text = document.body?.innerText ?? '';
       if (loadingTexts.some((loadingText) => text.includes(loadingText))) {
         recorded.loadingTextSeen = true;
       }
     };
+    new MutationObserver(() => {
+      if (
+        recorded.clickedAtMs !== null &&
+        recorded.commentShownAtMs === null &&
+        document.querySelector('.console-comment') !== null
+      ) {
+        recorded.commentShownAtMs = performance.now();
+      }
+    }).observe(document, { childList: true, subtree: true });
     new MutationObserver(check).observe(document, {
       childList: true,
       subtree: true,
@@ -192,23 +214,33 @@ test('opening an item whose comments are only in the stored copy never shows a l
     const rows = freshPage.locator('.console-item-row');
     await expect(rows.first()).toBeVisible();
 
-    const openedAt = Date.now();
     await rows.first().click();
-    await expect(freshPage.locator('.console-comment').first()).toBeVisible();
-    const visibleAfterMs = Date.now() - openedAt;
+    await expect(freshPage.locator('.console-comment').first()).toBeVisible({
+      timeout: 2000,
+    });
+    const recorded = await freshPage.evaluate(
+      () =>
+        (
+          window as unknown as {
+            loadingTextRecorder: {
+              loadingTextSeen: boolean;
+              clickedAtMs: number | null;
+              commentShownAtMs: number | null;
+            };
+          }
+        ).loadingTextRecorder,
+    );
+    expect(recorded.clickedAtMs).not.toBeNull();
+    expect(recorded.commentShownAtMs).not.toBeNull();
+    const visibleAfterMs =
+      (recorded.commentShownAtMs ?? Number.NaN) -
+      (recorded.clickedAtMs ?? Number.NaN);
     console.log(
       `stored-copy-comments-visible-after-open-ms: ${visibleAfterMs}`,
     );
 
-    const loadingTextSeen = await freshPage.evaluate(
-      () =>
-        (
-          window as unknown as {
-            loadingTextRecorder: { loadingTextSeen: boolean };
-          }
-        ).loadingTextRecorder.loadingTextSeen,
-    );
-    expect(loadingTextSeen).toBe(false);
+    expect(visibleAfterMs).toBeLessThan(COMMENTS_VISIBLE_BUDGET_MS);
+    expect(recorded.loadingTextSeen).toBe(false);
   } finally {
     await harness.stop();
   }
