@@ -30,22 +30,26 @@ test('a 60 second refresh of an unchanged list revalidates with 304 and transfer
 }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
-  const listUrlByRequestId = new Map<string, string>();
-  const wireStatuses: number[] = [];
+  const listRequestIds: string[] = [];
+  const wireStatusByRequestId = new Map<string, number>();
   cdp.on('Network.requestWillBeSent', (event) => {
     if (/\/projects\/dev\/todo-by-human\/list\.json/.test(event.request.url)) {
-      listUrlByRequestId.set(event.requestId, event.request.url);
+      listRequestIds.push(event.requestId);
     }
   });
   cdp.on('Network.responseReceivedExtraInfo', (event) => {
-    if (listUrlByRequestId.has(event.requestId)) {
-      wireStatuses.push(event.statusCode);
-    }
+    wireStatusByRequestId.set(event.requestId, event.statusCode);
   });
+  const readListWireStatuses = (): number[] =>
+    listRequestIds.flatMap((requestId) => {
+      const wireStatus = wireStatusByRequestId.get(requestId);
+      return wireStatus === undefined ? [] : [wireStatus];
+    });
 
   await page.clock.install();
   await page.goto(environment.url);
-  await expect.poll(() => wireStatuses.length).toBeGreaterThan(0);
+  await expect.poll(() => readListWireStatuses().length).toBeGreaterThan(0);
+  const wireStatuses = readListWireStatuses();
   expect(wireStatuses[0]).toBe(200);
   const firstLoadCount = wireStatuses.length;
 
@@ -53,12 +57,12 @@ test('a 60 second refresh of an unchanged list revalidates with 304 and transfer
     .poll(
       async () => {
         await page.clock.runFor(REFRESH_INTERVAL_MS + 1_000);
-        return wireStatuses.length;
+        return readListWireStatuses().length;
       },
       { timeout: 30_000, intervals: [500] },
     )
     .toBeGreaterThan(firstLoadCount);
 
-  const refreshStatuses = wireStatuses.slice(firstLoadCount);
+  const refreshStatuses = readListWireStatuses().slice(firstLoadCount);
   expect(refreshStatuses.every((status) => status === 304)).toBe(true);
 });
