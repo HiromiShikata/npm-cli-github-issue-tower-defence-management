@@ -1,3 +1,15 @@
+# [2.242.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.3...v2.242.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** retry saved copy reads after a server error ([#3967](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3967)) ([17569c4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/17569c4b9909d0b7681151e408506cbd1d1d6ccc))
+
+
+### Features
+
+* **console:** cap the Story list in the create task dialog at one third of the viewport ([#3968](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3968)) ([c546b7a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c546b7a2e2cbc9311806ca6b8c501fdbe50b1743))
+
 ## [2.241.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.2...v2.241.3) (2026-12-07)
 
 
