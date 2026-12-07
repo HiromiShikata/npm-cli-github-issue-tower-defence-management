@@ -1,3 +1,10 @@
+## [2.241.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.2...v2.241.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** keep re-requesting a saved copy until the server confirms it ([#3965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3965)) ([3056e5d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3056e5d625af3a7e092519519483d37ab0a25628))
+
 ## [2.241.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.1...v2.241.2) (2026-12-07)
 
 
