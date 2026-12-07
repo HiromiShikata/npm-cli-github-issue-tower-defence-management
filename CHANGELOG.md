@@ -1,3 +1,10 @@
+## [2.241.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.1...v2.241.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** keep zero-item stories under a story status selection ([#3964](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3964)) ([979678d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/979678df979e03b5b8c1b5ec1ec1d4249ab35baf))
+
 ## [2.241.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.0...v2.241.1) (2026-12-07)
 
 
