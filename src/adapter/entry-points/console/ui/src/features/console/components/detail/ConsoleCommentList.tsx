@@ -341,20 +341,24 @@ export const ConsoleCommentList = ({
             setPendingComment(null);
             createTaskBridge?.closeDialog();
           }}
-          initialDraft={restoredCommentDraft ?? {
-            title: '',
-            body: (() => {
-              const commentBlockquote = formatAsBlockquote(pendingComment.body);
-              if (issueUrl != null && issueTitle != null) {
-                return `${issueUrl}\n\n${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
-              }
-              if (issueTitle != null) {
-                return `${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
-              }
-              return commentBlockquote;
-            })(),
-            agentOptionId: null,
-          }}
+          initialDraft={
+            restoredCommentDraft ?? {
+              title: '',
+              body: (() => {
+                const commentBlockquote = formatAsBlockquote(
+                  pendingComment.body,
+                );
+                if (issueUrl != null && issueTitle != null) {
+                  return `${issueUrl}\n\n${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
+                }
+                if (issueTitle != null) {
+                  return `${issueTitle}\n\n\n\n\n\n${commentBlockquote}`;
+                }
+                return commentBlockquote;
+              })(),
+              agentOptionId: null,
+            }
+          }
         />
       )}
     </div>
