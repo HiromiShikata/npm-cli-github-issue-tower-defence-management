@@ -90,6 +90,7 @@ describe('ConsoleItemDetail stored copy read state', () => {
         <ConsoleItemDetail
           item={issueItem}
           {...baseProps}
+          comments={[]}
           bodyIsLoading={loading}
           bodyIsReadingStoredCopy={readingStoredCopy}
         />,
@@ -137,6 +138,7 @@ describe('ConsoleItemDetail stored copy read state', () => {
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
+        comments={[]}
         bodyIsLoading={false}
         bodyIsReadingStoredCopy={true}
       />,
