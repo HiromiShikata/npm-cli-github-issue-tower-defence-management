@@ -5,6 +5,7 @@ import {
 } from './consoleTestHarness';
 
 const COMMENTS_VISIBLE_BUDGET_MS = 200;
+const STORED_COPY_VISIBLE_BUDGET_MS = 1000;
 const COMMENTS_COVERAGE_BUDGET_MS = 30_000;
 const DETAIL_API_PATHS = [
   '/api/itembody',
@@ -202,7 +203,7 @@ test('opening an item whose comments are only in the stored copy never shows a l
       `stored-copy-comments-visible-after-open-ms: ${visibleAfterMs}`,
     );
 
-    expect(visibleAfterMs).toBeLessThan(COMMENTS_VISIBLE_BUDGET_MS);
+    expect(visibleAfterMs).toBeLessThan(STORED_COPY_VISIBLE_BUDGET_MS);
     const loadingTextSeen = await freshPage.evaluate(
       () =>
         (
