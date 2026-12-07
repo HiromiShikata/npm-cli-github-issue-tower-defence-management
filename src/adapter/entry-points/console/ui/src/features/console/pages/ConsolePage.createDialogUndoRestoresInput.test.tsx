@@ -390,4 +390,79 @@ describe('ConsolePage create-task dialog after Undo', () => {
     expect((getByLabelText('Title') as HTMLTextAreaElement).value).toBe('');
     expect((getByLabelText('Body') as HTMLTextAreaElement).value).toBe('');
   });
+
+  it('fleet dialog without Undo: the task is created once and reopening the dialog shows empty fields', async () => {
+    const fetchMock = installFetch();
+    const { getByRole, getByLabelText } = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
+    });
+    fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
+    await waitFor(() => {
+      expect(getByRole('dialog')).toBeInTheDocument();
+    });
+    fireEvent.change(getByLabelText('Title'), {
+      target: { value: 'Committed fleet task' },
+    });
+    fireEvent.change(getByLabelText('Body'), {
+      target: { value: 'Committed fleet body' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Fleet task' }));
+    fireEvent.click(getByRole('button', { name: 'fleet-operator' }));
+    await submitCreate('Committed fleet task');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+      await settlePersistence();
+    });
+
+    expect(createRequestCount(fetchMock)).toBe(1);
+    fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
+    await waitFor(() => {
+      expect(getByRole('dialog')).toBeInTheDocument();
+    });
+    expect((getByLabelText('Title') as HTMLTextAreaElement).value).toBe('');
+    expect((getByLabelText('Body') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('comment dialog without Undo: the task is created once and reopening the dialog shows empty fields', async () => {
+    const fetchMock = installFetch();
+    const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
+      <ConsolePage />,
+    );
+    await waitFor(() => {
+      expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(getByText('Add serveConsole subcommand'));
+    await waitFor(() => {
+      expect(
+        getAllByTitle('Create workflow improvement issue from this comment')
+          .length,
+      ).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      getAllByTitle('Create workflow improvement issue from this comment')[0],
+    );
+    await waitFor(() => {
+      expect(getByRole('dialog')).toBeInTheDocument();
+    });
+    fireEvent.change(getByLabelText('Title'), {
+      target: { value: 'Committed comment task' },
+    });
+    await submitCreate('Committed comment task');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+      await settlePersistence();
+    });
+
+    expect(createRequestCount(fetchMock)).toBe(1);
+    fireEvent.click(
+      getAllByTitle('Create workflow improvement issue from this comment')[0],
+    );
+    await waitFor(() => {
+      expect(getByRole('dialog')).toBeInTheDocument();
+    });
+    expect((getByLabelText('Title') as HTMLTextAreaElement).value).toBe('');
+  });
 });
