@@ -6,7 +6,7 @@ import { useConsoleResource } from './useConsoleResource';
 type Behaviour = 'confirmed' | 'server error' | 'client error';
 
 const buildCache = (
-  options: { localCopy?: string } = {},
+  options: { localCopy?: string; localCopyDelayMs?: number } = {},
 ): {
   cache: ResourceCache<string>;
   fetcher: jest.Mock<Promise<string>, [string]>;
@@ -24,7 +24,17 @@ const buildCache = (
   });
   const cache = new ResourceCache<string>(
     fetcher,
-    options.localCopy === undefined ? undefined : async () => options.localCopy,
+    options.localCopy === undefined
+      ? undefined
+      : () =>
+          options.localCopyDelayMs === undefined
+            ? Promise.resolve(options.localCopy)
+            : new Promise<string>((resolve) => {
+                setTimeout(
+                  () => resolve(options.localCopy ?? ''),
+                  options.localCopyDelayMs,
+                );
+              }),
   );
   return {
     cache,
@@ -131,5 +141,50 @@ describe('useConsoleResource when the server answers with a server-side error', 
     expect(result.current.error).toBe('HTTP 500');
     await flushAsync(120000);
     expect(server.fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests again when the local copy appears after the server error has already arrived', async () => {
+    const server = buildCache({
+      localCopy: 'local copy',
+      localCopyDelayMs: 50,
+    });
+    server.behave('server error');
+    const { result } = renderHook(() =>
+      useConsoleResource(server.cache, 'k', 'u', 'fallback'),
+    );
+    await flushAsync(0);
+    expect(result.current.error).toBe('HTTP 500');
+
+    await flushAsync(50);
+    expect(result.current.data).toBe('local copy');
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+
+    server.behave('confirmed');
+    await flushAsync(1000);
+    expect(result.current.data).toBe('server copy');
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
+  it('requests again when the tab becomes visible while a copy is shown', async () => {
+    const server = buildCache({ localCopy: 'local copy' });
+    server.behave('server error');
+    const { result } = renderHook(() =>
+      useConsoleResource(server.cache, 'k', 'u', 'fallback'),
+    );
+    await flushAsync(0);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+
+    server.behave('confirmed');
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    Reflect.deleteProperty(document, 'visibilityState');
+    expect(result.current.data).toBe('server copy');
+    expect(result.current.isUnconfirmedCopy).toBe(false);
   });
 });
