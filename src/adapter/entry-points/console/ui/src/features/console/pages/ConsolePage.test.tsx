@@ -10,6 +10,7 @@ import type { IssueCreateParams } from '../components/layout/IssueCreateModalDia
 import {
   deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
+  savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
@@ -136,7 +137,12 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
-afterEach(() => {
+// The persisted submit queue is module state, so a submit a test leaves held
+// in it would otherwise be redelivered to the fetch mock of whichever test
+// runs next, adding create-task and comment requests that test never made.
+afterEach(async () => {
+  savePersistedConsoleActions([]);
+  await whenPersistedWritesSettled();
   jest.useRealTimers();
   jest.restoreAllMocks();
   sessionStorage.clear();
