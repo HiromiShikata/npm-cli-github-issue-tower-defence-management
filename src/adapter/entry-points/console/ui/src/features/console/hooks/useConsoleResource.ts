@@ -55,9 +55,12 @@ export const useConsoleResource = <T>(
     }
     const retrying = startLoadWithNetworkRetry<T>({
       load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
+      isUnconfirmedValue: () => cache.wasServedFromLocalCopy(url),
       onSuccess: (value) => {
         networkSettled = true;
-        setData(value);
+        setData((current) =>
+          JSON.stringify(current) === JSON.stringify(value) ? current : value,
+        );
         setError(null);
         setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);

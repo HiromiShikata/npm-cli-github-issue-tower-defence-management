@@ -155,6 +155,8 @@ export const useConsoleItemDetailData = (
             sharedConsoleRequestPriorityGate.runForeground(() =>
               caches.files.refresh(relatedKey, pullRequest.url),
             ),
+          isUnconfirmedValue: () =>
+            caches.files.wasServedFromLocalCopy(pullRequest.url),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               files: value,
@@ -190,6 +192,8 @@ export const useConsoleItemDetailData = (
             sharedConsoleRequestPriorityGate.runForeground(() =>
               caches.commits.refresh(relatedKey, pullRequest.url),
             ),
+          isUnconfirmedValue: () =>
+            caches.commits.wasServedFromLocalCopy(pullRequest.url),
           onSuccess: (value) =>
             updateView(pullRequest.url, {
               commits: value,

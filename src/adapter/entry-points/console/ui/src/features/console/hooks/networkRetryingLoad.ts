@@ -7,6 +7,7 @@ export type NetworkRetryingLoadOptions<T> = {
   load: () => Promise<T>;
   onSuccess: (value: T) => void;
   onFailure: (cause: unknown) => void;
+  isUnconfirmedValue?: (value: T) => boolean;
 };
 
 export const startLoadWithNetworkRetry = <T>(
@@ -46,9 +47,15 @@ export const startLoadWithNetworkRetry = <T>(
           return;
         }
         clearRetryTimer();
-        networkFailed = false;
-        retryDelayMs = NETWORK_RETRY_INITIAL_DELAY_MS;
+        const isUnconfirmed = options.isUnconfirmedValue?.(value) ?? false;
+        networkFailed = isUnconfirmed;
+        if (!isUnconfirmed) {
+          retryDelayMs = NETWORK_RETRY_INITIAL_DELAY_MS;
+        }
         options.onSuccess(value);
+        if (isUnconfirmed) {
+          scheduleRetry();
+        }
       },
       (cause: unknown) => {
         if (cancelled || attempt !== latestAttempt) {
