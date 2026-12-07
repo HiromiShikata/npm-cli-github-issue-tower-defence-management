@@ -1884,11 +1884,13 @@ export const ConsolePage = () => {
       stories: filterConsoleStoryEntriesByStatusSelection(
         storyEntriesWithClosedOverlay.filter((s) => s.color !== 'GRAY'),
         effectiveStoryStatuses,
-      ).length,
+      ).filter((entry) => !hideEmptyStories || (entry.items ?? []).length > 0)
+        .length,
     };
   }, [
     counts,
     effectiveStoryStatuses,
+    hideEmptyStories,
     storiesSnapshot,
     storyEntriesWithClosedOverlay,
   ]);
