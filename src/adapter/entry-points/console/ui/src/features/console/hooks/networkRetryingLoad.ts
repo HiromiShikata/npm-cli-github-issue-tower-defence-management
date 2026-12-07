@@ -8,11 +8,12 @@ export type NetworkRetryingLoadOptions<T> = {
   onSuccess: (value: T) => void;
   onFailure: (cause: unknown) => void;
   isUnconfirmedValue?: (value: T) => boolean;
+  isRetryableFailure?: (cause: unknown) => boolean;
 };
 
 export const startLoadWithNetworkRetry = <T>(
   options: NetworkRetryingLoadOptions<T>,
-): { stop: () => void; reload: () => void } => {
+): { stop: () => void; reload: () => void; retryAfterFailure: () => void } => {
   let cancelled = false;
   let latestAttempt = 0;
   let networkFailed = false;
@@ -61,8 +62,10 @@ export const startLoadWithNetworkRetry = <T>(
         if (cancelled || attempt !== latestAttempt) {
           return;
         }
-        networkFailed = cause instanceof ConsoleNetworkError;
         options.onFailure(cause);
+        networkFailed =
+          cause instanceof ConsoleNetworkError ||
+          (options.isRetryableFailure?.(cause) ?? false);
         if (networkFailed && retryTimer === undefined) {
           scheduleRetry();
         }
@@ -91,5 +94,14 @@ export const startLoadWithNetworkRetry = <T>(
     window.removeEventListener('online', reloadWhileNetworkFailed);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
-  return { stop, reload: () => load(false) };
+  const retryAfterFailure = (): void => {
+    if (cancelled) {
+      return;
+    }
+    networkFailed = true;
+    if (retryTimer === undefined) {
+      scheduleRetry();
+    }
+  };
+  return { stop, reload: () => load(false), retryAfterFailure };
 };
