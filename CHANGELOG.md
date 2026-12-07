@@ -1,3 +1,10 @@
+## [2.242.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.0...v2.242.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** keep re-requesting a saved copy after an HTTP 429 detail read ([#3972](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3972)) ([8e56c60](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8e56c60e8504b0536435decd6409b2084538b54e))
+
 # [2.242.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.241.3...v2.242.0) (2026-12-07)
 
 
