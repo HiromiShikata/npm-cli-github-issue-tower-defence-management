@@ -103,15 +103,61 @@ describe('console CSS class contract', () => {
     expect(ruleBlock).not.toContain('overflow: hidden');
   });
 
-  it('sets flex: none on console-task-create-dialog-body so its children are not compressed by flex shrinking and the body has no own scroll area', () => {
+  it('lets console-task-create-dialog-body grow and shrink with flex: 1 1 auto, keeps min-height: 0 and gives it its own overflow-y: auto scroll area so the footer with the Create button stays visible', () => {
     const css = readFileSync(INDEX_CSS_PATH, 'utf-8');
     const ruleBlock = extractCssRuleBlock(
       css,
       '.console-task-create-dialog-body',
     );
     expect(ruleBlock).not.toBeNull();
-    expect(ruleBlock).toContain('flex: none');
-    expect(ruleBlock).not.toContain('overflow-y');
+    expect(ruleBlock).toContain('flex: 1 1 auto');
+    expect(ruleBlock).not.toContain('flex: none');
+    expect(ruleBlock).toContain('min-height: 0');
+    expect(ruleBlock).toContain('overflow-y: auto');
+  });
+
+  it('keeps flex-shrink: 0 on console-task-create-dialog-footer so the Create button is never compressed away', () => {
+    const css = readFileSync(INDEX_CSS_PATH, 'utf-8');
+    const ruleBlock = extractCssRuleBlock(
+      css,
+      '.console-task-create-dialog-footer',
+    );
+    expect(ruleBlock).not.toBeNull();
+    expect(ruleBlock).toContain('flex-shrink: 0');
+  });
+
+  it.each([
+    [
+      'caps the height at one third of the dynamic viewport',
+      'max-height: calc(100dvh / 3)',
+    ],
+    ['scrolls the entries that do not fit inside the list', 'overflow-y: auto'],
+    ['keeps at least 64px of list height', 'min-height: 64px'],
+    [
+      'lets the list shrink so the Create button stays in the viewport',
+      'flex-shrink: 1',
+    ],
+  ])(
+    'console-task-create-dialog-story-list %s with %s',
+    (_description, declaration) => {
+      const css = readFileSync(INDEX_CSS_PATH, 'utf-8');
+      const ruleBlock = extractCssRuleBlock(
+        css,
+        '.console-task-create-dialog-story-list',
+      );
+      expect(ruleBlock).not.toBeNull();
+      expect(ruleBlock).toContain(declaration);
+    },
+  );
+
+  it('does not declare flex-shrink: 0 on console-task-create-dialog-story-list', () => {
+    const css = readFileSync(INDEX_CSS_PATH, 'utf-8');
+    const ruleBlock = extractCssRuleBlock(
+      css,
+      '.console-task-create-dialog-story-list',
+    );
+    expect(ruleBlock).not.toBeNull();
+    expect(ruleBlock).not.toContain('flex-shrink: 0');
   });
 
   it('declares no max-height and no overflow-y on console-task-create-dialog-option-list so the Story and Agent lists show every option without a nested scroll inside the dialog', () => {
@@ -123,6 +169,16 @@ describe('console CSS class contract', () => {
     expect(ruleBlock).not.toBeNull();
     expect(ruleBlock).not.toContain('max-height');
     expect(ruleBlock).not.toContain('overflow-y');
+  });
+
+  it('keeps flex-shrink: 0 on console-task-create-dialog-option-list, the base rule the Agent list uses', () => {
+    const css = readFileSync(INDEX_CSS_PATH, 'utf-8');
+    const ruleBlock = extractCssRuleBlock(
+      css,
+      '.console-task-create-dialog-option-list',
+    );
+    expect(ruleBlock).not.toBeNull();
+    expect(ruleBlock).toContain('flex-shrink: 0');
   });
 
   it('sets minimum 8px vertical padding on console-tab-project-link to provide an adequate tap target for the GitHub project icon link', () => {

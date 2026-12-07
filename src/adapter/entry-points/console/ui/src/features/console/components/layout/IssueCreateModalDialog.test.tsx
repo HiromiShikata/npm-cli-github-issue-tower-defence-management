@@ -2108,3 +2108,171 @@ describe('IssueCreateModalDialog', () => {
     });
   });
 });
+
+describe('IssueCreateModalDialog story list with many entries', () => {
+  const STORY_LIST_CLASS = 'console-task-create-dialog-story-list';
+  const OPTION_LIST_CLASS = 'console-task-create-dialog-option-list';
+  const STORY_COUNT = 51;
+  const labelSuffixes = [
+    '',
+    ' short',
+    ' with a medium description',
+    ' with a longer neutral description',
+    ' 日本語の中立的な説明',
+    ' 日本語の中立的な説明文をここに少し長めに記述する例',
+  ];
+  const colors: ConsoleStoryEntry['color'][] = [
+    'BLUE',
+    'GREEN',
+    'GRAY',
+    'RED',
+    'YELLOW',
+  ];
+  const manyStoryEntries: ConsoleStoryEntry[] = Array.from(
+    { length: STORY_COUNT },
+    (_unused, index) => {
+      const number = String(index + 1).padStart(2, '0');
+      return {
+        storyName: `Sample story ${number}${labelSuffixes[index % labelSuffixes.length]}`,
+        storyOptionId: `opt-sample-${number}`,
+        color: colors[index % colors.length],
+        description: '',
+        openItemCount: index % 7,
+        storyViewUrl: null,
+        items: [],
+      };
+    },
+  );
+  const manyStoryProps: IssueCreateModalDialogProps = {
+    ...baseProps,
+    storyEntries: manyStoryEntries,
+    onSubmitProject: jest.fn().mockResolvedValue(undefined),
+    onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const findStoryButtons = (): HTMLElement[] =>
+    manyStoryEntries.map((entry) => {
+      const matches = screen
+        .getAllByRole('button')
+        .filter((button) => button.textContent?.includes(entry.storyName));
+      expect(matches).toHaveLength(1);
+      return matches[0];
+    });
+
+  it('renders every story entry as a button in the given order', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    const storyButtons = findStoryButtons();
+    expect(storyButtons).toHaveLength(STORY_COUNT);
+    for (let index = 1; index < storyButtons.length; index += 1) {
+      expect(
+        storyButtons[index - 1].compareDocumentPosition(storyButtons[index]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it('keeps the Agent list on the base option list class and renders every agent option in it', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    const developerList = screen
+      .getByRole('button', { name: /developer/i })
+      .closest(`.${OPTION_LIST_CLASS}`);
+    const choreList = screen
+      .getByRole('button', { name: /chore/i })
+      .closest(`.${OPTION_LIST_CLASS}`);
+    expect(developerList).not.toBeNull();
+    expect(choreList).toBe(developerList);
+  });
+
+  it('renders the Project and Workflow destination buttons', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    expect(screen.getByRole('button', { name: 'Project' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Workflow' })).not.toBeNull();
+  });
+
+  it('reports the storyName of the last of many stories when it is selected and submitted', async () => {
+    const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+    render(
+      <IssueCreateModalDialog
+        {...manyStoryProps}
+        onSubmitProject={onSubmitProject}
+      />,
+    );
+    const lastEntry = manyStoryEntries[STORY_COUNT - 1];
+    fireEvent.change(screen.getByRole('textbox', { name: /title/i }), {
+      target: { value: 'Task for the last story' },
+    });
+    fireEvent.click(findStoryButtons()[STORY_COUNT - 1]);
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    await waitFor(() =>
+      expect(onSubmitProject).toHaveBeenCalledWith<[IssueCreateParams]>(
+        expect.objectContaining({ storyName: lastEntry.storyName }),
+      ),
+    );
+  });
+
+  it('renders all story buttons inside the element carrying the story list class in the given order', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    const storyButtons = findStoryButtons();
+    const storyList = storyButtons[0].closest(`.${STORY_LIST_CLASS}`);
+    expect(storyList).not.toBeNull();
+    const listedStoryButtons = Array.from(
+      (storyList as Element).querySelectorAll('button'),
+    ).filter((button) =>
+      manyStoryEntries.some((entry) =>
+        button.textContent?.includes(entry.storyName),
+      ),
+    );
+    expect(listedStoryButtons).toEqual(storyButtons);
+    expect(storyList).toHaveClass(OPTION_LIST_CLASS);
+  });
+
+  it('allows the last story button inside the story list to be selected and marks it as pressed', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    const lastButton = findStoryButtons()[STORY_COUNT - 1];
+    expect(lastButton.closest(`.${STORY_LIST_CLASS}`)).not.toBeNull();
+    expect(lastButton.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(lastButton);
+    expect(lastButton.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it.each([
+    [
+      'Agent developer button',
+      () => screen.getByRole('button', { name: /developer/i }),
+    ],
+    [
+      'Agent chore button',
+      () => screen.getByRole('button', { name: /chore/i }),
+    ],
+    [
+      'Project destination button',
+      () => screen.getByRole('button', { name: 'Project' }),
+    ],
+    [
+      'Workflow destination button',
+      () => screen.getByRole('button', { name: 'Workflow' }),
+    ],
+  ])(
+    'does not place the %s inside the story list while the story list exists',
+    (_description, getElement) => {
+      render(<IssueCreateModalDialog {...manyStoryProps} />);
+      expect(
+        findStoryButtons()[0].closest(`.${STORY_LIST_CLASS}`),
+      ).not.toBeNull();
+      expect(getElement().closest(`.${STORY_LIST_CLASS}`)).toBeNull();
+    },
+  );
+
+  it('carries the story list class on exactly one element, which is not the Agent list', () => {
+    render(<IssueCreateModalDialog {...manyStoryProps} />);
+    const storyListElements = document.body.querySelectorAll(
+      `.${STORY_LIST_CLASS}`,
+    );
+    expect(storyListElements).toHaveLength(1);
+    const agentList = screen
+      .getByRole('button', { name: /developer/i })
+      .closest(`.${OPTION_LIST_CLASS}`);
+    expect(agentList).not.toBeNull();
+    expect(agentList).not.toHaveClass(STORY_LIST_CLASS);
+  });
+});

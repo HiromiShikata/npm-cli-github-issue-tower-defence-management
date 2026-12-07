@@ -474,7 +474,7 @@ export const IssueCreateModalDialog = ({
               <span className="console-task-create-dialog-section-label">
                 Story
               </span>
-              <div className="console-task-create-dialog-option-list">
+              <div className="console-task-create-dialog-option-list console-task-create-dialog-story-list">
                 {activeStoryEntries.map((entry) => (
                   <button
                     key={entry.storyOptionId}
