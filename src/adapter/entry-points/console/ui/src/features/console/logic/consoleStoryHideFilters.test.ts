@@ -350,6 +350,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           badgeCount: 1,
         },
         {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
+        {
           storyName: 'Waiting on vendor',
           visibleNumbers: [7],
           badgeCount: 1,
@@ -374,6 +379,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           storyName: 'Invoice automation',
           visibleNumbers: [5],
           badgeCount: 1,
+        },
+        {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
         },
         {
           storyName: 'Waiting on vendor',
@@ -422,6 +432,11 @@ describe('buildConsoleStoryRenderEntries', () => {
           visibleNumbers: [6],
           badgeCount: 1,
         },
+        {
+          storyName: 'Empty planning story',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
       ],
     },
     {
@@ -436,6 +451,11 @@ describe('buildConsoleStoryRenderEntries', () => {
       expected: [
         {
           storyName: 'Invoice automation',
+          visibleNumbers: [],
+          badgeCount: 0,
+        },
+        {
+          storyName: 'Empty planning story',
           visibleNumbers: [],
           badgeCount: 0,
         },
@@ -463,4 +483,58 @@ describe('buildConsoleStoryRenderEntries', () => {
     }));
     expect(actual).toEqual(expected);
   });
+});
+
+describe('buildConsoleStoryRenderEntries with a story that has no items', () => {
+  const freshStory = makeStory('Fresh story', 0, []);
+  const storyWithItems = makeStory('Has items', 1, [
+    makeItem(10, { status: 'Preparation' }),
+  ]);
+
+  it.each([
+    {
+      label: 'no status is selected and Hide empty is off',
+      effectiveStatusSelection: [] as string[],
+      hideEmptyStories: false,
+      expected: ['Fresh story', 'Has items'],
+    },
+    {
+      label: 'no status is selected and Hide empty is on',
+      effectiveStatusSelection: [] as string[],
+      hideEmptyStories: true,
+      expected: ['Has items'],
+    },
+    {
+      label: 'a status is selected and Hide empty is off',
+      effectiveStatusSelection: ['Preparation'],
+      hideEmptyStories: false,
+      expected: ['Fresh story', 'Has items'],
+    },
+    {
+      label: 'a status is selected and Hide empty is on',
+      effectiveStatusSelection: ['Preparation'],
+      hideEmptyStories: true,
+      expected: ['Has items'],
+    },
+    {
+      label:
+        'a status is selected that the items of a story do not match and Hide empty is off',
+      effectiveStatusSelection: ['Awaiting Owner'],
+      hideEmptyStories: false,
+      expected: ['Fresh story'],
+    },
+  ])(
+    'renders the expected stories when $label',
+    ({ effectiveStatusSelection, hideEmptyStories, expected }) => {
+      expect(
+        buildConsoleStoryRenderEntries({
+          stories: [freshStory, storyWithItems],
+          effectiveStatusSelection,
+          showDone: false,
+          hideTriggered: false,
+          hideEmptyStories,
+        }).map((renderEntry) => renderEntry.entry.storyName),
+      ).toEqual(expected);
+    },
+  );
 });

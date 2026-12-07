@@ -197,6 +197,15 @@ describe('ConsoleStoryList when the status selection is the default', () => {
     const { container } = render(
       <ConsoleStoryList
         {...baseProps}
+        stories={stories.map((entry) =>
+          entry.storyName === 'Empty'
+            ? {
+                ...entry,
+                openItemCount: 1,
+                items: [makeItem(3, { status: 'Preparation' })],
+              }
+            : entry,
+        )}
         isStatusSelectionDefault={false}
         hideEmptyStories={false}
       />,

@@ -116,6 +116,7 @@ import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
   readConsoleStoryHideArchivedPreference,
 } from '../logic/consoleStoryHideArchivedPreference';
+import { buildConsoleStoryRenderEntries } from '../logic/consoleStoryHideFilters';
 import {
   type ConsoleStoryPendingMove,
   consoleStoryEntriesWithPendingMoves,
@@ -131,7 +132,6 @@ import {
 } from '../logic/consoleStoryRowFields';
 import {
   displayedConsoleStoryStatusSelection,
-  filterConsoleStoryEntriesByStatusSelection,
   formatConsoleStoryStatusSelectionIntoSearch,
   hasLegacyConsoleStoryStatusSelection,
   isConsoleStoryDoneShown,
@@ -1881,14 +1881,23 @@ export const ConsolePage = () => {
     }
     return {
       ...counts,
-      stories: filterConsoleStoryEntriesByStatusSelection(
-        storyEntriesWithClosedOverlay.filter((s) => s.color !== 'GRAY'),
-        effectiveStoryStatuses,
-      ).length,
+      stories: buildConsoleStoryRenderEntries({
+        stories: storyEntriesWithClosedOverlay.filter(
+          (s) => !hideArchived || s.color !== 'GRAY',
+        ),
+        effectiveStatusSelection: effectiveStoryStatuses,
+        showDone,
+        hideTriggered,
+        hideEmptyStories,
+      }).length,
     };
   }, [
     counts,
     effectiveStoryStatuses,
+    hideArchived,
+    hideEmptyStories,
+    hideTriggered,
+    showDone,
     storiesSnapshot,
     storyEntriesWithClosedOverlay,
   ]);

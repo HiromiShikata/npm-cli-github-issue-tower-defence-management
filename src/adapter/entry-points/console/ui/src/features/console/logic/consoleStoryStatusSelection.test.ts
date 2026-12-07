@@ -182,6 +182,7 @@ describe('consoleStoryStatusSelection', () => {
         selected: ['Done'],
         expected: [
           ['Alpha', ['alpha done']],
+          ['Gamma', []],
           ['Delta', ['delta done']],
         ],
       },
@@ -191,6 +192,7 @@ describe('consoleStoryStatusSelection', () => {
         expected: [
           ['Alpha', ['alpha unread']],
           ['Beta', ['beta running']],
+          ['Gamma', []],
         ],
       },
     ];
@@ -201,6 +203,41 @@ describe('consoleStoryStatusSelection', () => {
           filterConsoleStoryEntriesByStatusSelection(stories, selected),
         ),
       }).toEqual({ label, value: expected });
+    }
+  });
+
+  it('drops a story whose items match none of a non-empty selection', () => {
+    expect(
+      summarize(
+        filterConsoleStoryEntriesByStatusSelection(
+          [makeStory('Alpha', [makeItem('alpha unread', 'Unread')])],
+          ['Preparation'],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps a story with no items, with its items still empty, under a non-empty selection', () => {
+    const cases: { label: string; story: ConsoleStoryEntry }[] = [
+      { label: 'items is an empty array', story: makeStory('Fresh', []) },
+      {
+        label: 'items is undefined',
+        story: {
+          ...makeStory('Fresh', []),
+          items: undefined as unknown as ConsoleStoryEntry['items'],
+        },
+      },
+    ];
+    for (const { label, story } of cases) {
+      const filtered = filterConsoleStoryEntriesByStatusSelection(
+        [story],
+        ['Unread'],
+      );
+      expect({
+        label,
+        names: filtered.map((entry) => entry.storyName),
+        items: filtered.map((entry) => entry.items ?? []),
+      }).toEqual({ label, names: ['Fresh'], items: [[]] });
     }
   });
 

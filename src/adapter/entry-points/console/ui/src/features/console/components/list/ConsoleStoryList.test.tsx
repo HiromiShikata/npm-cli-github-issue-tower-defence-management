@@ -1973,6 +1973,25 @@ describe('ConsoleStoryList', () => {
       onToggleStatus: () => {},
       onClearStatuses: () => {},
     };
+    const filterPropsWithGammaNonMatchingTask = {
+      ...filterProps,
+      stories: filterStories.map((entry) =>
+        entry.storyName === 'Gamma'
+          ? {
+              ...entry,
+              openItemCount: 1,
+              items: [
+                makeItem({
+                  number: 33,
+                  title: 'Gamma done task',
+                  url: 'https://github.com/demo/repo/issues/33',
+                  status: 'Done',
+                }),
+              ],
+            }
+          : entry,
+      ),
+    };
 
     it('renders one checkbox per status option inside a Status group', () => {
       const { getByRole } = render(
@@ -2000,7 +2019,10 @@ describe('ConsoleStoryList', () => {
 
     it('with one selected status, keeps only stories that have a matching task and shows only matching tasks on expand', () => {
       const { getByText, getAllByRole, queryByText } = render(
-        <ConsoleStoryList {...filterProps} selectedStatuses={['Unread']} />,
+        <ConsoleStoryList
+          {...filterPropsWithGammaNonMatchingTask}
+          selectedStatuses={['Unread']}
+        />,
       );
       expect(getByText('Alpha')).toBeInTheDocument();
       expect(queryByText('Beta')).toBeNull();
@@ -2013,7 +2035,7 @@ describe('ConsoleStoryList', () => {
     it('with two selected statuses, keeps stories matching either status (union)', () => {
       const { getByText, queryByText } = render(
         <ConsoleStoryList
-          {...filterProps}
+          {...filterPropsWithGammaNonMatchingTask}
           selectedStatuses={['Unread', 'In Tmux by agent']}
         />,
       );
@@ -2119,7 +2141,7 @@ describe('ConsoleStoryList', () => {
       for (const { label, selectedStatuses, rows } of cases) {
         const { getAllByRole, unmount } = render(
           <ConsoleStoryList
-            {...filterProps}
+            {...filterPropsWithGammaNonMatchingTask}
             selectedStatuses={selectedStatuses}
           />,
         );
