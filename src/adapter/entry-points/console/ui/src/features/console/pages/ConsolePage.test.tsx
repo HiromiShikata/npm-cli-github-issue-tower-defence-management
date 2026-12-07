@@ -14881,20 +14881,39 @@ describe('ConsolePage story status filter', () => {
     {
       label: 'Hide empty is on',
       hideEmpty: 'true',
-      expectedBadge: '1',
+      hideTriggered: 'false',
+      expectedBadge: '2',
       expectedFreshStoryRendered: false,
+      expectedTriggeredStoryRendered: true,
     },
     {
       label: 'Hide empty is off',
       hideEmpty: 'false',
-      expectedBadge: '2',
+      hideTriggered: 'false',
+      expectedBadge: '3',
       expectedFreshStoryRendered: true,
+      expectedTriggeredStoryRendered: true,
+    },
+    {
+      label: 'Hide empty and Hide triggered are on',
+      hideEmpty: 'true',
+      hideTriggered: 'true',
+      expectedBadge: '1',
+      expectedFreshStoryRendered: false,
+      expectedTriggeredStoryRendered: false,
     },
   ])(
     'shows a Stories tab badge equal to the rendered story count under a stored status selection when $label',
-    async ({ hideEmpty, expectedBadge, expectedFreshStoryRendered }) => {
+    async ({
+      hideEmpty,
+      hideTriggered,
+      expectedBadge,
+      expectedFreshStoryRendered,
+      expectedTriggeredStoryRendered,
+    }) => {
       localStorage.setItem('console-story-selected-statuses', '["Done"]');
       localStorage.setItem('console-story-hide-empty', hideEmpty);
+      localStorage.setItem('console-story-hide-triggered', hideTriggered);
       window.history.replaceState({}, '', '/projects/acme/stories?k=token');
       const makeStoryItem = (
         number: number,
@@ -14951,6 +14970,19 @@ describe('ConsolePage story status filter', () => {
                     items: [makeStoryItem(902, 'Running Story', 'Preparation')],
                   },
                   {
+                    storyName: 'Triggered Story',
+                    storyOptionId: 'st4',
+                    color: 'BLUE',
+                    openItemCount: 0,
+                    storyViewUrl: null,
+                    items: [
+                      {
+                        ...makeStoryItem(903, 'Triggered Story', 'Done'),
+                        nextActionDate: '2026-12-31',
+                      },
+                    ],
+                  },
+                  {
                     storyName: 'Fresh Story',
                     storyOptionId: 'st3',
                     color: 'RED',
@@ -14990,6 +15022,11 @@ describe('ConsolePage story status filter', () => {
         expect(await findByText('Fresh Story')).toBeInTheDocument();
       } else {
         expect(queryByText('Fresh Story')).toBeNull();
+      }
+      if (expectedTriggeredStoryRendered) {
+        expect(await findByText('Triggered Story')).toBeInTheDocument();
+      } else {
+        expect(queryByText('Triggered Story')).toBeNull();
       }
       const storiesTab = await findByRole('link', { name: /^Stories/ });
       await waitFor(() => {
