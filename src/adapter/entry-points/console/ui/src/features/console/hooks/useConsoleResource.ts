@@ -58,7 +58,9 @@ export const useConsoleResource = <T>(
       isUnconfirmedValue: () => cache.wasServedFromLocalCopy(url),
       onSuccess: (value) => {
         networkSettled = true;
-        setData(value);
+        setData((current) =>
+          JSON.stringify(current) === JSON.stringify(value) ? current : value,
+        );
         setError(null);
         setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
