@@ -1,3 +1,10 @@
+## [2.242.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.1...v2.242.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **console:** show stored comments at once and prefetch comments of every item first ([#3974](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3974)) ([c242673](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c24267306c1d592ce02bce90fd5f3a33765d5b52))
+
 ## [2.242.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.0...v2.242.1) (2026-12-07)
 
 
