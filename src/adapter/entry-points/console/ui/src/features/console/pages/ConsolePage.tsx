@@ -112,11 +112,11 @@ import {
 } from '../logic/commentDraftStorage';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
-import { buildConsoleStoryRenderEntries } from '../logic/consoleStoryHideFilters';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
   readConsoleStoryHideArchivedPreference,
 } from '../logic/consoleStoryHideArchivedPreference';
+import { buildConsoleStoryRenderEntries } from '../logic/consoleStoryHideFilters';
 import {
   type ConsoleStoryPendingMove,
   consoleStoryEntriesWithPendingMoves,
@@ -1883,7 +1883,7 @@ export const ConsolePage = () => {
       ...counts,
       stories: buildConsoleStoryRenderEntries({
         stories: storyEntriesWithClosedOverlay.filter(
-          (s) => s.color !== 'GRAY',
+          (s) => !hideArchived || s.color !== 'GRAY',
         ),
         effectiveStatusSelection: effectiveStoryStatuses,
         showDone,
@@ -1894,6 +1894,7 @@ export const ConsolePage = () => {
   }, [
     counts,
     effectiveStoryStatuses,
+    hideArchived,
     hideEmptyStories,
     hideTriggered,
     showDone,
