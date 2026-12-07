@@ -201,9 +201,9 @@ describe('ConsoleStoryList when the status selection is the default', () => {
         hideEmptyStories={false}
       />,
     );
-    expect(storyNamesShown(container)).toEqual(['Alpha']);
+    expect(storyNamesShown(container)).toEqual(['Alpha', 'Empty']);
     const rows = storyRows(container);
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     for (const row of rows) {
       const { up, down } = moveButtons(row);
       for (const button of [up, down]) {

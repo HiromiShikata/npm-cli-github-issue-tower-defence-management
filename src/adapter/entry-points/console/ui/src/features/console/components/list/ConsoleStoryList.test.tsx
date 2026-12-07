@@ -2004,14 +2004,14 @@ describe('ConsoleStoryList', () => {
       );
       expect(getByText('Alpha')).toBeInTheDocument();
       expect(queryByText('Beta')).toBeNull();
-      expect(queryByText('Gamma')).toBeNull();
+      expect(getByText('Gamma')).toBeInTheDocument();
       fireEvent.click(getAllByRole('button', { name: 'Show tasks' })[0]);
       expect(getByText('Alpha unread task')).toBeInTheDocument();
       expect(queryByText('Alpha done task')).toBeNull();
     });
 
     it('with two selected statuses, keeps stories matching either status (union)', () => {
-      const { getByText, queryByText } = render(
+      const { getByText } = render(
         <ConsoleStoryList
           {...filterProps}
           selectedStatuses={['Unread', 'In Tmux by agent']}
@@ -2019,7 +2019,7 @@ describe('ConsoleStoryList', () => {
       );
       expect(getByText('Alpha')).toBeInTheDocument();
       expect(getByText('Beta')).toBeInTheDocument();
-      expect(queryByText('Gamma')).toBeNull();
+      expect(getByText('Gamma')).toBeInTheDocument();
     });
 
     it('shows Done task rows when Done is selected even while the Done toggle is off', () => {
@@ -2106,14 +2106,16 @@ describe('ConsoleStoryList', () => {
         rows: number;
       }[] = [
         {
-          label: 'one status leaves one story',
+          label:
+            'one status leaves one story with tasks and the story without tasks',
           selectedStatuses: ['Unread'],
-          rows: 1,
+          rows: 2,
         },
         {
-          label: 'two statuses leave two stories',
+          label:
+            'two statuses leave two stories with tasks and the story without tasks',
           selectedStatuses: ['Unread', 'In Tmux by agent'],
-          rows: 2,
+          rows: 3,
         },
       ];
       for (const { label, selectedStatuses, rows } of cases) {
