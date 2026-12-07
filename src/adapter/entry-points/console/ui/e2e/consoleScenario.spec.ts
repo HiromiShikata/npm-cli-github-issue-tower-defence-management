@@ -1640,7 +1640,7 @@ test('max settings button is always visible and cross-project settings modal lis
   await expect(saveButton).toBeEnabled();
 });
 
-test('Create new task dialog is scrollable in landscape orientation', async ({
+test('Create new task dialog body scrolls in landscape orientation and keeps the Create button in the viewport', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 667, height: 375 });
@@ -1648,21 +1648,22 @@ test('Create new task dialog is scrollable in landscape orientation', async ({
 
   await page.getByRole('button', { name: 'Create new task' }).click();
 
-  const { scrollHeight, clientHeight } = await page
-    .locator('.console-task-create-dialog')
-    .evaluate((el) => ({
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-    }));
-  expect(scrollHeight).toBeGreaterThan(clientHeight);
-
   const body = await page
     .locator('.console-task-create-dialog-body')
     .evaluate((el) => ({
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     }));
-  expect(body.scrollHeight).toBe(body.clientHeight);
+  expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+
+  const createButtonBox = await page
+    .locator('.console-task-create-dialog-submit')
+    .boundingBox();
+  expect(createButtonBox).not.toBeNull();
+  expect(createButtonBox?.y).toBeGreaterThanOrEqual(0);
+  expect(
+    (createButtonBox?.y ?? 0) + (createButtonBox?.height ?? 0),
+  ).toBeLessThanOrEqual(375);
 });
 
 test('Timer dialog minutes input is not clipped at desktop viewport width', async ({
