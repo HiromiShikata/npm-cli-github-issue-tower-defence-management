@@ -14749,6 +14749,134 @@ describe('ConsolePage story status filter', () => {
     localStorage.clear();
   });
 
+  it('renders the new zero-item story immediately after Add story while a stored status selection hides the stories whose items do not match', async () => {
+    localStorage.setItem('console-story-selected-statuses', '["Done"]');
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const tab = listMatch[1];
+        if (tab === 'stories') {
+          const makeStoryItem = (
+            number: number,
+            story: string,
+            status: string,
+          ) => ({
+            number,
+            title: `Task of ${story}`,
+            url: `https://github.com/o/r/issues/${number}`,
+            repo: 'o/r',
+            nameWithOwner: 'o/r',
+            projectItemId: `PVTI_${number}`,
+            itemId: `PVTI_${number}`,
+            isPr: false,
+            relatedOpenPullRequestUrls: [],
+            story,
+            status,
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            dependedIssueUrls: [],
+            labels: [],
+            createdAt: '2026-06-18T00:00:00.000Z',
+          });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              generatedAt: '2026-06-19T00:00:00.000Z',
+              statusOptions: [
+                { id: 'd', name: 'Done', color: 'GREEN' },
+                { id: 'p', name: 'Preparation', color: 'ORANGE' },
+              ],
+              stories: [
+                {
+                  storyName: 'Completed Story',
+                  storyOptionId: 'st1',
+                  color: 'BLUE',
+                  openItemCount: 0,
+                  storyViewUrl: null,
+                  items: [makeStoryItem(901, 'Completed Story', 'Done')],
+                },
+                {
+                  storyName: 'Running Story',
+                  storyOptionId: 'st2',
+                  color: 'BLUE',
+                  openItemCount: 1,
+                  storyViewUrl: null,
+                  items: [makeStoryItem(902, 'Running Story', 'Preparation')],
+                },
+              ],
+              defaultNameWithOwner: 'o/r',
+              storyOrder: [],
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => listPayload(tab) };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      if (url === '/api/addstory') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            stories: [
+              {
+                id: 'st1',
+                name: 'Completed Story',
+                color: 'BLUE',
+                description: '',
+              },
+              {
+                id: 'st2',
+                name: 'Running Story',
+                color: 'BLUE',
+                description: '',
+              },
+              {
+                id: 'st_new',
+                name: 'My brand new story',
+                color: 'RED',
+                description: '',
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+
+    const {
+      getByRole,
+      getByPlaceholderText,
+      findByRole,
+      findByText,
+      queryByText,
+    } = render(<ConsolePage />);
+
+    expect(await findByText('Completed Story')).toBeInTheDocument();
+    expect(await findByRole('checkbox', { name: 'Done' })).toBeChecked();
+    await waitFor(() => {
+      expect(queryByText('Running Story')).toBeNull();
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Add story' }));
+    fireEvent.change(getByPlaceholderText('Story name'), {
+      target: { value: 'My brand new story' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Create' }));
+
+    expect(await findByText('My brand new story')).toBeInTheDocument();
+    expect(queryByText('Running Story')).toBeNull();
+  });
+
   it('initializes the status checkboxes from console-story-selected-statuses in localStorage', async () => {
     localStorage.setItem('console-story-selected-statuses', '["Done"]');
     installStoriesFetch();
