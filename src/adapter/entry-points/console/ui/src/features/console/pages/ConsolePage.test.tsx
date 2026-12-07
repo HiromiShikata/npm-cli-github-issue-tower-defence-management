@@ -14882,6 +14882,7 @@ describe('ConsolePage story status filter', () => {
       label: 'Hide empty is on',
       hideEmpty: 'true',
       hideTriggered: 'false',
+      hideArchived: 'true',
       expectedBadge: '2',
       expectedFreshStoryRendered: false,
       expectedTriggeredStoryRendered: true,
@@ -14890,6 +14891,7 @@ describe('ConsolePage story status filter', () => {
       label: 'Hide empty is off',
       hideEmpty: 'false',
       hideTriggered: 'false',
+      hideArchived: 'true',
       expectedBadge: '3',
       expectedFreshStoryRendered: true,
       expectedTriggeredStoryRendered: true,
@@ -14898,15 +14900,26 @@ describe('ConsolePage story status filter', () => {
       label: 'Hide empty and Hide triggered are on',
       hideEmpty: 'true',
       hideTriggered: 'true',
+      hideArchived: 'true',
       expectedBadge: '1',
       expectedFreshStoryRendered: false,
       expectedTriggeredStoryRendered: false,
+    },
+    {
+      label: 'Hide archived is off',
+      hideEmpty: 'false',
+      hideTriggered: 'false',
+      hideArchived: 'false',
+      expectedBadge: '4',
+      expectedFreshStoryRendered: true,
+      expectedTriggeredStoryRendered: true,
     },
   ])(
     'shows a Stories tab badge equal to the rendered story count under a stored status selection when $label',
     async ({
       hideEmpty,
       hideTriggered,
+      hideArchived,
       expectedBadge,
       expectedFreshStoryRendered,
       expectedTriggeredStoryRendered,
@@ -14914,6 +14927,7 @@ describe('ConsolePage story status filter', () => {
       localStorage.setItem('console-story-selected-statuses', '["Done"]');
       localStorage.setItem('console-story-hide-empty', hideEmpty);
       localStorage.setItem('console-story-hide-triggered', hideTriggered);
+      localStorage.setItem('console-story-hide-archived', hideArchived);
       window.history.replaceState({}, '', '/projects/acme/stories?k=token');
       const makeStoryItem = (
         number: number,
@@ -14983,6 +14997,14 @@ describe('ConsolePage story status filter', () => {
                     ],
                   },
                   {
+                    storyName: 'Archived Story',
+                    storyOptionId: 'st5',
+                    color: 'GRAY',
+                    openItemCount: 0,
+                    storyViewUrl: null,
+                    items: [makeStoryItem(904, 'Archived Story', 'Done')],
+                  },
+                  {
                     storyName: 'Fresh Story',
                     storyOptionId: 'st3',
                     color: 'RED',
@@ -15027,6 +15049,11 @@ describe('ConsolePage story status filter', () => {
         expect(await findByText('Triggered Story')).toBeInTheDocument();
       } else {
         expect(queryByText('Triggered Story')).toBeNull();
+      }
+      if (hideArchived === 'false') {
+        expect(await findByText('Archived Story')).toBeInTheDocument();
+      } else {
+        expect(queryByText('Archived Story')).toBeNull();
       }
       const storiesTab = await findByRole('link', { name: /^Stories/ });
       await waitFor(() => {
