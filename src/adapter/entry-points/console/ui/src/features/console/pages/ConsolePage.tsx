@@ -112,6 +112,7 @@ import {
 } from '../logic/commentDraftStorage';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
+import { buildConsoleStoryRenderEntries } from '../logic/consoleStoryHideFilters';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
   readConsoleStoryHideArchivedPreference,
@@ -131,7 +132,6 @@ import {
 } from '../logic/consoleStoryRowFields';
 import {
   displayedConsoleStoryStatusSelection,
-  filterConsoleStoryEntriesByStatusSelection,
   formatConsoleStoryStatusSelectionIntoSearch,
   hasLegacyConsoleStoryStatusSelection,
   isConsoleStoryDoneShown,
@@ -1881,16 +1881,22 @@ export const ConsolePage = () => {
     }
     return {
       ...counts,
-      stories: filterConsoleStoryEntriesByStatusSelection(
-        storyEntriesWithClosedOverlay.filter((s) => s.color !== 'GRAY'),
-        effectiveStoryStatuses,
-      ).filter((entry) => !hideEmptyStories || (entry.items ?? []).length > 0)
-        .length,
+      stories: buildConsoleStoryRenderEntries({
+        stories: storyEntriesWithClosedOverlay.filter(
+          (s) => s.color !== 'GRAY',
+        ),
+        effectiveStatusSelection: effectiveStoryStatuses,
+        showDone,
+        hideTriggered,
+        hideEmptyStories,
+      }).length,
     };
   }, [
     counts,
     effectiveStoryStatuses,
     hideEmptyStories,
+    hideTriggered,
+    showDone,
     storiesSnapshot,
     storyEntriesWithClosedOverlay,
   ]);
