@@ -220,4 +220,49 @@ describe('useConsoleItemDetailData while saved copies are shown', () => {
       false,
     );
   });
+
+  it('does not restart the related pull request loads when an unconfirmed related pull request list is requested again with the same content', async () => {
+    const filesFetcher = jest.fn(async () => [changedFile('server.ts')]);
+    const commitsFetcher = jest.fn(async () => [commit('server commit')]);
+    let isRelatedServedFromLocalCopy = false;
+    let relatedIsConfirmed = false;
+    const relatedFetcher = jest.fn(async () => {
+      isRelatedServedFromLocalCopy = !relatedIsConfirmed;
+      return [{ ...relatedPullRequest }];
+    });
+    const caches: ConsoleCaches = {
+      ...buildCaches({ isConfirmed: true }),
+      files: new ResourceCache<ConsoleChangedFile[]>(filesFetcher),
+      commits: new ResourceCache<ConsoleCommit[]>(commitsFetcher),
+      relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(
+        relatedFetcher,
+        undefined,
+        () => isRelatedServedFromLocalCopy,
+      ),
+    };
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem),
+    );
+    await flushAsync(0);
+    expect(relatedFetcher).toHaveBeenCalledTimes(1);
+    expect(filesFetcher).toHaveBeenCalledTimes(1);
+    expect(commitsFetcher).toHaveBeenCalledTimes(1);
+
+    await flushAsync(1000);
+    expect(relatedFetcher).toHaveBeenCalledTimes(2);
+    await flushAsync(2000);
+    expect(relatedFetcher).toHaveBeenCalledTimes(3);
+
+    expect(filesFetcher).toHaveBeenCalledTimes(1);
+    expect(commitsFetcher).toHaveBeenCalledTimes(1);
+    expect(result.current.relatedPullRequests[0].filesAreLoading).toBe(false);
+    expect(result.current.relatedPullRequests[0].files[0].path).toBe(
+      'server.ts',
+    );
+
+    relatedIsConfirmed = true;
+    await flushAsync(4000);
+    expect(relatedFetcher).toHaveBeenCalledTimes(4);
+    expect(filesFetcher).toHaveBeenCalledTimes(1);
+  });
 });
