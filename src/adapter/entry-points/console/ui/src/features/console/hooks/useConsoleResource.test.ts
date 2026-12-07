@@ -46,7 +46,7 @@ describe('useConsoleResource', () => {
     expect(cache.peek('k')).toBe('new comments');
   });
 
-  it('reports the resource as still loading while the newer response for an already cached copy has not arrived', async () => {
+  it('keeps reporting the resource as loaded while the newer response for an already cached copy has not arrived', async () => {
     let resolveFetch: ((value: string) => void) | undefined;
     const cache = new ResourceCache<string>(
       () =>
@@ -58,11 +58,13 @@ describe('useConsoleResource', () => {
     const { result } = renderHook(() =>
       useConsoleResource(cache, 'k', 'u', 'fallback'),
     );
-    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.data).toBe('prefetched copy');
     await waitFor(() => expect(resolveFetch).toBeDefined());
+    expect(result.current.isLoading).toBe(false);
     act(() => resolveFetch?.('fresh'));
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.data).toBe('fresh');
+    await waitFor(() => expect(result.current.data).toBe('fresh'));
+    expect(result.current.isLoading).toBe(false);
   });
 
   it('keeps showing the cached copy and flags it as unconfirmed when the newer request fails', async () => {
