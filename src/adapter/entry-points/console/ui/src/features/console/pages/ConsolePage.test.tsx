@@ -10,6 +10,7 @@ import type { IssueCreateParams } from '../components/layout/IssueCreateModalDia
 import {
   deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
+  savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
@@ -136,8 +137,11 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
-afterEach(() => {
+afterEach(async () => {
   jest.useRealTimers();
+  savePersistedConsoleActions([]);
+  await whenPersistedWritesSettled();
+  await flushPersistedConsoleActions();
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
