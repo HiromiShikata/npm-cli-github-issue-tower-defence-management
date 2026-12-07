@@ -1,6 +1,10 @@
 import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase';
 import { AUTO_STATUS_CHECK_MESSAGE_HEAD } from './autoStatusCheckComments';
-import { REACTIVATION_TRIGGER_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
+import {
+  INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { Comment } from '../entities/Comment';
 import { Issue } from '../entities/Issue';
@@ -889,6 +893,176 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
       expect(mockIssueRepository.updateStatus.mock.calls).toEqual([
         [project, succeedingIssue, AWAITING_WORKSPACE_OPTION_ID],
       ]);
+    });
+  });
+
+  describe('release of an issue held in Awaiting Owner by a pending owner decision under a reactivation trigger', () => {
+    const OWNER_DECISION_TRIGGER_BODY = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: not set\n- Next Action Date: 2026-12-09\n- Next Action Hour: 9\n${OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE}`;
+    const PLAIN_TRIGGER_BODY = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: not set\n- Next Action Date: 2026-12-09\n- Next Action Hour: 9`;
+    const INVALID_URL_TRIGGER_BODY = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: https://github.com/example-org/example-repo/issues/new?projects=1\n- Next Action Date: not set\n- Next Action Hour: not set\n${INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD} https://github.com/example-org/example-repo/issues/new?projects=1`;
+    const agentReport = createComment({
+      content: AGENT_REPORT_BODY,
+      createdAt: new Date('2026-12-07T02:23:08Z'),
+    });
+    const triggerCommentAt = (content: string): Comment =>
+      createComment({
+        content,
+        createdAt: new Date('2026-12-07T02:23:51Z'),
+      });
+
+    const cases: {
+      name: string;
+      comments: Comment[];
+      issueOverrides: Partial<Issue>;
+      evaluatedAt: Date;
+      isReleaseExpected: boolean;
+    }[] = [
+      {
+        name: 'releases when the Next Action Date has passed',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: { nextActionDate: new Date('2026-12-07T00:00:00Z') },
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: true,
+      },
+      {
+        name: 'releases when only the Next Action Hour is set and has been reached',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: { nextActionHour: 9 },
+        evaluatedAt: new Date('2026-12-07T09:00:00Z'),
+        isReleaseExpected: true,
+      },
+      {
+        name: 'releases when no trigger field is set any more',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-07T03:00:00Z'),
+        isReleaseExpected: true,
+      },
+      {
+        name: 'does not release while the Next Action Date is still in the future',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: { nextActionDate: new Date('2026-12-09T00:00:00Z') },
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release while the Next Action Hour has not been reached',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: { nextActionHour: 9 },
+        evaluatedAt: new Date('2026-12-07T08:59:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release while a Depended Issue URL is still set',
+        comments: [agentReport, triggerCommentAt(OWNER_DECISION_TRIGGER_BODY)],
+        issueOverrides: {
+          dependedIssueUrls: [
+            'https://github.com/example-org/example-repo/issues/2',
+          ],
+        },
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release an issue whose latest trigger comment lacks the owner decision line',
+        comments: [agentReport, triggerCommentAt(PLAIN_TRIGGER_BODY)],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release an issue whose latest trigger comment is the invalid URL one',
+        comments: [agentReport, triggerCommentAt(INVALID_URL_TRIGGER_BODY)],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release when a newer trigger comment without the line follows an older one with the line',
+        comments: [
+          agentReport,
+          triggerCommentAt(OWNER_DECISION_TRIGGER_BODY),
+          createComment({
+            content: PLAIN_TRIGGER_BODY,
+            createdAt: new Date('2026-12-07T05:00:00Z'),
+          }),
+        ],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release when an agent comment was posted after the trigger comment',
+        comments: [
+          agentReport,
+          triggerCommentAt(OWNER_DECISION_TRIGGER_BODY),
+          createComment({
+            content: AGENT_REPORT_BODY,
+            createdAt: new Date('2026-12-08T01:00:00Z'),
+          }),
+        ],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+      {
+        name: 'does not release an Awaiting Owner issue that has no trigger comment',
+        comments: [agentReport],
+        issueOverrides: {},
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+        isReleaseExpected: false,
+      },
+    ];
+
+    it.each(cases)(
+      '$name',
+      async ({ comments, issueOverrides, evaluatedAt, isReleaseExpected }) => {
+        const issue = createMockIssue(issueOverrides);
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+          comments,
+        );
+
+        await useCase.run({
+          project,
+          issues: [issue],
+          allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+          evaluatedAt,
+        });
+
+        if (isReleaseExpected) {
+          expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+          expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+            project,
+            expect.objectContaining({ url: issue.url }),
+            AWAITING_WORKSPACE_OPTION_ID,
+          );
+        } else {
+          expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+        }
+      },
+    );
+
+    it('updates the status once when the owner also replied after the trigger comment', async () => {
+      const issue = createMockIssue({
+        nextActionDate: new Date('2026-12-07T00:00:00Z'),
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentReport,
+        triggerCommentAt(OWNER_DECISION_TRIGGER_BODY),
+        createComment({
+          content: OWNER_REPLY_BODY,
+          createdAt: new Date('2026-12-08T01:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
     });
   });
 });

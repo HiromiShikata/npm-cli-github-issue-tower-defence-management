@@ -5,11 +5,16 @@ import {
   AWAITING_OWNER_STATUS_NAME,
   AWAITING_WORKSPACE_STATUS_NAME,
 } from '../entities/WorkflowStatus';
+import {
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
 import { isHumanComment } from './isHumanComment';
+import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
@@ -45,6 +50,45 @@ const hasOwnerReplyAfterNewestAgentComment = (
   );
 };
 
+const isOwnerDecisionHoldReleased = (params: {
+  issue: Issue;
+  comments: Comment[];
+  isTrustedAuthor: TrustedAuthorCheck;
+  evaluatedAt: Date;
+}): boolean => {
+  const { issue, comments, isTrustedAuthor, evaluatedAt } = params;
+  const latestTriggerComment = comments
+    .filter((comment) =>
+      comment.content.startsWith(REACTIVATION_TRIGGER_COMMENT_HEAD),
+    )
+    .reduce<Comment | null>(
+      (newest, comment) =>
+        newest === null ||
+        comment.createdAt.getTime() > newest.createdAt.getTime()
+          ? comment
+          : newest,
+      null,
+    );
+  if (
+    latestTriggerComment === null ||
+    !latestTriggerComment.content.includes(
+      OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+    )
+  ) {
+    return false;
+  }
+  const hasAgentCommentAfterTriggerComment = comments.some(
+    (comment) =>
+      isAgentComment(comment, isTrustedAuthor) &&
+      comment.createdAt.getTime() > latestTriggerComment.createdAt.getTime(),
+  );
+  return (
+    !hasAgentCommentAfterTriggerComment &&
+    issue.dependedIssueUrls.length === 0 &&
+    !issueReactivationTriggerIsPending(issue, evaluatedAt)
+  );
+};
+
 export class OwnerRepliedIssueRevertUseCase {
   constructor(
     readonly issueRepository: Pick<
@@ -61,8 +105,10 @@ export class OwnerRepliedIssueRevertUseCase {
     project: Project;
     issues: Issue[];
     allowedIssueAuthors?: string[] | null;
+    evaluatedAt?: Date;
   }): Promise<void> => {
     const { project, allowedIssueAuthors } = params;
+    const evaluatedAt = params.evaluatedAt ?? new Date();
     const awaitingWorkspaceStatusOption = project.status.statuses.find(
       (statusOption) => statusOption.name === AWAITING_WORKSPACE_STATUS_NAME,
     );
@@ -90,7 +136,15 @@ export class OwnerRepliedIssueRevertUseCase {
       try {
         const comments =
           await this.issueCommentRepository.getCommentsFromIssue(issue);
-        if (!hasOwnerReplyAfterNewestAgentComment(comments, isTrustedAuthor)) {
+        if (
+          !hasOwnerReplyAfterNewestAgentComment(comments, isTrustedAuthor) &&
+          !isOwnerDecisionHoldReleased({
+            issue,
+            comments,
+            isTrustedAuthor,
+            evaluatedAt,
+          })
+        ) {
           continue;
         }
         const staleness = await issueSnapshotStalenessCheck({

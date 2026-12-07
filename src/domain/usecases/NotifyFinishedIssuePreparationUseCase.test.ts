@@ -6,6 +6,10 @@ import {
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import { Comment } from '../entities/Comment';
+import {
+  INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+} from './dependencyNotificationCommentHeads';
 import { StoryObjectMap } from '../entities/StoryObjectMap';
 import {
   AGENT_FIELD_NAME,
@@ -9084,6 +9088,250 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           'This no-next-step-agent task has been dispatched',
         ),
       );
+    });
+  });
+
+  describe('owner decision or invalid dependency under a reactivation trigger', () => {
+    const ISSUE_URL = 'https://github.com/user/repo/issues/1';
+    const OWNER_DECISION_REPORT =
+      'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```';
+    const NO_DECISION_REPORT =
+      'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": false}\n```';
+    const INVALID_URL = 'https://github.com/user/repo/issues/new?projects=1';
+    const VALID_URL = 'https://github.com/user/repo/issues/2';
+    const DISPATCH_STARTED_AT = new Date('2026-12-07T01:00:00Z');
+
+    const runUseCase = async (): Promise<void> => {
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: ISSUE_URL,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: DISPATCH_STARTED_AT,
+      });
+    };
+
+    const agentComment = (content: string, createdAtIso: string): Comment =>
+      createMockComment({ content, createdAt: new Date(createdAtIso) });
+
+    const triggerCommentBodies = (): string[] =>
+      mockIssueCommentRepository.createComment.mock.calls
+        .flatMap((call: unknown[]) =>
+          typeof call[1] === 'string' ? [call[1]] : [],
+        )
+        .filter((body: string) =>
+          body.startsWith('Reactivation trigger fields have been set:'),
+        );
+
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-07T03:00:00Z'));
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      jest.spyOn(console, 'log').mockImplementation();
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const expectMovedTo = (statusName: string, optionId: string): void => {
+      expect(mockIssueRepository.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: statusName }),
+        mockProject,
+      );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: statusName }),
+        optionId,
+      );
+    };
+
+    it('moves to Awaiting Owner and keeps the trigger fields when a Next Action Date is pending and the owner confirmation request is unanswered', async () => {
+      const nextActionDate = new Date('2026-12-09T00:00:00Z');
+      const issue = createMockIssue({
+        agent: 'developer',
+        nextActionDate,
+        nextActionHour: 9,
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(OWNER_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Owner', 'awaiting-owner-id');
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-workspace-id',
+      );
+      expect(issue.nextActionDate).toBe(nextActionDate);
+      expect(issue.nextActionHour).toBe(9);
+      const bodies = triggerCommentBodies();
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain('- Next Action Date: 2026-12-09');
+      expect(bodies[0]).toContain('- Next Action Hour: 9');
+      expect(bodies[0]).toContain(OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE);
+      expect(bodies[0]).not.toContain(
+        INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
+      );
+    });
+
+    it('moves to Awaiting Owner when only a Next Action Hour is pending and the last report since dispatch asks for the owner even though a later comment exists', async () => {
+      const issue = createMockIssue({ agent: 'developer', nextActionHour: 9 });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(OWNER_DECISION_REPORT, '2026-12-07T02:00:00Z'),
+        agentComment('Auto Status Check: APPROVED', '2026-12-07T02:10:00Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Owner', 'awaiting-owner-id');
+      expect(triggerCommentBodies()[0]).toContain(
+        OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+      );
+    });
+
+    it('moves to Awaiting Owner and posts the trigger comment when valid Depended Issue URLs are set and the owner confirmation request is unanswered', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        dependedIssueUrls: [VALID_URL],
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(OWNER_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Owner', 'awaiting-owner-id');
+      expect(issue.dependedIssueUrls).toEqual([VALID_URL]);
+      const bodies = triggerCommentBodies();
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain(`- Depended Issue URL: ${VALID_URL}`);
+      expect(bodies[0]).toContain(OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE);
+    });
+
+    it('moves to Awaiting Owner and names the invalid Depended Issue URL in the trigger comment', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        dependedIssueUrls: [VALID_URL, INVALID_URL],
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(NO_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Owner', 'awaiting-owner-id');
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-workspace-id',
+      );
+      expect(issue.dependedIssueUrls).toEqual([VALID_URL, INVALID_URL]);
+      const bodies = triggerCommentBodies();
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain(
+        `${INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD} ${INVALID_URL}`,
+      );
+      expect(bodies[0]).not.toContain(VALID_URL + '\n');
+      expect(bodies[0]).not.toContain(
+        OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+      );
+    });
+
+    it('adds both lines when the dependency URL is invalid and an owner decision is pending', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        dependedIssueUrls: [INVALID_URL],
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(OWNER_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Owner', 'awaiting-owner-id');
+      const bodies = triggerCommentBodies();
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain(
+        `${INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD} ${INVALID_URL}`,
+      );
+      expect(bodies[0]).toContain(OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE);
+    });
+
+    it('keeps Awaiting Workspace and the trigger comment without the owner line when a Next Action Date is pending and no owner decision is pending', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        nextActionDate: new Date('2026-12-09T00:00:00Z'),
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(NO_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Workspace', 'awaiting-workspace-id');
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-owner-id',
+      );
+      const bodies = triggerCommentBodies();
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).not.toContain(
+        OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+      );
+    });
+
+    it('ignores an owner decision request from before the dispatch that the owner already answered', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        nextActionDate: new Date('2026-12-09T00:00:00Z'),
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(OWNER_DECISION_REPORT, '2026-12-06T02:00:00Z'),
+        createMockComment({
+          author: 'test-user',
+          content: 'Approved, go ahead.',
+          createdAt: new Date('2026-12-06T03:00:00Z'),
+        }),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Workspace', 'awaiting-workspace-id');
+      expect(triggerCommentBodies()[0]).not.toContain(
+        OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+      );
+    });
+
+    it('keeps Awaiting Workspace with no comment when valid Depended Issue URLs are set and no owner decision is pending', async () => {
+      const issue = createMockIssue({
+        agent: 'developer',
+        dependedIssueUrls: [VALID_URL],
+      });
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentComment(NO_DECISION_REPORT, '2026-12-07T02:23:08Z'),
+      ]);
+
+      await runUseCase();
+
+      expectMovedTo('Awaiting Workspace', 'awaiting-workspace-id');
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-owner-id',
+      );
+      expect(triggerCommentBodies()).toHaveLength(0);
     });
   });
 });
