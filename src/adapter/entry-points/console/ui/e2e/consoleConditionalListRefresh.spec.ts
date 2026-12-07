@@ -49,9 +49,9 @@ test('a 60 second refresh of an unchanged list revalidates with 304 and transfer
   await page.clock.install();
   await page.goto(environment.url);
   await expect.poll(() => readListWireStatuses().length).toBeGreaterThan(0);
-  const firstLoadStatuses = readListWireStatuses();
-  expect(firstLoadStatuses[0]).toBe(200);
-  const firstLoadCount = firstLoadStatuses.length;
+  const wireStatuses = readListWireStatuses();
+  expect(wireStatuses[0]).toBe(200);
+  const firstLoadCount = wireStatuses.length;
 
   await expect
     .poll(
