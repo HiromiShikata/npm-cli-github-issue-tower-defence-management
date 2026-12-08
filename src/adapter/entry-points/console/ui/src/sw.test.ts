@@ -1948,5 +1948,135 @@ describe('sw.js image cache protection', () => {
       expect(unprotectedPresent).toHaveLength(299);
       expect(store.size).toBe(370);
     });
+
+    describe('with a cached non-raster entry for an immutable image', () => {
+      const LEGACY_PREFIX = 'legacy';
+      const TRIM_DELETES_BEFORE_LEGACY_REQUEST = 81;
+
+      function seedLegacyNonRasterEntry(harness: SwHarness): string {
+        const key = cacheKeyFor(imageUrlFor(LEGACY_PREFIX, 0));
+        harness.getCacheEntry(IMAGE_CACHE_NAME).store.set(
+          key,
+          new UndiciResponse('<svg/>', {
+            headers: { 'content-type': 'image/svg+xml' },
+          }),
+        );
+        return key;
+      }
+
+      function dispatchImageFetch(
+        harness: SwHarness,
+        prefix: string,
+      ): FetchListenerEvent {
+        harness.mockFetch.mockImplementation(() =>
+          Promise.resolve(
+            new UndiciResponse('network', {
+              status: 200,
+              headers: { 'content-type': 'image/png' },
+            }),
+          ),
+        );
+        return dispatchFetchEvent(harness, {
+          method: 'GET',
+          url: `${ORIGIN}${proxyUrlFor(imageUrlFor(prefix, 0), DISPLAYED_ITEM_URL)}`,
+          mode: 'cors',
+        });
+      }
+
+      it('fails neither request when the non-raster entry is requested while a trim is in flight', async () => {
+        const harness = createSwHarness();
+        const oldKeys = seedImages(harness, 'old', SEEDED_COUNT);
+        const legacyKey = seedLegacyNonRasterEntry(harness);
+        slowDownImageCacheOperations(harness);
+        const protectedIndices = rangeOf(0, EARLY_PROTECTED_COUNT);
+        await dispatchProtectMessage(
+          harness,
+          proxyUrlsForIndices('old', protectedIndices),
+          'A',
+        );
+        const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
+
+        const imageCache = harness.getCacheEntry(IMAGE_CACHE_NAME);
+        const slowDelete = imageCache.delete.getMockImplementation();
+        if (slowDelete === undefined) {
+          throw new Error('image cache mock has no implementation');
+        }
+        let trimDeleteCount = 0;
+        let legacyEventOrNull: FetchListenerEvent | null = null;
+        imageCache.delete.mockImplementation(async (...args: unknown[]) => {
+          trimDeleteCount += 1;
+          if (trimDeleteCount === TRIM_DELETES_BEFORE_LEGACY_REQUEST) {
+            legacyEventOrNull = dispatchImageFetch(harness, LEGACY_PREFIX);
+          }
+          return slowDelete(...args);
+        });
+
+        const triggeringEvent = dispatchImageFetch(harness, 'bg');
+        await waitUntilFirstEntryIsDeleted(harness, oldKeys);
+        while (legacyEventOrNull === null) {
+          await settle();
+        }
+        const legacyEvent: FetchListenerEvent = legacyEventOrNull;
+        const triggeringResponse = triggeringEvent.respondWith.mock.calls[0][0];
+        const legacyResponse = legacyEvent.respondWith.mock.calls[0][0];
+        await expect(triggeringResponse).resolves.toHaveProperty('status', 200);
+        await expect(legacyResponse).resolves.toHaveProperty('status', 200);
+        await Promise.all(
+          [triggeringEvent, legacyEvent].flatMap((event) =>
+            event.waitUntil.mock.calls.map((call: unknown[]) => call[0]),
+          ),
+        );
+        await settle();
+        await flushMicrotasks();
+
+        expect(harness.mockFetch).toHaveBeenCalledTimes(2);
+        const legacyResponseBody = store.get(legacyKey);
+        expect(
+          (legacyResponseBody as UndiciResponse | undefined)?.headers.get(
+            'content-type',
+          ),
+        ).toBe('image/png');
+        const protectedKeys = protectedIndices.map((index) => oldKeys[index]);
+        expect(countPresent(harness, protectedKeys)).toBe(
+          EARLY_PROTECTED_COUNT,
+        );
+        const unprotectedPresent = [...store.keys()].filter(
+          (key) => !protectedKeys.includes(key),
+        );
+        expect(unprotectedPresent.length).toBeLessThanOrEqual(300);
+      });
+
+      it('answers the non-raster entry from the network and trims normally when it is the first request of a fresh service worker', async () => {
+        const harness = createSwHarness();
+        const oldKeys = seedImages(harness, 'old', 299);
+        const legacyKey = seedLegacyNonRasterEntry(harness);
+        slowDownImageCacheOperations(harness);
+        const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
+
+        const legacyEvent = dispatchImageFetch(harness, LEGACY_PREFIX);
+        await expect(
+          legacyEvent.respondWith.mock.calls[0][0],
+        ).resolves.toHaveProperty('status', 200);
+        await Promise.all(
+          legacyEvent.waitUntil.mock.calls.map((call: unknown[]) => call[0]),
+        );
+        await settle();
+        expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+        expect(
+          (store.get(legacyKey) as UndiciResponse | undefined)?.headers.get(
+            'content-type',
+          ),
+        ).toBe('image/png');
+        expect(store.size).toBe(300);
+
+        await startImageFetch(harness).finished();
+
+        expect(store.size).toBe(300);
+        expect(countPresent(harness, keysAt('bg', [0]))).toBe(1);
+        expect(countPresent(harness, [legacyKey])).toBe(1);
+        expect(countPresent(harness, [oldKeys[0]])).toBe(0);
+        expect(countPresent(harness, [oldKeys[1]])).toBe(1);
+      });
+    });
   });
 });
