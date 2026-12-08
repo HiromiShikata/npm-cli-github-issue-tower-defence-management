@@ -150,11 +150,41 @@ const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
   return livePins;
 };
 
-const readProtectedImageKeys = async () => {
+const protectedKeysByClient = new Map();
+let protectedKeysVersion = 0;
+
+const hydrateProtectedKeysFromPins = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
-  return new Set(livePins.map((pin) => pin.imageKey));
+  for (const clientId of Array.from(protectedKeysByClient.keys())) {
+    if (!liveClientIds.has(clientId)) {
+      protectedKeysByClient.delete(clientId);
+    }
+  }
+  const hydratedClientIds = new Set();
+  for (const pin of livePins) {
+    if (
+      protectedKeysByClient.has(pin.clientId) &&
+      !hydratedClientIds.has(pin.clientId)
+    ) {
+      continue;
+    }
+    hydratedClientIds.add(pin.clientId);
+    if (!protectedKeysByClient.has(pin.clientId)) {
+      protectedKeysByClient.set(pin.clientId, new Set());
+    }
+    protectedKeysByClient.get(pin.clientId).add(pin.imageKey);
+  }
+};
+
+const isImageKeyProtected = (imageKey) => {
+  for (const keys of protectedKeysByClient.values()) {
+    if (keys.has(imageKey)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const replaceClientImagePins = async (clientId, keys) => {
@@ -189,17 +219,34 @@ const enqueueClientImagePinsWrite = (clientId, keys) => {
 
 const trimImageCache = async (cache) => {
   await protectedImageKeysWriteChain;
-  const protectedKeys = await readProtectedImageKeys();
+  await hydrateProtectedKeysFromPins();
   const requests = await cache.keys();
-  const unprotected = requests.filter(
-    (request) => !protectedKeys.has(request.url),
-  );
-  const evicted = unprotected.slice(
-    0,
-    Math.max(0, unprotected.length - MAX_UNPROTECTED_IMAGE_ENTRIES),
-  );
-  for (const request of evicted) {
+  const evictedUrls = new Set();
+  const countUnprotectedRemaining = () =>
+    requests.filter(
+      (request) =>
+        !evictedUrls.has(request.url) && !isImageKeyProtected(request.url),
+    ).length;
+  let countedVersion = protectedKeysVersion;
+  let unprotectedRemaining = countUnprotectedRemaining();
+  for (const request of requests) {
+    if (countedVersion !== protectedKeysVersion) {
+      countedVersion = protectedKeysVersion;
+      unprotectedRemaining = countUnprotectedRemaining();
+    }
+    if (unprotectedRemaining <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
+      break;
+    }
+    if (isImageKeyProtected(request.url)) {
+      continue;
+    }
+    evictedUrls.add(request.url);
+    unprotectedRemaining -= 1;
+    const evictedResponse = await cache.match(request);
     await cache.delete(request);
+    if (evictedResponse && isImageKeyProtected(request.url)) {
+      await cache.put(request, evictedResponse);
+    }
   }
 };
 
@@ -303,6 +350,8 @@ self.addEventListener('message', (event) => {
     event.source && typeof event.source.id === 'string'
       ? event.source.id
       : ANONYMOUS_CLIENT_ID;
+  protectedKeysByClient.set(clientId, keys);
+  protectedKeysVersion += 1;
   event.waitUntil(enqueueClientImagePinsWrite(clientId, keys));
 });
 
