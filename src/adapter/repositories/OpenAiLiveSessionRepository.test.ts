@@ -42,7 +42,7 @@ describe('OpenAiLiveSessionRepository', () => {
     }
     expect(JSON.parse(requestBody)).toEqual({
       session: {
-        model: 'gpt-live-1',
+        model: 'gpt-live-1.1',
         instructions: VOICE_CONSOLE_LIVE_INSTRUCTIONS,
         audio: { output: { voice: 'marin' } },
         delegation: { type: 'client' },
@@ -283,7 +283,7 @@ describe('buildLiveSessionRequestBody', () => {
 
     expect(parsed).toEqual({
       session: {
-        model: 'gpt-live-1',
+        model: 'gpt-live-1.1',
         instructions: VOICE_CONSOLE_LIVE_INSTRUCTIONS,
         audio: { output: { voice: 'marin' } },
         delegation: { type: 'client' },

@@ -9,7 +9,7 @@ const OPENAI_LIVE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
 export const buildLiveSessionRequestBody = (sdpOffer: string): string =>
   JSON.stringify({
     session: {
-      model: 'gpt-live-1',
+      model: 'gpt-live-1.1',
       instructions: VOICE_CONSOLE_LIVE_INSTRUCTIONS,
       audio: { output: { voice: 'marin' } },
       delegation: { type: 'client' },
