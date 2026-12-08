@@ -1,3 +1,10 @@
+## [2.243.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.0...v2.243.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console-ui:** hide auto-retried create-task notices and clear them on delivery ([#3982](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3982)) ([a99d4cd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a99d4cd18659ac6b34d60c4cb67de2f0f55241a9))
+
 # [2.243.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.6...v2.243.0) (2026-12-08)
 
 
