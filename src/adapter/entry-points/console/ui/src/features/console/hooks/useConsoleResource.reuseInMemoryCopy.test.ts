@@ -154,4 +154,35 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
     expect(secondOpen.result.current.isLoading).toBe(false);
     expect(fetcher.mock.calls.length).toBe(1);
   });
+
+  it('joins a prefetch that is still in flight when the item is opened, sends no second fetcher call, and shows the same data on a later open', async () => {
+    const pending: { resolve: (value: string) => void } = {
+      resolve: () => undefined,
+    };
+    const fetcher = jest.fn(
+      (_url: string) =>
+        new Promise<string>((resolve) => {
+          pending.resolve = resolve;
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+
+    cache.prefetch(KEY, URL);
+    expect(fetcher.mock.calls.length).toBe(1);
+
+    const firstOpen = openItem(cache);
+    await flush();
+    expect(fetcher.mock.calls.length).toBe(1);
+
+    pending.resolve(FRESH);
+    await waitFor(() => expect(firstOpen.result.current.data).toBe(FRESH));
+    expect(firstOpen.result.current.isLoading).toBe(false);
+    expect(fetcher.mock.calls.length).toBe(1);
+    firstOpen.unmount();
+
+    const secondOpen = openItem(cache);
+    await flush();
+    expect(secondOpen.result.current.data).toBe(FRESH);
+    expect(fetcher.mock.calls.length).toBe(1);
+  });
 });
