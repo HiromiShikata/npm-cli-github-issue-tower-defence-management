@@ -2,6 +2,7 @@ const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
 const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
+const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
 const ANONYMOUS_CLIENT_ID = 'anonymous-client';
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
@@ -153,15 +154,10 @@ const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
 const protectedKeysByClient = new Map();
 let protectedKeysVersion = 0;
 
-const hydrateProtectedKeysFromPins = async () => {
+const hydrateProtectedKeysFromPinsOnce = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
-  for (const clientId of Array.from(protectedKeysByClient.keys())) {
-    if (!liveClientIds.has(clientId)) {
-      protectedKeysByClient.delete(clientId);
-    }
-  }
   const hydratedClientIds = new Set();
   for (const pin of livePins) {
     if (
@@ -175,6 +171,30 @@ const hydrateProtectedKeysFromPins = async () => {
       protectedKeysByClient.set(pin.clientId, new Set());
     }
     protectedKeysByClient.get(pin.clientId).add(pin.imageKey);
+  }
+};
+
+let protectedKeysHydration = null;
+
+const hydrateProtectedKeysFromPins = () => {
+  if (protectedKeysHydration === null) {
+    protectedKeysHydration = hydrateProtectedKeysFromPinsOnce().catch(
+      (cause) => {
+        protectedKeysHydration = null;
+        throw cause;
+      },
+    );
+  }
+  return protectedKeysHydration;
+};
+
+const forgetDepartedClients = async () => {
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  for (const clientId of Array.from(protectedKeysByClient.keys())) {
+    if (!liveClientIds.has(clientId)) {
+      protectedKeysByClient.delete(clientId);
+      protectedKeysVersion += 1;
+    }
   }
 };
 
@@ -217,19 +237,44 @@ const enqueueClientImagePinsWrite = (clientId, keys) => {
   return written;
 };
 
-const trimImageCache = async (cache) => {
+let imageCacheUrlSnapshot = null;
+let putsSinceImageCacheUrlSnapshot = 0;
+
+const readImageCacheUrls = async (cache, addedUrl) => {
+  putsSinceImageCacheUrlSnapshot += 1;
+  if (
+    imageCacheUrlSnapshot === null ||
+    putsSinceImageCacheUrlSnapshot >= IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS
+  ) {
+    putsSinceImageCacheUrlSnapshot = 0;
+    imageCacheUrlSnapshot = (await cache.keys()).map((request) => request.url);
+  } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
+    imageCacheUrlSnapshot.push(addedUrl);
+  }
+  return imageCacheUrlSnapshot.slice();
+};
+
+const trimImageCache = async (cache, addedUrl) => {
   await protectedImageKeysWriteChain;
+  const urls = await readImageCacheUrls(cache, addedUrl);
+  if (urls.length <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
+    return;
+  }
   await hydrateProtectedKeysFromPins();
-  const requests = await cache.keys();
+  await forgetDepartedClients();
   const evictedUrls = new Set();
-  const countUnprotectedRemaining = () =>
-    requests.filter(
-      (request) =>
-        !evictedUrls.has(request.url) && !isImageKeyProtected(request.url),
-    ).length;
+  const countUnprotectedRemaining = () => {
+    let count = 0;
+    for (const url of urls) {
+      if (!evictedUrls.has(url) && !isImageKeyProtected(url)) {
+        count += 1;
+      }
+    }
+    return count;
+  };
   let countedVersion = protectedKeysVersion;
   let unprotectedRemaining = countUnprotectedRemaining();
-  for (const request of requests) {
+  for (const url of urls) {
     if (countedVersion !== protectedKeysVersion) {
       countedVersion = protectedKeysVersion;
       unprotectedRemaining = countUnprotectedRemaining();
@@ -237,17 +282,22 @@ const trimImageCache = async (cache) => {
     if (unprotectedRemaining <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
       break;
     }
-    if (isImageKeyProtected(request.url)) {
+    if (isImageKeyProtected(url)) {
       continue;
     }
-    evictedUrls.add(request.url);
+    evictedUrls.add(url);
     unprotectedRemaining -= 1;
-    const evictedResponse = await cache.match(request);
-    await cache.delete(request);
-    if (evictedResponse && isImageKeyProtected(request.url)) {
-      await cache.put(request, evictedResponse);
+    const evictedResponse = cache.match(url);
+    await cache.delete(url);
+    const restorable = await evictedResponse;
+    if (restorable && isImageKeyProtected(url)) {
+      await cache.put(url, restorable);
+      evictedUrls.delete(url);
     }
   }
+  imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+    (url) => !evictedUrls.has(url),
+  );
 };
 
 const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
@@ -380,11 +430,12 @@ self.addEventListener('fetch', (event) => {
           if (cached !== undefined) {
             if (isRasterImageResponse(cached)) return cached;
             await cache.delete(cacheKey);
+            imageCacheUrlSnapshot = null;
           }
           const response = await fetch(event.request);
           if (response.ok && isRasterImageResponse(response)) {
             await cache.put(cacheKey, response.clone());
-            await trimImageCache(cache);
+            await trimImageCache(cache, cacheKey);
           }
           return response;
         }),
