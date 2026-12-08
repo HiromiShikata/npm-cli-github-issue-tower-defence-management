@@ -46,6 +46,9 @@ const settlePersistence = async (): Promise<void> => {
   }
 };
 
+const hasUrlToken = (text: string, url: string): boolean =>
+  text.split(/\s+/).includes(url);
+
 const createUploadTestFile = (name: string): File => {
   const file = new File(['content'], name, { type: 'image/png' });
   Object.defineProperty(file, 'arrayBuffer', {
@@ -9693,7 +9696,7 @@ describe('ConsolePage task creation action queue', () => {
       expect(
         loggedMessages.some(
           (message) =>
-            message.includes(issueUrl) &&
+            hasUrlToken(message, issueUrl) &&
             message.includes('attachment.png') &&
             message.includes('retried automatically'),
         ),
@@ -9876,7 +9879,7 @@ describe('ConsolePage task creation action queue', () => {
       expect(
         loggedMessages.some(
           (message) =>
-            message.includes('https://github.com/example/repo/issues/77') &&
+            hasUrlToken(message, 'https://github.com/example/repo/issues/77') &&
             message.includes('attachment.png'),
         ),
       ).toBe(true);
@@ -10062,7 +10065,7 @@ describe('ConsolePage task creation action queue', () => {
       expect(createNoticeText()).toBeNull();
       expect(
         consoleErrorSpy.mock.calls.some((call) =>
-          call.map(String).join(' ').includes(CREATE_SCENARIO_ISSUE_URL),
+          hasUrlToken(call.map(String).join(' '), CREATE_SCENARIO_ISSUE_URL),
         ),
       ).toBe(true);
     } finally {
@@ -10242,7 +10245,7 @@ describe('ConsolePage task creation action queue', () => {
       expect(createNoticeText()).toBeNull();
       expect(
         consoleErrorSpy.mock.calls.some((call) =>
-          call.map(String).join(' ').includes(CREATE_SCENARIO_ISSUE_URL),
+          hasUrlToken(call.map(String).join(' '), CREATE_SCENARIO_ISSUE_URL),
         ),
       ).toBe(true);
     } finally {
