@@ -86,10 +86,12 @@ const attachmentEntry = (
 const transientFailure = (
   rateLimited: boolean,
   retryNotBeforeEpochMs: number | null,
+  hasPermanentFailure = false,
 ): ConsoleAttachmentTransientFailureError =>
   new ConsoleAttachmentTransientFailureError(RATE_LIMIT_REASON, {
     rateLimited,
     retryNotBeforeEpochMs,
+    hasPermanentFailure,
   });
 
 const settle = async (): Promise<void> => {
@@ -157,6 +159,31 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
     expect(
       result.current.consoleFailedSubmits.map((s) => [s.id, s.failedReason]),
     ).toEqual([[ACTION_ID, RATE_LIMIT_REASON]]);
+    const stored = await storedEntries();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      failedReason: RATE_LIMIT_REASON,
+      rateLimited: true,
+      retryNotBeforeEpochMs: RETRY_NOT_BEFORE_EPOCH_MS,
+    });
+  });
+
+  it('shows the red error toast on the first failure when a permanent failure comes with the rate-limited one, and still persists the reported wait', async () => {
+    const deliver = jest.fn(async () => {
+      throw transientFailure(true, RETRY_NOT_BEFORE_EPOCH_MS, true);
+    });
+    setAttachmentTaskDeliverer(deliver);
+    setPersistedConsoleActionsForStory([attachmentEntry()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS + 1000);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toHaveLength(1);
+    expect(result.current.error[0]).toMatchObject({
+      reason: expect.stringContaining(RATE_LIMIT_REASON),
+    });
     const stored = await storedEntries();
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({

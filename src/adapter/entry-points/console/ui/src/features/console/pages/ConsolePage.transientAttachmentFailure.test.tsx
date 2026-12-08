@@ -167,6 +167,7 @@ describe('replayCreateTaskWithAttachments attachment submission error for transi
       const error = thrown as ConsoleAttachmentTransientFailureError;
       expect(error.rateLimited).toBe(expectedRateLimited);
       expect(error.retryNotBeforeEpochMs).toBe(expectedRetryNotBeforeEpochMs);
+      expect(error.hasPermanentFailure).toBe(false);
       expect(error.message).toContain(
         `will be retried automatically until they are delivered: ${failures[0][0]} (`,
       );
@@ -190,6 +191,7 @@ describe('replayCreateTaskWithAttachments attachment submission error for transi
     expect(thrown).toMatchObject({
       rateLimited: true,
       retryNotBeforeEpochMs: LATER_EPOCH_MS,
+      hasPermanentFailure: true,
     });
   });
 

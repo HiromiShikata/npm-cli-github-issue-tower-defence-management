@@ -28,6 +28,17 @@ describe('ConsoleAttachmentTransientFailureError', () => {
     expect(error.message).toBe('boom');
     expect(error.rateLimited).toBe(true);
     expect(error.retryNotBeforeEpochMs).toBe(RETRY_NOT_BEFORE_EPOCH_MS);
+    expect(error.hasPermanentFailure).toBe(false);
+  });
+
+  it('carries hasPermanentFailure when the option is true', () => {
+    const error = new ConsoleAttachmentTransientFailureError('boom', {
+      rateLimited: true,
+      retryNotBeforeEpochMs: RETRY_NOT_BEFORE_EPOCH_MS,
+      hasPermanentFailure: true,
+    });
+
+    expect(error.hasPermanentFailure).toBe(true);
   });
 });
 
