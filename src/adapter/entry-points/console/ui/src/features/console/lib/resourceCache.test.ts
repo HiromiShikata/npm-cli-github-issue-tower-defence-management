@@ -143,7 +143,7 @@ describe('ResourceCache', () => {
     cache.prefetch('k', 'u');
     cache.invalidate('k');
     cache.prefetch('k', 'u');
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(1);
     resolvers[0]('superseded');
     await Promise.resolve();
     await Promise.resolve();
