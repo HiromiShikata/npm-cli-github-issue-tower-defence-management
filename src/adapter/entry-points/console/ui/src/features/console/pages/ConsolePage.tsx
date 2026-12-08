@@ -45,6 +45,7 @@ import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSet
 import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
+import { useConsoleImageProtection } from '../hooks/useConsoleImageProtection';
 import {
   parseTabFromPath,
   useConsoleNavigation,
@@ -1366,6 +1367,7 @@ export const ConsolePage = () => {
   );
 
   useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
+  useConsoleImageProtection(pendingItems, selectedItem);
 
   useEffect(() => {
     if (selectedItemKey === null) {

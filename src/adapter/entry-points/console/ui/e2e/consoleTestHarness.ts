@@ -442,6 +442,11 @@ const QUEUED_STORY_ORDER = [
   'regular / workflow improvement',
 ];
 
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 const writeFixtureData = (consoleDataOutputDir: string): void => {
   for (const [tab, items] of Object.entries(CONSOLE_E2E_TAB_ITEMS)) {
     const tabDir = path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, tab);
@@ -754,6 +759,7 @@ const createStubIssueRepository = (
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    backgroundTabItemCount?: number;
     commentsPerItem?: number;
     slowCommentsIssueNumber?: number;
     slowCommentsDelayMs?: number;
@@ -1182,6 +1188,7 @@ export const startConsoleE2eHarness = async (options?: {
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    backgroundTabItemCount?: number;
     commentsPerItem?: number;
     slowCommentsIssueNumber?: number;
     slowCommentsDelayMs?: number;
@@ -1220,6 +1227,28 @@ export const startConsoleE2eHarness = async (options?: {
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),
+    );
+  }
+  if (openedItemPriorityLoad?.backgroundTabItemCount !== undefined) {
+    const backgroundItems = Array.from(
+      { length: openedItemPriorityLoad.backgroundTabItemCount },
+      (_, index) =>
+        issueItem(
+          6000 + index,
+          `Background issue ${index + 1}`,
+          `BGD${String(index).padStart(5, '0')}`,
+          'TDPM Console port',
+          '2026-06-18T03:00:00.000Z',
+        ),
+    );
+    fs.writeFileSync(
+      path.join(
+        consoleDataOutputDir,
+        CONSOLE_E2E_PJCODE,
+        'failed-preparation',
+        'list.json',
+      ),
+      JSON.stringify(buildSnapshot(backgroundItems, [], [])),
     );
   }
   const secondProjectAwaitingOwnerItemTitle =
@@ -1399,7 +1428,10 @@ export const startConsoleE2eHarness = async (options?: {
             return {
               status: 200,
               contentType: 'image/png',
-              body: Buffer.alloc(200 * 1024),
+              body: Buffer.concat([
+                ONE_PIXEL_PNG,
+                Buffer.alloc(200 * 1024 - ONE_PIXEL_PNG.length),
+              ]),
             };
           },
     resolveGithubToken:

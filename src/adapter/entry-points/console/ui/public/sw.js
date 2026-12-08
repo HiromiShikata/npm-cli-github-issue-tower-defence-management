@@ -1,10 +1,16 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
+const IMAGE_PINS_CACHE = 'console-image-pins-v1';
+const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
+const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
+const ANONYMOUS_CLIENT_ID = 'anonymous-client';
+const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
   'console-list-v1',
   'console-api-v1',
   IMAGE_CACHE,
+  IMAGE_PINS_CACHE,
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
@@ -68,11 +74,231 @@ const repositoryFromItemUrl = (value) => {
   return match === null ? null : `${match[1]}/${match[2]}`;
 };
 
-const trimImageCache = async (cache) => {
-  let requests = await cache.keys();
-  while (requests.length > 300) {
-    await cache.delete(requests[0]);
-    requests = await cache.keys();
+const buildImageCacheKey = (imageUrl, itemUrl) => {
+  if (imageUrl === null || !isImmutableImageUrl(imageUrl)) {
+    return null;
+  }
+  const repository = repositoryFromItemUrl(itemUrl);
+  if (repository === null) {
+    return null;
+  }
+  return new URL(
+    `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
+    self.location.origin,
+  ).href;
+};
+
+const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
+  let parsed;
+  try {
+    parsed = new URL(proxyUrl, self.location.origin);
+  } catch {
+    return null;
+  }
+  return buildImageCacheKey(
+    parsed.searchParams.get('url'),
+    parsed.searchParams.get('itemUrl'),
+  );
+};
+
+const IMAGE_PIN_CLIENT_SEPARATOR = '&pinClient=';
+
+const buildImagePinUrl = (clientId, imageKey) =>
+  clientId === ANONYMOUS_CLIENT_ID
+    ? imageKey
+    : `${imageKey}${IMAGE_PIN_CLIENT_SEPARATOR}${encodeURIComponent(clientId)}`;
+
+const parseImagePinRequest = (request) => {
+  const separatorIndex = request.url.lastIndexOf(IMAGE_PIN_CLIENT_SEPARATOR);
+  if (separatorIndex === -1) {
+    return {
+      request,
+      clientId: ANONYMOUS_CLIENT_ID,
+      imageKey: request.url,
+    };
+  }
+  return {
+    request,
+    clientId: decodeURIComponent(
+      request.url.slice(separatorIndex + IMAGE_PIN_CLIENT_SEPARATOR.length),
+    ),
+    imageKey: request.url.slice(0, separatorIndex),
+  };
+};
+
+const readLiveClientIds = async (senderClientId) => {
+  const clients = await self.clients.matchAll({
+    includeUncontrolled: true,
+    type: 'window',
+  });
+  const liveClientIds = new Set(clients.map((client) => client.id));
+  liveClientIds.add(ANONYMOUS_CLIENT_ID);
+  liveClientIds.add(senderClientId);
+  return liveClientIds;
+};
+
+const readImagePins = async (pins) =>
+  (await pins.keys()).map(parseImagePinRequest).filter((pin) => pin !== null);
+
+const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
+  const allPins = await readImagePins(pins);
+  const livePins = allPins.filter((pin) => liveClientIds.has(pin.clientId));
+  await Promise.all(
+    allPins
+      .filter((pin) => !liveClientIds.has(pin.clientId))
+      .map((pin) => pins.delete(pin.request)),
+  );
+  return livePins;
+};
+
+const protectedKeysByClient = new Map();
+let protectedKeysVersion = 0;
+
+const hydrateProtectedKeysFromPinsOnce = async () => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const hydratedClientIds = new Set();
+  for (const pin of livePins) {
+    if (
+      protectedKeysByClient.has(pin.clientId) &&
+      !hydratedClientIds.has(pin.clientId)
+    ) {
+      continue;
+    }
+    hydratedClientIds.add(pin.clientId);
+    if (!protectedKeysByClient.has(pin.clientId)) {
+      protectedKeysByClient.set(pin.clientId, new Set());
+    }
+    protectedKeysByClient.get(pin.clientId).add(pin.imageKey);
+  }
+};
+
+let protectedKeysHydration = null;
+
+const hydrateProtectedKeysFromPins = () => {
+  if (protectedKeysHydration === null) {
+    protectedKeysHydration = hydrateProtectedKeysFromPinsOnce().catch(
+      (cause) => {
+        protectedKeysHydration = null;
+        throw cause;
+      },
+    );
+  }
+  return protectedKeysHydration;
+};
+
+const forgetDepartedClients = async () => {
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  for (const clientId of Array.from(protectedKeysByClient.keys())) {
+    if (!liveClientIds.has(clientId)) {
+      protectedKeysByClient.delete(clientId);
+      protectedKeysVersion += 1;
+    }
+  }
+};
+
+const isImageKeyProtected = (imageKey) => {
+  for (const keys of protectedKeysByClient.values()) {
+    if (keys.has(imageKey)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const replaceClientImagePins = async (clientId, keys) => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const liveClientIds = await readLiveClientIds(clientId);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const ownPins = livePins.filter((pin) => pin.clientId === clientId);
+  const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
+  await Promise.all(
+    ownPins
+      .filter((pin) => !keys.has(pin.imageKey))
+      .map((pin) => pins.delete(pin.request)),
+  );
+  await Promise.all(
+    Array.from(keys)
+      .filter((key) => !ownImageKeys.has(key))
+      .map((key) =>
+        pins.put(buildImagePinUrl(clientId, key), new Response(null)),
+      ),
+  );
+};
+
+let protectedImageKeysWriteChain = Promise.resolve();
+
+const enqueueClientImagePinsWrite = (clientId, keys) => {
+  const written = protectedImageKeysWriteChain.then(() =>
+    replaceClientImagePins(clientId, keys),
+  );
+  protectedImageKeysWriteChain = written.catch(() => undefined);
+  return written;
+};
+
+let imageCacheUrlSnapshot = null;
+let putsSinceImageCacheUrlSnapshot = 0;
+
+const readImageCacheUrls = async (cache, addedUrl) => {
+  putsSinceImageCacheUrlSnapshot += 1;
+  if (
+    imageCacheUrlSnapshot === null ||
+    putsSinceImageCacheUrlSnapshot >= IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS
+  ) {
+    putsSinceImageCacheUrlSnapshot = 0;
+    imageCacheUrlSnapshot = (await cache.keys()).map((request) => request.url);
+  } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
+    imageCacheUrlSnapshot.push(addedUrl);
+  }
+  return imageCacheUrlSnapshot.slice();
+};
+
+const trimImageCache = async (cache, addedUrl) => {
+  await protectedImageKeysWriteChain;
+  const urls = await readImageCacheUrls(cache, addedUrl);
+  if (urls.length <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
+    return;
+  }
+  await hydrateProtectedKeysFromPins();
+  await forgetDepartedClients();
+  const evictedUrls = new Set();
+  const countUnprotectedRemaining = () => {
+    let count = 0;
+    for (const url of urls) {
+      if (!evictedUrls.has(url) && !isImageKeyProtected(url)) {
+        count += 1;
+      }
+    }
+    return count;
+  };
+  let countedVersion = protectedKeysVersion;
+  let unprotectedRemaining = countUnprotectedRemaining();
+  for (const url of urls) {
+    if (countedVersion !== protectedKeysVersion) {
+      countedVersion = protectedKeysVersion;
+      unprotectedRemaining = countUnprotectedRemaining();
+    }
+    if (unprotectedRemaining <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
+      break;
+    }
+    if (isImageKeyProtected(url)) {
+      continue;
+    }
+    evictedUrls.add(url);
+    unprotectedRemaining -= 1;
+    const evictedResponse = cache.match(url);
+    await cache.delete(url);
+    const restorable = await evictedResponse;
+    if (restorable && isImageKeyProtected(url)) {
+      await cache.put(url, restorable);
+      evictedUrls.delete(url);
+    }
+  }
+  if (imageCacheUrlSnapshot !== null) {
+    imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+      (url) => !evictedUrls.has(url),
+    );
   }
 };
 
@@ -157,6 +383,30 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (
+    !data ||
+    data.type !== IMAGE_PROTECT_MESSAGE_TYPE ||
+    !Array.isArray(data.imageProxyUrls)
+  ) {
+    return;
+  }
+  const keys = new Set(
+    data.imageProxyUrls
+      .filter((proxyUrl) => typeof proxyUrl === 'string')
+      .map(buildImageCacheKeyFromProxyUrl)
+      .filter((key) => key !== null),
+  );
+  const clientId =
+    event.source && typeof event.source.id === 'string'
+      ? event.source.id
+      : ANONYMOUS_CLIENT_ID;
+  protectedKeysByClient.set(clientId, keys);
+  protectedKeysVersion += 1;
+  event.waitUntil(enqueueClientImagePinsWrite(clientId, keys));
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') {
     return;
@@ -170,30 +420,28 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         Promise.resolve().then(async () => {
           const imageUrl = url.searchParams.get('url');
-          const repository = repositoryFromItemUrl(
+          const cacheKey = buildImageCacheKey(
+            imageUrl,
             url.searchParams.get('itemUrl'),
           );
-          if (
-            imageUrl === null ||
-            !isImmutableImageUrl(imageUrl) ||
-            repository === null
-          ) {
+          if (cacheKey === null) {
             return fetch(event.request);
           }
           const cache = await caches.open(IMAGE_CACHE);
-          const cacheKey = new URL(
-            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
-            self.location.origin,
-          ).href;
           const cached = await cache.match(cacheKey);
           if (cached !== undefined) {
             if (isRasterImageResponse(cached)) return cached;
             await cache.delete(cacheKey);
+            if (imageCacheUrlSnapshot !== null) {
+              imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+                (snapshotUrl) => snapshotUrl !== cacheKey,
+              );
+            }
           }
           const response = await fetch(event.request);
           if (response.ok && isRasterImageResponse(response)) {
             await cache.put(cacheKey, response.clone());
-            await trimImageCache(cache);
+            await trimImageCache(cache, cacheKey);
           }
           return response;
         }),
