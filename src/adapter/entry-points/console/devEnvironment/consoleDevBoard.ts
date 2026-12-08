@@ -285,6 +285,7 @@ export const createConsoleDevIssueRepository = (
     getAuthenticatedUserLogin: async () => board.devLogin,
     getIssueOrPullRequestComments: async (issueUrl) =>
       board.comments.get(issueUrl) ?? [],
+    getIssueOrPullRequestCrossReferences: async () => [],
   };
   return createRepositoryProxy(implemented);
 };
