@@ -59,7 +59,7 @@ describe('docker lego certificate', () => {
     const input = {
       acmeDataDirectory: '/var/cache/tdpm/acme',
       acmeServerUrl: 'https://acme-staging-v02.api.letsencrypt.org/directory',
-      acmeIpAddress: '50.30.32.53',
+      acmeIpAddress: '203.0.113.10',
       hostUserId: 1000,
       hostGroupId: 1000,
     };
@@ -76,7 +76,7 @@ describe('docker lego certificate', () => {
       '--server',
       'https://acme-staging-v02.api.letsencrypt.org/directory',
       '--domains',
-      '50.30.32.53',
+      '203.0.113.10',
       '--http',
       '--profile',
       'shortlived',
@@ -171,20 +171,20 @@ describe('docker lego certificate', () => {
   );
 
   it('builds certificate and key paths from the ACME directory and IP address', () => {
-    expect(certificateFilePaths('/var/cache/tdpm/acme', '50.30.32.53')).toEqual(
-      {
-        certificatePath: path.join(
-          '/var/cache/tdpm/acme',
-          'certificates',
-          '50.30.32.53.crt',
-        ),
-        keyPath: path.join(
-          '/var/cache/tdpm/acme',
-          'certificates',
-          '50.30.32.53.key',
-        ),
-      },
-    );
+    expect(
+      certificateFilePaths('/var/cache/tdpm/acme', '203.0.113.10'),
+    ).toEqual({
+      certificatePath: path.join(
+        '/var/cache/tdpm/acme',
+        'certificates',
+        '203.0.113.10.crt',
+      ),
+      keyPath: path.join(
+        '/var/cache/tdpm/acme',
+        'certificates',
+        '203.0.113.10.key',
+      ),
+    });
   });
 
   it.each([
