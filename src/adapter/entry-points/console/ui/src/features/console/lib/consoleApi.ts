@@ -4,6 +4,8 @@ import type {
   ConsoleColor,
   ConsoleComment,
   ConsoleCommit,
+  ConsoleCrossReference,
+  ConsoleCrossReferenceSource,
   ConsoleFieldOption,
   ConsoleIssueState,
   ConsoleMergeableStatus,
@@ -20,6 +22,10 @@ export type ConsoleApiClient = {
     url: string,
     signal?: AbortSignal,
   ) => Promise<ConsoleComment[]>;
+  fetchCrossReferences: (
+    url: string,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleCrossReference[]>;
   fetchPrFiles: (
     url: string,
     signal?: AbortSignal,
@@ -150,6 +156,7 @@ export const consoleItemDetailCacheKeys = (
   const apiPaths = [
     '/api/itembody',
     '/api/comments',
+    '/api/crossreferences',
     '/api/issuetitle',
     ...(subject.isPr
       ? ['/api/prfiles', '/api/prcommits', '/api/pullrequeststatus']
@@ -444,6 +451,43 @@ const parseComments = (payload: unknown): ConsoleComment[] => {
   }));
 };
 
+const parseCrossReferenceSource = (
+  source: Record<string, unknown>,
+): ConsoleCrossReferenceSource => {
+  const kind =
+    getString(source.kind) === 'pull_request' ? 'pull_request' : 'issue';
+  const state = getString(source.state);
+  const stateReason = getString(source.stateReason);
+  return {
+    kind,
+    repositoryNameWithOwner: getString(source.repositoryNameWithOwner),
+    number: getNumber(source.number),
+    title: getString(source.title),
+    state: state === 'merged' || state === 'closed' ? state : 'open',
+    stateReason:
+      stateReason === 'completed' || stateReason === 'not_planned'
+        ? stateReason
+        : null,
+    url: getString(source.url),
+  };
+};
+
+const parseCrossReferences = (payload: unknown): ConsoleCrossReference[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.crossReferences)) {
+    return [];
+  }
+  return payload.crossReferences.filter(isRecord).flatMap((reference) =>
+    isRecord(reference.source)
+      ? [
+          {
+            referencedAt: getString(reference.referencedAt),
+            source: parseCrossReferenceSource(reference.source),
+          },
+        ]
+      : [],
+  );
+};
+
 const parseFiles = (payload: unknown): ConsoleChangedFile[] => {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return [];
@@ -592,6 +636,10 @@ export const createConsoleApiClient = (
     },
     fetchComments: async (url, signal) =>
       parseComments(await readDetail('/api/comments', url, signal)),
+    fetchCrossReferences: async (url, signal) =>
+      parseCrossReferences(
+        await readDetail('/api/crossreferences', url, signal),
+      ),
     fetchPrFiles: async (url, signal) =>
       parseFiles(await readDetail('/api/prfiles', url, signal)),
     fetchPrCommits: async (url, signal) =>
@@ -610,6 +658,9 @@ export const createConsoleApiClient = (
 export type ConsoleLocalCopyReaders = {
   readItemBody: (url: string) => Promise<string | undefined>;
   readComments: (url: string) => Promise<ConsoleComment[] | undefined>;
+  readCrossReferences: (
+    url: string,
+  ) => Promise<ConsoleCrossReference[] | undefined>;
   readPrFiles: (url: string) => Promise<ConsoleChangedFile[] | undefined>;
   readPrCommits: (url: string) => Promise<ConsoleCommit[] | undefined>;
   readRelatedPrs: (
@@ -635,6 +686,10 @@ export const createConsoleLocalCopyReaders = (): ConsoleLocalCopyReaders => {
       isRecord(payload) ? getString(payload.body) : '',
     ),
     readComments: readLocal('/api/comments', parseComments),
+    readCrossReferences: readLocal(
+      '/api/crossreferences',
+      parseCrossReferences,
+    ),
     readPrFiles: readLocal('/api/prfiles', parseFiles),
     readPrCommits: readLocal('/api/prcommits', parseCommits),
     readRelatedPrs: readLocal('/api/relatedprs', parseRelatedPrs),

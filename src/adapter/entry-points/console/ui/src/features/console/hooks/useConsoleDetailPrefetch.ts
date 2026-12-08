@@ -35,6 +35,7 @@ const prefetchItem = (caches: ConsoleCaches, item: ConsoleListItem): void => {
   caches.body.prefetch(key, item.url);
   caches.state.prefetch(key, item.url);
   caches.comments.prefetch(key, item.url);
+  caches.crossReferences.prefetch(key, item.url);
   if (item.isPr) {
     caches.files.prefetch(key, item.url);
     caches.commits.prefetch(key, item.url);

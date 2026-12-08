@@ -86,6 +86,21 @@ export type ConsoleComment = {
   createdAt: string;
 };
 
+export type ConsoleCrossReferenceSource = {
+  kind: 'issue' | 'pull_request';
+  repositoryNameWithOwner: string;
+  number: number;
+  title: string;
+  state: 'open' | 'closed' | 'merged';
+  stateReason: 'completed' | 'not_planned' | null;
+  url: string;
+};
+
+export type ConsoleCrossReference = {
+  referencedAt: string;
+  source: ConsoleCrossReferenceSource;
+};
+
 export type ConsoleChangedFile = {
   path: string;
   additions: number;

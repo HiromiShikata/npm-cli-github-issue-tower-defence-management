@@ -92,6 +92,7 @@ const buildCaches = (behaviourOf: () => Behaviour): ConsoleCaches => {
     client: {} as ConsoleCaches['client'],
     body: new ResourceCache<string>(async () => 'body'),
     comments: new ResourceCache(async () => []),
+    crossReferences: new ResourceCache(async () => []),
     files: new ResourceCache<ConsoleChangedFile[]>(async () =>
       respond([changedFile('server.ts')]),
     ),

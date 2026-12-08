@@ -1,6 +1,7 @@
 import {
   IssueRepository,
   IssueComment,
+  IssueCrossReference,
   PullRequestCiStatusAvailability,
   PullRequestCommit,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -230,6 +231,36 @@ export const handleItemBody = async (
   try {
     const body = await issueRepository.getIssueOrPullRequestBody(url);
     return ok({ body });
+  } catch (error) {
+    if (isGitHubRateLimitError(error)) {
+      return rateLimited(url, error);
+    }
+    return upstreamError(url, error);
+  }
+};
+
+const serializeCrossReferences = (
+  references: IssueCrossReference[],
+): {
+  referencedAt: string;
+  source: IssueCrossReference['source'];
+}[] =>
+  references.map((reference) => ({
+    referencedAt: reference.referencedAt.toISOString(),
+    source: reference.source,
+  }));
+
+export const handleCrossReferences = async (
+  issueRepository: IssueRepository,
+  url: string | null,
+): Promise<ConsoleReadApiResponse> => {
+  if (!url) {
+    return badRequest('url query parameter is required');
+  }
+  try {
+    const references =
+      await issueRepository.getIssueOrPullRequestCrossReferences(url);
+    return ok({ crossReferences: serializeCrossReferences(references) });
   } catch (error) {
     if (isGitHubRateLimitError(error)) {
       return rateLimited(url, error);

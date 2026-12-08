@@ -3,6 +3,10 @@ import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTim
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { ConsoleRepoContext } from '../../lib/markdown';
 import {
+  assignCrossReferencesToComments,
+  nameWithOwnerOfIssueUrl,
+} from '../../logic/commentCrossReferences';
+import {
   loadCommentExpandedKeys,
   saveCommentExpandedKeys,
 } from '../../logic/commentExpandedStorage';
@@ -18,6 +22,7 @@ import { resolveCreateTaskDialogOptions } from '../../logic/createTaskProject';
 import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
   ConsoleComment,
+  ConsoleCrossReference,
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../logic/types';
@@ -28,6 +33,7 @@ import type {
 import { ConsoleMarkdownContent } from '../content/ConsoleMarkdownContent';
 import type { IssueCreateParams } from '../layout/IssueCreateModalDialog';
 import { IssueCreateModalDialog } from '../layout/IssueCreateModalDialog';
+import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
 
 const formatAsBlockquote = (body: string): string =>
   body
@@ -49,6 +55,9 @@ const buildRevealIdentity = (comment: ConsoleComment): string =>
 
 type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
+  crossReferences: ConsoleCrossReference[];
+  currentNameWithOwner: string;
+  now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
@@ -60,6 +69,9 @@ type ConsoleCommentBodyExpandedProps = {
 
 const ConsoleCommentBodyExpanded = ({
   comment,
+  crossReferences,
+  currentNameWithOwner,
+  now,
   buildImageProxyUrl,
   renderReferenceLink,
   repoContext,
@@ -83,6 +95,11 @@ const ConsoleCommentBodyExpanded = ({
   );
   return (
     <div ref={ref} className="console-comment-body-expanded">
+      <ConsoleCrossReferenceList
+        references={crossReferences}
+        currentNameWithOwner={currentNameWithOwner}
+        now={now}
+      />
       <ConsoleMarkdownContent
         body={comment.body}
         buildImageProxyUrl={buildImageProxyUrl}
@@ -119,6 +136,7 @@ export type ConsoleCommentListProps = {
   ) => void;
   oldestCount?: number;
   latestCount?: number;
+  crossReferences?: ConsoleCrossReference[];
 };
 
 export const ConsoleCommentList = ({
@@ -140,6 +158,7 @@ export const ConsoleCommentList = ({
   onCommentCheckboxToggle,
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
+  crossReferences = [],
 }: ConsoleCommentListProps) => {
   const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
     () => new Set(),
@@ -243,9 +262,18 @@ export const ConsoleCommentList = ({
     revealedIdentities.has(buildRevealIdentity(comment)),
   );
 
+  const crossReferenceAssignment = assignCrossReferencesToComments(
+    comments,
+    crossReferences,
+  );
+  const currentNameWithOwner = nameWithOwnerOfIssueUrl(issueUrl);
+
   const renderComment = (comment: ConsoleComment) => {
     const key = buildCommentKey(comment);
     const isExpanded = expandedKeys.has(key);
+    const commentIndex = comments.indexOf(comment);
+    const commentCrossReferences =
+      crossReferenceAssignment.commentCrossReferences[commentIndex] ?? [];
     return (
       <article
         key={key}
@@ -284,6 +312,9 @@ export const ConsoleCommentList = ({
         {isExpanded && (
           <ConsoleCommentBodyExpanded
             comment={comment}
+            crossReferences={commentCrossReferences}
+            currentNameWithOwner={currentNameWithOwner}
+            now={now}
             buildImageProxyUrl={buildImageProxyUrl}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}

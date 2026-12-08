@@ -51,6 +51,7 @@ const buildCaches = (options: {
   const pending = <T>() => new Promise<T>(() => undefined);
   const client = {
     fetchItemBody: options.fetchItemBody,
+    fetchCrossReferences: async () => [],
     fetchComments: options.fetchComments,
     fetchPrFiles: async (): Promise<ConsoleChangedFile[]> => [],
     fetchPrCommits: async (): Promise<ConsoleCommit[]> => [],
@@ -72,6 +73,7 @@ const buildCaches = (options: {
       client.fetchComments,
       options.readLocalComments,
     ),
+    crossReferences: new ResourceCache(client.fetchCrossReferences),
     files: new ResourceCache(client.fetchPrFiles),
     commits: new ResourceCache(client.fetchPrCommits),
     relatedPrs: new ResourceCache(client.fetchRelatedPrs),

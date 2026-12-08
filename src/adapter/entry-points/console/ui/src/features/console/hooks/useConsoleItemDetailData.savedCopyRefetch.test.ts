@@ -3,6 +3,7 @@ import { ResourceCache } from '../lib/resourceCache';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
+  ConsoleCrossReference,
   ConsoleCommit,
   ConsoleIssueState,
   ConsoleListItem,
@@ -118,6 +119,7 @@ const buildCaches = (server: ServerState): ConsoleCaches => {
     client: noClient,
     body: savedThenConfirmed(server, 'saved body', 'server body'),
     comments: savedThenConfirmed<ConsoleComment[]>(server, [], []),
+    crossReferences: new ResourceCache<ConsoleCrossReference[]>(async () => []),
     files: savedThenConfirmed(
       server,
       [changedFile('saved.ts')],

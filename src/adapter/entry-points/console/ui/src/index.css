@@ -1776,6 +1776,60 @@ body {
   cursor: default;
 }
 
+.console-cross-reference-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-left: 3px solid #388bfd;
+  background: rgba(56, 139, 253, 0.15);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.console-cross-reference-item {
+  min-width: 0;
+}
+
+.console-cross-reference-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.console-cross-reference-link:hover .console-cross-reference-title {
+  text-decoration: underline;
+}
+
+.console-cross-reference-icon {
+  flex: none;
+}
+
+.console-cross-reference-label {
+  flex: none;
+  font-weight: 600;
+}
+
+.console-cross-reference-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.console-cross-reference-time {
+  flex: none;
+  color: #8b949e;
+}
+
 .console-files,
 .console-commits {
   list-style: none;

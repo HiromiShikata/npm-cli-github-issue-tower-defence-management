@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
+import {
+  assignCrossReferencesToComments,
+  nameWithOwnerOfIssueUrl,
+} from '../../logic/commentCrossReferences';
 import type { CommentFoldSettings } from '../../logic/commentFoldSettings';
 import type { ConsoleCreateTaskBridge } from '../../logic/createTaskProject';
 import {
@@ -16,6 +20,7 @@ import type {
   ConsoleColor,
   ConsoleComment,
   ConsoleCommit,
+  ConsoleCrossReference,
   ConsoleFieldOption,
   ConsoleIssueState,
   ConsoleListItem,
@@ -33,6 +38,7 @@ import { ConsoleChangedFileList } from './ConsoleChangedFileList';
 import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
+import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
 import type { ConsoleFetchFailure } from './ConsoleFetchFailureAlert';
 import {
   CONSOLE_UNCONFIRMED_COPY_MESSAGE,
@@ -57,6 +63,8 @@ export type ConsoleRelatedPullRequestView = {
   commitsAreUnconfirmed?: boolean;
 };
 
+const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
+
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
   storyName: string | null;
@@ -72,6 +80,8 @@ export type ConsoleItemDetailProps = {
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy?: boolean;
   commentsError: string | null;
+  crossReferences?: ConsoleCrossReference[];
+  crossReferencesError?: string | null;
   files: ConsoleChangedFile[];
   filesAreLoading: boolean;
   filesError: string | null;
@@ -121,6 +131,8 @@ export const ConsoleItemDetail = ({
   commentsAreLoading,
   commentsAreReadingStoredCopy = false,
   commentsError,
+  crossReferences = EMPTY_CROSS_REFERENCES,
+  crossReferencesError = null,
   files,
   filesAreLoading,
   filesError,
@@ -170,6 +182,10 @@ export const ConsoleItemDetail = ({
     displayStatus !== null ? colorFromEnum(displayStatus.color) : null;
   const filesCount =
     filesAreLoading || filesError !== null ? null : files.length;
+  const descriptionCrossReferences = assignCrossReferencesToComments(
+    comments,
+    crossReferences,
+  ).descriptionCrossReferences;
   const commentsCount =
     commentsAreLoading || commentsError !== null ? null : comments.length;
   const commitsCount =
@@ -203,6 +219,7 @@ export const ConsoleItemDetail = ({
     },
     { section: 'description', message: bodyError },
     { section: 'comments', message: commentsError },
+    { section: 'cross references', message: crossReferencesError },
     { section: 'changed files', message: item.isPr ? filesError : null },
     { section: 'commits', message: item.isPr ? commitsError : null },
     {
@@ -415,6 +432,13 @@ export const ConsoleItemDetail = ({
             </a>
           }
         >
+          {descriptionCrossReferences.length > 0 && (
+            <ConsoleCrossReferenceList
+              references={descriptionCrossReferences}
+              currentNameWithOwner={nameWithOwnerOfIssueUrl(item.url)}
+              now={now}
+            />
+          )}
           {bodyError !== null ? (
             <p className="console-detail-body-notloaded">Not loaded.</p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
@@ -448,6 +472,7 @@ export const ConsoleItemDetail = ({
         <ConsolePanel title="Comments" count={commentsCount}>
           <ConsoleCommentList
             comments={comments}
+            crossReferences={crossReferences}
             isLoading={commentsAreLoading}
             isReadingStoredCopy={commentsAreReadingStoredCopy}
             error={commentsError}

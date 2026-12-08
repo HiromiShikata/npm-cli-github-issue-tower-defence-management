@@ -52,6 +52,7 @@ const issueItemWithoutRelatedPullRequests: ConsoleListItem = {
 const buildCaches = (related: ConsoleRelatedPullRequest[]): ConsoleCaches => {
   const client = {
     fetchItemBody: async () => 'body',
+    fetchCrossReferences: async () => [],
     fetchComments: async (): Promise<ConsoleComment[]> => [],
     fetchPrFiles: async (): Promise<ConsoleChangedFile[]> => [
       {
@@ -93,6 +94,7 @@ const buildCaches = (related: ConsoleRelatedPullRequest[]): ConsoleCaches => {
     client,
     body: new ResourceCache(client.fetchItemBody),
     comments: new ResourceCache(client.fetchComments),
+    crossReferences: new ResourceCache(client.fetchCrossReferences),
     files: new ResourceCache(client.fetchPrFiles),
     commits: new ResourceCache(client.fetchPrCommits),
     relatedPrs: new ResourceCache(client.fetchRelatedPrs),

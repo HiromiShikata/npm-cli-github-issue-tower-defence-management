@@ -7,6 +7,7 @@ import type {
   ConsoleChangedFile,
   ConsoleComment,
   ConsoleCommit,
+  ConsoleCrossReference,
   ConsoleIssueState,
   ConsoleListItem,
   ConsolePullRequestStatus,
@@ -18,6 +19,7 @@ import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleResource } from './useConsoleResource';
 
 const EMPTY_COMMENTS: ConsoleComment[] = [];
+const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
 const EMPTY_FILES: ConsoleChangedFile[] = [];
 const EMPTY_COMMITS: ConsoleCommit[] = [];
 const EMPTY_RELATED: ConsoleRelatedPullRequest[] = [];
@@ -48,6 +50,10 @@ export type ConsoleItemDetailData = {
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy: boolean;
   commentsError: string | null;
+  crossReferences: ConsoleCrossReference[];
+  crossReferencesAreLoading: boolean;
+  crossReferencesAreReadingStoredCopy: boolean;
+  crossReferencesError: string | null;
   files: ConsoleChangedFile[];
   filesAreLoading: boolean;
   filesError: string | null;
@@ -78,6 +84,12 @@ export const useConsoleItemDetailData = (
     key,
     url,
     EMPTY_COMMENTS,
+  );
+  const crossReferences = useConsoleResource(
+    caches.crossReferences,
+    key,
+    url,
+    EMPTY_CROSS_REFERENCES,
   );
   const files = useConsoleResource(
     caches.files,
@@ -251,6 +263,10 @@ export const useConsoleItemDetailData = (
     { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
     { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
     {
+      section: 'cross references',
+      isUnconfirmed: crossReferences.isUnconfirmedCopy,
+    },
+    {
       section: 'changed files',
       isUnconfirmed: isPr && files.isUnconfirmedCopy,
     },
@@ -268,6 +284,10 @@ export const useConsoleItemDetailData = (
     commentsAreLoading: comments.isLoading,
     commentsAreReadingStoredCopy: comments.isReadingStoredCopy,
     commentsError: comments.error,
+    crossReferences: crossReferences.data,
+    crossReferencesAreLoading: crossReferences.isLoading,
+    crossReferencesAreReadingStoredCopy: crossReferences.isReadingStoredCopy,
+    crossReferencesError: crossReferences.error,
     files: files.data,
     filesAreLoading: files.isLoading,
     filesError: files.error,

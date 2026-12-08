@@ -110,6 +110,7 @@ import {
 } from './consoleOperationApi';
 import {
   handleComments,
+  handleCrossReferences,
   handleIssueTitle,
   handleItemBody,
   handlePrCommits,
@@ -1129,6 +1130,8 @@ const handleReadApi = async (
       return handleItemBody(issueRepository, url);
     case '/api/comments':
       return handleComments(issueRepository, url);
+    case '/api/crossreferences':
+      return handleCrossReferences(issueRepository, url);
     case '/api/prfiles':
       return handlePrFiles(issueRepository, url);
     case '/api/prcommits':

@@ -81,6 +81,7 @@ const detailPayloadByPath: Record<string, unknown> = {
     stateReason: '',
   },
   '/api/comments': { comments: [] },
+  '/api/crossreferences': { crossReferences: [] },
   '/api/prfiles': { files: [] },
   '/api/prcommits': { commits: [] },
   '/api/pullrequeststatus': {},
