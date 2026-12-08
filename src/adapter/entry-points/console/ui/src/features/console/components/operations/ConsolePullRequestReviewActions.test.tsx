@@ -35,16 +35,17 @@ describe('ConsolePullRequestReviewActions', () => {
     expect(getByText('Reject')).not.toBeDisabled();
   });
 
-  it('states on screen why Reject cannot be used', () => {
-    const { getByText } = render(
+  it('does not render a line explaining why Reject is disabled', () => {
+    const { getByText, queryByText } = render(
       <ConsolePullRequestReviewActions
         onReview={() => {}}
         rejectEnabled={false}
       />,
     );
     expect(
-      getByText('Reject needs an inline comment on the diff.'),
-    ).toBeInTheDocument();
+      queryByText('Reject needs an inline comment on the diff.'),
+    ).toBeNull();
+    expect(getByText('Reject')).toBeDisabled();
   });
 
   it('stops stating why Reject cannot be used once an inline comment exists', () => {
