@@ -348,6 +348,7 @@ const attachmentSubmissionError = (
   return new ConsoleAttachmentTransientFailureError(message, {
     rateLimited: progress.attachmentRateLimited === true,
     retryNotBeforeEpochMs: progress.attachmentRetryNotBeforeEpochMs ?? null,
+    hasPermanentFailure: progress.permanentFailureByFileName.size > 0,
   });
 };
 

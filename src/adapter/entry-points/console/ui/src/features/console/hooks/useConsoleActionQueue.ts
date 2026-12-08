@@ -219,6 +219,10 @@ export const consoleActionStepsRun = async (
   }
 };
 
+const isSilentTransientAttachmentFailure = (cause: unknown): boolean =>
+  cause instanceof ConsoleAttachmentTransientFailureError &&
+  !cause.hasPermanentFailure;
+
 const errorReason = (error: unknown): string => {
   if (error instanceof Error && error.message.length > 0) {
     return error.message;
@@ -424,7 +428,7 @@ export const useConsoleActionQueue = (
       }
       recordRateLimitedFailure(action.id, cause);
       syncPersistedSubmits();
-      if (cause instanceof ConsoleAttachmentTransientFailureError) return;
+      if (isSilentTransientAttachmentFailure(cause)) return;
       if (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
@@ -671,8 +675,8 @@ export const useConsoleActionQueue = (
               ),
             );
             if (!(
-              unsentRequestFailure instanceof
-                ConsoleAttachmentTransientFailureError && keepsPersistedEntry
+              isSilentTransientAttachmentFailure(unsentRequestFailure) &&
+              keepsPersistedEntry
             )) {
               applyError({
                 message: action.message,

@@ -910,15 +910,21 @@ export class ConsoleAttachmentPermanentFailureError extends Error {
 export class ConsoleAttachmentTransientFailureError extends Error {
   readonly rateLimited: boolean;
   readonly retryNotBeforeEpochMs: number | null;
+  readonly hasPermanentFailure: boolean;
 
   constructor(
     message: string,
-    options: { rateLimited: boolean; retryNotBeforeEpochMs: number | null },
+    options: {
+      rateLimited: boolean;
+      retryNotBeforeEpochMs: number | null;
+      hasPermanentFailure?: boolean;
+    },
   ) {
     super(message);
     this.name = 'ConsoleAttachmentTransientFailureError';
     this.rateLimited = options.rateLimited;
     this.retryNotBeforeEpochMs = options.retryNotBeforeEpochMs;
+    this.hasPermanentFailure = options.hasPermanentFailure ?? false;
   }
 }
 
