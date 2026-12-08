@@ -7,10 +7,12 @@ export const useConsoleImageProtection = (
   selectedItem: ConsoleListItem | null,
 ): void => {
   useEffect(() => {
-    const itemUrls = displayedTabItems.map((item) => item.url);
-    if (selectedItem !== null) {
-      itemUrls.push(selectedItem.url);
-    }
+    const itemUrls = Array.from(
+      new Set([
+        ...(selectedItem !== null ? [selectedItem.url] : []),
+        ...displayedTabItems.map((item) => item.url),
+      ]),
+    );
     sharedConsoleImagePrefetcher.protectItems(itemUrls);
   }, [displayedTabItems, selectedItem]);
 };

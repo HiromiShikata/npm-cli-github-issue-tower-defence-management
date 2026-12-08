@@ -2,7 +2,7 @@ const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
 const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
-const MAX_IMAGE_ENTRIES = 1000;
+const MAX_PROTECTED_IMAGE_ENTRIES = 700;
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
@@ -122,22 +122,27 @@ const writeProtectedImageKeys = async (keys) => {
   );
 };
 
+let protectedImageKeysWriteChain = Promise.resolve();
+
+const enqueueProtectedImageKeysWrite = (keys) => {
+  const written = protectedImageKeysWriteChain.then(() =>
+    writeProtectedImageKeys(keys),
+  );
+  protectedImageKeysWriteChain = written.catch(() => undefined);
+  return written;
+};
+
 const trimImageCache = async (cache) => {
+  await protectedImageKeysWriteChain;
   const protectedKeys = await readProtectedImageKeys();
   const requests = await cache.keys();
   const unprotected = requests.filter(
     (request) => !protectedKeys.has(request.url),
   );
-  const evicted = new Set(
-    unprotected.slice(
-      0,
-      Math.max(0, unprotected.length - MAX_UNPROTECTED_IMAGE_ENTRIES),
-    ),
+  const evicted = unprotected.slice(
+    0,
+    Math.max(0, unprotected.length - MAX_UNPROTECTED_IMAGE_ENTRIES),
   );
-  const survivors = requests.filter((request) => !evicted.has(request));
-  survivors
-    .slice(0, Math.max(0, survivors.length - MAX_IMAGE_ENTRIES))
-    .forEach((request) => evicted.add(request));
   for (const request of evicted) {
     await cache.delete(request);
   }
@@ -239,7 +244,10 @@ self.addEventListener('message', (event) => {
       .map(buildImageCacheKeyFromProxyUrl)
       .filter((key) => key !== null),
   );
-  event.waitUntil(writeProtectedImageKeys(keys));
+  const boundedKeys = new Set(
+    Array.from(keys).slice(0, MAX_PROTECTED_IMAGE_ENTRIES),
+  );
+  event.waitUntil(enqueueProtectedImageKeysWrite(boundedKeys));
 });
 
 self.addEventListener('fetch', (event) => {
