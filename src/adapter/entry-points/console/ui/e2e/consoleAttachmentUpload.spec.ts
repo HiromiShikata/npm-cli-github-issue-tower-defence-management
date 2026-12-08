@@ -319,7 +319,7 @@ test('keeps text typed after returning to the task during an upload', async ({
   }
 });
 
-test('shows the reason and the automatic retry of an attachment that failed while creating a task', async ({
+test('shows no notice for an attachment that failed while creating a task and is retried automatically', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness({
@@ -341,12 +341,16 @@ test('shows the reason and the automatic retry of an attachment that failed whil
     });
     await dialog.getByRole('button', { name: 'Create' }).click();
 
-    const notice = page.getByText(
-      new RegExp(
-        `will be retried automatically until they are delivered: ${escapeRegExp(FAILED_FILE_NAME)} \\(${escapeRegExp(UPLOAD_FAILURE_REASON)}\\)`,
-      ),
-    );
-    await expect(notice.first()).toBeVisible({ timeout: 20000 });
+    await expect
+      .poll(
+        () =>
+          harness.uploadAttachmentCalls.filter(
+            (call) => call.fileName === FAILED_FILE_NAME,
+          ).length,
+        { timeout: 20000 },
+      )
+      .toBeGreaterThanOrEqual(1);
+    await expect(page.locator('.console-create-issue-notice')).toHaveCount(0);
 
     const screenshotDirectory = process.env.CONSOLE_E2E_SCREENSHOT_DIR;
     if (screenshotDirectory !== undefined) {
@@ -398,6 +402,82 @@ test('retries a failed attachment of a created task automatically without a user
     expect(
       harness.createIssueCalls.filter(
         (call) => call.title === 'Task with a retried attachment',
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('never shows a notice when an attachment fails once and the automatic retry delivers it', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  const RETRY_BACKOFF_STEP_MS = 60_000;
+  let uploadRequestCount = 0;
+
+  try {
+    await page.clock.install();
+    await page.route('**/api/upload', async (route) => {
+      uploadRequestCount += 1;
+      if (uploadRequestCount === 1) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: UPLOAD_FAILURE_REASON }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(harness.appRootUrl);
+    await page.evaluate(() => {
+      const observedWindow = window as unknown as { noticeEverShown: boolean };
+      observedWindow.noticeEverShown = false;
+      new MutationObserver(() => {
+        if (document.querySelector('.console-create-issue-notice') !== null) {
+          observedWindow.noticeEverShown = true;
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole('button', { name: 'Create new task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create new task' });
+    await dialog
+      .getByLabel('Title')
+      .fill('Task with a once failing attachment');
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: FAILED_FILE_NAME,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('failed once attachment'),
+    });
+    await dialog.getByRole('button', { name: 'Create' }).click();
+
+    await expect.poll(() => uploadRequestCount, { timeout: 20000 }).toBe(1);
+
+    await expect
+      .poll(
+        async () => {
+          await page.clock.runFor(RETRY_BACKOFF_STEP_MS);
+          return harness.uploadAttachmentCalls.filter(
+            (call) => call.fileName === FAILED_FILE_NAME,
+          ).length;
+        },
+        { timeout: 30_000, intervals: [500] },
+      )
+      .toBe(1);
+
+    expect(uploadRequestCount).toBe(2);
+    await expect(page.locator('.console-create-issue-notice')).toHaveCount(0);
+    await expect(page.getByText(/Operation failed/)).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { noticeEverShown: boolean }).noticeEverShown,
+      ),
+    ).toBe(false);
+    expect(
+      harness.createIssueCalls.filter(
+        (call) => call.title === 'Task with a once failing attachment',
       ),
     ).toHaveLength(1);
   } finally {

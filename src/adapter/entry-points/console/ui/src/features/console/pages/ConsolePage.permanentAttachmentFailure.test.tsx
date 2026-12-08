@@ -167,7 +167,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['good.png', 'huge.png']),
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -200,12 +200,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const secondNotices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (message) => secondNotices.push(message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual([]);
@@ -225,12 +221,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     const files = params(['good.png', 'huge.png', 'limited.png']);
     const firstNotices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (message) => firstNotices.push(message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      firstNotices.push(notice.message),
     );
 
     expect(firstNotices).toEqual([
@@ -239,12 +231,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
 
     attachmentRequests.length = 0;
     const secondNotices: string[] = [];
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (message) => secondNotices.push(message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
@@ -266,12 +254,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const notices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (message) => notices.push(message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
@@ -298,7 +282,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['good.png', 'huge.png']),
       createEmptyAttachmentSubmissionProgress(),
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -316,7 +300,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['limited.png']),
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -334,12 +318,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const notices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (message) => notices.push(message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
