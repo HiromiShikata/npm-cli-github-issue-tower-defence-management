@@ -16,17 +16,11 @@ const REVIEW_BUTTONS: {
   { action: 'approve_and_merge', label: 'Approve & Merge', variant: 'approve' },
 ];
 
-const REJECT_REQUIREMENT_MESSAGE =
-  'Reject needs an inline comment on the diff.';
-
 export const ConsolePullRequestReviewActions = ({
   onReview,
   rejectEnabled,
 }: ConsolePullRequestReviewGroupProps) => (
   <div className="console-op-group console-op-group-review">
-    {!rejectEnabled && (
-      <p className="console-op-requirement">{REJECT_REQUIREMENT_MESSAGE}</p>
-    )}
     {REVIEW_BUTTONS.map((button) => {
       const disabled = button.action === 'request_changes' && !rejectEnabled;
       return (
