@@ -130,6 +130,25 @@ describe('ResourceCache', () => {
     await cache.load('k', 'u');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('suppresses a prefetch while an invalidated prefetch is in flight, and drops the superseded result', async () => {
+    const resolvers: Array<(value: string) => void> = [];
+    const fetcher = jest.fn(
+      (): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+    cache.prefetch('k', 'u');
+    cache.invalidate('k');
+    cache.prefetch('k', 'u');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    resolvers[0]('superseded');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.peek('k')).toBeUndefined();
+  });
 });
 
 describe('runWithConcurrency', () => {

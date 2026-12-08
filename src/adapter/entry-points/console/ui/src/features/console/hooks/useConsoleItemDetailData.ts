@@ -90,6 +90,8 @@ export const useConsoleItemDetailData = (
     key,
     url,
     EMPTY_CROSS_REFERENCES,
+    undefined,
+    true,
   );
   const files = useConsoleResource(
     caches.files,
