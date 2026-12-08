@@ -1,3 +1,10 @@
+## [2.244.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.244.0...v2.244.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** reuse in-memory cross references on reopen ([#3987](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3987)) ([9da74d8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9da74d81ea08ff43974ec32e0252ba2eb5894635))
+
 # [2.244.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.2...v2.244.0) (2026-12-08)
 
 
