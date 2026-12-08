@@ -907,6 +907,21 @@ export class ConsoleAttachmentPermanentFailureError extends Error {
   }
 }
 
+export class ConsoleAttachmentTransientFailureError extends Error {
+  readonly rateLimited: boolean;
+  readonly retryNotBeforeEpochMs: number | null;
+
+  constructor(
+    message: string,
+    options: { rateLimited: boolean; retryNotBeforeEpochMs: number | null },
+  ) {
+    super(message);
+    this.name = 'ConsoleAttachmentTransientFailureError';
+    this.rateLimited = options.rateLimited;
+    this.retryNotBeforeEpochMs = options.retryNotBeforeEpochMs;
+  }
+}
+
 export const attachmentMarkdownFromResult = (raw: string): string => {
   let parsed: unknown;
   try {
@@ -932,7 +947,13 @@ export const attachmentMarkdownFromResult = (raw: string): string => {
   if (isRecord(element) && element.permanent === true) {
     throw new ConsoleAttachmentPermanentFailureError(reason);
   }
-  throw new Error(reason);
+  throw new ConsoleAttachmentTransientFailureError(reason, {
+    rateLimited: isRecord(element) && element.rateLimited === true,
+    retryNotBeforeEpochMs:
+      isRecord(element) && typeof element.retryNotBeforeEpochMs === 'number'
+        ? element.retryNotBeforeEpochMs
+        : null,
+  });
 };
 
 export function postConsoleAttachment(

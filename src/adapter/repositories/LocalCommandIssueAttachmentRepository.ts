@@ -44,6 +44,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
 
 const RATE_LIMITED_HTTP_STATUS = 429;
+const RATE_LIMITED_ERROR_MARKER = `HTTP ${RATE_LIMITED_HTTP_STATUS}`;
+export const UPLOAD_RATE_LIMIT_RETRY_AFTER_MARKER =
+  'UPLOAD_RATE_LIMIT_RETRY_AFTER';
+const RATE_LIMIT_RETRY_AFTER_LINE_PATTERN = new RegExp(
+  `^${UPLOAD_RATE_LIMIT_RETRY_AFTER_MARKER}\\t(\\d+(?:\\.\\d+)?)$`,
+);
+const NOT_RETRYABLE_UNTIL_PATTERN =
+  /not retryable until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\./g;
 
 const PERMANENT_POLICY_FAILURE_PATTERNS = [
   /asset upload policy request\b.*?\bfailed with HTTP (\d{3})\b/,
@@ -63,6 +71,22 @@ export const isPermanentAttachmentUploadFailure = (
       status >= 400 && status <= 499 && status !== RATE_LIMITED_HTTP_STATUS
     );
   });
+
+const parseRetryAfterMarkerEpochMs = (
+  line: string,
+  nowEpochMs: number,
+): number | null => {
+  const match = RATE_LIMIT_RETRY_AFTER_LINE_PATTERN.exec(line);
+  return match === null ? null : nowEpochMs + Number(match[1]) * 1000;
+};
+
+const parseNotRetryableUntilEpochMsList = (text: string): number[] =>
+  Array.from(text.matchAll(NOT_RETRYABLE_UNTIL_PATTERN))
+    .map((match) => Date.parse(match[1]))
+    .filter((epochMs) => !Number.isNaN(epochMs));
+
+const latestEpochMs = (epochMsList: number[]): number | null =>
+  epochMsList.length === 0 ? null : Math.max(...epochMsList);
 
 export const sanitizeAttachmentFileName = (fileName: string): string => {
   const base = fileName.split('/').pop() ?? '';
@@ -108,6 +132,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     private readonly temporaryDirectoryRoot: string = tmpdir(),
     private readonly writeLogLine: (line: string) => void = (line) =>
       console.error(line),
+    private readonly nowEpochMs: () => number = () => Date.now(),
   ) {}
 
   private logUploadFailure(
@@ -239,10 +264,19 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         string,
         { status: string; markdown?: string; error?: string }
       >();
+      const retryAfterEpochMsList: number[] = [];
       for (const line of result.stdout
         .split('\n')
         .map((value) => value.trim())
         .filter(Boolean)) {
+        const retryAfterEpochMs = parseRetryAfterMarkerEpochMs(
+          line,
+          this.nowEpochMs(),
+        );
+        if (retryAfterEpochMs !== null) {
+          retryAfterEpochMsList.push(retryAfterEpochMs);
+          continue;
+        }
         try {
           const record: unknown = JSON.parse(line);
           if (isRecord(record) && typeof record.filePath === 'string') {
@@ -286,6 +320,17 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           const permanent =
             record?.error !== undefined &&
             isPermanentAttachmentUploadFailure(record.error);
+          const rateLimited =
+            !permanent &&
+            (error.includes(RATE_LIMITED_ERROR_MARKER) ||
+              result.stderr.includes(RATE_LIMITED_ERROR_MARKER));
+          const retryNotBeforeEpochMs = rateLimited
+            ? latestEpochMs([
+                ...retryAfterEpochMsList,
+                ...parseNotRetryableUntilEpochMsList(result.stderr),
+                ...parseNotRetryableUntilEpochMsList(error),
+              ])
+            : null;
           this.logUploadFailure(
             request.issueOrPullRequestUrl,
             file.fileName,
@@ -298,6 +343,10 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             status: 'failed' as const,
             error,
             permanent,
+            ...(rateLimited ? { rateLimited } : {}),
+            ...(retryNotBeforeEpochMs !== null
+              ? { retryNotBeforeEpochMs }
+              : {}),
           };
         },
       );

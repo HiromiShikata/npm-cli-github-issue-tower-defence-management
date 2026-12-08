@@ -14,7 +14,14 @@ export type IssueAttachmentUploadRequest =
 
 export type IssueAttachmentUploadResult =
   | { fileName: string; status: 'uploaded'; markdown: string }
-  | { fileName: string; status: 'failed'; error: string; permanent: boolean };
+  | {
+      fileName: string;
+      status: 'failed';
+      error: string;
+      permanent: boolean;
+      rateLimited?: boolean;
+      retryNotBeforeEpochMs?: number;
+    };
 
 export interface IssueAttachmentRepository {
   uploadAttachment(

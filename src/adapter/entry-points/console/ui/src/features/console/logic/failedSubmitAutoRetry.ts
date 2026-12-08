@@ -28,6 +28,8 @@ export type FailedSubmitAutoRetryCandidate = {
   id: string;
   failedReason?: string;
   definitiveRefusal?: boolean;
+  rateLimited?: boolean;
+  retryNotBeforeEpochMs?: number;
 };
 
 export type FailedSubmitAutoRetryRecord = {
@@ -67,8 +69,15 @@ export const selectAutoRetryableSubmits = <
   failed.filter((submit) => {
     if (submit.failedReason === undefined) return false;
     if (submit.definitiveRefusal === true) return false;
+    if (
+      submit.rateLimited === true &&
+      submit.retryNotBeforeEpochMs !== undefined
+    ) {
+      return now >= submit.retryNotBeforeEpochMs;
+    }
     const record = state.get(submit.id);
     if (record === undefined) return true;
+    if (submit.rateLimited === true) return now >= record.nextAttemptAt;
     return isRestoredConnectionTrigger(trigger) || now >= record.nextAttemptAt;
   });
 
@@ -87,8 +96,11 @@ export const recordAutoRetryAttempt = (
 
 export const resetAutoRetryAttempts = (
   state: FailedSubmitAutoRetryState,
+  keepIds: ReadonlySet<string> = new Set(),
 ): void => {
-  state.clear();
+  for (const id of Array.from(state.keys())) {
+    if (!keepIds.has(id)) state.delete(id);
+  }
 };
 
 export const nextAutoRetryAt = (
@@ -102,9 +114,11 @@ export const nextAutoRetryAt = (
     if (submit.definitiveRefusal === true) continue;
     const record = state.get(submit.id);
     const dueAt =
-      record === undefined
-        ? now + failedSubmitAutoRetryDelayMs(0)
-        : record.nextAttemptAt;
+      submit.rateLimited === true && submit.retryNotBeforeEpochMs !== undefined
+        ? submit.retryNotBeforeEpochMs
+        : record === undefined
+          ? now + failedSubmitAutoRetryDelayMs(0)
+          : record.nextAttemptAt;
     if (earliest === null || dueAt < earliest) earliest = dueAt;
   }
   return earliest;
