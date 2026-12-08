@@ -1206,10 +1206,12 @@ export const ConsolePage = () => {
           },
           resumedProgress(input),
           (notice) => {
-            setCreateIssueNotice({
-              issueUrl: notice.issueUrl,
-              displayMessage: notice.displayMessage,
-            });
+            if (!notice.retriedAutomatically) {
+              setCreateIssueNotice({
+                issueUrl: notice.issueUrl,
+                displayMessage: notice.displayMessage,
+              });
+            }
           },
         ),
       (error) => error instanceof TaskCreationUnconfirmedError,
