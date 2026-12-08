@@ -131,8 +131,13 @@ export class ResourceCache<T> {
     return promise;
   };
 
-  refreshOrJoinPrefetch = (key: string, url: string): Promise<T> =>
-    this.prefetchInFlight.get(key) ?? this.refresh(key, url);
+  refreshOrJoinPrefetch = (key: string, url: string): Promise<T> => {
+    const pending = this.prefetchInFlight.get(key);
+    if (pending === undefined) {
+      return this.refresh(key, url);
+    }
+    return pending.catch(() => this.refresh(key, url));
+  };
 
   subscribeToRefreshed = (listener: (key: string) => void): (() => void) => {
     this.listeners.add(listener);
@@ -171,6 +176,7 @@ export class ResourceCache<T> {
   invalidate = (key: string): void => {
     this.appliedSequenceByKey.set(key, ++this.requestSequence);
     this.cache.delete(key);
+    this.prefetchInFlight.delete(key);
   };
 }
 
