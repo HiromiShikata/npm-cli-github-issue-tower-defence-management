@@ -3,8 +3,8 @@ import { ResourceCache } from '../lib/resourceCache';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
-  ConsoleCrossReference,
   ConsoleCommit,
+  ConsoleCrossReference,
   ConsoleIssueState,
   ConsoleListItem,
   ConsolePullRequestStatus,

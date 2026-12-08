@@ -294,7 +294,12 @@ describe('ApiV3CheerioRestIssueRepository.getIssueOrPullRequestCrossReferences',
       .spyOn(global, 'fetch')
       .mockImplementation(
         async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = typeof input === 'string' ? input : input.toString();
+          const url =
+            typeof input === 'string'
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : input.url;
           if (url !== GRAPHQL_URL) {
             throw new Error(`Unexpected request: ${url}`);
           }
