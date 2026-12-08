@@ -36,6 +36,11 @@ describe('crossReferenceIconKind', () => {
       expected: 'not-planned-issue',
     },
     {
+      name: 'closed issue without a completed reason',
+      source: source({ state: 'closed', stateReason: null }),
+      expected: 'not-planned-issue',
+    },
+    {
       name: 'open pull request',
       source: source({ kind: 'pull_request', state: 'open' }),
       expected: 'open-pull-request',

@@ -146,6 +146,10 @@ describe('ApiV3CheerioRestIssueRepository.getIssueOrPullRequestCrossReferences',
               issueSource(4, 'CLOSED', 'REOPENED'),
             ),
             crossReferenceNode(
+              '2026-01-01T00:00:10Z',
+              issueSource(10, 'CLOSED', 'DUPLICATE'),
+            ),
+            crossReferenceNode(
               '2026-01-01T00:00:05Z',
               pullRequestSource(5, 'OPEN'),
             ),
@@ -212,6 +216,18 @@ describe('ApiV3CheerioRestIssueRepository.getIssueOrPullRequestCrossReferences',
             state: 'closed',
             stateReason: null,
             url: 'https://github.com/owner/example-repo/issues/4',
+          },
+        },
+        {
+          referencedAt: new Date('2026-01-01T00:00:10Z'),
+          source: {
+            kind: 'issue',
+            repositoryNameWithOwner: 'owner/example-repo',
+            number: 10,
+            title: 'Example issue 10',
+            state: 'closed',
+            stateReason: 'not_planned',
+            url: 'https://github.com/owner/example-repo/issues/10',
           },
         },
         {
@@ -361,6 +377,42 @@ describe('ApiV3CheerioRestIssueRepository.getIssueOrPullRequestCrossReferences',
     await createRepository().getIssueOrPullRequestCrossReferences(ISSUE_URL);
 
     expect(requestedAfter).toEqual([null, 'cursor-1']);
+  });
+
+  it('queries the pullRequest connection for a pull request URL', async () => {
+    const queries: string[] = [];
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const body = typeof init?.body === 'string' ? init.body : '';
+          queries.push(body);
+          return jsonResponse(
+            pageResponse([], { hasNextPage: false, endCursor: null }),
+          );
+        },
+      );
+
+    await createRepository().getIssueOrPullRequestCrossReferences(
+      'https://github.com/test-owner/test-repository/pull/202',
+    );
+
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('pullRequest(number: $issueNumber)');
+    expect(queries[0]).not.toContain('issue(number: $issueNumber)');
+  });
+
+  it('throws when GitHub returns GraphQL errors instead of an empty list', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(async () =>
+      jsonResponse({
+        data: { repository: { issue: null } },
+        errors: [{ type: 'NOT_FOUND', message: 'Could not resolve' }],
+      }),
+    );
+
+    await expect(
+      createRepository().getIssueOrPullRequestCrossReferences(ISSUE_URL),
+    ).rejects.toThrow('GitHub GraphQL returned errors');
   });
 
   it('propagates a GraphQL failure instead of returning an empty list', async () => {

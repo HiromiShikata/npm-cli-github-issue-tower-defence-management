@@ -11,6 +11,7 @@ import type { StoryObjectMap } from '../../../../../domain/entities/StoryObjectM
 import type { IssueAttachmentUploadResult } from '../../../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type {
   IssueComment,
+  IssueCrossReference,
   IssueRepository,
   OpenPullRequestCiStatus,
   PullRequestCommit,
@@ -1054,6 +1055,9 @@ const createStubIssueRepository = (
     url === CONSOLE_E2E_INLINE_COMMENT_PR_URL
       ? inlineCommentPullRequestDetail
       : null,
+  getIssueOrPullRequestCrossReferences: async (): Promise<
+    IssueCrossReference[]
+  > => [],
   getPullRequestCommits: async (): Promise<PullRequestCommit[]> => [],
   getIssueOrPullRequestState: async (
     url: string,

@@ -22,9 +22,9 @@ export const crossReferenceIconKind = (
     return 'closed-pull-request';
   }
   if (source.state === 'open') return 'open-issue';
-  return source.stateReason === 'not_planned'
-    ? 'not-planned-issue'
-    : 'completed-issue';
+  return source.stateReason === 'completed'
+    ? 'completed-issue'
+    : 'not-planned-issue';
 };
 
 const ICON_COLOR_BY_KIND: Record<CrossReferenceIconKind, string> = {

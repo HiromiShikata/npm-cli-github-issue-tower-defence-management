@@ -266,12 +266,15 @@ export const ConsoleCommentList = ({
     comments,
     crossReferences,
   );
+  const commentIndexes = new Map(
+    comments.map((comment, index) => [comment, index] as const),
+  );
   const currentNameWithOwner = nameWithOwnerOfIssueUrl(issueUrl);
 
   const renderComment = (comment: ConsoleComment) => {
     const key = buildCommentKey(comment);
     const isExpanded = expandedKeys.has(key);
-    const commentIndex = comments.indexOf(comment);
+    const commentIndex = commentIndexes.get(comment) ?? -1;
     const commentCrossReferences =
       crossReferenceAssignment.commentCrossReferences[commentIndex] ?? [];
     return (
