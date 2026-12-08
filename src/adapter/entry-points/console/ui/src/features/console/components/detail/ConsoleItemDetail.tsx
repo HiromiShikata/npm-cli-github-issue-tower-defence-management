@@ -182,8 +182,6 @@ export const ConsoleItemDetail = ({
     displayStatus !== null ? colorFromEnum(displayStatus.color) : null;
   const filesCount =
     filesAreLoading || filesError !== null ? null : files.length;
-  // While the comments load, their list is empty, so references cannot yet be
-  // told apart from references that belong to the Description; show none.
   const descriptionCrossReferences =
     commentsAreLoading || commentsError !== null
       ? EMPTY_CROSS_REFERENCES
