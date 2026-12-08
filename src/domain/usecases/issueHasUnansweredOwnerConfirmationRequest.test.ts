@@ -1,5 +1,16 @@
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
 import { Comment } from '../entities/Comment';
+import {
+  ALL_DEPENDED_CLOSED_CLEARED_COMMENT_HEAD,
+  ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD,
+  CIRCULAR_DEPENDENCY_REMOVED_COMMENT_HEAD,
+  DEPENDED_ISSUE_URLS_COMMENT_HEAD,
+  DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
+  DEPENDENCY_REMOVED_COMMENT_HEAD,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+  SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
+  SOME_DEPENDED_ICEBOX_REMOVED_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 
 const trustTestUser = (author: string): boolean => author === 'test-user';
 
@@ -72,6 +83,28 @@ const reportWithoutFlagFromAgent = (
 ): Comment => ({
   author: 'test-user',
   content: `From: :robot: ${agentName} (model)\n\`\`\`json\n{"nextStep": null}\n\`\`\``,
+  createdAt: updatedAt,
+  updatedAt,
+});
+
+const reactivationTriggerBody =
+  'Reactivation trigger fields have been set:\n- Depended Issue URL: not set\n- Next Action Date: 2026-12-09\n- Next Action Hour: 0\nMoved to Awaiting Owner because an owner decision is pending.';
+
+const notificationFromAuthor = (
+  author: string,
+  content: string,
+  updatedAt: Date,
+): Comment => ({
+  author,
+  content,
+  createdAt: updatedAt,
+  updatedAt,
+});
+
+const elapsedOnlyConsoleComment = (updatedAt: Date): Comment => ({
+  author: 'test-user',
+  content:
+    'コンソールで開いてから 3分12秒 で「OK」を押しました<!-- tdpm-console-elapsed-time -->',
   createdAt: updatedAt,
   updatedAt,
 });
@@ -444,5 +477,164 @@ describe('issueHasUnansweredOwnerConfirmationRequest', () => {
 
     expect(withElapsed).toBe(withoutElapsed);
     expect(withElapsed).toBe(true);
+  });
+
+  it('returns the expected boolean when TDPM notification comments surround the flagged report', () => {
+    const report = reportWithFlagTrue(at('2026-09-25T08:00:00Z'));
+    const trigger = (hour: number): Comment =>
+      notificationFromAuthor(
+        'test-user',
+        reactivationTriggerBody,
+        at(`2026-09-25T${hour}:00:00Z`),
+      );
+    const cases: {
+      description: string;
+      comments: Comment[];
+      expected: boolean;
+    }[] = [
+      {
+        description: 'notification before the flagged report and nothing after',
+        comments: [
+          notificationFromAuthor(
+            'test-user',
+            reactivationTriggerBody,
+            at('2026-09-25T07:00:00Z'),
+          ),
+          report,
+        ],
+        expected: true,
+      },
+      {
+        description: 'report without the flag followed by a trigger comment',
+        comments: [reportWithoutFlag(at('2026-09-25T08:00:00Z')), trigger(9)],
+        expected: false,
+      },
+      {
+        description:
+          'ordinary report of another trusted agent followed by a trigger comment',
+        comments: [
+          reportWithFlagTrueFromAgent('developer', at('2026-09-25T08:00:00Z')),
+          reportWithoutFlagFromAgent('pr-reviewer', at('2026-09-25T09:00:00Z')),
+          trigger(10),
+        ],
+        expected: false,
+      },
+      {
+        description:
+          'human reply after the flagged report and a trigger comment',
+        comments: [
+          report,
+          trigger(9),
+          humanReply('the-owner', at('2026-09-25T10:00:00Z')),
+        ],
+        expected: false,
+      },
+      {
+        description:
+          'non-trusted human reply that starts with the notification head',
+        comments: [
+          report,
+          notificationFromAuthor(
+            'the-owner',
+            reactivationTriggerBody,
+            at('2026-09-25T09:00:00Z'),
+          ),
+        ],
+        expected: false,
+      },
+      {
+        description: 'Auto Status Check comment after the flagged report',
+        comments: [
+          report,
+          machineGeneratedByTrustedAuthor(at('2026-09-25T09:00:00Z')),
+        ],
+        expected: false,
+      },
+    ];
+
+    cases.forEach(({ description, comments, expected }) => {
+      expect({
+        description,
+        actual: issueHasUnansweredOwnerConfirmationRequest(
+          comments,
+          trustTestUser,
+          null,
+        ),
+      }).toEqual({ description, actual: expected });
+    });
+  });
+
+  it('returns true when the reactivation trigger comment follows the flagged report', () => {
+    const comments: Comment[] = [
+      reportWithFlagTrue(at('2026-09-25T08:00:00Z')),
+      notificationFromAuthor(
+        'test-user',
+        reactivationTriggerBody,
+        at('2026-09-25T09:00:00Z'),
+      ),
+    ];
+
+    expect(
+      issueHasUnansweredOwnerConfirmationRequest(comments, trustTestUser, null),
+    ).toBe(true);
+  });
+
+  it('returns true when a TDPM dependency notification comment of any kind from the trusted author follows the flagged report', () => {
+    const heads: string[] = [
+      DEPENDED_ISSUE_URLS_COMMENT_HEAD,
+      REACTIVATION_TRIGGER_COMMENT_HEAD,
+      ALL_DEPENDED_CLOSED_CLEARED_COMMENT_HEAD,
+      SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
+      ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD,
+      SOME_DEPENDED_ICEBOX_REMOVED_COMMENT_HEAD,
+      DEPENDENCY_REMOVED_COMMENT_HEAD,
+      CIRCULAR_DEPENDENCY_REMOVED_COMMENT_HEAD,
+      DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
+    ];
+    const report = reportWithFlagTrue(at('2026-09-25T08:00:00Z'));
+
+    const results = heads.map((head) => ({
+      head,
+      actual: issueHasUnansweredOwnerConfirmationRequest(
+        [
+          report,
+          notificationFromAuthor(
+            'test-user',
+            `${head}\n- https://example.com/o/r/issues/1`,
+            at('2026-09-25T09:00:00Z'),
+          ),
+        ],
+        trustTestUser,
+        null,
+      ),
+    }));
+
+    expect(results).toEqual(heads.map((head) => ({ head, actual: true })));
+  });
+
+  it('returns true when several notification comments and an elapsed-only comment follow the flagged report', () => {
+    const comments: Comment[] = [
+      reportWithFlagTrue(at('2026-09-25T08:00:00Z')),
+      notificationFromAuthor(
+        'test-user',
+        `${DEPENDED_ISSUE_URLS_COMMENT_HEAD}\n- https://example.com/o/r/issues/1`,
+        at('2026-09-25T09:00:00Z'),
+      ),
+      elapsedOnlyConsoleComment(at('2026-09-25T09:30:00Z')),
+      notificationFromAuthor(
+        'test-user',
+        reactivationTriggerBody,
+        at('2026-09-25T10:00:00Z'),
+      ),
+      notificationFromAuthor(
+        'test-user',
+        `${DEPENDENCY_REMOVED_COMMENT_HEAD}\n- https://example.com/o/r/issues/1`,
+        at('2026-09-25T11:00:00Z'),
+      ),
+    ];
+
+    expect(
+      issueHasUnansweredOwnerConfirmationRequest(comments, trustTestUser, null),
+    ).toBe(true);
   });
 });
