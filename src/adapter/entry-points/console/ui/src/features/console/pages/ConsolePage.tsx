@@ -111,6 +111,10 @@ import {
   saveCommentDrafts,
 } from '../logic/commentDraftStorage';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
+import {
+  publishConsoleCreateTaskDelivered,
+  subscribeConsoleCreateTaskDelivered,
+} from '../logic/consoleCreateTaskDelivered';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -308,8 +312,8 @@ export const replayCreateTaskWithAttachments = async (
       files,
     },
     progress,
-    (message) => {
-      notices.push(message);
+    (notice) => {
+      notices.push(notice.message);
     },
   );
   if (notices.length > 0) {
@@ -403,6 +407,13 @@ export const createEmptyAttachmentSubmissionProgress =
     permanentFailureByFileName: new Map(),
   });
 
+export type CreateIssueNotice = {
+  issueUrl: string;
+  message: string;
+  displayMessage: string;
+  retriedAutomatically: boolean;
+};
+
 export class TaskCreationUnconfirmedError extends Error {}
 
 export const buildCreatedWithAttachmentFailureMessage = (
@@ -460,7 +471,7 @@ export const createIssueWithAttachments = (
   nameWithOwner: string,
   params: IssueCreateParams,
   progress: AttachmentSubmissionProgress,
-  onNotice?: (message: string) => void,
+  onNotice?: (notice: CreateIssueNotice) => void,
   deps?: Parameters<typeof sendIssueWithAttachments>[5],
 ): Promise<void> => {
   const actionId = progress.actionId ?? generateActionId();
@@ -490,7 +501,7 @@ const sendIssueWithAttachments = async (
   nameWithOwner: string,
   { title, storyName, agentOptionId, body, files }: IssueCreateParams,
   progress: AttachmentSubmissionProgress,
-  onNotice?: (message: string) => void,
+  onNotice?: (notice: CreateIssueNotice) => void,
   deps: {
     bundleVersion: string;
     reloadPage: (serverVersion: string) => boolean;
@@ -622,9 +633,13 @@ const sendIssueWithAttachments = async (
           outcome.reason,
         );
         console.error(message);
-        onNotice?.(
-          `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`,
-        );
+        const incompleteStepMessage = `${outcome.issueUrl} のタスクを作成しましたが、${outcome.failedStep} が完了しませんでした。`;
+        onNotice?.({
+          issueUrl: outcome.issueUrl,
+          message: incompleteStepMessage,
+          displayMessage: incompleteStepMessage,
+          retriedAutomatically: true,
+        });
         progress.postCreationStepsIncomplete = true;
       } else {
         progress.postCreationStepsIncomplete = false;
@@ -737,7 +752,20 @@ const sendIssueWithAttachments = async (
         permanentFailures,
       );
       console.error(message);
-      onNotice?.(message);
+      onNotice?.({
+        issueUrl,
+        message,
+        displayMessage: buildCreatedWithAttachmentFailureMessage(
+          issueUrl,
+          [],
+          commentPostError,
+          permanentFailures,
+        ),
+        retriedAutomatically:
+          permanentFailures.length === 0 && commentPostError === null,
+      });
+    } else if (progress.postCreationStepsIncomplete !== true) {
+      publishConsoleCreateTaskDelivered(issueUrl);
     }
   } finally {
     releaseBusy();
@@ -1080,8 +1108,20 @@ export const ConsolePage = () => {
       persistCommentDrafts,
     ],
   );
-  const [createIssueNotice, setCreateIssueNotice] = useState<string | null>(
-    null,
+  const [createIssueNotice, setCreateIssueNotice] = useState<{
+    issueUrl: string | null;
+    displayMessage: string;
+  } | null>(null);
+  useEffect(
+    () =>
+      subscribeConsoleCreateTaskDelivered((deliveredIssueUrl) => {
+        setCreateIssueNotice((current) =>
+          current !== null && current.issueUrl === deliveredIssueUrl
+            ? null
+            : current,
+        );
+      }),
+    [],
   );
   const { createdTaskUrls, dismissCreatedTaskUrl } =
     useConsoleCreatedTaskUrls();
@@ -1165,14 +1205,20 @@ export const ConsolePage = () => {
             files: [],
           },
           resumedProgress(input),
-          setCreateIssueNotice,
+          (notice) => {
+            setCreateIssueNotice({
+              issueUrl: notice.issueUrl,
+              displayMessage: notice.displayMessage,
+            });
+          },
         ),
       (error) => error instanceof TaskCreationUnconfirmedError,
     ).catch((error: unknown) => {
       console.error('Failed to resume pending console create task', error);
-      setCreateIssueNotice(
-        error instanceof Error ? error.message : String(error),
-      );
+      setCreateIssueNotice({
+        issueUrl: null,
+        displayMessage: error instanceof Error ? error.message : String(error),
+      });
     });
   }, []);
   const [fleetDialogDraft, setFleetDialogDraft] = useState<
@@ -1979,7 +2025,14 @@ export const ConsolePage = () => {
           defaultNameWithOwner,
           capturedParams,
           progress,
-          setCreateIssueNotice,
+          (notice) => {
+            if (!notice.retriedAutomatically) {
+              setCreateIssueNotice({
+                issueUrl: notice.issueUrl,
+                displayMessage: notice.displayMessage,
+              });
+            }
+          },
         );
         setStoryListSubmitFailure(
           progress.postCreationStepsIncomplete === true
@@ -2129,9 +2182,14 @@ export const ConsolePage = () => {
                 capturedNameWithOwner,
                 capturedParams,
                 progress,
-                (message) => {
-                  notices.push(message);
-                  setCreateIssueNotice(message);
+                (notice) => {
+                  notices.push(notice.message);
+                  if (!notice.retriedAutomatically) {
+                    setCreateIssueNotice({
+                      issueUrl: notice.issueUrl,
+                      displayMessage: notice.displayMessage,
+                    });
+                  }
                 },
               )
                 .then(() => {
@@ -2259,9 +2317,14 @@ export const ConsolePage = () => {
                 nameWithOwner,
                 capturedParams,
                 progress,
-                (message) => {
-                  notices.push(message);
-                  setCreateIssueNotice(message);
+                (notice) => {
+                  notices.push(notice.message);
+                  if (!notice.retriedAutomatically) {
+                    setCreateIssueNotice({
+                      issueUrl: notice.issueUrl,
+                      displayMessage: notice.displayMessage,
+                    });
+                  }
                 },
               )
                 .then(() => {
@@ -2883,7 +2946,7 @@ export const ConsolePage = () => {
       />
       {createIssueNotice !== null && (
         <div className="console-create-issue-notice" role="status">
-          {createIssueNotice}
+          {createIssueNotice.displayMessage}
           <button
             type="button"
             className="console-create-issue-notice-dismiss"
