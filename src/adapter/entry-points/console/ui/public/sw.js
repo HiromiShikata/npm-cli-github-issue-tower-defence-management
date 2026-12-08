@@ -2,7 +2,7 @@ const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
 const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
-const MAX_PROTECTED_IMAGE_ENTRIES = 700;
+const ANONYMOUS_CLIENT_ID = 'anonymous-client';
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
@@ -100,33 +100,88 @@ const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   );
 };
 
-const readProtectedImageKeys = async () => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
-  const requests = await pins.keys();
-  return new Set(requests.map((request) => request.url));
+const IMAGE_PIN_CLIENT_SEPARATOR = '&pinClient=';
+
+const buildImagePinUrl = (clientId, imageKey) =>
+  clientId === ANONYMOUS_CLIENT_ID
+    ? imageKey
+    : `${imageKey}${IMAGE_PIN_CLIENT_SEPARATOR}${encodeURIComponent(clientId)}`;
+
+const parseImagePinRequest = (request) => {
+  const separatorIndex = request.url.lastIndexOf(IMAGE_PIN_CLIENT_SEPARATOR);
+  if (separatorIndex === -1) {
+    return {
+      request,
+      clientId: ANONYMOUS_CLIENT_ID,
+      imageKey: request.url,
+    };
+  }
+  return {
+    request,
+    clientId: decodeURIComponent(
+      request.url.slice(separatorIndex + IMAGE_PIN_CLIENT_SEPARATOR.length),
+    ),
+    imageKey: request.url.slice(0, separatorIndex),
+  };
 };
 
-const writeProtectedImageKeys = async (keys) => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
-  const existing = await pins.keys();
-  const existingUrls = new Set(existing.map((request) => request.url));
+const readLiveClientIds = async (senderClientId) => {
+  const clients = await self.clients.matchAll({
+    includeUncontrolled: true,
+    type: 'window',
+  });
+  const liveClientIds = new Set(clients.map((client) => client.id));
+  liveClientIds.add(ANONYMOUS_CLIENT_ID);
+  liveClientIds.add(senderClientId);
+  return liveClientIds;
+};
+
+const readImagePins = async (pins) =>
+  (await pins.keys()).map(parseImagePinRequest).filter((pin) => pin !== null);
+
+const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
+  const allPins = await readImagePins(pins);
+  const livePins = allPins.filter((pin) => liveClientIds.has(pin.clientId));
   await Promise.all(
-    existing
-      .filter((request) => !keys.has(request.url))
-      .map((request) => pins.delete(request)),
+    allPins
+      .filter((pin) => !liveClientIds.has(pin.clientId))
+      .map((pin) => pins.delete(pin.request)),
+  );
+  return livePins;
+};
+
+const readProtectedImageKeys = async () => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  return new Set(livePins.map((pin) => pin.imageKey));
+};
+
+const replaceClientImagePins = async (clientId, keys) => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const liveClientIds = await readLiveClientIds(clientId);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const ownPins = livePins.filter((pin) => pin.clientId === clientId);
+  const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
+  await Promise.all(
+    ownPins
+      .filter((pin) => !keys.has(pin.imageKey))
+      .map((pin) => pins.delete(pin.request)),
   );
   await Promise.all(
     Array.from(keys)
-      .filter((key) => !existingUrls.has(key))
-      .map((key) => pins.put(key, new Response(null))),
+      .filter((key) => !ownImageKeys.has(key))
+      .map((key) =>
+        pins.put(buildImagePinUrl(clientId, key), new Response(null)),
+      ),
   );
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
 
-const enqueueProtectedImageKeysWrite = (keys) => {
+const enqueueClientImagePinsWrite = (clientId, keys) => {
   const written = protectedImageKeysWriteChain.then(() =>
-    writeProtectedImageKeys(keys),
+    replaceClientImagePins(clientId, keys),
   );
   protectedImageKeysWriteChain = written.catch(() => undefined);
   return written;
@@ -244,10 +299,11 @@ self.addEventListener('message', (event) => {
       .map(buildImageCacheKeyFromProxyUrl)
       .filter((key) => key !== null),
   );
-  const boundedKeys = new Set(
-    Array.from(keys).slice(0, MAX_PROTECTED_IMAGE_ENTRIES),
-  );
-  event.waitUntil(enqueueProtectedImageKeysWrite(boundedKeys));
+  const clientId =
+    event.source && typeof event.source.id === 'string'
+      ? event.source.id
+      : ANONYMOUS_CLIENT_ID;
+  event.waitUntil(enqueueClientImagePinsWrite(clientId, keys));
 });
 
 self.addEventListener('fetch', (event) => {
