@@ -468,6 +468,7 @@ test('never shows a notice when an attachment fails once and the automatic retry
 
     expect(uploadRequestCount).toBe(2);
     await expect(page.locator('.console-create-issue-notice')).toHaveCount(0);
+    await expect(page.getByText(/Operation failed/)).toHaveCount(0);
     expect(
       await page.evaluate(
         () =>
