@@ -1122,6 +1122,15 @@ const toIssueCrossReferenceSource = (
   return null;
 };
 
+const isCrossReferenceToIssueOrPullRequest = (node: unknown): boolean => {
+  const event = readRecord(node);
+  const source = readRecord(event?.source);
+  return (
+    event?.__typename === 'CrossReferencedEvent' &&
+    (source?.__typename === 'Issue' || source?.__typename === 'PullRequest')
+  );
+};
+
 const toIssueCrossReference = (node: unknown): IssueCrossReference | null => {
   const event = readRecord(node);
   if (event?.__typename !== 'CrossReferencedEvent') {
@@ -5877,6 +5886,10 @@ export class ApiV3CheerioRestIssueRepository
         const reference = toIssueCrossReference(node);
         if (reference !== null) {
           references.push(reference);
+        } else if (isCrossReferenceToIssueOrPullRequest(node)) {
+          console.warn(
+            `ApiV3CheerioRestIssueRepository: skipping a cross reference with an unexpected shape returned by GitHub GraphQL API. issueUrl: ${url}`,
+          );
         }
       }
       hasNextPage = timeline?.pageInfo?.hasNextPage ?? false;

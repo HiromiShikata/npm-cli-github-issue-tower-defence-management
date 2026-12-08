@@ -19,7 +19,7 @@ type CrossReferenceSourceNode =
       state: 'OPEN' | 'CLOSED';
       stateReason: string | null;
       url: string;
-      repository: { nameWithOwner: string };
+      repository: { nameWithOwner?: string };
     }
   | {
       __typename: 'PullRequest';
@@ -377,6 +377,38 @@ describe('ApiV3CheerioRestIssueRepository.getIssueOrPullRequestCrossReferences',
     await createRepository().getIssueOrPullRequestCrossReferences(ISSUE_URL);
 
     expect(requestedAfter).toEqual([null, 'cursor-1']);
+  });
+
+  it('skips and reports a reference whose issue source lacks required fields', async () => {
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    jest.spyOn(global, 'fetch').mockImplementation(async () =>
+      jsonResponse(
+        pageResponse(
+          [
+            crossReferenceNode('2026-01-01T00:00:01Z', {
+              __typename: 'Issue',
+              number: 1,
+              title: 'Example issue 1',
+              state: 'OPEN',
+              stateReason: null,
+              url: 'https://github.com/owner/example-repo/issues/1',
+              repository: {},
+            }),
+          ],
+          { hasNextPage: false, endCursor: null },
+        ),
+      ),
+    );
+
+    const result =
+      await createRepository().getIssueOrPullRequestCrossReferences(ISSUE_URL);
+
+    expect(result).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('unexpected shape'),
+    );
   });
 
   it('queries the pullRequest connection for a pull request URL', async () => {
