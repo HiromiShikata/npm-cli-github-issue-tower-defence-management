@@ -433,6 +433,8 @@ export const useConsoleActionQueue = (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
           cause instanceof ConsoleAttachmentPermanentFailureError ||
+          (cause instanceof ConsoleAttachmentTransientFailureError &&
+            cause.hasPermanentFailure) ||
           (cause instanceof ConsoleOperationRejectedError &&
             isDefinitiveRefusalStatus(cause.httpStatus))
         )
