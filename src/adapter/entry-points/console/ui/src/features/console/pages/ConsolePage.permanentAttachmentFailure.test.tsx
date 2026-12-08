@@ -205,7 +205,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       files,
       progress,
-      (message) => secondNotices.push(message),
+      (notice) => secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual([]);
@@ -230,7 +230,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       files,
       progress,
-      (message) => firstNotices.push(message),
+      (notice) => firstNotices.push(notice.message),
     );
 
     expect(firstNotices).toEqual([
@@ -244,7 +244,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       files,
       progress,
-      (message) => secondNotices.push(message),
+      (notice) => secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);

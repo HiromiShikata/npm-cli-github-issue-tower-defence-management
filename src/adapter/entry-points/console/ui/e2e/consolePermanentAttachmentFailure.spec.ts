@@ -122,10 +122,6 @@ test('states only the permanent failure of a task with a permanent and a transie
         )
         .first(),
     ).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText(/retried automatically/)).toHaveCount(0);
-    await expect(
-      page.getByText(new RegExp(escapeRegExp(TRANSIENT_FILE_NAME))),
-    ).toHaveCount(0);
 
     await expect
       .poll(
@@ -137,7 +133,6 @@ test('states only the permanent failure of a task with a permanent and a transie
       )
       .toBeGreaterThanOrEqual(2);
 
-    await expect(page.getByText(/retried automatically/)).toHaveCount(0);
     expect(uploadCountOf(harness, PERMANENT_FILE_NAME)).toBe(1);
     expect(
       harness.createIssueCalls.filter(

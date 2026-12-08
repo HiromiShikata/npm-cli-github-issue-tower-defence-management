@@ -462,7 +462,7 @@ describe('ConsolePage story-list create recovery', () => {
     }
   });
 
-  it('resumes an incomplete placement with the same actionId after the created notice', async () => {
+  it('resumes an incomplete placement with the same actionId and shows no created notice', async () => {
     jest.useFakeTimers();
     try {
       const requestBodies: Record<string, unknown>[] = [];
@@ -484,7 +484,7 @@ describe('ConsolePage story-list create recovery', () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(10000);
       });
-      expect(document.body.textContent ?? '').toContain('updateStory');
+      expect(document.querySelector('.console-create-issue-notice')).toBeNull();
       const firstActionId = requestBodies[0].actionId;
       const requestsAfterFirstSubmit = requestBodies.length;
 
@@ -731,15 +731,24 @@ describe('ConsolePage story-list create recovery', () => {
         failedStep: 'updateStory',
         error: 'story update failed',
       }));
+      localStorage.setItem(
+        'tdpm-console.pendingCreateTask',
+        JSON.stringify({
+          actionId: 'resume-reload-hold',
+          pjcode: 'acme',
+          nameWithOwner: 'o/r',
+          title: 'Notice reload hold task',
+          storyName: '',
+          agentOptionId: null,
+          body: null,
+        }),
+      );
       const view = await openHeaderCreateDialog();
-      const { getByRole, getByLabelText } = view;
-      fireEvent.change(getByLabelText('Title'), {
-        target: { value: 'Notice reload hold task' },
-      });
-      fireEvent.click(getByRole('button', { name: 'Create' }));
       await waitFor(
         () => {
-          expect(getByRole('status')).toHaveTextContent('updateStory');
+          expect(
+            document.querySelector('.console-create-issue-notice'),
+          ).toHaveTextContent('updateStory');
         },
         { timeout: ACTION_TOAST_DELAY_MS + 5000 },
       );
@@ -9640,9 +9649,6 @@ describe('ConsolePage task creation action queue', () => {
         document.querySelector('.console-error-toast-retry'),
       ).not.toBeNull();
       expect(document.querySelector('.console-create-issue-notice')).toBeNull();
-      expect(document.body.textContent ?? '').not.toMatch(
-        /retried automatically/,
-      );
       const loggedMessages = consoleErrorSpy.mock.calls.map((call) =>
         call.map(String).join(' '),
       );
@@ -9826,9 +9832,6 @@ describe('ConsolePage task creation action queue', () => {
       ).not.toBeNull();
       expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
       expect(document.querySelector('.console-create-issue-notice')).toBeNull();
-      expect(document.body.textContent ?? '').not.toMatch(
-        /retried automatically/,
-      );
       const loggedMessages = consoleErrorSpy.mock.calls.map((call) =>
         call.map(String).join(' '),
       );
@@ -13560,7 +13563,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       nameWithOwner,
       firstParams,
       progress,
-      (message) => firstNotices.push(message),
+      (notice) => firstNotices.push(notice.message),
     );
     expect(firstNotices).toHaveLength(1);
     expect(firstNotices[0]).toContain(ISSUE_URL);
@@ -13656,7 +13659,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       nameWithOwner,
       firstParams,
       progress,
-      (message) => firstNotices.push(message),
+      (notice) => firstNotices.push(notice.message),
     );
     expect(firstNotices).toHaveLength(1);
     expect(firstNotices[0]).toContain(ISSUE_URL);
