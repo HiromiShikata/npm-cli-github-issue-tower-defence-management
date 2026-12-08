@@ -215,4 +215,51 @@ describe('replayCreateTaskWithAttachments attachment submission error for transi
     expect(thrown).toBeInstanceOf(ConsoleNetworkError);
     expect(thrown).not.toBeInstanceOf(ConsoleAttachmentTransientFailureError);
   });
+
+  it.each<{
+    name: string;
+    arrange: () => void;
+  }>([
+    {
+      name: 'a post-creation step that did not complete',
+      arrange: () => {
+        jest.spyOn(consoleApi, 'postConsoleCreateIssue').mockResolvedValue({
+          httpStatus: 500,
+          body: {
+            ok: false,
+            issueCreated: true,
+            issueUrl: ISSUE_URL,
+            failedStep: 'updateStory',
+            error: 'story update failed',
+          },
+        });
+      },
+    },
+    {
+      name: 'a summary comment that failed to post',
+      arrange: () => {
+        jest.spyOn(consoleApi, 'postConsoleComment').mockResolvedValue({
+          posted: false,
+          error: 'comment rejected',
+          rateLimitResetAt: null,
+        });
+      },
+    },
+  ])(
+    'rejects with a plain error, not the silent transient error, for $name alongside a rate-limited upload',
+    async ({ arrange }) => {
+      arrange();
+      failureByFileName.set('b.txt', transient(true, LATER_EPOCH_MS));
+
+      const thrown = await settled(
+        replayCreateTaskWithAttachments(makeAction()),
+      );
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(ConsoleAttachmentTransientFailureError);
+      expect(thrown).not.toBeInstanceOf(ConsoleAttachmentPermanentFailureError);
+      expect(thrown).not.toBeInstanceOf(ConsoleNetworkError);
+    },
+    10000,
+  );
 });
