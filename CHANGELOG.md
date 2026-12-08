@@ -1,3 +1,10 @@
+## [2.243.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.1...v2.243.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** wait out attachment upload rate limits without error toast ([#3983](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3983)) ([f46e1ca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f46e1ca4a1a539911e9300e11edd199469f32631))
+
 ## [2.243.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.0...v2.243.1) (2026-12-08)
 
 
