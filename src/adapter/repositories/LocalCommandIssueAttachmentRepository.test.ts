@@ -1222,4 +1222,35 @@ describe('LocalCommandIssueAttachmentRepository behavior kept by the failure cla
       ),
     );
   });
+
+  it('keeps a rate-limited failed file transient with its error text and skips a non-JSON stdout line', async () => {
+    const { results } = await runBatch(
+      (paths) =>
+        [
+          'UPLOAD_RATE_LIMIT_RETRY_AFTER\t120',
+          JSON.stringify({
+            filePath: paths[0],
+            status: 'uploaded',
+            markdown: '![attachment](https://github.com/user-attachments/a)',
+          }),
+          JSON.stringify({
+            filePath: paths[1],
+            status: 'failed',
+            error: 'rate-limited (HTTP 429)',
+          }),
+        ].join('\n'),
+      'rate-limited (HTTP 429)',
+      3,
+    );
+
+    expect(results).toMatchObject([
+      { fileName: 'first.png', status: 'uploaded' },
+      {
+        fileName: 'broken.png',
+        status: 'failed',
+        error: 'rate-limited (HTTP 429)',
+        permanent: false,
+      },
+    ]);
+  });
 });
