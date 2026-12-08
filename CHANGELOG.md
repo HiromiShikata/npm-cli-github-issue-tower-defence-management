@@ -1,3 +1,10 @@
+# [2.244.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.2...v2.244.0) (2026-12-08)
+
+
+### Features
+
+* **console:** show cross references above comment cards ([#3986](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3986)) ([a7b99b6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a7b99b67e314115407c1bab7884bfffd251c352c))
+
 ## [2.243.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.243.1...v2.243.2) (2026-12-08)
 
 
