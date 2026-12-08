@@ -200,12 +200,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const secondNotices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (notice) => secondNotices.push(notice.message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual([]);
@@ -225,12 +221,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     const files = params(['good.png', 'huge.png', 'limited.png']);
     const firstNotices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (notice) => firstNotices.push(notice.message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      firstNotices.push(notice.message),
     );
 
     expect(firstNotices).toEqual([
@@ -239,12 +231,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
 
     attachmentRequests.length = 0;
     const secondNotices: string[] = [];
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (notice) => secondNotices.push(notice.message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      secondNotices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
@@ -266,12 +254,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const notices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (notice) => notices.push(notice.message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
@@ -334,12 +318,8 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
     attachmentRequests.length = 0;
     const notices: string[] = [];
 
-    await createIssueWithAttachments(
-      'acme',
-      'o/r',
-      files,
-      progress,
-      (notice) => notices.push(notice.message),
+    await createIssueWithAttachments('acme', 'o/r', files, progress, (notice) =>
+      notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
