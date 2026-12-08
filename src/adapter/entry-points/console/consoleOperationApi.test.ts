@@ -6854,6 +6854,62 @@ describe('consoleOperationApi', () => {
         body: { ok: true, results },
       });
     });
+
+    it('returns the rate-limited flag and the retry-not-before time of each failed file in the response body', async () => {
+      const retryNotBeforeEpochMs = Date.UTC(2026, 11, 8, 3, 30, 0);
+      const results: IssueAttachmentUploadResult[] = [
+        {
+          fileName: 'limited.png',
+          status: 'failed',
+          error: 'rate-limited (HTTP 429)',
+          permanent: false,
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        },
+        {
+          fileName: 'broken.png',
+          status: 'failed',
+          error: 'HTTP 500',
+          permanent: false,
+        },
+      ];
+      const response = await handleAttachmentUpload(
+        {
+          ...context,
+          issueAttachmentRepository: {
+            uploadAttachment: async () => results,
+          },
+        },
+        {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          files: [
+            { fileName: 'limited.png', contentBase64: 'AQ==' },
+            { fileName: 'broken.png', contentBase64: 'Ag==' },
+          ],
+        },
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(JSON.stringify(response.body))).toEqual({
+        ok: true,
+        results: [
+          {
+            fileName: 'limited.png',
+            status: 'failed',
+            error: 'rate-limited (HTTP 429)',
+            permanent: false,
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+          },
+          {
+            fileName: 'broken.png',
+            status: 'failed',
+            error: 'HTTP 500',
+            permanent: false,
+          },
+        ],
+      });
+    });
   });
 
   describe('handleCreateIssue', () => {

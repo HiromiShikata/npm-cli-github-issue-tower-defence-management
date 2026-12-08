@@ -73,6 +73,7 @@ import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleAttachmentPermanentFailureError,
+  ConsoleAttachmentTransientFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
@@ -341,9 +342,20 @@ const attachmentSubmissionError = (
   if (progress.permanentFailuresOnly === true) {
     return new ConsoleAttachmentPermanentFailureError(message);
   }
-  return progress.networkFailed === true
-    ? new ConsoleNetworkError(message)
-    : new Error(message);
+  if (progress.networkFailed === true) {
+    return new ConsoleNetworkError(message);
+  }
+  if (
+    progress.postCreationStepsIncomplete === true ||
+    progress.commentPostFailed === true
+  ) {
+    return new Error(message);
+  }
+  return new ConsoleAttachmentTransientFailureError(message, {
+    rateLimited: progress.attachmentRateLimited === true,
+    retryNotBeforeEpochMs: progress.attachmentRetryNotBeforeEpochMs ?? null,
+    hasPermanentFailure: progress.permanentFailureByFileName.size > 0,
+  });
 };
 
 export const createTaskOfflinePayloads = (
@@ -388,6 +400,9 @@ export type AttachmentSubmissionProgress = {
   permanentFailureByFileName: Map<string, string>;
   permanentFailuresOnly?: boolean;
   networkFailed?: boolean;
+  attachmentRateLimited?: boolean;
+  commentPostFailed?: boolean;
+  attachmentRetryNotBeforeEpochMs?: number;
   onProgress?: (progress: AttachmentSubmissionProgress) => void;
 };
 
@@ -670,6 +685,8 @@ const sendIssueWithAttachments = async (
       }),
     );
     const failedAttachments: { fileName: string; reason: string }[] = [];
+    progress.attachmentRateLimited = false;
+    delete progress.attachmentRetryNotBeforeEpochMs;
     uploadResults.forEach((result, index) => {
       if (result.status === 'fulfilled') {
         progress.uploadedMarkdownByFileName.set(
@@ -691,6 +708,18 @@ const sendIssueWithAttachments = async (
           );
         } else {
           failedAttachments.push(failure);
+          if (
+            result.reason instanceof ConsoleAttachmentTransientFailureError &&
+            result.reason.rateLimited
+          ) {
+            progress.attachmentRateLimited = true;
+            if (result.reason.retryNotBeforeEpochMs !== null) {
+              progress.attachmentRetryNotBeforeEpochMs = Math.max(
+                progress.attachmentRetryNotBeforeEpochMs ?? 0,
+                result.reason.retryNotBeforeEpochMs,
+              );
+            }
+          }
           if (isTransportFailure(result.reason)) {
             progress.networkFailed = true;
           }
@@ -732,6 +761,7 @@ const sendIssueWithAttachments = async (
       }
     }
 
+    progress.commentPostFailed = commentPostError !== null;
     const permanentFailures = Array.from(
       progress.permanentFailureByFileName,
       ([fileName, reason]) => ({ fileName, reason }),

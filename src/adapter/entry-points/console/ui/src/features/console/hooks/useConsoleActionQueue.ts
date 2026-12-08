@@ -11,6 +11,7 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   ConsoleAttachmentPermanentFailureError,
+  ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
   isNetworkError,
   setElapsedCommentFailureHandler,
@@ -30,6 +31,7 @@ import { removeDeliveredActionFromErrors } from '../logic/consoleActionErrorsAft
 import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
+  failedSubmitAutoRetryDelayMs,
   isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
@@ -47,6 +49,7 @@ import {
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
+  markPersistedSubmitRateLimited,
   persistConsoleAction,
   persistConsoleActionAndWait,
   queueCountFields,
@@ -81,6 +84,8 @@ export type ConsoleOfflineQueuedAction = {
   enqueuedAt: number;
   failedReason?: string;
   definitiveRefusal?: boolean;
+  rateLimited?: boolean;
+  retryNotBeforeEpochMs?: number;
   saveFailedMessage?: string;
 } & ConsoleOfflinePayload;
 
@@ -214,12 +219,23 @@ export const consoleActionStepsRun = async (
   }
 };
 
+const isSilentTransientAttachmentFailure = (cause: unknown): boolean =>
+  cause instanceof ConsoleAttachmentTransientFailureError &&
+  !cause.hasPermanentFailure;
+
 const errorReason = (error: unknown): string => {
   if (error instanceof Error && error.message.length > 0) {
     return error.message;
   }
   return String(error);
 };
+
+const rateLimitedSubmitIds = (): Set<string> =>
+  new Set(
+    loadPersistedConsoleActions()
+      .filter((submit) => submit.rateLimited === true)
+      .map((submit) => submit.id),
+  );
 
 const COUNTDOWN_TICK_MS = 100;
 
@@ -287,7 +303,7 @@ export const useConsoleActionQueue = (
       }
       resumeConsoleItemDetailPrefetch();
       replayRef.current();
-      resetAutoRetryAttempts(autoRetryStateRef.current);
+      resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
       void flushClientDiagnostics();
     },
@@ -381,18 +397,44 @@ export const useConsoleActionQueue = (
   const syncPersistedSubmits = useCallback((): void => {
     setPersistedSubmits(loadPersistedConsoleActions());
   }, []);
+  const recordRateLimitedFailure = useCallback(
+    (id: string, cause: unknown): void => {
+      if (
+        !(cause instanceof ConsoleAttachmentTransientFailureError) ||
+        !cause.rateLimited
+      ) {
+        return;
+      }
+      markPersistedSubmitRateLimited(
+        id,
+        cause.retryNotBeforeEpochMs ??
+          Date.now() +
+            failedSubmitAutoRetryDelayMs(
+              autoRetryStateRef.current.get(id)?.attempts ?? 0,
+            ),
+      );
+    },
+    [],
+  );
   const reportSubmitFailure = useCallback(
     (
       action: ConsoleOfflineQueuedAction,
       cause: unknown,
       kind: PersistentSubmitFailureKind,
     ): void => {
+      if (kind === 'network') {
+        syncPersistedSubmits();
+        return;
+      }
+      recordRateLimitedFailure(action.id, cause);
       syncPersistedSubmits();
-      if (kind === 'network') return;
+      if (isSilentTransientAttachmentFailure(cause)) return;
       if (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
           cause instanceof ConsoleAttachmentPermanentFailureError ||
+          (cause instanceof ConsoleAttachmentTransientFailureError &&
+            cause.hasPermanentFailure) ||
           (cause instanceof ConsoleOperationRejectedError &&
             isDefinitiveRefusalStatus(cause.httpStatus))
         )
@@ -410,7 +452,7 @@ export const useConsoleActionQueue = (
         },
       });
     },
-    [appendError, syncPersistedSubmits],
+    [appendError, recordRateLimitedFailure, syncPersistedSubmits],
   );
 
   useEffect(
@@ -608,6 +650,7 @@ export const useConsoleActionQueue = (
             for (const payload of offlinePayloads) {
               if (payload.id !== undefined) {
                 markPersistedSubmitFailed(payload.id, reason);
+                recordRateLimitedFailure(payload.id, unsentRequestFailure);
               }
             }
             syncPersistedSubmits();
@@ -633,23 +676,29 @@ export const useConsoleActionQueue = (
                   ),
               ),
             );
-            applyError({
-              message: action.message,
-              reason,
-              retry: refusedToComposer
-                ? undefined
-                : () =>
-                    runCommitRef.current(
-                      action,
-                      sentStepCountAfterAttempt,
-                      errorId,
-                    ),
-            });
+            if (!(
+              isSilentTransientAttachmentFailure(unsentRequestFailure) &&
+              keepsPersistedEntry
+            )) {
+              applyError({
+                message: action.message,
+                reason,
+                retry: refusedToComposer
+                  ? undefined
+                  : () =>
+                      runCommitRef.current(
+                        action,
+                        sentStepCountAfterAttempt,
+                        errorId,
+                      ),
+              });
+            }
             setWriteState({ status: 'failed', attempt });
           }
         });
     },
     [
+      recordRateLimitedFailure,
       reportSubmitFailure,
       syncPersistedSubmits,
       connectivity.reportNetworkFailure,
@@ -995,7 +1044,10 @@ export const useConsoleActionQueue = (
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
       if (document.visibilityState === 'visible') {
-        resetAutoRetryAttempts(autoRetryStateRef.current);
+        resetAutoRetryAttempts(
+          autoRetryStateRef.current,
+          rateLimitedSubmitIds(),
+        );
         autoRetryRef.current('visible');
       }
     };
@@ -1004,7 +1056,7 @@ export const useConsoleActionQueue = (
         connectivityRef.current.checkNow();
       }
       replayRef.current();
-      resetAutoRetryAttempts(autoRetryStateRef.current);
+      resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
       void flushClientDiagnostics();
     };

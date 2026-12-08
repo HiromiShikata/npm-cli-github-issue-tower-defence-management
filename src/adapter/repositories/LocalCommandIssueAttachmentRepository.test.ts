@@ -847,6 +847,7 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
           status: 'failed',
           error: errorText.trim(),
           permanent,
+          ...(errorText.includes('HTTP 429') ? { rateLimited: true } : {}),
         },
       ]);
       expect(logLines).toHaveLength(1);
@@ -914,6 +915,7 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
         status: 'failed',
         error: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
         permanent: false,
+        rateLimited: true,
       },
     ]);
     expect(
@@ -1221,5 +1223,36 @@ describe('LocalCommandIssueAttachmentRepository behavior kept by the failure cla
         `^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z console attachment upload failed: url=${ISSUE_URL} file=broken\\.png exitCode=4 .*error=first line second line$`,
       ),
     );
+  });
+
+  it('keeps a rate-limited failed file transient with its error text and skips a non-JSON stdout line', async () => {
+    const { results } = await runBatch(
+      (paths) =>
+        [
+          'UPLOAD_RATE_LIMIT_RETRY_AFTER\t120',
+          JSON.stringify({
+            filePath: paths[0],
+            status: 'uploaded',
+            markdown: '![attachment](https://github.com/user-attachments/a)',
+          }),
+          JSON.stringify({
+            filePath: paths[1],
+            status: 'failed',
+            error: 'rate-limited (HTTP 429)',
+          }),
+        ].join('\n'),
+      'rate-limited (HTTP 429)',
+      3,
+    );
+
+    expect(results).toMatchObject([
+      { fileName: 'first.png', status: 'uploaded' },
+      {
+        fileName: 'broken.png',
+        status: 'failed',
+        error: 'rate-limited (HTTP 429)',
+        permanent: false,
+      },
+    ]);
   });
 });

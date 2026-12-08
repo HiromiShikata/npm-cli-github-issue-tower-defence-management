@@ -421,6 +421,19 @@ export const markPersistedSubmitFailed = (id: string, reason: string): void => {
   });
 };
 
+export const markPersistedSubmitRateLimited = (
+  id: string,
+  retryNotBeforeEpochMs: number,
+): void => {
+  savePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) =>
+      action.id === id
+        ? { ...action, rateLimited: true, retryNotBeforeEpochMs }
+        : action,
+    ),
+  );
+};
+
 export const diagnoseSubmitHeldOffline = (
   fields: ClientDiagnosticFields,
 ): void => {
@@ -883,7 +896,13 @@ export const retryFailedPersistedConsoleAction = (id: string): void => {
   savePersistedConsoleActions(
     loadPersistedConsoleActions().map((action) =>
       action.id === id
-        ? { ...action, failedReason: undefined, definitiveRefusal: undefined }
+        ? {
+            ...action,
+            failedReason: undefined,
+            definitiveRefusal: undefined,
+            rateLimited: undefined,
+            retryNotBeforeEpochMs: undefined,
+          }
         : action,
     ),
   );

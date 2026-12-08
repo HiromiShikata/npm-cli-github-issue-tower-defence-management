@@ -9587,7 +9587,7 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('shows no created notice and logs the failed attachment, and shows no failure dialog, when an upload fails after the issue was created', async () => {
+  it('shows no created notice, no error toast and no failure dialog, and logs the failed attachment, when an upload fails after the issue was created', async () => {
     jest.useFakeTimers();
     const consoleErrorSpy = jest
       .spyOn(console, 'error')
@@ -9686,9 +9686,7 @@ describe('ConsolePage task creation action queue', () => {
       });
 
       expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
-      expect(
-        document.querySelector('.console-error-toast-retry'),
-      ).not.toBeNull();
+      expect(document.querySelector('.console-error-toast')).toBeNull();
       expect(document.querySelector('.console-create-issue-notice')).toBeNull();
       const loggedMessages = consoleErrorSpy.mock.calls.map((call) =>
         call.map(String).join(' '),

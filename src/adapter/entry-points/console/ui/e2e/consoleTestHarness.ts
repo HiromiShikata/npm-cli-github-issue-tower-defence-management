@@ -1199,11 +1199,15 @@ export const startConsoleE2eHarness = async (options?: {
     fileName: string;
     error: string;
     permanent?: boolean;
+    rateLimited?: boolean;
+    retryNotBeforeEpochMs?: number;
   };
   uploadAttachmentFailures?: {
     fileName: string;
     error: string;
     permanent: boolean;
+    rateLimited?: boolean;
+    retryNotBeforeEpochMs?: number;
   }[];
   holdUploadAttachment?: boolean;
   secondProjectAwaitingOwnerItemTitle?: string;
@@ -1409,6 +1413,12 @@ export const startConsoleE2eHarness = async (options?: {
                 status: 'failed' as const,
                 error: failure.error,
                 permanent: failure.permanent === true,
+                ...(failure.rateLimited === undefined
+                  ? {}
+                  : { rateLimited: failure.rateLimited }),
+                ...(failure.retryNotBeforeEpochMs === undefined
+                  ? {}
+                  : { retryNotBeforeEpochMs: failure.retryNotBeforeEpochMs }),
               };
         });
         return 'files' in request
