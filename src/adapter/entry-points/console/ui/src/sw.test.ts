@@ -87,11 +87,16 @@ function createMockCacheStorage(): {
       return existingEntry;
     }
     const store = new Map<string, unknown>();
+    const awaitOperationTick: () => Promise<void> =
+      cacheName === 'console-image-pins-v1'
+        ? () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+        : () => Promise.resolve();
     const newEntry: MockCacheEntry = {
       store,
-      put: jest.fn((key: CacheKeyable, response: unknown) => {
+      put: jest.fn(async (key: CacheKeyable, response: unknown) => {
+        await awaitOperationTick();
         store.set(cacheKeyFor(key), response);
-        return Promise.resolve(undefined);
+        return undefined;
       }),
       match: jest.fn((key: CacheKeyable) =>
         Promise.resolve(store.get(cacheKeyFor(key))),
@@ -100,25 +105,25 @@ function createMockCacheStorage(): {
         store.set(cacheKeyFor(key), undefined);
         return Promise.resolve(undefined);
       }),
-      keys: jest.fn(() =>
-        Promise.resolve(
-          Array.from(store.keys(), (key) => ({
-            url: new URL(key, 'http://localhost').href,
-          })),
-        ),
-      ),
-      delete: jest.fn((request: CacheKeyable) => {
+      keys: jest.fn(async () => {
+        await awaitOperationTick();
+        return Array.from(store.keys(), (key) => ({
+          url: new URL(key, 'http://localhost').href,
+        }));
+      }),
+      delete: jest.fn(async (request: CacheKeyable) => {
+        await awaitOperationTick();
         const requestKey = cacheKeyFor(request);
         if (store.delete(requestKey)) {
-          return Promise.resolve(true);
+          return true;
         }
         for (const storedKey of store.keys()) {
           if (new URL(storedKey, 'http://localhost').href === requestKey) {
             store.delete(storedKey);
-            return Promise.resolve(true);
+            return true;
           }
         }
-        return Promise.resolve(false);
+        return false;
       }),
     };
     namedCaches.set(cacheName, newEntry);
@@ -1477,7 +1482,7 @@ describe('sw.js image cache protection', () => {
     expect(store.size).toBe(350);
   });
 
-  it('bounds the whole cache to 1000 entries by deleting the oldest protected entries when more than 1000 are protected', async () => {
+  it('never evicts a protected entry and keeps the first 700 sent when 1100 images are protected', async () => {
     const harness = createSwHarness();
     const protectedKeys = seedImages(harness, 'tab', 1100);
     await dispatchProtectMessage(harness, proxyUrlsFor('tab', 1100));
@@ -1485,14 +1490,99 @@ describe('sw.js image cache protection', () => {
     await fetchBackgroundImages(harness, 'bg', 5);
 
     const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
+    expect(countPresent(harness, protectedKeys.slice(0, 700))).toBe(700);
     expect(store.size).toBeLessThanOrEqual(1000);
-    expect(countPresent(harness, protectedKeys.slice(0, 100))).toBe(0);
-    expect(countPresent(harness, protectedKeys.slice(105))).toBe(995);
     const backgroundKeys = [0, 1, 2, 3, 4].map((index) =>
       cacheKeyFor(imageUrlFor('bg', index)),
     );
     expect(countPresent(harness, backgroundKeys)).toBe(5);
   });
+
+  it('keeps every entry of a message with exactly 700 protected images through many puts', async () => {
+    const harness = createSwHarness();
+    const protectedKeys = seedImages(harness, 'tab', 700);
+    await dispatchProtectMessage(harness, proxyUrlsFor('tab', 700));
+
+    await fetchBackgroundImages(harness, 'bg', 400);
+
+    expect(countPresent(harness, protectedKeys)).toBe(700);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(1000);
+  });
+
+  it('stores only the first 700 protected keys of a message with 1100 valid URLs', async () => {
+    const harness = createSwHarness();
+    const protectedKeys = seedImages(harness, 'tab', 1100);
+
+    await dispatchProtectMessage(harness, proxyUrlsFor('tab', 1100));
+
+    const pinnedKeys = Array.from(
+      harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.keys(),
+    );
+    expect([...pinnedKeys].sort()).toEqual(protectedKeys.slice(0, 700).sort());
+  });
+
+  it('counts a duplicated protected URL once towards the 700 limit', async () => {
+    const harness = createSwHarness();
+    const firstKeys = seedImages(harness, 'tab', 500);
+    const secondKeys = seedImages(harness, 'dup', 300);
+
+    await dispatchProtectMessage(harness, [
+      ...proxyUrlsFor('tab', 500),
+      ...proxyUrlsFor('tab', 500),
+      ...proxyUrlsFor('dup', 300),
+    ]);
+
+    const pinnedKeys = Array.from(
+      harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.keys(),
+    );
+    expect([...pinnedKeys].sort()).toEqual(
+      [...firstKeys, ...secondKeys.slice(0, 200)].sort(),
+    );
+  });
+
+  it.each([
+    { name: 'set A then overlapping set B', order: ['a', 'b'], final: 'b' },
+    { name: 'set B then overlapping set A', order: ['b', 'a'], final: 'a' },
+  ])(
+    'serialises two protect messages dispatched back to back: $name',
+    async ({ order, final }) => {
+      const harness = createSwHarness();
+      const setUrls: Record<string, string[]> = {
+        a: proxyUrlsFor('tab', 50),
+        b: proxyUrlsFor('tab', 75).slice(25),
+      };
+      const handler = harness.listeners.message;
+      if (handler === undefined) {
+        throw new Error('sw.js did not register a message listener');
+      }
+      const pending: unknown[] = [];
+      for (const setName of order) {
+        const event = {
+          data: {
+            type: 'console-image-protect',
+            imageProxyUrls: setUrls[setName],
+          },
+          waitUntil: jest.fn(),
+        };
+        handler(event);
+        pending.push(event.waitUntil.mock.calls[0][0]);
+      }
+
+      await Promise.all(pending);
+      await settle();
+
+      const expectedKeys = setUrls[final].map((proxyUrl) => {
+        const parsed = new URL(proxyUrl, ORIGIN);
+        return cacheKeyFor(parsed.searchParams.get('url') ?? '');
+      });
+      const pinnedKeys = Array.from(
+        harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.keys(),
+      );
+      expect([...pinnedKeys].sort()).toEqual([...expectedKeys].sort());
+      const overlapKey = cacheKeyFor(imageUrlFor('tab', 30));
+      expect(pinnedKeys).toContain(overlapKey);
+    },
+  );
 
   it('keeps honouring the protected set after the service worker restarts', async () => {
     const firstHarness = createSwHarness();

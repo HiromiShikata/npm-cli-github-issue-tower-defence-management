@@ -39,6 +39,31 @@ describe('createImagePrefetcher image protection', () => {
     );
   });
 
+  it('orders the reported proxy URLs by the order of the protected item URLs, first item first', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('a-one', 'a-two')]);
+    prefetcher.enqueue('item-b', [markdownOf('b-one')]);
+    prefetcher.enqueue('item-c', [markdownOf('c-one', 'c-two')]);
+    await settle();
+
+    prefetcher.protectItems(['item-c', 'item-a', 'item-b']);
+
+    expect(protectImages).toHaveBeenCalledTimes(1);
+    expect(protectImages.mock.calls[0][0]).toEqual([
+      `item-c:${asset('c-one')}`,
+      `item-c:${asset('c-two')}`,
+      `item-a:${asset('a-one')}`,
+      `item-a:${asset('a-two')}`,
+      `item-b:${asset('b-one')}`,
+    ]);
+  });
+
   it('moves queued images of the protected items to the front of the queue', async () => {
     const calls: string[] = [];
     const release: Array<() => void> = [];

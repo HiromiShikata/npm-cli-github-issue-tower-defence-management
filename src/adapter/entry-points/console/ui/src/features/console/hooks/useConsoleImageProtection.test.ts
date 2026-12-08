@@ -34,14 +34,26 @@ describe('useConsoleImageProtection', () => {
     jest.clearAllMocks();
   });
 
-  it('protects the displayed tab items together with the selected item', () => {
+  it('passes the selected item first, followed by the displayed tab items in list order', () => {
     const items = [makeItem(1), makeItem(2)];
 
     renderHook(() => useConsoleImageProtection(items, makeItem(3)));
 
     expect(sharedConsoleImagePrefetcher.protectItems).toHaveBeenCalledWith([
+      'https://github.com/o/r/issues/3',
       'https://github.com/o/r/issues/1',
       'https://github.com/o/r/issues/2',
+    ]);
+  });
+
+  it('lists a selected item that is also in the displayed tab only once, first', () => {
+    const items = [makeItem(1), makeItem(2), makeItem(3)];
+
+    renderHook(() => useConsoleImageProtection(items, makeItem(2)));
+
+    expect(sharedConsoleImagePrefetcher.protectItems).toHaveBeenCalledWith([
+      'https://github.com/o/r/issues/2',
+      'https://github.com/o/r/issues/1',
       'https://github.com/o/r/issues/3',
     ]);
   });
