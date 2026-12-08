@@ -142,7 +142,13 @@ export class ResourceCache<T> {
     ) {
       return this.refresh(key, url);
     }
-    return joinable.promise.catch(() => this.refresh(key, url));
+    return joinable.promise.then(
+      (value) =>
+        (this.appliedSequenceByKey.get(key) ?? 0) > joinable.sequence
+          ? this.refresh(key, url)
+          : value,
+      () => this.refresh(key, url),
+    );
   };
 
   subscribeToRefreshed = (listener: (key: string) => void): (() => void) => {
