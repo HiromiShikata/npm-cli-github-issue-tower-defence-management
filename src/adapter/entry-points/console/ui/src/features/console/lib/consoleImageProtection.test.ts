@@ -1,0 +1,66 @@
+import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
+
+describe('sendConsoleImageProtectionToServiceWorker', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it('posts the protect message to the active service worker once it is ready', async () => {
+    const postMessage = jest.fn();
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve({ active: { postMessage } }) },
+    });
+
+    await sendConsoleImageProtectionToServiceWorker([
+      '/api/img?url=a&itemUrl=b',
+      '/api/img?url=c&itemUrl=d',
+    ]);
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'console-image-protect',
+      imageProxyUrls: ['/api/img?url=a&itemUrl=b', '/api/img?url=c&itemUrl=d'],
+    });
+  });
+
+  it('waits for the service worker to become ready before posting', async () => {
+    const postMessage = jest.fn();
+    let resolveReady: (registration: {
+      active: { postMessage: jest.Mock };
+    }) => void = () => undefined;
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        ready: new Promise((resolve) => {
+          resolveReady = resolve;
+        }),
+      },
+    });
+
+    const sending = sendConsoleImageProtectionToServiceWorker(['/api/img?x']);
+    await Promise.resolve();
+    expect(postMessage).not.toHaveBeenCalled();
+    resolveReady({ active: { postMessage } });
+    await sending;
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'navigator.serviceWorker is undefined', serviceWorker: undefined },
+    {
+      name: 'the registration has no active worker',
+      serviceWorker: { ready: Promise.resolve({ active: null }) },
+    },
+  ])('resolves without posting when $name', async ({ serviceWorker }) => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: serviceWorker,
+    });
+
+    await expect(
+      sendConsoleImageProtectionToServiceWorker(['/api/img?x']),
+    ).resolves.toBeUndefined();
+  });
+});

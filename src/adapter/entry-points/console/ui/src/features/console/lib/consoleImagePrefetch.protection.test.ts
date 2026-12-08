@@ -1,0 +1,156 @@
+import { createImagePrefetcher } from './consoleImagePrefetch';
+
+describe('createImagePrefetcher image protection', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buildProxyUrl = (src: string, itemUrl: string): string =>
+    `${itemUrl}:${src}`;
+  const asset = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const markdownOf = (...names: string[]): string =>
+    names.map((name) => `![${name}](${asset(name)})`).join('\n');
+
+  it('passes the proxy URLs of every known image of the protected items, de-duplicated', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [
+      markdownOf('one', 'two'),
+      markdownOf('two', 'three'),
+    ]);
+    prefetcher.enqueue('item-b', [markdownOf('four')]);
+    prefetcher.enqueue('item-c', [markdownOf('five')]);
+    await settle();
+
+    prefetcher.protectItems(['item-a', 'item-b', 'item-a']);
+
+    expect(protectImages).toHaveBeenCalledTimes(1);
+    expect([...protectImages.mock.calls[0][0]].sort()).toEqual(
+      [
+        `item-a:${asset('one')}`,
+        `item-a:${asset('two')}`,
+        `item-a:${asset('three')}`,
+        `item-b:${asset('four')}`,
+      ].sort(),
+    );
+  });
+
+  it('moves queued images of the protected items to the front of the queue', async () => {
+    const calls: string[] = [];
+    const release: Array<() => void> = [];
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: async (proxyUrl: string) => {
+        calls.push(proxyUrl);
+        await new Promise<void>((resolve) => release.push(resolve));
+      },
+    });
+    prefetcher.enqueue('item-a', [markdownOf('blocking')]);
+    prefetcher.enqueue('item-c', [markdownOf('c-one')]);
+    prefetcher.enqueue('item-b', [markdownOf('b-one', 'b-two')]);
+    prefetcher.enqueue('item-d', [markdownOf('d-one')]);
+
+    prefetcher.protectItems(['item-b']);
+    for (let step = 0; step < 4; step += 1) {
+      release.shift()?.();
+      await settle();
+    }
+
+    expect(calls).toEqual([
+      `item-a:${asset('blocking')}`,
+      `item-b:${asset('b-one')}`,
+      `item-b:${asset('b-two')}`,
+      `item-c:${asset('c-one')}`,
+      `item-d:${asset('d-one')}`,
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'an enqueue for a protected item',
+      enqueuedItemUrl: 'item-a',
+      expectedCallCount: 2,
+      expectedLastUrls: [`item-a:${asset('one')}`, `item-a:${asset('late')}`],
+    },
+    {
+      name: 'an enqueue for an item that is not protected',
+      enqueuedItemUrl: 'item-z',
+      expectedCallCount: 1,
+      expectedLastUrls: [`item-a:${asset('one')}`],
+    },
+  ])(
+    'reports again after $name',
+    async ({ enqueuedItemUrl, expectedCallCount, expectedLastUrls }) => {
+      const protectImages = jest.fn();
+      const prefetcher = createImagePrefetcher({
+        concurrency: 1,
+        buildProxyUrl,
+        fetchImage: () => Promise.resolve(),
+        protectImages,
+      });
+      prefetcher.enqueue('item-a', [markdownOf('one')]);
+      prefetcher.protectItems(['item-a']);
+
+      prefetcher.enqueue(enqueuedItemUrl, [markdownOf('late')]);
+      await settle();
+
+      expect(protectImages).toHaveBeenCalledTimes(expectedCallCount);
+      expect(
+        [...protectImages.mock.calls[expectedCallCount - 1][0]].sort(),
+      ).toEqual([...expectedLastUrls].sort());
+    },
+  );
+
+  it('does not call protectImages when no item is protected', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.protectItems([]);
+    prefetcher.enqueue('item-b', [markdownOf('two')]);
+    await settle();
+
+    expect(protectImages).not.toHaveBeenCalled();
+  });
+
+  it('replaces the earlier protected items', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('item-b', [markdownOf('two')]);
+
+    prefetcher.protectItems(['item-a']);
+    prefetcher.protectItems(['item-b']);
+    prefetcher.enqueue('item-a', [markdownOf('late')]);
+    await settle();
+
+    expect(protectImages).toHaveBeenCalledTimes(2);
+    expect(protectImages.mock.calls[1][0]).toEqual([`item-b:${asset('two')}`]);
+  });
+
+  it('protects items without throwing when no protectImages option is given', () => {
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+
+    expect(() => prefetcher.protectItems(['item-a'])).not.toThrow();
+  });
+});
