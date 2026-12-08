@@ -847,6 +847,7 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
           status: 'failed',
           error: errorText.trim(),
           permanent,
+          ...(errorText.includes('HTTP 429') ? { rateLimited: true } : {}),
         },
       ]);
       expect(logLines).toHaveLength(1);
@@ -914,6 +915,7 @@ describe('LocalCommandIssueAttachmentRepository failure classification', () => {
         status: 'failed',
         error: `asset upload policy request to ${POLICY_URL} was rate-limited (HTTP 429)`,
         permanent: false,
+        rateLimited: true,
       },
     ]);
     expect(
