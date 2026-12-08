@@ -193,6 +193,37 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
     });
   });
 
+  it('shows the red error toast when a permanent failure is found on the auto-retry round after a silent first rate-limited failure, and still persists the new wait', async () => {
+    const secondWaitEpochMs = RETRY_NOT_BEFORE_EPOCH_MS + WAIT_MS;
+    const deliver = jest
+      .fn<Promise<void>, []>()
+      .mockRejectedValueOnce(transientFailure(true, RETRY_NOT_BEFORE_EPOCH_MS))
+      .mockRejectedValueOnce(transientFailure(true, secondWaitEpochMs, true))
+      .mockResolvedValue(undefined);
+    setAttachmentTaskDeliverer(deliver);
+    setPersistedConsoleActionsForStory([attachmentEntry()]);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS + 1000);
+    const toastsAfterFirstFailure = result.current.error.length;
+    await advanceByMs(WAIT_MS + 1000);
+
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(toastsAfterFirstFailure).toBe(0);
+    expect(result.current.error).toHaveLength(1);
+    expect(result.current.error[0]).toMatchObject({
+      reason: expect.stringContaining(RATE_LIMIT_REASON),
+    });
+    const stored = await storedEntries();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      failedReason: RATE_LIMIT_REASON,
+      rateLimited: true,
+      retryNotBeforeEpochMs: secondWaitEpochMs,
+    });
+  });
+
   it.each<[string, () => Promise<void>]>([
     ['the page becomes visible', fireVisible],
     ['the browser comes back online', fireOnline],
