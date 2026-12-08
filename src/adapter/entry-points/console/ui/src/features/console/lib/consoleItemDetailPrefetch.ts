@@ -455,7 +455,6 @@ const sharedPrefetcher = createItemDetailPrefetcher({
     readLocalItemMarkdownSources(target.url),
 });
 
-
 export const enqueueConsoleItemDetailPrefetch = (
   listPayload: unknown,
   tab: ConsoleTabName,

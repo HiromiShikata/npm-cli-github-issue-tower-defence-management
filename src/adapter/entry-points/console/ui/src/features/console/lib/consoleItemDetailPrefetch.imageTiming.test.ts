@@ -61,9 +61,8 @@ const loadSharedPrefetchWiring = (
           fetchRelatedPrs: () => delayed([]),
         }) as unknown as ConsoleApiClient,
     }));
-    const module: typeof import('./consoleItemDetailPrefetch') = jest.requireActual(
-      './consoleItemDetailPrefetch',
-    );
+    const module: typeof import('./consoleItemDetailPrefetch') =
+      jest.requireActual('./consoleItemDetailPrefetch');
     enqueue = module.enqueueConsoleItemDetailPrefetch;
   });
   return enqueue;
