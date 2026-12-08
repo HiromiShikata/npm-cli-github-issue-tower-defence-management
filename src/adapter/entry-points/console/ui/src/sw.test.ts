@@ -1532,7 +1532,7 @@ describe('sw.js image cache protection', () => {
 
     expect(countPresent(harness, firstKeys)).toBe(0);
     expect(countPresent(harness, secondKeys)).toBe(100);
-    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(401);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(400);
   });
 
   const ignoredProxyUrls = [
@@ -1620,8 +1620,8 @@ describe('sw.js image cache protection', () => {
     handler(event);
     await event.waitUntil.mock.calls[0][0];
 
-    expect(harness.mockCacheStorage.delete.mock.calls.flat()).toEqual([
-      'console-shell-v0',
-    ]);
+    expect(harness.mockCacheStorage.delete.mock.calls.flat().sort()).toEqual(
+      ['console-shell-v0', 'tdpm-airplane-v1'].sort(),
+    );
   });
 });

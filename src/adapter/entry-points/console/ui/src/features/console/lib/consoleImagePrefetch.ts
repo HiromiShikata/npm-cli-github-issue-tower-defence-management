@@ -1,3 +1,4 @@
+import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -28,9 +29,11 @@ export const createImagePrefetcher = (options: {
   buildProxyUrl: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
+  protectImages?: (proxyUrls: string[]) => void;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
+  protectItems: (itemUrls: string[]) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{
@@ -42,6 +45,8 @@ export const createImagePrefetcher = (options: {
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
+  let protectedItemUrls = new Set<string>();
+  const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
   const running = new Set<{
     item: (typeof queue)[number];
@@ -110,19 +115,41 @@ export const createImagePrefetcher = (options: {
     });
     gate.onBackgroundMayStart(pump);
   }
-  const prioritizeQueuedItems = (itemUrl: string): void => {
-    const prioritized = queue.filter((item) => item.itemUrls.has(itemUrl));
-    const remaining = queue.filter((item) => !item.itemUrls.has(itemUrl));
-    queue.splice(0, queue.length, ...prioritized, ...remaining);
+  const queueRankOf = (item: (typeof queue)[number]): number => {
+    if (priorityItemUrl !== undefined && item.itemUrls.has(priorityItemUrl)) {
+      return 0;
+    }
+    return Array.from(item.itemUrls).some((itemUrl) =>
+      protectedItemUrls.has(itemUrl),
+    )
+      ? 1
+      : 2;
+  };
+  const reorderQueue = (): void => {
+    const ranked = queue.map((item) => ({ item, rank: queueRankOf(item) }));
+    ranked.sort((left, right) => left.rank - right.rank);
+    queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
+  };
+  const reportProtectedImages = (): void => {
+    const proxyUrls = new Set<string>();
+    protectedItemUrls.forEach((itemUrl) => {
+      imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
+        proxyUrls.add(options.buildProxyUrl(src, itemUrl));
+      });
+    });
+    options.protectImages?.(Array.from(proxyUrls));
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
-    prioritizeQueuedItems(itemUrl);
+    reorderQueue();
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
       for (const markdown of markdownSources) {
         for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
+          const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
+          itemSrcs.add(src);
+          imageSrcsByItemUrl.set(itemUrl, itemSrcs);
           if (seen.has(src)) {
             const queuedItem = queuedBySrc.get(src);
             queuedItem?.itemUrls.add(itemUrl);
@@ -134,12 +161,20 @@ export const createImagePrefetcher = (options: {
           queuedBySrc.set(src, item);
         }
       }
-      if (priorityItemUrl !== undefined) {
-        prioritizeQueuedItems(priorityItemUrl);
+      reorderQueue();
+      if (protectedItemUrls.has(itemUrl)) {
+        reportProtectedImages();
       }
       pump();
     },
     prioritize,
+    protectItems: (itemUrls) => {
+      protectedItemUrls = new Set(itemUrls);
+      reorderQueue();
+      if (protectedItemUrls.size > 0) {
+        reportProtectedImages();
+      }
+    },
     pendingCount: () => queue.length + inFlight,
   };
 };
@@ -148,6 +183,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
+  protectImages: sendConsoleImageProtectionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
       credentials: 'same-origin',

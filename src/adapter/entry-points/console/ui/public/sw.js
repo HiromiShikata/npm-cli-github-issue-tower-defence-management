@@ -1,10 +1,15 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
+const IMAGE_PINS_CACHE = 'console-image-pins-v1';
+const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
+const MAX_IMAGE_ENTRIES = 1000;
+const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
   'console-list-v1',
   'console-api-v1',
   IMAGE_CACHE,
+  IMAGE_PINS_CACHE,
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
@@ -68,11 +73,73 @@ const repositoryFromItemUrl = (value) => {
   return match === null ? null : `${match[1]}/${match[2]}`;
 };
 
+const buildImageCacheKey = (imageUrl, itemUrl) => {
+  if (imageUrl === null || !isImmutableImageUrl(imageUrl)) {
+    return null;
+  }
+  const repository = repositoryFromItemUrl(itemUrl);
+  if (repository === null) {
+    return null;
+  }
+  return new URL(
+    `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
+    self.location.origin,
+  ).href;
+};
+
+const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
+  let parsed;
+  try {
+    parsed = new URL(proxyUrl, self.location.origin);
+  } catch {
+    return null;
+  }
+  return buildImageCacheKey(
+    parsed.searchParams.get('url'),
+    parsed.searchParams.get('itemUrl'),
+  );
+};
+
+const readProtectedImageKeys = async () => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const requests = await pins.keys();
+  return new Set(requests.map((request) => request.url));
+};
+
+const writeProtectedImageKeys = async (keys) => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const existing = await pins.keys();
+  const existingUrls = new Set(existing.map((request) => request.url));
+  await Promise.all(
+    existing
+      .filter((request) => !keys.has(request.url))
+      .map((request) => pins.delete(request)),
+  );
+  await Promise.all(
+    Array.from(keys)
+      .filter((key) => !existingUrls.has(key))
+      .map((key) => pins.put(key, new Response(null))),
+  );
+};
+
 const trimImageCache = async (cache) => {
-  let requests = await cache.keys();
-  while (requests.length > 300) {
-    await cache.delete(requests[0]);
-    requests = await cache.keys();
+  const protectedKeys = await readProtectedImageKeys();
+  const requests = await cache.keys();
+  const unprotected = requests.filter(
+    (request) => !protectedKeys.has(request.url),
+  );
+  const evicted = new Set(
+    unprotected.slice(
+      0,
+      Math.max(0, unprotected.length - MAX_UNPROTECTED_IMAGE_ENTRIES),
+    ),
+  );
+  const survivors = requests.filter((request) => !evicted.has(request));
+  survivors
+    .slice(0, Math.max(0, survivors.length - MAX_IMAGE_ENTRIES))
+    .forEach((request) => evicted.add(request));
+  for (const request of evicted) {
+    await cache.delete(request);
   }
 };
 
@@ -157,6 +224,24 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (
+    !data ||
+    data.type !== IMAGE_PROTECT_MESSAGE_TYPE ||
+    !Array.isArray(data.imageProxyUrls)
+  ) {
+    return;
+  }
+  const keys = new Set(
+    data.imageProxyUrls
+      .filter((proxyUrl) => typeof proxyUrl === 'string')
+      .map(buildImageCacheKeyFromProxyUrl)
+      .filter((key) => key !== null),
+  );
+  event.waitUntil(writeProtectedImageKeys(keys));
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') {
     return;
@@ -170,21 +255,14 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         Promise.resolve().then(async () => {
           const imageUrl = url.searchParams.get('url');
-          const repository = repositoryFromItemUrl(
+          const cacheKey = buildImageCacheKey(
+            imageUrl,
             url.searchParams.get('itemUrl'),
           );
-          if (
-            imageUrl === null ||
-            !isImmutableImageUrl(imageUrl) ||
-            repository === null
-          ) {
+          if (cacheKey === null) {
             return fetch(event.request);
           }
           const cache = await caches.open(IMAGE_CACHE);
-          const cacheKey = new URL(
-            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
-            self.location.origin,
-          ).href;
           const cached = await cache.match(cacheKey);
           if (cached !== undefined) {
             if (isRasterImageResponse(cached)) return cached;
