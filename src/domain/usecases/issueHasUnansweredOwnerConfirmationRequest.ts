@@ -5,6 +5,14 @@ import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
+import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
+
+const isTdpmNotificationComment = (
+  comment: Comment,
+  isTrustedAuthor: (author: string) => boolean,
+): boolean =>
+  isTrustedAuthor(comment.author) &&
+  isTdpmNotificationCommentBody(comment.content);
 
 export const issueHasUnansweredOwnerConfirmationRequest = (
   comments: Comment[],
@@ -22,14 +30,14 @@ export const issueHasUnansweredOwnerConfirmationRequest = (
   if (!extractNeedOwnerConfirmationOrApproval(lastAgentReport.content)) {
     return false;
   }
-  const lastNonElapsedComment = [...comments]
+  const lastRelevantComment = [...comments]
     .reverse()
     .find(
       (comment) =>
         !(
           isConsoleElapsedTimeCommentBody(comment.content) &&
           stripConsoleElapsedTimeLine(comment.content).trim() === ''
-        ),
+        ) && !isTdpmNotificationComment(comment, isTrustedAuthor),
     );
-  return lastNonElapsedComment === lastAgentReport;
+  return lastRelevantComment === lastAgentReport;
 };
