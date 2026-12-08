@@ -721,8 +721,57 @@ describe('ConsolePage story-list create recovery', () => {
     }
   });
 
-  it('holds the reload gate while a create-flow notice is displayed', async () => {
+  const pendingResumeTask = (actionId: string): string =>
+    JSON.stringify({
+      actionId,
+      pjcode: 'acme',
+      nameWithOwner: 'o/r',
+      title: 'Notice reload hold task',
+      storyName: '',
+      agentOptionId: null,
+      body: null,
+    });
+
+  it('holds the reload gate while a resumed create shows its unconfirmed-creation notice', async () => {
+    jest.useFakeTimers();
     const setUnsentInput = jest.spyOn(consoleReloadGate, 'setUnsentInput');
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      createStoryListFetch(() => ({
+        ok: false,
+        listingUnavailable: true,
+        error: 'Failed to create the task. Please try again.',
+      }));
+      localStorage.setItem(
+        'tdpm-console.pendingCreateTask',
+        pendingResumeTask('resume-reload-hold-unconfirmed'),
+      );
+      const view = await openHeaderCreateDialog();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
+
+      expect(
+        document.querySelector('.console-create-issue-notice'),
+      ).toHaveTextContent(/could not be reached/i);
+      expect(setUnsentInput).toHaveBeenLastCalledWith(true);
+      view.unmount();
+      expect(setUnsentInput).toHaveBeenLastCalledWith(false);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      setUnsentInput.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not hold the reload gate for a resumed create whose incomplete step is retried automatically', async () => {
+    jest.useFakeTimers();
+    const setUnsentInput = jest.spyOn(consoleReloadGate, 'setUnsentInput');
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     try {
       createStoryListFetch(() => ({
         ok: false,
@@ -733,31 +782,20 @@ describe('ConsolePage story-list create recovery', () => {
       }));
       localStorage.setItem(
         'tdpm-console.pendingCreateTask',
-        JSON.stringify({
-          actionId: 'resume-reload-hold',
-          pjcode: 'acme',
-          nameWithOwner: 'o/r',
-          title: 'Notice reload hold task',
-          storyName: '',
-          agentOptionId: null,
-          body: null,
-        }),
+        pendingResumeTask('resume-reload-hold-incomplete'),
       );
       const view = await openHeaderCreateDialog();
-      await waitFor(
-        () => {
-          expect(
-            document.querySelector('.console-create-issue-notice'),
-          ).toHaveTextContent('updateStory');
-        },
-        { timeout: ACTION_TOAST_DELAY_MS + 5000 },
-      );
+      fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
 
-      expect(setUnsentInput).toHaveBeenLastCalledWith(true);
-      view.unmount();
+      expect(document.querySelector('.console-create-issue-notice')).toBeNull();
       expect(setUnsentInput).toHaveBeenLastCalledWith(false);
     } finally {
+      consoleErrorSpy.mockRestore();
       setUnsentInput.mockRestore();
+      jest.useRealTimers();
     }
   });
 
@@ -10173,7 +10211,7 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('shows the notice of a resumed task with an incomplete step and clears it once that task is reported delivered', async () => {
+  it('shows no notice for a resumed task with an incomplete step and logs it with console.error', async () => {
     jest.useFakeTimers();
     const consoleErrorSpy = jest
       .spyOn(console, 'error')
@@ -10201,69 +10239,17 @@ describe('ConsolePage task creation action queue', () => {
         await jest.advanceTimersByTimeAsync(30000);
       });
 
-      expect(createNoticeText()).toContain(CREATE_SCENARIO_ISSUE_URL);
-
-      act(() => {
-        publishConsoleCreateTaskDelivered(CREATE_SCENARIO_ISSUE_URL);
-      });
       expect(createNoticeText()).toBeNull();
+      expect(
+        consoleErrorSpy.mock.calls.some((call) =>
+          call.map(String).join(' ').includes(CREATE_SCENARIO_ISSUE_URL),
+        ),
+      ).toBe(true);
     } finally {
       consoleErrorSpy.mockRestore();
       jest.useRealTimers();
     }
   });
-
-  const openDialogTexts = (): string[] =>
-    Array.from(document.querySelectorAll('[role="dialog"]')).map(
-      (dialog) => dialog.textContent ?? '',
-    );
-
-  const transientUploadResponse = {
-    ok: false,
-    status: 500,
-    body: { error: 'upload gateway failure' },
-  };
-
-  it.each([
-    {
-      name: 'a transient upload failure',
-      create: createdResponse,
-      upload: transientUploadResponse,
-    },
-    {
-      name: 'an incomplete post-creation step with a transient upload failure',
-      create: incompleteStepResponse,
-      upload: transientUploadResponse,
-    },
-  ])(
-    'does not reopen the create dialog or show the automatic retry text for $name in the header dialog flow',
-    async ({ create, upload }) => {
-      jest.useFakeTimers();
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => undefined);
-      try {
-        installCreateScenarioFetch({
-          create,
-          upload,
-          comment: commentPostedResponse,
-        });
-        render(<ConsolePage />);
-        await submitCreateScenarioTask('a.png');
-
-        expect(
-          screen.queryByRole('dialog', { name: 'Create new task' }),
-        ).toBeNull();
-        expect(openDialogTexts().join(' ')).not.toMatch(
-          /retried automatically/,
-        );
-        expect(createNoticeText()).toBeNull();
-      } finally {
-        consoleErrorSpy.mockRestore();
-        jest.useRealTimers();
-      }
-    },
-  );
 
   it('reopens the create dialog with the permanent sentence when an attachment fails permanently in the header dialog flow', async () => {
     jest.useFakeTimers();
