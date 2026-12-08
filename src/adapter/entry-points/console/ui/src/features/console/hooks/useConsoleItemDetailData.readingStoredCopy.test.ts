@@ -46,6 +46,7 @@ const buildCachesWithHeldStoredReads = () => {
   const bodyRead = createDeferred<string | undefined>();
   const client = {
     fetchItemBody: () => new Promise<string>(() => undefined),
+    fetchCrossReferences: async () => [],
     fetchComments: () => new Promise<ConsoleComment[]>(() => undefined),
     fetchPrFiles: async (): Promise<ConsoleChangedFile[]> => [],
     fetchPrCommits: async (): Promise<ConsoleCommit[]> => [],
@@ -62,6 +63,7 @@ const buildCachesWithHeldStoredReads = () => {
   } as unknown as ConsoleApiClient;
   const caches: ConsoleCaches = {
     client,
+    crossReferences: new ResourceCache(async () => []),
     body: new ResourceCache(client.fetchItemBody, () => bodyRead.promise),
     comments: new ResourceCache(
       client.fetchComments,

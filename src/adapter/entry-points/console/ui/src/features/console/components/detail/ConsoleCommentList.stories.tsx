@@ -48,6 +48,69 @@ export const WithMultilineComment: Story = {
   },
 };
 
+const crossReferenceFixtureComments = [
+  {
+    id: 1,
+    author: 'example-user',
+    body: 'First comment with no cross references.',
+    createdAt: '2026-01-01T00:01:00.000Z',
+  },
+  {
+    id: 2,
+    author: 'example-user',
+    body: 'Latest comment that other items linked to.',
+    createdAt: '2026-01-01T00:02:00.000Z',
+  },
+];
+
+export const WithCrossReferences: Story = {
+  args: {
+    comments: crossReferenceFixtureComments,
+    isLoading: false,
+    error: null,
+    issueUrl: 'https://github.com/owner/example-repo/issues/3985',
+    issueTitle: 'Example issue title',
+    crossReferences: [
+      {
+        referencedAt: '2026-01-01T00:02:10.000Z',
+        source: {
+          kind: 'issue',
+          repositoryNameWithOwner: 'owner/example-repo',
+          number: 3984,
+          title: 'Example issue that links to this issue',
+          state: 'open',
+          stateReason: null,
+          url: 'https://github.com/owner/example-repo/issues/3984',
+        },
+      },
+      {
+        referencedAt: '2026-01-01T00:02:20.000Z',
+        source: {
+          kind: 'pull_request',
+          repositoryNameWithOwner: 'other-owner/other-repo',
+          number: 3977,
+          title: 'Merged pull request from another repository',
+          state: 'merged',
+          stateReason: null,
+          url: 'https://github.com/other-owner/other-repo/pull/3977',
+        },
+      },
+      {
+        referencedAt: '2026-01-01T00:02:30.000Z',
+        source: {
+          kind: 'issue',
+          repositoryNameWithOwner: 'owner/example-repo',
+          number: 3979,
+          title: 'Closed issue closed as not planned',
+          state: 'closed',
+          stateReason: 'not_planned',
+          url: 'https://github.com/owner/example-repo/issues/3979',
+        },
+      },
+    ],
+  },
+};
+
 export const WithCreateWorkflowIssueAction: Story = {
   args: {
     comments: consoleCommentsFixture,

@@ -4,6 +4,7 @@ import type {
   ConsoleChangedFile,
   ConsoleComment,
   ConsoleCommit,
+  ConsoleCrossReference,
   ConsoleIssueState,
   ConsoleListItem,
   ConsolePullRequestStatus,
@@ -118,6 +119,7 @@ const buildCaches = (server: ServerState): ConsoleCaches => {
     client: noClient,
     body: savedThenConfirmed(server, 'saved body', 'server body'),
     comments: savedThenConfirmed<ConsoleComment[]>(server, [], []),
+    crossReferences: new ResourceCache<ConsoleCrossReference[]>(async () => []),
     files: savedThenConfirmed(
       server,
       [changedFile('saved.ts')],

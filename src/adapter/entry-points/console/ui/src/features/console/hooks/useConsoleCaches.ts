@@ -10,6 +10,7 @@ import type {
   ConsoleChangedFile,
   ConsoleComment,
   ConsoleCommit,
+  ConsoleCrossReference,
   ConsoleIssueState,
   ConsolePullRequestStatus,
   ConsoleRelatedPullRequest,
@@ -18,6 +19,7 @@ import type {
 export type ConsoleCaches = {
   body: ResourceCache<string>;
   comments: ResourceCache<ConsoleComment[]>;
+  crossReferences: ResourceCache<ConsoleCrossReference[]>;
   files: ResourceCache<ConsoleChangedFile[]>;
   commits: ResourceCache<ConsoleCommit[]>;
   relatedPrs: ResourceCache<ConsoleRelatedPullRequest[]>;
@@ -41,6 +43,12 @@ export const useConsoleCaches = (): ConsoleCaches => {
         client.fetchComments,
         local.readComments,
         (url) => isConsoleResourceServedFromLocalCopy('/api/comments', url),
+      ),
+      crossReferences: new ResourceCache<ConsoleCrossReference[]>(
+        client.fetchCrossReferences,
+        local.readCrossReferences,
+        (url) =>
+          isConsoleResourceServedFromLocalCopy('/api/crossreferences', url),
       ),
       files: new ResourceCache<ConsoleChangedFile[]>(
         client.fetchPrFiles,

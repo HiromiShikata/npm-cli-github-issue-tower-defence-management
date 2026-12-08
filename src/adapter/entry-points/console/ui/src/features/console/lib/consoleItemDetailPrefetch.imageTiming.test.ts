@@ -37,6 +37,7 @@ const loadSharedPrefetchWiring = (
               imageSource === 'body' ? `![x](${imageUrlAt(index)})` : 'text',
             );
           },
+          fetchCrossReferences: async () => [],
           fetchComments: (url: string) => {
             const index = Number(url.split('/').pop());
             return delayed(

@@ -48,6 +48,21 @@ export type IssueComment = {
   createdAt: Date;
 };
 
+export type IssueCrossReferenceSource = {
+  kind: 'issue' | 'pull_request';
+  repositoryNameWithOwner: string;
+  number: number;
+  title: string;
+  state: 'open' | 'closed' | 'merged';
+  stateReason: 'completed' | 'not_planned' | null;
+  url: string;
+};
+
+export type IssueCrossReference = {
+  referencedAt: Date;
+  source: IssueCrossReferenceSource;
+};
+
 export type PullRequestFile = {
   filename: string;
   status: string;
@@ -296,6 +311,9 @@ export interface IssueRepository {
     url: string,
     options?: { issueUpdatedAt?: Date },
   ) => Promise<IssueComment[]>;
+  getIssueOrPullRequestCrossReferences: (
+    url: string,
+  ) => Promise<IssueCrossReference[]>;
   getPullRequestDetail: (prUrl: string) => Promise<PullRequestDetail | null>;
   getPullRequestCommits: (prUrl: string) => Promise<PullRequestCommit[]>;
   getIssueOrPullRequestState: (url: string) => Promise<{

@@ -60,6 +60,7 @@ const createClient = (
       await call('fetchItemBody', url);
       return '';
     },
+    fetchCrossReferences: async () => [],
     fetchComments: async (url) => {
       await call('fetchComments', url);
       return [];

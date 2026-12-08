@@ -75,6 +75,7 @@ const createPrefetchClient = (
 ): ConsoleApiClient =>
   ({
     fetchItemBody: async (url: string) => transport(`${url}/api/itembody`),
+    fetchCrossReferences: async () => [],
     fetchComments: async (url: string) => {
       await transport(`${url}/api/comments`);
       return comments();

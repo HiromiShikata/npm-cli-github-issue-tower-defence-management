@@ -30,6 +30,7 @@ const createRecordingClient = (calls: RecordedCall[], startedAtMs: number) => {
     };
   return {
     fetchItemBody: record('body', 'body'),
+    fetchCrossReferences: async () => [],
     fetchComments: record('comments', []),
     fetchIssueState: record('state', {
       state: 'open',

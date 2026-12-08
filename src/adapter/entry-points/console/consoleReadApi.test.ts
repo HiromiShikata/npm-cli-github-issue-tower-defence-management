@@ -8,6 +8,7 @@ import {
   PULL_REQUEST_STATUS_CACHE_TTL_MS,
   PullRequestStatusCache,
   handleComments,
+  handleCrossReferences,
   handleIssueTitle,
   handleItemBody,
   handlePrCommits,
@@ -173,6 +174,72 @@ describe('consoleReadApi', () => {
       );
       expect(response.statusCode).toBe(502);
       expect(response.body).toEqual({ error: 'Network timeout' });
+    });
+  });
+
+  describe('handleCrossReferences', () => {
+    const itemUrl = 'https://github.com/o/r/issues/1';
+    const crossReference = {
+      referencedAt: new Date('2026-01-02T03:04:05Z'),
+      source: {
+        kind: 'pull_request' as const,
+        repositoryNameWithOwner: 'o/r',
+        number: 7,
+        title: 'Example pull request',
+        state: 'merged' as const,
+        stateReason: null,
+        url: 'https://github.com/o/r/pull/7',
+      },
+    };
+
+    it('serializes referencedAt to an ISO string and keeps the source fields', async () => {
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.getIssueOrPullRequestCrossReferences.mockResolvedValue([
+        crossReference,
+      ]);
+      const response = await handleCrossReferences(issueRepository, itemUrl);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toEqual({
+        crossReferences: [
+          {
+            referencedAt: '2026-01-02T03:04:05.000Z',
+            source: crossReference.source,
+          },
+        ],
+      });
+    });
+
+    it('returns 400 when url is missing', async () => {
+      const issueRepository = mock<IssueRepository>();
+      const response = await handleCrossReferences(issueRepository, null);
+      expect(response.statusCode).toBe(400);
+      expect(
+        issueRepository.getIssueOrPullRequestCrossReferences,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('returns 429 with the error message when the repository throws a GitHub rate limit error', async () => {
+      const issueRepository = mock<IssueRepository>();
+      const rateLimitMessage =
+        'Failed to fetch cross references for https://github.com/o/r/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly';
+      issueRepository.getIssueOrPullRequestCrossReferences.mockRejectedValue(
+        new GitHubRateLimitError(rateLimitMessage),
+      );
+      const response = await handleCrossReferences(issueRepository, itemUrl);
+      expect(response.statusCode).toBe(429);
+      expect(response.body).toEqual({ error: rateLimitMessage });
+    });
+
+    it('returns 502 with the error message when the repository throws a non-rate-limit error', async () => {
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.getIssueOrPullRequestCrossReferences.mockRejectedValue(
+        new Error('GitHub GraphQL returned errors'),
+      );
+      const response = await handleCrossReferences(issueRepository, itemUrl);
+      expect(response.statusCode).toBe(502);
+      expect(response.body).toEqual({
+        error: 'GitHub GraphQL returned errors',
+      });
     });
   });
 

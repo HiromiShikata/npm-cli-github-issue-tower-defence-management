@@ -3,6 +3,7 @@ import {
   RelatedPullRequest,
   OpenPullRequestCiStatus,
   IssueComment,
+  IssueCrossReference,
   PullRequestDetail,
   PullRequestFile,
   PullRequestCommit,
@@ -990,6 +991,162 @@ function isPullRequestCommitsResponse(
 ): value is PullRequestCommitsResponseItem[] {
   return Array.isArray(value) && value.every(isPullRequestCommitsResponseItem);
 }
+
+const buildIssueCrossReferencesQuery = (
+  target: 'issue' | 'pullRequest',
+): string => `
+  query IssueCrossReferences($owner: String!, $repo: String!, $issueNumber: Int!, $after: String) {
+    repository(owner: $owner, name: $repo) {
+      ${target}(number: $issueNumber) {
+        timelineItems(first: 100, after: $after, itemTypes: [CROSS_REFERENCED_EVENT]) {
+          pageInfo {
+            endCursor
+            hasNextPage
+          }
+          nodes {
+            __typename
+            ... on CrossReferencedEvent {
+              createdAt
+              source {
+                __typename
+                ... on Issue {
+                  number
+                  title
+                  state
+                  stateReason
+                  url
+                  repository {
+                    nameWithOwner
+                  }
+                }
+                ... on PullRequest {
+                  number
+                  title
+                  state
+                  url
+                  repository {
+                    nameWithOwner
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+type CrossReferenceTimelineContainer = {
+  timelineItems?: {
+    nodes?: unknown[];
+    pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+  };
+} | null;
+
+type IssueCrossReferencesResponse = {
+  data?: {
+    repository?: {
+      issue?: CrossReferenceTimelineContainer;
+      pullRequest?: CrossReferenceTimelineContainer;
+    } | null;
+  };
+  errors?: unknown[];
+};
+
+const isIssueCrossReferencesResponse = (
+  value: unknown,
+): value is IssueCrossReferencesResponse =>
+  typeof value === 'object' && value !== null;
+
+const readString = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null;
+
+const readNumber = (value: unknown): number | null =>
+  typeof value === 'number' ? value : null;
+
+const readRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+
+const toIssueCrossReferenceSource = (
+  source: Record<string, unknown>,
+): IssueCrossReference['source'] | null => {
+  const repositoryNameWithOwner = readString(
+    readRecord(source.repository)?.nameWithOwner,
+  );
+  const number = readNumber(source.number);
+  const title = readString(source.title);
+  const url = readString(source.url);
+  const state = readString(source.state);
+  if (
+    repositoryNameWithOwner === null ||
+    number === null ||
+    title === null ||
+    url === null ||
+    state === null
+  ) {
+    return null;
+  }
+  if (source.__typename === 'PullRequest') {
+    const prState =
+      state === 'MERGED' ? 'merged' : state === 'OPEN' ? 'open' : 'closed';
+    return {
+      kind: 'pull_request',
+      repositoryNameWithOwner,
+      number,
+      title,
+      state: prState,
+      stateReason: null,
+      url,
+    };
+  }
+  if (source.__typename === 'Issue') {
+    const stateReason = readString(source.stateReason);
+    return {
+      kind: 'issue',
+      repositoryNameWithOwner,
+      number,
+      title,
+      state: state === 'OPEN' ? 'open' : 'closed',
+      stateReason:
+        stateReason === 'COMPLETED'
+          ? 'completed'
+          : stateReason === 'NOT_PLANNED' || stateReason === 'DUPLICATE'
+            ? 'not_planned'
+            : null,
+      url,
+    };
+  }
+  return null;
+};
+
+const isCrossReferenceToIssueOrPullRequest = (node: unknown): boolean => {
+  const event = readRecord(node);
+  const source = readRecord(event?.source);
+  return (
+    event?.__typename === 'CrossReferencedEvent' &&
+    (source?.__typename === 'Issue' || source?.__typename === 'PullRequest')
+  );
+};
+
+const toIssueCrossReference = (node: unknown): IssueCrossReference | null => {
+  const event = readRecord(node);
+  if (event?.__typename !== 'CrossReferencedEvent') {
+    return null;
+  }
+  const source = readRecord(event.source);
+  const createdAt = readString(event.createdAt);
+  if (source === null || createdAt === null) {
+    return null;
+  }
+  const mappedSource = toIssueCrossReferenceSource(source);
+  if (mappedSource === null) {
+    return null;
+  }
+  return { referencedAt: new Date(createdAt), source: mappedSource };
+};
 
 export class ApiV3CheerioRestIssueRepository
   extends BaseGitHubRepository
@@ -5687,6 +5844,58 @@ export class ApiV3CheerioRestIssueRepository
       },
     );
     return convertStoredIssueCommentPagesToIssueComments(fetchedPages);
+  };
+
+  getIssueOrPullRequestCrossReferences = async (
+    url: string,
+  ): Promise<IssueCrossReference[]> => {
+    const { owner, repo, issueNumber, isPr } = this.parseIssueUrl(url);
+    const references: IssueCrossReference[] = [];
+    let after: string | null = null;
+    let hasNextPage = true;
+    while (hasNextPage) {
+      const response = await this.fetchWithRateLimitRetry(() =>
+        fetchGithubGraphql({
+          ghToken: this.ghToken,
+          query: buildIssueCrossReferencesQuery(isPr ? 'pullRequest' : 'issue'),
+          variables: { owner, repo, issueNumber, after },
+        }),
+      );
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `Failed to fetch cross references for ${url}`,
+          response,
+        );
+      }
+      const responseData: unknown = await response.json();
+      if (!isIssueCrossReferencesResponse(responseData)) {
+        throw new Error(
+          `Unexpected response shape when fetching cross references: ${url}`,
+        );
+      }
+      if (responseData.errors !== undefined && responseData.errors.length > 0) {
+        throw new Error(
+          `GitHub GraphQL returned errors when fetching cross references for ${url}: ${JSON.stringify(responseData.errors)}`,
+        );
+      }
+      const container = isPr
+        ? responseData.data?.repository?.pullRequest
+        : responseData.data?.repository?.issue;
+      const timeline = container?.timelineItems;
+      for (const node of timeline?.nodes ?? []) {
+        const reference = toIssueCrossReference(node);
+        if (reference !== null) {
+          references.push(reference);
+        } else if (isCrossReferenceToIssueOrPullRequest(node)) {
+          console.warn(
+            `ApiV3CheerioRestIssueRepository: skipping a cross reference with an unexpected shape returned by GitHub GraphQL API. issueUrl: ${url}`,
+          );
+        }
+      }
+      hasNextPage = timeline?.pageInfo?.hasNextPage ?? false;
+      after = timeline?.pageInfo?.endCursor ?? null;
+    }
+    return references;
   };
 
   private parseIssueCommentsPageResponse = async (

@@ -27,6 +27,7 @@ const buildCaches = (
 ): ConsoleCaches => {
   const client = {
     fetchItemBody: async () => '# body',
+    fetchCrossReferences: async () => [],
     fetchComments: async () => [],
     fetchPrFiles: async () => consoleChangedFilesFixture,
     fetchPrCommits: async () => [],
@@ -52,6 +53,7 @@ const buildCaches = (
     client,
     body: new ResourceCache(client.fetchItemBody),
     comments: new ResourceCache(client.fetchComments),
+    crossReferences: new ResourceCache(client.fetchCrossReferences),
     files: new ResourceCache(client.fetchPrFiles),
     commits: new ResourceCache(client.fetchPrCommits),
     relatedPrs: new ResourceCache(client.fetchRelatedPrs),

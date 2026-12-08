@@ -41,6 +41,7 @@ const buildCaches = (): ConsoleCaches => {
     client: {} as ConsoleCaches['client'],
     body: new ResourceCache<string>(never),
     comments: new ResourceCache(never),
+    crossReferences: new ResourceCache(never),
     files: new ResourceCache(never),
     commits: new ResourceCache(never),
     relatedPrs: new ResourceCache(never),

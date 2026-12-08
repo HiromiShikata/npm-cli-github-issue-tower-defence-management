@@ -15,6 +15,7 @@ const createClient = (release: Array<() => void>): ConsoleApiClient =>
   ({
     fetchItemBody: async () =>
       new Promise((resolve) => release.push(() => resolve('body'))),
+    fetchCrossReferences: async () => [],
     fetchComments: async () => [],
     fetchPrFiles: async () => [],
     fetchPrCommits: async () => [],

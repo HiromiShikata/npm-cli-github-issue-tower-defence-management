@@ -236,6 +236,8 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     getIssueOrPullRequestComments: (
       ...args: Parameters<IssueRepository['getIssueOrPullRequestComments']>
     ) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
+    getIssueOrPullRequestCrossReferences: (url: string) =>
+      rotate(url, (r) => r.getIssueOrPullRequestCrossReferences(url)),
     getPullRequestDetail: (prUrl: string) =>
       rotate(prUrl, (r) => r.getPullRequestDetail(prUrl)),
     getPullRequestCommits: (prUrl: string) =>

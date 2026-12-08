@@ -360,6 +360,7 @@ export const useConsoleOperations = (
       const key = `${item.repo}#${item.number}`;
       caches.body.invalidate(key);
       caches.comments.invalidate(key);
+      caches.crossReferences.invalidate(key);
     },
     [caches],
   );
