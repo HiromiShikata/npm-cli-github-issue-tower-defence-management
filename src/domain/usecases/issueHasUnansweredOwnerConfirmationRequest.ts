@@ -5,16 +5,14 @@ import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
-import { DEPENDENCY_NOTIFICATION_COMMENT_HEADS } from './dependencyNotificationCommentHeads';
+import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
 
 const isTdpmNotificationComment = (
   comment: Comment,
   isTrustedAuthor: (author: string) => boolean,
 ): boolean =>
   isTrustedAuthor(comment.author) &&
-  DEPENDENCY_NOTIFICATION_COMMENT_HEADS.some((head) =>
-    comment.content.startsWith(head),
-  );
+  isTdpmNotificationCommentBody(comment.content);
 
 export const issueHasUnansweredOwnerConfirmationRequest = (
   comments: Comment[],
