@@ -5,14 +5,14 @@ import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
-import { TDPM_NOTIFICATION_COMMENT_HEADS } from './dependencyNotificationCommentHeads';
+import { DEPENDENCY_NOTIFICATION_COMMENT_HEADS } from './dependencyNotificationCommentHeads';
 
 const isTdpmNotificationComment = (
   comment: Comment,
   isTrustedAuthor: (author: string) => boolean,
 ): boolean =>
   isTrustedAuthor(comment.author) &&
-  TDPM_NOTIFICATION_COMMENT_HEADS.some((head) =>
+  DEPENDENCY_NOTIFICATION_COMMENT_HEADS.some((head) =>
     comment.content.startsWith(head),
   );
 
