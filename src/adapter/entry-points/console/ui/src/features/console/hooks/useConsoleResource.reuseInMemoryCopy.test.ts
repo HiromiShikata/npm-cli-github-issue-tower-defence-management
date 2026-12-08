@@ -7,6 +7,7 @@ const URL = 'https://console.example/cross-references';
 const FALLBACK = 'fallback';
 const FRESH = 'fresh cross references';
 const STORED = 'stored cross references';
+const STALE = 'stale cross references';
 
 const flush = () =>
   act(
@@ -178,5 +179,73 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
     await flush();
     expect(secondOpen.result.current.data).toBe(FRESH);
     expect(fetcher.mock.calls.length).toBe(1);
+  });
+
+  it('issues its own fetch and shows the fetched value when the joined prefetch fails', async () => {
+    const calls: Array<{
+      resolve: (value: string) => void;
+      reject: (cause: Error) => void;
+    }> = [];
+    const fetcher = jest.fn(
+      (_url: string) =>
+        new Promise<string>((resolve, reject) => {
+          calls.push({ resolve, reject });
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+
+    cache.prefetch(KEY, URL);
+    const open = openItem(cache);
+    await flush();
+    expect(fetcher.mock.calls.length).toBe(1);
+
+    calls[0].reject(new Error('prefetch failed'));
+    await waitFor(() => expect(fetcher.mock.calls.length).toBe(2));
+
+    calls[1].resolve(FRESH);
+    await waitFor(() => expect(open.result.current.data).toBe(FRESH));
+    expect(open.result.current.error).toBeNull();
+    expect(open.result.current.isLoading).toBe(false);
+    expect(fetcher.mock.calls.length).toBe(2);
+  });
+
+  it('never shows a stale prefetch result after invalidation, fetches again on open, and shows the fresh value', async () => {
+    const calls: Array<{ resolve: (value: string) => void }> = [];
+    const fetcher = jest.fn(
+      (_url: string) =>
+        new Promise<string>((resolve) => {
+          calls.push({ resolve });
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+
+    cache.prefetch(KEY, URL);
+    cache.invalidate(KEY);
+    const displayed: string[] = [];
+    const { result } = renderHook(() => {
+      const state = useConsoleResource(
+        cache,
+        KEY,
+        URL,
+        FALLBACK,
+        undefined,
+        true,
+      );
+      if (displayed.at(-1) !== state.data) {
+        displayed.push(state.data);
+      }
+      return state;
+    });
+    await flush();
+
+    calls[0].resolve(STALE);
+    await flush();
+    expect(displayed).not.toContain(STALE);
+
+    await waitFor(() => expect(fetcher.mock.calls.length).toBe(2));
+    calls[1].resolve(FRESH);
+    await waitFor(() => expect(result.current.data).toBe(FRESH));
+    expect(displayed).not.toContain(STALE);
+    expect(fetcher.mock.calls.length).toBe(2);
   });
 });
