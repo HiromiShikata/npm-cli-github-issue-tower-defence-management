@@ -8,6 +8,7 @@ import {
   ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD,
   CIRCULAR_DEPENDENCY_REMOVED_COMMENT_HEAD,
   DEPENDENCY_REMOVED_COMMENT_HEAD,
+  DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
   DEPENDED_ISSUE_URLS_COMMENT_HEAD,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
   SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
@@ -241,6 +242,24 @@ describe('isHumanComment', () => {
       ),
     ).toBe(false);
   });
+
+  it.each([
+    { author: 'bot', isHumanExpected: false },
+    { author: 'stranger', isHumanExpected: true },
+  ])(
+    'classifies a depended issue URL restored comment from $author as human: $isHumanExpected',
+    ({ author, isHumanExpected }) => {
+      expect(
+        isHumanComment(
+          {
+            author,
+            content: `${DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD}\n- https://github.com/owner/repo/issues/1`,
+          },
+          (candidate: string): boolean => candidate === 'bot',
+        ),
+      ).toBe(isHumanExpected);
+    },
+  );
 
   it('treats any comment from an untrusted author as human input', () => {
     expect(

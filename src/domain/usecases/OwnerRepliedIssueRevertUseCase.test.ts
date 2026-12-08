@@ -1,6 +1,7 @@
 import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase';
 import { AUTO_STATUS_CHECK_MESSAGE_HEAD } from './autoStatusCheckComments';
 import {
+  DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
   INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
   OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
@@ -29,6 +30,7 @@ const JSON_ONLY_AGENT_REPORT_BODY = '```json\n{}\n```';
 const OWNER_REPLY_BODY = 'Why was this routed to me?';
 const AUTO_STATUS_CHECK_BODY = `${AUTO_STATUS_CHECK_MESSAGE_HEAD} CONFLICT\nThis pull request has a merge conflict and has been returned to Awaiting Workspace.`;
 const REACTIVATION_TRIGGER_BODY = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\nNext Action Date: 2026-10-04`;
+const DEPENDED_ISSUE_URL_RESTORED_BODY = `${DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD}\n- https://github.com/example-org/example-repo/issues/2`;
 const ESTIMATION_FIELD_CLEARED_BODY =
   '`Remaining Estimation Minutes` field value `120` is removed to re-estimate.';
 
@@ -412,6 +414,38 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
           }),
         ],
         isRevertExpected: false,
+      },
+      {
+        name: 'does not revert when the only comment after the newest agent comment is a depended issue URL restored comment',
+        comments: [
+          createComment({
+            content: AGENT_REPORT_BODY,
+            createdAt: new Date('2026-10-02T08:40:52Z'),
+          }),
+          createComment({
+            content: DEPENDED_ISSUE_URL_RESTORED_BODY,
+            createdAt: new Date('2026-10-03T01:15:07Z'),
+          }),
+        ],
+        isRevertExpected: false,
+      },
+      {
+        name: 'reverts when an owner reply follows a depended issue URL restored comment after the newest agent comment',
+        comments: [
+          createComment({
+            content: AGENT_REPORT_BODY,
+            createdAt: new Date('2026-10-02T08:40:52Z'),
+          }),
+          createComment({
+            content: DEPENDED_ISSUE_URL_RESTORED_BODY,
+            createdAt: new Date('2026-10-03T01:15:07Z'),
+          }),
+          createComment({
+            content: OWNER_REPLY_BODY,
+            createdAt: new Date('2026-10-03T06:25:32Z'),
+          }),
+        ],
+        isRevertExpected: true,
       },
       {
         name: 'does not revert when the only comment after the newest agent comment is an estimation field cleared comment',
