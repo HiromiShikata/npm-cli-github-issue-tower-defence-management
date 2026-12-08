@@ -21,14 +21,7 @@ const openItem = (
   reuseInMemoryCopy: boolean = true,
 ) =>
   renderHook(() =>
-    useConsoleResource(
-      cache,
-      KEY,
-      URL,
-      FALLBACK,
-      undefined,
-      reuseInMemoryCopy,
-    ),
+    useConsoleResource(cache, KEY, URL, FALLBACK, undefined, reuseInMemoryCopy),
   );
 
 describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
@@ -69,9 +62,10 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
         case: testCase.name,
         data: FRESH,
       });
-      expect({ case: testCase.name, isLoading: result.current.isLoading }).toEqual(
-        { case: testCase.name, isLoading: false },
-      );
+      expect({
+        case: testCase.name,
+        isLoading: result.current.isLoading,
+      }).toEqual({ case: testCase.name, isLoading: false });
       expect({ case: testCase.name, calls: fetcher.mock.calls.length }).toEqual(
         { case: testCase.name, calls: 1 },
       );
