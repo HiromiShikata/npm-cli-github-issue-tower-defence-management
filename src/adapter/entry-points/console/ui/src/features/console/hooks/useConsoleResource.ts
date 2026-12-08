@@ -21,6 +21,7 @@ export const useConsoleResource = <T>(
   url: string | null,
   fallback: T,
   priorityGate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
+  reuseInMemoryCopy: boolean = false,
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
@@ -38,6 +39,14 @@ export const useConsoleResource = <T>(
       return;
     }
     const existing = cache.peek(key);
+    if (reuseInMemoryCopy && existing !== undefined) {
+      setData(existing);
+      setIsLoading(false);
+      setIsReadingStoredCopy(false);
+      setError(null);
+      setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
+      return;
+    }
     if (existing !== undefined) {
       setData(existing);
     }
@@ -109,7 +118,7 @@ export const useConsoleResource = <T>(
       stopped = true;
       retrying.stop();
     };
-  }, [cache, key, url, priorityGate]);
+  }, [cache, key, url, priorityGate, reuseInMemoryCopy]);
 
   return { data, isLoading, isReadingStoredCopy, error, isUnconfirmedCopy };
 };
