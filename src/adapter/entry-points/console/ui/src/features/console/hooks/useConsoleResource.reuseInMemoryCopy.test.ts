@@ -248,4 +248,49 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
     expect(displayed).not.toContain(STALE);
     expect(fetcher.mock.calls.length).toBe(2);
   });
+
+  it('does not show a joined prefetch result that a mutation superseded while the open waited, and fetches fresh data', async () => {
+    const calls: Array<{ resolve: (value: string) => void }> = [];
+    const fetcher = jest.fn(
+      (_url: string) =>
+        new Promise<string>((resolve) => {
+          calls.push({ resolve });
+        }),
+    );
+    const cache = new ResourceCache<string>(fetcher);
+
+    cache.prefetch(KEY, URL);
+    expect(fetcher.mock.calls.length).toBe(1);
+
+    const displayed: string[] = [];
+    const { result } = renderHook(() => {
+      const state = useConsoleResource(
+        cache,
+        KEY,
+        URL,
+        FALLBACK,
+        undefined,
+        true,
+      );
+      if (displayed.at(-1) !== state.data) {
+        displayed.push(state.data);
+      }
+      return state;
+    });
+    await flush();
+    expect(fetcher.mock.calls.length).toBe(1);
+
+    cache.invalidate(KEY);
+
+    calls[0].resolve(STALE);
+    await flush();
+    expect(displayed).not.toContain(STALE);
+
+    await waitFor(() => expect(fetcher.mock.calls.length).toBe(2));
+    calls[1].resolve(FRESH);
+    await waitFor(() => expect(result.current.data).toBe(FRESH));
+    expect(result.current.isLoading).toBe(false);
+    expect(displayed).not.toContain(STALE);
+    expect(fetcher.mock.calls.length).toBe(2);
+  });
 });

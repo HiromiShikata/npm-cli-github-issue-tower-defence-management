@@ -131,7 +131,7 @@ describe('ResourceCache', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('starts a new prefetch after invalidation and still drops the superseded result', async () => {
+  it('suppresses a prefetch while an invalidated prefetch is in flight, and drops the superseded result', async () => {
     const resolvers: Array<(value: string) => void> = [];
     const fetcher = jest.fn(
       (): Promise<string> =>
