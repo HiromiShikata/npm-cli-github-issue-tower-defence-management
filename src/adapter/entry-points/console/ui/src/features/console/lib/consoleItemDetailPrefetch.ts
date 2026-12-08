@@ -7,10 +7,7 @@ import {
   hasLocalItemDetailCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
-import {
-  setConsoleImagePrefetchDeferral,
-  sharedConsoleImagePrefetcher,
-} from './consoleImagePrefetch';
+import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
 import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
 import {
   type ConsoleRequestPriorityGate,
@@ -457,8 +454,6 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
 });
-
-setConsoleImagePrefetchDeferral(() => sharedPrefetcher.pendingCount() > 0);
 
 export const enqueueConsoleItemDetailPrefetch = (
   listPayload: unknown,
