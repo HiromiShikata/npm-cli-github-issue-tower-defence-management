@@ -1,5 +1,7 @@
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
 import { Comment } from '../entities/Comment';
+import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
+import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from './CreateEstimationIssueUseCase';
 import {
   ALL_DEPENDED_CLOSED_CLEARED_COMMENT_HEAD,
   ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD,
@@ -636,5 +638,51 @@ describe('issueHasUnansweredOwnerConfirmationRequest', () => {
     expect(
       issueHasUnansweredOwnerConfirmationRequest(comments, trustTestUser, null),
     ).toBe(true);
+  });
+
+  it('ignores machine-generated comments from the trusted author only when they follow the flagged report', () => {
+    const machineGeneratedBodies: { description: string; content: string }[] = [
+      {
+        description: 'estimation field cleared comment',
+        content: `Estimation${ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX}`,
+      },
+      {
+        description: 'rate limit session end message',
+        content: RATE_LIMIT_SESSION_END_MESSAGE,
+      },
+      {
+        description: 'legacy dispatch repeated comment',
+        content:
+          'Next step agent dispatch repeated: developer\n\nDispatching it again.',
+      },
+    ];
+    const cases = machineGeneratedBodies.flatMap(({ description, content }) => [
+      { description, author: 'test-user', content, expected: true },
+      {
+        description: `${description} from a non-trusted author`,
+        author: 'someone-else',
+        content,
+        expected: false,
+      },
+    ]);
+
+    const results = cases.map(({ description, author, content }) => ({
+      description,
+      actual: issueHasUnansweredOwnerConfirmationRequest(
+        [
+          reportWithFlagTrue(at('2026-09-25T08:00:00Z')),
+          notificationFromAuthor(author, content, at('2026-09-25T09:00:00Z')),
+        ],
+        trustTestUser,
+        null,
+      ),
+    }));
+
+    expect(results).toEqual(
+      cases.map(({ description, expected }) => ({
+        description,
+        actual: expected,
+      })),
+    );
   });
 });
