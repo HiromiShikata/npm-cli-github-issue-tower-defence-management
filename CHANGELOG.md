@@ -1,3 +1,10 @@
+## [2.242.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.5...v2.242.6) (2026-12-08)
+
+
+### Bug Fixes
+
+* **owner-confirmation:** keep pending request across system notification comments ([#3978](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3978)) ([0dfbc6a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0dfbc6a339ade182d6f4dbfee746a53f03fe3dfc))
+
 ## [2.242.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.4...v2.242.5) (2026-12-08)
 
 
