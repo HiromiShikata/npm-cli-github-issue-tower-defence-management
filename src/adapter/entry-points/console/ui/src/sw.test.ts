@@ -58,6 +58,7 @@ type SwHarness = {
   listeners: ServiceWorkerListeners;
   mockCacheStorage: MockCacheStorage;
   mockFetch: jest.Mock;
+  liveClientIds: Set<string>;
   getCacheEntry: (cacheName: string) => MockCacheEntry;
   seedCacheEntry: (
     cacheName: string,
@@ -164,6 +165,10 @@ function createMockCacheStorage(): {
 
 function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
   const listeners: ServiceWorkerListeners = {};
+  const liveClientIds =
+    options?.sharedWith === undefined
+      ? new Set<string>()
+      : options.sharedWith.liveClientIds;
   const mockSelf = {
     addEventListener: (
       eventName: 'install' | 'activate' | 'fetch' | 'message',
@@ -172,7 +177,12 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
       listeners[eventName] = handler;
     },
     location: { origin: 'http://localhost' },
-    clients: { claim: jest.fn() },
+    clients: {
+      claim: jest.fn(),
+      matchAll: jest.fn(() =>
+        Promise.resolve(Array.from(liveClientIds, (id) => ({ id }))),
+      ),
+    },
     skipWaiting: jest.fn(),
   };
   const sharedWith = options?.sharedWith;
@@ -200,6 +210,7 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     listeners,
     mockCacheStorage: cacheStorage,
     mockFetch,
+    liveClientIds,
     getCacheEntry,
     seedCacheEntry,
   };
@@ -1369,13 +1380,18 @@ describe('sw.js image cache protection', () => {
   async function dispatchProtectMessage(
     harness: SwHarness,
     imageProxyUrls: string[],
+    clientId?: string,
   ): Promise<void> {
     const handler = harness.listeners.message;
     if (handler === undefined) {
       throw new Error('sw.js did not register a message listener');
     }
+    if (clientId !== undefined) {
+      harness.liveClientIds.add(clientId);
+    }
     const event = {
       data: { type: 'console-image-protect', imageProxyUrls },
+      source: clientId === undefined ? undefined : { id: clientId },
       waitUntil: jest.fn(),
     };
     handler(event);
@@ -1482,61 +1498,114 @@ describe('sw.js image cache protection', () => {
     expect(store.size).toBe(350);
   });
 
-  it('never evicts a protected entry and keeps the first 700 sent when 1100 images are protected', async () => {
+  it('stores every valid key of a message with 1100 URLs in the pins cache', async () => {
     const harness = createSwHarness();
-    const protectedKeys = seedImages(harness, 'tab', 1100);
+    seedImages(harness, 'tab', 1100);
+
     await dispatchProtectMessage(harness, proxyUrlsFor('tab', 1100));
 
-    await fetchBackgroundImages(harness, 'bg', 5);
+    expect(
+      harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.size,
+    ).toBeGreaterThanOrEqual(1100);
+  });
+
+  it('keeps all 1100 protected entries and at most 300 unprotected entries after 50 new images are fetched', async () => {
+    const harness = createSwHarness();
+    const protectedKeys = seedImages(harness, 'tab', 1100);
+    const unprotectedKeys = seedImages(harness, 'old', 300);
+    await dispatchProtectMessage(harness, proxyUrlsFor('tab', 1100));
+
+    await fetchBackgroundImages(harness, 'bg', 50);
 
     const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
-    expect(countPresent(harness, protectedKeys.slice(0, 700))).toBe(700);
-    expect(store.size).toBeLessThanOrEqual(1000);
-    const backgroundKeys = [0, 1, 2, 3, 4].map((index) =>
+    const backgroundKeys = Array.from({ length: 50 }, (_, index) =>
       cacheKeyFor(imageUrlFor('bg', index)),
     );
-    expect(countPresent(harness, backgroundKeys)).toBe(5);
+    expect(countPresent(harness, protectedKeys)).toBe(1100);
+    expect(
+      countPresent(harness, unprotectedKeys) +
+        countPresent(harness, backgroundKeys),
+    ).toBe(300);
+    expect(countPresent(harness, backgroundKeys)).toBe(50);
+    expect(store.size).toBe(1400);
   });
 
-  it('keeps every entry of a message with exactly 700 protected images through many puts', async () => {
-    const harness = createSwHarness();
-    const protectedKeys = seedImages(harness, 'tab', 700);
-    await dispatchProtectMessage(harness, proxyUrlsFor('tab', 700));
-
-    await fetchBackgroundImages(harness, 'bg', 400);
-
-    expect(countPresent(harness, protectedKeys)).toBe(700);
-    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(1000);
-  });
-
-  it('stores only the first 700 protected keys of a message with 1100 valid URLs', async () => {
-    const harness = createSwHarness();
-    const protectedKeys = seedImages(harness, 'tab', 1100);
-
-    await dispatchProtectMessage(harness, proxyUrlsFor('tab', 1100));
-
-    const pinnedKeys = Array.from(
-      harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.keys(),
-    );
-    expect([...pinnedKeys].sort()).toEqual(protectedKeys.slice(0, 700).sort());
-  });
-
-  it('counts a duplicated protected URL once towards the 700 limit', async () => {
+  it('counts a duplicated protected URL once and protects every distinct URL', async () => {
     const harness = createSwHarness();
     const firstKeys = seedImages(harness, 'tab', 500);
     const secondKeys = seedImages(harness, 'dup', 300);
+    seedImages(harness, 'old', 300);
 
     await dispatchProtectMessage(harness, [
       ...proxyUrlsFor('tab', 500),
       ...proxyUrlsFor('tab', 500),
       ...proxyUrlsFor('dup', 300),
     ]);
+    await fetchBackgroundImages(harness, 'bg', 400);
 
-    const pinnedKeys = Array.from(
-      harness.getCacheEntry(IMAGE_PINS_CACHE_NAME).store.keys(),
+    expect(countPresent(harness, [...firstKeys, ...secondKeys])).toBe(800);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(1100);
+  });
+
+  it('keeps the images of client A protected when client B sends a new set, while B old images lose protection', async () => {
+    const harness = createSwHarness();
+    const clientAKeys = seedImages(harness, 'clienta', 100);
+    const clientBOldKeys = seedImages(harness, 'clientbold', 100);
+    const clientBNewKeys = seedImages(harness, 'clientbnew', 100);
+    seedImages(harness, 'old', 300);
+    await dispatchProtectMessage(harness, proxyUrlsFor('clienta', 100), 'A');
+    await dispatchProtectMessage(harness, proxyUrlsFor('clientbold', 100), 'B');
+    await dispatchProtectMessage(harness, proxyUrlsFor('clientbnew', 100), 'B');
+
+    await fetchBackgroundImages(harness, 'bg', 400);
+
+    expect(countPresent(harness, clientAKeys)).toBe(100);
+    expect(countPresent(harness, clientBOldKeys)).toBe(0);
+    expect(countPresent(harness, clientBNewKeys)).toBe(100);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(500);
+  });
+
+  it('stops protecting the images of a client that is no longer returned by matchAll while other clients stay protected', async () => {
+    const harness = createSwHarness();
+    const clientAKeys = seedImages(harness, 'clienta', 100);
+    const clientBKeys = seedImages(harness, 'clientb', 100);
+    seedImages(harness, 'old', 300);
+    await dispatchProtectMessage(harness, proxyUrlsFor('clienta', 100), 'A');
+    await dispatchProtectMessage(harness, proxyUrlsFor('clientb', 100), 'B');
+    await fetchBackgroundImages(harness, 'bg', 1);
+    expect(countPresent(harness, clientAKeys)).toBe(100);
+    harness.liveClientIds.delete('A');
+
+    await fetchBackgroundImages(harness, 'bgafter', 1);
+
+    expect(countPresent(harness, clientAKeys)).toBe(0);
+    expect(countPresent(harness, clientBKeys)).toBe(100);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(400);
+  });
+
+  it('keeps the union of all live clients protected after the service worker restarts', async () => {
+    const firstHarness = createSwHarness();
+    const clientAKeys = seedImages(firstHarness, 'clienta', 100);
+    const clientBKeys = seedImages(firstHarness, 'clientb', 100);
+    seedImages(firstHarness, 'old', 300);
+    await dispatchProtectMessage(
+      firstHarness,
+      proxyUrlsFor('clienta', 100),
+      'A',
     );
-    expect([...pinnedKeys].sort()).toEqual(
-      [...firstKeys, ...secondKeys.slice(0, 200)].sort(),
+    await dispatchProtectMessage(
+      firstHarness,
+      proxyUrlsFor('clientb', 100),
+      'B',
+    );
+
+    const restartedHarness = createSwHarness({ sharedWith: firstHarness });
+    await fetchBackgroundImages(restartedHarness, 'bg', 400);
+
+    expect(countPresent(restartedHarness, clientAKeys)).toBe(100);
+    expect(countPresent(restartedHarness, clientBKeys)).toBe(100);
+    expect(restartedHarness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(
+      500,
     );
   });
 
