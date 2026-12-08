@@ -2177,6 +2177,8 @@ export const ConsolePage = () => {
             commit: () => {
               persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
+              let ownerActionNoticeRaised = false;
+              let automaticRetryError: Error | null = null;
               return createIssueWithAttachments(
                 capturedPjcode,
                 capturedNameWithOwner,
@@ -2185,6 +2187,7 @@ export const ConsolePage = () => {
                 (notice) => {
                   notices.push(notice.message);
                   if (!notice.retriedAutomatically) {
+                    ownerActionNoticeRaised = true;
                     setCreateIssueNotice({
                       issueUrl: notice.issueUrl,
                       displayMessage: notice.displayMessage,
@@ -2194,7 +2197,14 @@ export const ConsolePage = () => {
               )
                 .then(() => {
                   if (hasPendingAttachmentWork(notices, progress)) {
-                    throw attachmentSubmissionError(notices, progress);
+                    const pendingWorkError = attachmentSubmissionError(
+                      notices,
+                      progress,
+                    );
+                    if (!ownerActionNoticeRaised) {
+                      automaticRetryError = pendingWorkError;
+                    }
+                    throw pendingWorkError;
                   }
                   if (pjcodeRef.current !== capturedPjcode) return;
                   if (progress.postCreationStepsIncomplete === true) {
@@ -2214,18 +2224,26 @@ export const ConsolePage = () => {
                 .catch((cause: unknown) => {
                   progress.onProgress?.(progress);
                   if (pjcodeRef.current === capturedPjcode) {
+                    const retriedAutomaticallyOnly =
+                      cause === automaticRetryError;
                     setDialogSubmitFailure({
                       pjcode: capturedPjcode,
                       params: capturedParams,
-                      reason:
-                        cause instanceof Error ? cause.message : String(cause),
-                      unresolved: cause instanceof TaskCreationUnconfirmedError,
+                      reason: retriedAutomaticallyOnly
+                        ? null
+                        : cause instanceof Error
+                          ? cause.message
+                          : String(cause),
+                      unresolved:
+                        !retriedAutomaticallyOnly &&
+                        cause instanceof TaskCreationUnconfirmedError,
                       progress,
                     });
                     const headerDialog = headerDialogRef.current;
                     if (
-                      !headerDialog.open ||
-                      headerDialog.pjcode === snapshot.pjcode
+                      !retriedAutomaticallyOnly &&
+                      (!headerDialog.open ||
+                        headerDialog.pjcode === snapshot.pjcode)
                     ) {
                       openHeaderCreateDialog(snapshot);
                     }
@@ -2312,6 +2330,8 @@ export const ConsolePage = () => {
             commit: () => {
               persistAttachmentProgress(actionId, progress);
               const notices: string[] = [];
+              let ownerActionNoticeRaised = false;
+              let automaticRetryError: Error | null = null;
               return createIssueWithAttachments(
                 capturedPjcode,
                 nameWithOwner,
@@ -2320,6 +2340,7 @@ export const ConsolePage = () => {
                 (notice) => {
                   notices.push(notice.message);
                   if (!notice.retriedAutomatically) {
+                    ownerActionNoticeRaised = true;
                     setCreateIssueNotice({
                       issueUrl: notice.issueUrl,
                       displayMessage: notice.displayMessage,
@@ -2329,7 +2350,14 @@ export const ConsolePage = () => {
               )
                 .then(() => {
                   if (hasPendingAttachmentWork(notices, progress)) {
-                    throw attachmentSubmissionError(notices, progress);
+                    const pendingWorkError = attachmentSubmissionError(
+                      notices,
+                      progress,
+                    );
+                    if (!ownerActionNoticeRaised) {
+                      automaticRetryError = pendingWorkError;
+                    }
+                    throw pendingWorkError;
                   }
                   if (pjcodeRef.current !== capturedPjcode) return;
                   if (progress.postCreationStepsIncomplete === true) {
@@ -2348,17 +2376,28 @@ export const ConsolePage = () => {
                 .catch((cause: unknown) => {
                   progress.onProgress?.(progress);
                   if (pjcodeRef.current === capturedPjcode) {
+                    const retriedAutomaticallyOnly =
+                      cause === automaticRetryError;
                     setFleetDialogSubmitFailure({
                       params: capturedParams,
-                      reason:
-                        cause instanceof Error ? cause.message : String(cause),
-                      unresolved: cause instanceof TaskCreationUnconfirmedError,
+                      reason: retriedAutomaticallyOnly
+                        ? null
+                        : cause instanceof Error
+                          ? cause.message
+                          : String(cause),
+                      unresolved:
+                        !retriedAutomaticallyOnly &&
+                        cause instanceof TaskCreationUnconfirmedError,
                       progress,
                     });
-                    if (sourceDialog === 'comment') {
-                      setFleetDialogSnapshot(commentCreateSnapshotRef.current);
+                    if (!retriedAutomaticallyOnly) {
+                      if (sourceDialog === 'comment') {
+                        setFleetDialogSnapshot(
+                          commentCreateSnapshotRef.current,
+                        );
+                      }
+                      setIsFleetTaskCreateDialogOpen(true);
                     }
-                    setIsFleetTaskCreateDialogOpen(true);
                   }
                   throw cause;
                 });
