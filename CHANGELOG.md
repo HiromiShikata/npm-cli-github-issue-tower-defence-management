@@ -1,3 +1,10 @@
+## [2.242.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.3...v2.242.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **live-session:** request gpt-live-1.1 instead of retiring gpt-live-1 ([#3976](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3976)) ([c32b581](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c32b5810b85efd7e59d805c9b05d32d91c6774ca))
+
 ## [2.242.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.2...v2.242.3) (2026-12-07)
 
 
