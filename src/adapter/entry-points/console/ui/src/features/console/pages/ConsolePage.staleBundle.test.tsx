@@ -301,22 +301,24 @@ describe('ConsolePage pending stale-bundle recovery', () => {
       JSON.stringify({
         pjcode: 'acme',
         nameWithOwner: 'acme/portal',
-        title: 'Task with an incomplete step',
+        title: 'Task with an unconfirmed creation',
         storyName: '',
         agentOptionId: null,
         body: null,
       } satisfies PendingCreateTaskInput),
     );
     (createIssueWithRetry as jest.Mock).mockResolvedValue({
-      kind: 'createdWithIncompleteStep',
-      issueUrl: 'https://github.com/acme/portal/issues/9',
-      failedStep: 'set status',
-      reason: 'boom',
+      kind: 'unconfirmed',
+      reason: 'listing unavailable',
+      listingUnavailable: true,
     });
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     render(<ConsolePage />);
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toContain('set status');
+      expect(screen.getByRole('status').textContent).toContain(
+        'could not be reached',
+      );
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
