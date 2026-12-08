@@ -345,6 +345,12 @@ const attachmentSubmissionError = (
   if (progress.networkFailed === true) {
     return new ConsoleNetworkError(message);
   }
+  if (
+    progress.postCreationStepsIncomplete === true ||
+    progress.commentPostFailed === true
+  ) {
+    return new Error(message);
+  }
   return new ConsoleAttachmentTransientFailureError(message, {
     rateLimited: progress.attachmentRateLimited === true,
     retryNotBeforeEpochMs: progress.attachmentRetryNotBeforeEpochMs ?? null,
@@ -395,6 +401,7 @@ export type AttachmentSubmissionProgress = {
   permanentFailuresOnly?: boolean;
   networkFailed?: boolean;
   attachmentRateLimited?: boolean;
+  commentPostFailed?: boolean;
   attachmentRetryNotBeforeEpochMs?: number;
   onProgress?: (progress: AttachmentSubmissionProgress) => void;
 };
@@ -754,6 +761,7 @@ const sendIssueWithAttachments = async (
       }
     }
 
+    progress.commentPostFailed = commentPostError !== null;
     const permanentFailures = Array.from(
       progress.permanentFailureByFileName,
       ([fileName, reason]) => ({ fileName, reason }),
