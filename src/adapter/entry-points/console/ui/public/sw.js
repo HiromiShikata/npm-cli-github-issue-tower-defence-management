@@ -295,9 +295,11 @@ const trimImageCache = async (cache, addedUrl) => {
       evictedUrls.delete(url);
     }
   }
-  imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
-    (url) => !evictedUrls.has(url),
-  );
+  if (imageCacheUrlSnapshot !== null) {
+    imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+      (url) => !evictedUrls.has(url),
+    );
+  }
 };
 
 const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
@@ -430,7 +432,11 @@ self.addEventListener('fetch', (event) => {
           if (cached !== undefined) {
             if (isRasterImageResponse(cached)) return cached;
             await cache.delete(cacheKey);
-            imageCacheUrlSnapshot = null;
+            if (imageCacheUrlSnapshot !== null) {
+              imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+                (snapshotUrl) => snapshotUrl !== cacheKey,
+              );
+            }
           }
           const response = await fetch(event.request);
           if (response.ok && isRasterImageResponse(response)) {
