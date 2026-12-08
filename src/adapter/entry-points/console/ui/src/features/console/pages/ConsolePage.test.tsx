@@ -3,6 +3,7 @@ import {
   act,
   fireEvent,
   render,
+  screen,
   waitFor,
   within,
 } from '@testing-library/react';
@@ -21,6 +22,7 @@ import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
+import { publishConsoleCreateTaskDelivered } from '../logic/consoleCreateTaskDelivered';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
 import {
   type AttachmentSubmissionProgress,
@@ -9535,8 +9537,11 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('shows a created notice naming the issue URL and the failed attachment, and no failure dialog, when an upload fails after the issue was created', async () => {
+  it('shows no created notice and logs the failed attachment, and shows no failure dialog, when an upload fails after the issue was created', async () => {
     jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     try {
       const issueUrl = 'https://github.com/example/repo/issues/77';
       const fetchMock = jest.fn(async (url: string) => {
@@ -9634,12 +9639,23 @@ describe('ConsolePage task creation action queue', () => {
       expect(
         document.querySelector('.console-error-toast-retry'),
       ).not.toBeNull();
-      const createdNotice = document.querySelector(
-        '.console-create-issue-notice',
+      expect(document.querySelector('.console-create-issue-notice')).toBeNull();
+      expect(document.body.textContent ?? '').not.toMatch(
+        /retried automatically/,
       );
-      expect(createdNotice?.textContent ?? '').toContain(issueUrl);
-      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
+      const loggedMessages = consoleErrorSpy.mock.calls.map((call) =>
+        call.map(String).join(' '),
+      );
+      expect(
+        loggedMessages.some(
+          (message) =>
+            message.includes(issueUrl) &&
+            message.includes('attachment.png') &&
+            message.includes('retried automatically'),
+        ),
+      ).toBe(true);
     } finally {
+      consoleErrorSpy.mockRestore();
       jest.useRealTimers();
     }
   });
@@ -9695,8 +9711,11 @@ describe('ConsolePage task creation action queue', () => {
     }
   });
 
-  it('shows the created notice naming the failed attachment, and no failure dialog, when the upload fails after an incomplete create step', async () => {
+  it('shows no created notice and logs the failed attachment, and shows no failure dialog, when the upload fails after an incomplete create step', async () => {
     jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     try {
       const fetchMock = jest.fn(async (url: string) => {
         const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -9806,13 +9825,20 @@ describe('ConsolePage task creation action queue', () => {
         document.querySelector('.console-error-toast-retry'),
       ).not.toBeNull();
       expect(document.body.textContent ?? '').not.toMatch(/was created, but/);
-      const createdNotice = document.querySelector(
-        '.console-create-issue-notice',
+      expect(document.querySelector('.console-create-issue-notice')).toBeNull();
+      expect(document.body.textContent ?? '').not.toMatch(
+        /retried automatically/,
       );
-      expect(createdNotice?.textContent ?? '').toContain(
-        'https://github.com/example/repo/issues/77',
+      const loggedMessages = consoleErrorSpy.mock.calls.map((call) =>
+        call.map(String).join(' '),
       );
-      expect(createdNotice?.textContent ?? '').toContain('attachment.png');
+      expect(
+        loggedMessages.some(
+          (message) =>
+            message.includes('https://github.com/example/repo/issues/77') &&
+            message.includes('attachment.png'),
+        ),
+      ).toBe(true);
 
       const createIssueCalls = fetchMock.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
@@ -9833,6 +9859,353 @@ describe('ConsolePage task creation action queue', () => {
       );
       expect(uploadCalls).toHaveLength(1);
     } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  type CreateScenarioResponses = {
+    create: { ok: boolean; status: number; body: Record<string, unknown> };
+    upload: { ok: boolean; status: number; body: unknown } | null;
+    comment: { ok: boolean; status: number; body: Record<string, unknown> };
+  };
+
+  const CREATE_SCENARIO_ISSUE_URL = 'https://github.com/example/repo/issues/88';
+
+  const createdResponse = {
+    ok: true,
+    status: 200,
+    body: { ok: true, issueUrl: CREATE_SCENARIO_ISSUE_URL },
+  };
+
+  const incompleteStepResponse = {
+    ok: false,
+    status: 500,
+    body: {
+      ok: false,
+      issueCreated: true,
+      issueUrl: CREATE_SCENARIO_ISSUE_URL,
+      failedStep: 'updateStory',
+      error: 'story update failed',
+    },
+  };
+
+  const commentPostedResponse = {
+    ok: true,
+    status: 200,
+    body: {
+      ok: true,
+      comment: {
+        id: 1,
+        author: 'bot',
+        body: 'x',
+        createdAt: '2026-06-19T00:00:00.000Z',
+      },
+    },
+  };
+
+  const installCreateScenarioFetch = (
+    responses: CreateScenarioResponses,
+  ): jest.Mock => {
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const tab = listMatch[1];
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            tab === 'stories' ? storiesTabPayload() : listPayload(tab),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      const scripted =
+        url === '/api/createissue'
+          ? responses.create
+          : url === '/api/upload'
+            ? responses.upload
+            : url === '/api/comment'
+              ? responses.comment
+              : null;
+      if (scripted !== null) {
+        return {
+          ok: scripted.ok,
+          status: scripted.status,
+          json: async () => scripted.body,
+          text: async () => JSON.stringify(scripted.body),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const submitCreateScenarioTask = async (
+    attachmentName: string | null,
+  ): Promise<void> => {
+    const { getByRole } = screen;
+    await waitFor(() => {
+      expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+    });
+    fireEvent.click(getByRole('button', { name: 'Create new task' }));
+    await waitFor(() => {
+      expect(
+        getByRole('dialog', { name: 'Create new task' }),
+      ).toBeInTheDocument();
+    });
+    const openDialog = getByRole('dialog', { name: 'Create new task' });
+    fireEvent.change(within(openDialog).getByLabelText('Title'), {
+      target: { value: 'Scenario task' },
+    });
+    fireEvent.click(
+      within(openDialog).getByRole('button', { name: /TDPM Console port/ }),
+    );
+    fireEvent.click(
+      within(openDialog).getByRole('button', { name: /^developer$/i }),
+    );
+    if (attachmentName !== null) {
+      const testFile = new File(['x'], attachmentName, { type: 'image/png' });
+      (
+        testFile as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }
+      ).arrayBuffer = async () => new Uint8Array([120]).buffer;
+      const fileInput = document.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+      Object.defineProperty(fileInput, 'files', {
+        value: [testFile],
+        configurable: true,
+      });
+      await act(async () => {
+        fireEvent.change(fileInput);
+      });
+      await waitFor(() => {
+        expect(
+          document.querySelector('.console-task-create-dialog-file-name'),
+        ).toBeInTheDocument();
+      });
+    }
+    fireEvent.click(within(openDialog).getByRole('button', { name: 'Create' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+  };
+
+  const createNoticeText = (): string | null =>
+    document.querySelector('.console-create-issue-notice')?.textContent ?? null;
+
+  it('shows no created notice when only a post-creation step of a task without files is incomplete', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: incompleteStepResponse,
+        upload: null,
+        comment: commentPostedResponse,
+      });
+      render(<ConsolePage />);
+      await submitCreateScenarioTask(null);
+
+      expect(createNoticeText()).toBeNull();
+      expect(
+        consoleErrorSpy.mock.calls.some((call) =>
+          call.map(String).join(' ').includes(CREATE_SCENARIO_ISSUE_URL),
+        ),
+      ).toBe(true);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps showing the created notice when the summary comment fails to post', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: createdResponse,
+        upload: { ok: true, status: 200, body: { markdown: '![a.png](u)' } },
+        comment: {
+          ok: false,
+          status: 500,
+          body: { ok: false, error: 'comment endpoint down' },
+        },
+      });
+      render(<ConsolePage />);
+      await submitCreateScenarioTask('a.png');
+
+      const noticeText = createNoticeText();
+      expect(noticeText).toContain(CREATE_SCENARIO_ISSUE_URL);
+      expect(noticeText).toContain('The summary comment failed to post');
+    } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps showing the created notice with only the permanent sentence when an attachment fails permanently', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: createdResponse,
+        upload: {
+          ok: false,
+          status: 400,
+          body: { error: 'file is not an accepted type' },
+        },
+        comment: commentPostedResponse,
+      });
+      render(<ConsolePage />);
+      await submitCreateScenarioTask('huge.png');
+
+      const noticeText = createNoticeText();
+      expect(noticeText).toContain(CREATE_SCENARIO_ISSUE_URL);
+      expect(noticeText).toContain('will not be retried');
+      expect(noticeText).toContain('huge.png');
+      expect(noticeText).not.toContain('retried automatically');
+    } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('clears a shown created notice when that task is reported delivered and keeps it for another task', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: createdResponse,
+        upload: {
+          ok: false,
+          status: 400,
+          body: { error: 'file is not an accepted type' },
+        },
+        comment: commentPostedResponse,
+      });
+      render(<ConsolePage />);
+      await submitCreateScenarioTask('huge.png');
+      expect(createNoticeText()).toContain(CREATE_SCENARIO_ISSUE_URL);
+
+      act(() => {
+        publishConsoleCreateTaskDelivered(
+          'https://github.com/example/repo/issues/999',
+        );
+      });
+      expect(createNoticeText()).toContain(CREATE_SCENARIO_ISSUE_URL);
+
+      act(() => {
+        publishConsoleCreateTaskDelivered(CREATE_SCENARIO_ISSUE_URL);
+      });
+      expect(createNoticeText()).toBeNull();
+    } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps showing the unconfirmed-creation text of a resumed task even when a delivery is reported', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: {
+          ok: false,
+          status: 500,
+          body: {
+            ok: false,
+            listingUnavailable: true,
+            error: 'Failed to create the task. Please try again.',
+          },
+        },
+        upload: null,
+        comment: commentPostedResponse,
+      });
+      localStorage.setItem(
+        'tdpm-console.pendingCreateTask',
+        JSON.stringify({
+          actionId: 'resume-unconfirmed',
+          pjcode: 'acme',
+          nameWithOwner: 'o/r',
+          title: 'Resumed unconfirmed task',
+          storyName: '',
+          agentOptionId: null,
+          body: null,
+        }),
+      );
+      render(<ConsolePage />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
+
+      expect(createNoticeText()).toMatch(/could not be reached/i);
+
+      act(() => {
+        publishConsoleCreateTaskDelivered(CREATE_SCENARIO_ISSUE_URL);
+      });
+      expect(createNoticeText()).toMatch(/could not be reached/i);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows the notice of a resumed task with an incomplete step and clears it once that task is reported delivered', async () => {
+    jest.useFakeTimers();
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      installCreateScenarioFetch({
+        create: incompleteStepResponse,
+        upload: null,
+        comment: commentPostedResponse,
+      });
+      localStorage.setItem(
+        'tdpm-console.pendingCreateTask',
+        JSON.stringify({
+          actionId: 'resume-incomplete',
+          pjcode: 'acme',
+          nameWithOwner: 'o/r',
+          title: 'Resumed incomplete task',
+          storyName: '',
+          agentOptionId: null,
+          body: null,
+        }),
+      );
+      render(<ConsolePage />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30000);
+      });
+
+      expect(createNoticeText()).toContain(CREATE_SCENARIO_ISSUE_URL);
+
+      act(() => {
+        publishConsoleCreateTaskDelivered(CREATE_SCENARIO_ISSUE_URL);
+      });
+      expect(createNoticeText()).toBeNull();
+    } finally {
+      consoleErrorSpy.mockRestore();
       jest.useRealTimers();
     }
   });
@@ -13089,7 +13462,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
         nameWithOwner,
         params,
         progress,
-        (message) => notices.push(message),
+        (notice) => notices.push(notice.message),
       );
       resolved = true;
     } catch (error) {
@@ -13353,7 +13726,7 @@ describe('createIssueWithAttachments attachment submission progress', () => {
       nameWithOwner,
       params,
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toHaveLength(1);

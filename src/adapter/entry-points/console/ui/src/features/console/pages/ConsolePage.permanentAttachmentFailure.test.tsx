@@ -167,7 +167,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['good.png', 'huge.png']),
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -271,7 +271,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       files,
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);
@@ -298,7 +298,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['good.png', 'huge.png']),
       createEmptyAttachmentSubmissionProgress(),
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -316,7 +316,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       params(['limited.png']),
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
@@ -339,7 +339,7 @@ describe('createIssueWithAttachments with permanent attachment failures', () => 
       'o/r',
       files,
       progress,
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(attachmentRequests).toEqual(['limited.png']);

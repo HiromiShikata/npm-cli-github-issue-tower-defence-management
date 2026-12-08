@@ -87,7 +87,7 @@ test('tells the owner to attach a permanently failed file again and never upload
   }
 });
 
-test('states a permanent and a transient failure of one task and retries only the transient file', async ({
+test('states only the permanent failure of a task with a permanent and a transient failure and retries only the transient file', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness({
@@ -117,20 +117,15 @@ test('states a permanent and a transient failure of one task and retries only th
       page
         .getByText(
           new RegExp(
-            `will be retried automatically until they are delivered: ${escapeRegExp(TRANSIENT_FILE_NAME)} \\(${escapeRegExp(TRANSIENT_REASON)}\\)`,
-          ),
-        )
-        .first(),
-    ).toBeVisible({ timeout: 20000 });
-    await expect(
-      page
-        .getByText(
-          new RegExp(
             `could not be attached and will not be retried; attach them again to the task: ${escapeRegExp(PERMANENT_FILE_NAME)} \\(${escapeRegExp(PERMANENT_REASON)}\\)`,
           ),
         )
         .first(),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/retried automatically/)).toHaveCount(0);
+    await expect(
+      page.getByText(new RegExp(escapeRegExp(TRANSIENT_FILE_NAME))),
+    ).toHaveCount(0);
 
     await expect
       .poll(
@@ -142,6 +137,7 @@ test('states a permanent and a transient failure of one task and retries only th
       )
       .toBeGreaterThanOrEqual(2);
 
+    await expect(page.getByText(/retried automatically/)).toHaveCount(0);
     expect(uploadCountOf(harness, PERMANENT_FILE_NAME)).toBe(1);
     expect(
       harness.createIssueCalls.filter(

@@ -97,7 +97,7 @@ describe('createIssueWithAttachments attachment failure notice', () => {
         files: [makeFile('good.png'), makeFile('bad.png')],
       },
       createEmptyAttachmentSubmissionProgress(),
-      (message) => notices.push(message),
+      (notice) => notices.push(notice.message),
     );
 
     expect(notices).toEqual([
