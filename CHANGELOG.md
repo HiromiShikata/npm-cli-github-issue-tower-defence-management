@@ -1,3 +1,10 @@
+## [2.242.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.4...v2.242.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** prefetch item images without waiting for the detail prefetch of every other item ([#3977](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3977)) ([21db01a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/21db01a170e47f80e5381827425d57c141364682))
+
 ## [2.242.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.3...v2.242.4) (2026-12-08)
 
 
