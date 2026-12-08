@@ -79,7 +79,12 @@ export const useConsoleResource = <T>(
       });
     }
     const retrying = startLoadWithNetworkRetry<T>({
-      load: () => priorityGate.runForeground(() => cache.refresh(key, url)),
+      load: () =>
+        priorityGate.runForeground(() =>
+          reuseInMemoryCopy
+            ? cache.refreshOrJoinPrefetch(key, url)
+            : cache.refresh(key, url),
+        ),
       isUnconfirmedValue: () => cache.wasServedFromLocalCopy(url),
       isRetryableFailure: (cause) =>
         isConsoleServerSideFailure(cause) &&

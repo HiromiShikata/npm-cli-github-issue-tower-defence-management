@@ -6,7 +6,7 @@ export type ResourceFetcher<T> = (
 export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
   private readonly inFlight = new Map<string, Promise<T>>();
-  private readonly prefetchInFlight = new Set<string>();
+  private readonly prefetchInFlight = new Map<string, Promise<T>>();
   private readonly refreshInFlight = new Map<string, Promise<T>>();
   private requestSequence = 0;
   private readonly appliedSequenceByKey = new Map<string, number>();
@@ -131,6 +131,9 @@ export class ResourceCache<T> {
     return promise;
   };
 
+  refreshOrJoinPrefetch = (key: string, url: string): Promise<T> =>
+    this.prefetchInFlight.get(key) ?? this.refresh(key, url);
+
   subscribeToRefreshed = (listener: (key: string) => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -146,15 +149,18 @@ export class ResourceCache<T> {
     ) {
       return;
     }
-    this.prefetchInFlight.add(key);
     const sequence = ++this.requestSequence;
-    this.fetcher(url)
-      .then((value) => {
-        this.commit(key, value, sequence);
-      })
+    const pending: Promise<T> = this.fetcher(url).then((value) => {
+      this.commit(key, value, sequence);
+      return value;
+    });
+    this.prefetchInFlight.set(key, pending);
+    pending
       .catch(() => {})
       .finally(() => {
-        this.prefetchInFlight.delete(key);
+        if (this.prefetchInFlight.get(key) === pending) {
+          this.prefetchInFlight.delete(key);
+        }
       });
   };
 
