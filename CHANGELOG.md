@@ -1,3 +1,15 @@
+# [2.243.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.6...v2.243.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** keep displayed-tab images in the image cache during background prefetch ([#3979](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3979)) ([9113829](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9113829e7f08ba601aef50d84095d3ff1d2ed8b6))
+
+
+### Features
+
+* **console:** remove Reject requirement line from review actions ([#3980](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3980)) ([49a372a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/49a372ae7ac56e96bd1db7c8fe0f028cae4f85b5))
+
 ## [2.242.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.242.5...v2.242.6) (2026-12-08)
 
 
