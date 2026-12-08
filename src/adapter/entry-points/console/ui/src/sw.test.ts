@@ -1783,4 +1783,170 @@ describe('sw.js image cache protection', () => {
       ['console-shell-v0', 'tdpm-airplane-v1'].sort(),
     );
   });
+
+  describe('a trim that takes several ticks', () => {
+    const SEEDED_COUNT = 400;
+    const EARLY_PROTECTED_COUNT = 20;
+    const LATE_PROTECTED_COUNT = 50;
+
+    function slowDownImageCacheOperations(harness: SwHarness): void {
+      const imageCache = harness.getCacheEntry(IMAGE_CACHE_NAME);
+      for (const operation of [imageCache.delete, imageCache.keys]) {
+        const original = operation.getMockImplementation();
+        if (original === undefined) {
+          throw new Error('image cache mock has no implementation');
+        }
+        operation.mockImplementation(async (...args: unknown[]) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          return original(...args);
+        });
+      }
+    }
+
+    function proxyUrlsForIndices(prefix: string, indices: number[]): string[] {
+      return indices.map((index) =>
+        proxyUrlFor(imageUrlFor(prefix, index), DISPLAYED_ITEM_URL),
+      );
+    }
+
+    function rangeOf(start: number, endExclusive: number): number[] {
+      return Array.from(
+        { length: endExclusive - start },
+        (_, offset) => start + offset,
+      );
+    }
+
+    function keysAt(prefix: string, indices: number[]): string[] {
+      return indices.map((index) => cacheKeyFor(imageUrlFor(prefix, index)));
+    }
+
+    function startImageFetch(harness: SwHarness): {
+      finished: () => Promise<void>;
+    } {
+      harness.mockFetch.mockImplementation(() =>
+        Promise.resolve(
+          new UndiciResponse('network', {
+            headers: { 'content-type': 'image/png' },
+          }),
+        ),
+      );
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}${proxyUrlFor(imageUrlFor('bg', 0), 'https://github.com/Acme/repo/issues/2')}`,
+        mode: 'cors',
+      });
+      return {
+        finished: async () => {
+          await event.respondWith.mock.calls[0][0];
+          await Promise.all(
+            event.waitUntil.mock.calls.map((call: unknown[]) => call[0]),
+          );
+          await settle();
+          await flushMicrotasks();
+        },
+      };
+    }
+
+    async function waitUntilFirstEntryIsDeleted(
+      harness: SwHarness,
+      oldKeys: string[],
+    ): Promise<void> {
+      for (let attempt = 0; attempt < 1000; attempt += 1) {
+        if (countPresent(harness, oldKeys) < oldKeys.length) {
+          return;
+        }
+        await settle();
+      }
+      throw new Error('the trim never deleted an entry');
+    }
+
+    it('skips the protected entries when both protect messages arrive before the trim starts', async () => {
+      const harness = createSwHarness();
+      const oldKeys = seedImages(harness, 'old', SEEDED_COUNT);
+      slowDownImageCacheOperations(harness);
+      const earlyIndices = rangeOf(0, EARLY_PROTECTED_COUNT);
+      const lateIndices = rangeOf(
+        EARLY_PROTECTED_COUNT,
+        EARLY_PROTECTED_COUNT + LATE_PROTECTED_COUNT,
+      );
+      await dispatchProtectMessage(
+        harness,
+        proxyUrlsForIndices('old', earlyIndices),
+        'A',
+      );
+      await dispatchProtectMessage(
+        harness,
+        proxyUrlsForIndices('old', lateIndices),
+        'B',
+      );
+
+      await startImageFetch(harness).finished();
+
+      const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
+      const protectedIndices = [...earlyIndices, ...lateIndices];
+      expect(
+        countPresent(
+          harness,
+          protectedIndices.map((index) => oldKeys[index]),
+        ),
+      ).toBe(70);
+      expect(countPresent(harness, keysAt('bg', [0]))).toBe(1);
+      expect(store.size).toBe(370);
+      const unprotectedPresent = oldKeys.filter(
+        (key, index) => !protectedIndices.includes(index) && store.has(key),
+      );
+      expect(unprotectedPresent).toHaveLength(299);
+    });
+
+    it('does not delete an entry protected by a message received while the trim is already running', async () => {
+      const harness = createSwHarness();
+      const oldKeys = seedImages(harness, 'old', SEEDED_COUNT);
+      slowDownImageCacheOperations(harness);
+      const earlyIndices = rangeOf(0, EARLY_PROTECTED_COUNT);
+      await dispatchProtectMessage(
+        harness,
+        proxyUrlsForIndices('old', earlyIndices),
+        'A',
+      );
+      const store = harness.getCacheEntry(IMAGE_CACHE_NAME).store;
+
+      const imageFetch = startImageFetch(harness);
+      await waitUntilFirstEntryIsDeleted(harness, oldKeys);
+      const lateIndices = oldKeys
+        .map((key, index) => ({ key, index }))
+        .filter(
+          ({ key, index }) => store.has(key) && !earlyIndices.includes(index),
+        )
+        .slice(0, LATE_PROTECTED_COUNT)
+        .map(({ index }) => index);
+      expect(lateIndices).toHaveLength(LATE_PROTECTED_COUNT);
+      const protectMessage = dispatchProtectMessage(
+        harness,
+        proxyUrlsForIndices('old', lateIndices),
+        'B',
+      );
+      await protectMessage;
+      await imageFetch.finished();
+
+      const protectedIndices = [...earlyIndices, ...lateIndices];
+      expect(
+        countPresent(
+          harness,
+          lateIndices.map((index) => oldKeys[index]),
+        ),
+      ).toBe(LATE_PROTECTED_COUNT);
+      expect(
+        countPresent(
+          harness,
+          earlyIndices.map((index) => oldKeys[index]),
+        ),
+      ).toBe(EARLY_PROTECTED_COUNT);
+      expect(countPresent(harness, keysAt('bg', [0]))).toBe(1);
+      const unprotectedPresent = oldKeys.filter(
+        (key, index) => !protectedIndices.includes(index) && store.has(key),
+      );
+      expect(unprotectedPresent).toHaveLength(299);
+      expect(store.size).toBe(370);
+    });
+  });
 });
