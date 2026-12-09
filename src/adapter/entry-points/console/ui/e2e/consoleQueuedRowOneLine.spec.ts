@@ -4,25 +4,25 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 const BADGE_TEXT_PAIRS = [
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'cmg-wbs-task',
+    agentText: 'dem-wbs-task',
     letterSpacing: '0px',
     minAgentVisibleRatio: 1,
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'xcare-spreadsheet-slack-task',
+    agentText: 'demoa-spreadsheet-slack-task',
     letterSpacing: '0px',
     minAgentVisibleRatio: 1,
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'xcare-spreadsheet-slack-task',
+    agentText: 'demoa-spreadsheet-slack-task',
     letterSpacing: '0.2px',
     minAgentVisibleRatio: 1,
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'xcare-spreadsheet-slack-task-ext',
+    agentText: 'demoa-spreadsheet-slack-task-ext',
     letterSpacing: '0px',
     minAgentVisibleRatio: 0.85,
   },
