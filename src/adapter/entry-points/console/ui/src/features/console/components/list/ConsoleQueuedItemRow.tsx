@@ -14,7 +14,6 @@ const queuedBadgeStyle = (colorEnum: string | null) => ({
   ...badgeStyle(colorEnum),
   fontSize: '12px',
   whiteSpace: 'nowrap' as const,
-  flexShrink: 0,
 });
 
 export const ConsoleQueuedItemRow = ({

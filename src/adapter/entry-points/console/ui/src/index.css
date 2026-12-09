@@ -841,7 +841,7 @@ body {
 
 .console-queued-item-title {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 48px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3159,11 +3159,19 @@ body {
 }
 
 .console-queued-item-badge {
+  flex-shrink: 0;
   font-size: 0.75rem;
   padding: 2px 6px;
   border-radius: 4px;
   border: 1px solid #30363d;
   color: #8b949e;
+}
+
+.console-queued-item-badge:not(:first-child):last-child {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .console-prs-agent-filter {
