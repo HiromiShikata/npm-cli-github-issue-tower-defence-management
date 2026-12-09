@@ -1,5 +1,5 @@
-import * as ReactModule from 'react';
 import { fireEvent, render } from '@testing-library/react';
+import * as ReactModule from 'react';
 import {
   CONSOLE_STORY_ROW_FIELDS,
   type ConsoleStoryRowField,
