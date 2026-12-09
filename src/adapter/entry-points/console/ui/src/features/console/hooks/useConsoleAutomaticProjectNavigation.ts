@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import {
   consoleAutomaticProjectNavigationDecide,
   consoleAutomaticProjectNavigationTargetTabDecide,
+  consoleAutomaticProjectNavigationWithholdDecide,
+  consoleTimerModeTurnedOnDetect,
   DEFAULT_TIMER_MINUTES,
 } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import { navigatePush } from '../lib/navigation';
@@ -29,23 +31,51 @@ export const useConsoleAutomaticProjectNavigation = (
   const skipCountRef = useRef(0);
   const evaluatedPjcodeRef = useRef<string | null>(null);
   const lastHandledEnqueueSequenceRef = useRef(0);
+  const previousTimerModeRef = useRef(timerMode);
+  const navigationWithheldRef = useRef(false);
+  const withheldAtPjcodeRef = useRef<string | null>(null);
   const lastEvaluatedPjcodesWithMinutesRef = useRef<{
     pjcode: string;
     pjcodesWithMinutes: string[];
   } | null>(null);
 
   useEffect(() => {
+    const timerModeJustTurnedOn = consoleTimerModeTurnedOnDetect(
+      previousTimerModeRef.current,
+      timerMode,
+    );
+    previousTimerModeRef.current = timerMode;
+
+    const actionNewlyEnqueued =
+      timerMode && enqueueSequence !== lastHandledEnqueueSequenceRef.current;
+    lastHandledEnqueueSequenceRef.current = enqueueSequence;
+
+    if (timerModeJustTurnedOn) {
+      withheldAtPjcodeRef.current = pjcode;
+    }
+    if (navigationWithheldRef.current && withheldAtPjcodeRef.current === null) {
+      withheldAtPjcodeRef.current = pjcode;
+    }
+    navigationWithheldRef.current =
+      timerMode &&
+      consoleAutomaticProjectNavigationWithholdDecide({
+        timerModeJustTurnedOn,
+        navigationWithheld: navigationWithheldRef.current,
+        actionNewlyEnqueued,
+        projectChangedByOwner:
+          pjcode !== null &&
+          withheldAtPjcodeRef.current !== null &&
+          pjcode !== withheldAtPjcodeRef.current,
+      });
+    if (!navigationWithheldRef.current) {
+      withheldAtPjcodeRef.current = null;
+    }
+
     if (!timerMode || pjcode === null) {
       skipCountRef.current = 0;
       evaluatedPjcodeRef.current = null;
       lastEvaluatedPjcodesWithMinutesRef.current = null;
       return;
-    }
-
-    const actionNewlyEnqueued =
-      enqueueSequence !== lastHandledEnqueueSequenceRef.current;
-    if (actionNewlyEnqueued) {
-      lastHandledEnqueueSequenceRef.current = enqueueSequence;
     }
 
     const currentPjcodesWithMinutes = pjcodes.filter(
@@ -66,6 +96,7 @@ export const useConsoleAutomaticProjectNavigation = (
     };
 
     const decision = consoleAutomaticProjectNavigationDecide({
+      navigationWithheld: navigationWithheldRef.current,
       actionNewlyEnqueued,
       timerElapsed: isTimerExpired(
         projectMinutes[pjcode] ?? DEFAULT_TIMER_MINUTES,

@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { consoleTimerModeTurnedOnDetect } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 
 export type ConsoleProjectTimerState = {
   isTimerExpired: (minutes: number) => boolean;
@@ -68,8 +69,15 @@ const resumeOrStartProjectTimer = (pjcode: string): ProjectTimerStart => {
 
 export const useConsoleProjectTimer = (
   pjcode: string | null,
+  timerMode: boolean,
 ): ConsoleProjectTimerState => {
   const startRef = useRef<ProjectTimerStart | null>(null);
+  const previousTimerModeRef = useRef(timerMode);
+  const timerModeJustTurnedOn = consoleTimerModeTurnedOnDetect(
+    previousTimerModeRef.current,
+    timerMode,
+  );
+  previousTimerModeRef.current = timerMode;
 
   let current = startRef.current;
   if (current === null) {
@@ -77,7 +85,10 @@ export const useConsoleProjectTimer = (
       pjcode === null
         ? { pjcode: null, startedAtMs: Date.now() }
         : resumeOrStartProjectTimer(pjcode);
-  } else if (pjcode !== null && pjcode !== current.pjcode) {
+  } else if (
+    pjcode !== null &&
+    (pjcode !== current.pjcode || timerModeJustTurnedOn)
+  ) {
     current = startProjectTimerFresh(pjcode);
   }
   startRef.current = current;

@@ -31,7 +31,35 @@ export const findNextPjcodeWithMinutes = (
   return null;
 };
 
+export const consoleTimerModeTurnedOnDetect = (
+  previousTimerMode: boolean,
+  currentTimerMode: boolean,
+): boolean => !previousTimerMode && currentTimerMode;
+
+export type ConsoleAutomaticProjectNavigationWithholdDecideInput = {
+  timerModeJustTurnedOn: boolean;
+  navigationWithheld: boolean;
+  actionNewlyEnqueued: boolean;
+  projectChangedByOwner: boolean;
+};
+
+export const consoleAutomaticProjectNavigationWithholdDecide = (
+  input: ConsoleAutomaticProjectNavigationWithholdDecideInput,
+): boolean => {
+  if (input.timerModeJustTurnedOn) {
+    return true;
+  }
+  if (
+    input.navigationWithheld &&
+    (input.actionNewlyEnqueued || input.projectChangedByOwner)
+  ) {
+    return false;
+  }
+  return input.navigationWithheld;
+};
+
 export type ConsoleAutomaticProjectNavigationDecideInput = {
+  navigationWithheld?: boolean;
   actionNewlyEnqueued: boolean;
   timerElapsed: boolean;
   remainingCountIsZero: boolean;
@@ -59,6 +87,13 @@ export type ConsoleAutomaticProjectNavigationDecideResult = {
 export const consoleAutomaticProjectNavigationDecide = (
   input: ConsoleAutomaticProjectNavigationDecideInput,
 ): ConsoleAutomaticProjectNavigationDecideResult => {
+  if (input.navigationWithheld) {
+    return {
+      targetPjcode: null,
+      nextSkipCount: input.skipCount,
+      nextEvaluatedPjcode: input.evaluatedPjcode,
+    };
+  }
   if (input.actionNewlyEnqueued && input.timerElapsed && !input.dialogOpen) {
     return {
       targetPjcode: findNextPjcodeWithMinutes(

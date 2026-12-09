@@ -889,7 +889,10 @@ export const ConsolePage = () => {
     () => actionableCounts?.errors ?? {},
     [actionableCounts],
   );
-  const { isTimerExpired, timerStartedAtMs } = useConsoleProjectTimer(pjcode);
+  const { isTimerExpired, timerStartedAtMs } = useConsoleProjectTimer(
+    pjcode,
+    timerMode,
+  );
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
