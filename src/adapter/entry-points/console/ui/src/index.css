@@ -2249,7 +2249,19 @@ body {
   color: inherit;
 }
 
-.console-created-task-url-toast button:hover {
+.console-created-task-url-toast-open {
+  flex: 0 0 auto;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 0.8125rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.console-created-task-url-toast button:hover,
+.console-created-task-url-toast-open:hover {
   background: rgba(255, 255, 255, 0.22);
 }
 
