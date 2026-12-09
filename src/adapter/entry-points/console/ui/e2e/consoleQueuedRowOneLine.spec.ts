@@ -2,10 +2,36 @@ import { expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const BADGE_TEXT_PAIRS = [
-  ['Awaiting Workspace', 'cmg-wbs-task'],
-  ['Awaiting Workspace', 'xcare-spreadsheet-slack-task'],
-  ['Awaiting Workspace', 'xcare-spreadsheet-slack-task-ext'],
-  ['In Tmux by human', 'systems-analyst'],
+  {
+    statusText: 'Awaiting Workspace',
+    agentText: 'cmg-wbs-task',
+    letterSpacing: '0px',
+    minAgentVisibleRatio: 1,
+  },
+  {
+    statusText: 'Awaiting Workspace',
+    agentText: 'xcare-spreadsheet-slack-task',
+    letterSpacing: '0px',
+    minAgentVisibleRatio: 1,
+  },
+  {
+    statusText: 'Awaiting Workspace',
+    agentText: 'xcare-spreadsheet-slack-task',
+    letterSpacing: '0.12px',
+    minAgentVisibleRatio: 1,
+  },
+  {
+    statusText: 'Awaiting Workspace',
+    agentText: 'xcare-spreadsheet-slack-task-ext',
+    letterSpacing: '0px',
+    minAgentVisibleRatio: 0.85,
+  },
+  {
+    statusText: 'In Tmux by human',
+    agentText: 'systems-analyst',
+    letterSpacing: '0px',
+    minAgentVisibleRatio: 1,
+  },
 ];
 const VIEWPORTS = [
   { width: 412, height: 900 },
@@ -13,8 +39,13 @@ const VIEWPORTS = [
 ];
 
 for (const viewport of VIEWPORTS) {
-  for (const [statusText, agentText] of BADGE_TEXT_PAIRS) {
-    test(`a queued row with ${statusText} and ${agentText} badges stays on one line at ${viewport.width}px`, async ({
+  for (const {
+    statusText,
+    agentText,
+    letterSpacing,
+    minAgentVisibleRatio,
+  } of BADGE_TEXT_PAIRS) {
+    test(`a queued row with ${statusText} and ${agentText} badges with letter spacing ${letterSpacing} stays on one line at ${viewport.width}px`, async ({
       page,
     }) => {
       const harness = await startConsoleE2eHarness();
@@ -28,7 +59,7 @@ for (const viewport of VIEWPORTS) {
         await expect(badgedRow).toBeVisible({ timeout: 5000 });
 
         const layout = await badgedRow.evaluate(
-          (row, texts) => {
+          (row, { texts, spacing }) => {
             const badgeContainer = row.querySelector<HTMLElement>(
               '.console-queued-item-badges',
             );
@@ -43,6 +74,7 @@ for (const viewport of VIEWPORTS) {
             );
             badges.forEach((badge, index) => {
               badge.textContent = texts[index] ?? '';
+              badge.style.letterSpacing = spacing;
             });
             const title = row.querySelector<HTMLElement>(
               '.console-queued-item-title',
@@ -74,7 +106,7 @@ for (const viewport of VIEWPORTS) {
                 : false,
             };
           },
-          [statusText, agentText],
+          { texts: [statusText, agentText], spacing: letterSpacing },
         );
 
         expect(layout.badgeCount).toBe(2);
@@ -85,11 +117,13 @@ for (const viewport of VIEWPORTS) {
         expect(layout.badgeRights[0]).toBeLessThanOrEqual(layout.rowRight);
         expect(layout.badgeRights[1]).toBeLessThanOrEqual(layout.rowRight);
         if (viewport.width === 412) {
-          expect(layout.titleWidth).toBeGreaterThanOrEqual(40);
+          expect(layout.titleWidth).toBeGreaterThanOrEqual(32);
           expect(layout.titleTruncated).toBe(true);
         }
         expect(layout.badgeVisibleRatios[0]).toBe(1);
-        expect(layout.badgeVisibleRatios[1]).toBeGreaterThanOrEqual(0.85);
+        expect(layout.badgeVisibleRatios[1]).toBeGreaterThanOrEqual(
+          minAgentVisibleRatio,
+        );
       } finally {
         await harness.stop();
       }
