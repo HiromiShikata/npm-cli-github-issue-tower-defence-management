@@ -5,6 +5,8 @@ import {
   type ConsoleTimerLandedTabAdvanceDecideInput,
   DEFAULT_TIMER_MINUTES,
   consoleAutomaticProjectNavigationDecide,
+  consoleAutomaticProjectNavigationWithholdDecide,
+  consoleTimerModeTurnedOnDetect,
   consoleAutomaticProjectNavigationTargetTabDecide,
   consoleTimerLandedTabAdvanceDecide,
   findNextPjcodeWithMinutes,
@@ -1506,5 +1508,125 @@ describe('consoleTimerLandedTabAdvanceDecide', () => {
 
   it.each(landedTabAdvanceCases)('$name', ({ input, expected }) => {
     expect(consoleTimerLandedTabAdvanceDecide(input)).toBe(expected);
+  });
+});
+
+describe('consoleTimerModeTurnedOnDetect', () => {
+  it.each([
+    { previous: false, current: true, expected: true },
+    { previous: true, current: true, expected: false },
+    { previous: true, current: false, expected: false },
+    { previous: false, current: false, expected: false },
+  ])(
+    'returns $expected for previous=$previous current=$current',
+    ({ previous, current, expected }) => {
+      expect(consoleTimerModeTurnedOnDetect(previous, current)).toBe(expected);
+    },
+  );
+});
+
+describe('consoleAutomaticProjectNavigationWithholdDecide', () => {
+  it.each([
+    {
+      name: 'starts withholding at turn-on',
+      input: {
+        timerModeJustTurnedOn: true,
+        navigationWithheld: false,
+        actionNewlyEnqueued: false,
+        projectChangedByOwner: false,
+      },
+      expected: true,
+    },
+    {
+      name: 'keeps withholding without an owner action',
+      input: {
+        timerModeJustTurnedOn: false,
+        navigationWithheld: true,
+        actionNewlyEnqueued: false,
+        projectChangedByOwner: false,
+      },
+      expected: true,
+    },
+    {
+      name: 'releases when an action is enqueued',
+      input: {
+        timerModeJustTurnedOn: false,
+        navigationWithheld: true,
+        actionNewlyEnqueued: true,
+        projectChangedByOwner: false,
+      },
+      expected: false,
+    },
+    {
+      name: 'releases when the owner changes the project',
+      input: {
+        timerModeJustTurnedOn: false,
+        navigationWithheld: true,
+        actionNewlyEnqueued: false,
+        projectChangedByOwner: true,
+      },
+      expected: false,
+    },
+    {
+      name: 'does not withhold when nothing turned on',
+      input: {
+        timerModeJustTurnedOn: false,
+        navigationWithheld: false,
+        actionNewlyEnqueued: true,
+        projectChangedByOwner: true,
+      },
+      expected: false,
+    },
+  ])('$name', ({ input, expected }) => {
+    expect(consoleAutomaticProjectNavigationWithholdDecide(input)).toBe(
+      expected,
+    );
+  });
+});
+
+describe('consoleAutomaticProjectNavigationDecide while navigation is withheld', () => {
+  const withheldInput: ConsoleAutomaticProjectNavigationDecideInput = {
+    navigationWithheld: true,
+    actionNewlyEnqueued: true,
+    timerElapsed: true,
+    remainingCountIsZero: true,
+    snapshotsReady: true,
+    explicitlySelectedPjcodeMatchesCurrent: false,
+    pjcode: 'acme',
+    pjcodes: ['acme', 'beta'],
+    projectMinutes: { acme: 0, beta: 30 },
+    skipCount: 0,
+    evaluatedPjcode: null,
+    projectTodoByHumanCounts: { acme: 0, beta: 1 },
+    projectAwaitingOwnerCounts: {},
+  };
+
+  it('does not navigate even when the current project has 0 minutes and 0 remaining items', () => {
+    expect(
+      consoleAutomaticProjectNavigationDecide({
+        ...withheldInput,
+        actionNewlyEnqueued: false,
+      }),
+    ).toEqual({
+      targetPjcode: null,
+      nextSkipCount: 0,
+      nextEvaluatedPjcode: null,
+    });
+  });
+
+  it('does not navigate on an elapsed timer with an enqueued action', () => {
+    expect(
+      consoleAutomaticProjectNavigationDecide(withheldInput).targetPjcode,
+    ).toBeNull();
+  });
+
+  it('navigates under the existing rules once the withhold is released', () => {
+    expect(
+      consoleAutomaticProjectNavigationDecide({
+        ...withheldInput,
+        navigationWithheld: false,
+        actionNewlyEnqueued: false,
+      }).targetPjcode,
+    ).toBe('beta');
   });
 });
