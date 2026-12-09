@@ -4067,3 +4067,12 @@ body {
   color: inherit;
   cursor: pointer;
 }
+
+.console-story-count-summary {
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+
+.console-story-count-summary strong {
+  font-weight: 700;
+}
