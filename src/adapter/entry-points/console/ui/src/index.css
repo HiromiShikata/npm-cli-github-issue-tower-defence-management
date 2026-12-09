@@ -3166,6 +3166,13 @@ body {
   color: #8b949e;
 }
 
+.console-queued-item-badge:not(:first-child):last-child {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .console-prs-agent-filter {
   display: flex;
   align-items: center;
