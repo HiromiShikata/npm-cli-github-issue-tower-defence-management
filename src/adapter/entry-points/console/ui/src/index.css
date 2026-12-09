@@ -3856,10 +3856,6 @@ body {
   gap: 6px 8px;
 }
 
-.console-story-task-trigger {
-  flex-wrap: wrap;
-}
-
 .console-story-task-date-clear {
   padding: 0 6px;
   font-size: 0.75rem;
