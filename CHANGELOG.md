@@ -1,3 +1,10 @@
+## [2.246.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.1...v2.246.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **console:** keep queued row status and agent badges on one line ([#3992](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3992)) ([eaca9d6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/eaca9d6b9f4142dca8224b80b26259610d63631c))
+
 ## [2.246.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.0...v2.246.1) (2026-12-09)
 
 
