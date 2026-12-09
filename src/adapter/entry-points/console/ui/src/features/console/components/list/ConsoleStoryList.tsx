@@ -20,12 +20,12 @@ import { ConsoleFieldOptionSelect } from '../operations/ConsoleFieldOptionSelect
 import { ConsoleStorySelectActions } from '../operations/ConsoleStorySelectActions';
 import { ConsoleToggleSwitch } from '../shared/ConsoleToggleSwitch';
 import { ConsoleStoryColorSelectModalDialog } from './ConsoleStoryColorSelectModalDialog';
+import { ConsoleStoryCountSummary } from './ConsoleStoryCountSummary';
 import { ConsoleStoryCreateModalDialog } from './ConsoleStoryCreateModalDialog';
 import { ConsoleStoryDeleteModalDialog } from './ConsoleStoryDeleteModalDialog';
 import { ConsoleStoryDescriptionModalDialog } from './ConsoleStoryDescriptionModalDialog';
 import { ConsoleStoryRenameModalDialog } from './ConsoleStoryRenameModalDialog';
 import { ConsoleStoryRowFieldToggles } from './ConsoleStoryRowFieldToggles';
-import { ConsoleStoryCountSummary } from './ConsoleStoryCountSummary';
 import { ConsoleStorySortByColorButton } from './ConsoleStorySortByColorButton';
 import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
