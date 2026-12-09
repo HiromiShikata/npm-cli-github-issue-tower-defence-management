@@ -841,7 +841,7 @@ body {
 
 .console-queued-item-title {
   flex: 1 1 0;
-  min-width: 32px;
+  min-width: 28px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3152,7 +3152,7 @@ body {
 .console-queued-item-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 4px 8px;
   border-bottom: 1px solid #21262d;
 }
