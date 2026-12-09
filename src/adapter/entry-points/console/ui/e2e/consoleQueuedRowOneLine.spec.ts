@@ -17,7 +17,7 @@ const BADGE_TEXT_PAIRS = [
   {
     statusText: 'Awaiting Workspace',
     agentText: 'xcare-spreadsheet-slack-task',
-    letterSpacing: '0.5px',
+    letterSpacing: '0.2px',
     minAgentVisibleRatio: 1,
   },
   {
