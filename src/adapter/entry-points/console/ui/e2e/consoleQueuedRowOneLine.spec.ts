@@ -10,19 +10,19 @@ const BADGE_TEXT_PAIRS = [
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'demoa-spreadsheet-slack-task',
+    agentText: 'zxcrs-spreadsheet-slack-task',
     letterSpacing: '0px',
     minAgentVisibleRatio: 1,
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'demoa-spreadsheet-slack-task',
-    letterSpacing: '0.2px',
+    agentText: 'zxcrs-spreadsheet-slack-task',
+    letterSpacing: '0.15px',
     minAgentVisibleRatio: 1,
   },
   {
     statusText: 'Awaiting Workspace',
-    agentText: 'demoa-spreadsheet-slack-task-ext',
+    agentText: 'zxcrs-spreadsheet-slack-task-ext',
     letterSpacing: '0px',
     minAgentVisibleRatio: 0.85,
   },
