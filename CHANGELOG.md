@@ -1,3 +1,10 @@
+# [2.246.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.245.0...v2.246.0) (2026-12-09)
+
+
+### Features
+
+* **console-ui:** show filtered and total task and story counts on Stories tab ([#3990](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3990)) ([b90f6a0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b90f6a0790a4567552c6e87259d981daf76bee28))
+
 # [2.245.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.244.1...v2.245.0) (2026-12-09)
 
 
