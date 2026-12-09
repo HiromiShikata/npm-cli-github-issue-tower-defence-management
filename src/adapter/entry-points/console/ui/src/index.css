@@ -841,7 +841,7 @@ body {
 
 .console-queued-item-title {
   flex: 1 1 0;
-  min-width: 40px;
+  min-width: 32px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
