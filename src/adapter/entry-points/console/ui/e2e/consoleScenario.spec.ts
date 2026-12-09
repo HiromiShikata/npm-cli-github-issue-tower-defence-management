@@ -2122,7 +2122,7 @@ test('phone viewport keeps the Hide archived, Hide triggered and Hide empty swit
   }
 });
 
-test('story tab task row shows the title on its own line, then trigger fields, agent, story and status, and Display items hides each control on its own', async ({
+test('story tab task row shows the title on its own line, then story, status, trigger fields and agent in Display items order, and Display items hides each control on its own', async ({
   page,
 }) => {
   const rowHarness = await startConsoleE2eHarness();
@@ -2188,12 +2188,12 @@ test('story tab task row shows the title on its own line, then trigger fields, a
         elements.map((element) => element.getAttribute('aria-label')),
       );
     expect(controlLabels).toEqual([
+      'Set story',
+      'Set status',
       'Set depended issue URL',
       'Set next action date',
       'Set next action hour',
       'Set agent',
-      'Set story',
-      'Set status',
     ]);
 
     const agentSelect = taskRow.getByRole('combobox', { name: 'Set agent' });
