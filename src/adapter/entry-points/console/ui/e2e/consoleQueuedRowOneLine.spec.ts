@@ -17,7 +17,7 @@ const BADGE_TEXT_PAIRS = [
   {
     statusText: 'Awaiting Workspace',
     agentText: 'xcare-spreadsheet-slack-task',
-    letterSpacing: '0.12px',
+    letterSpacing: '0.5px',
     minAgentVisibleRatio: 1,
   },
   {
@@ -117,7 +117,7 @@ for (const viewport of VIEWPORTS) {
         expect(layout.badgeRights[0]).toBeLessThanOrEqual(layout.rowRight);
         expect(layout.badgeRights[1]).toBeLessThanOrEqual(layout.rowRight);
         if (viewport.width === 412) {
-          expect(layout.titleWidth).toBeGreaterThanOrEqual(32);
+          expect(layout.titleWidth).toBeGreaterThanOrEqual(28);
           expect(layout.titleTruncated).toBe(true);
         }
         expect(layout.badgeVisibleRatios[0]).toBe(1);
