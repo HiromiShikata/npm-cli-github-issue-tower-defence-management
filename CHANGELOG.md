@@ -1,3 +1,15 @@
+# [2.245.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.244.1...v2.245.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* **console-ui:** render story task row fields in Display items order ([#3988](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3988)) ([065a592](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/065a592bd111c3e38d1eb352c5d982c5fe00f577))
+
+
+### Features
+
+* **console:** add Open link to created task toast ([#3989](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3989)) ([680533f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/680533f7a39bf328a720888adbaffd8065bea401))
+
 ## [2.244.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.244.0...v2.244.1) (2026-12-08)
 
 
