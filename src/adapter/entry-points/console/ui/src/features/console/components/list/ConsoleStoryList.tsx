@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Fragment, useEffect, useState } from 'react';
 import { colorFromEnum } from '../../logic/colors';
+import { computeConsoleStoryCounts } from '../../logic/consoleStoryCounts';
 import { buildConsoleStoryRenderEntries } from '../../logic/consoleStoryHideFilters';
 import {
   CONSOLE_STORY_ROW_FIELDS,
@@ -24,6 +25,7 @@ import { ConsoleStoryDeleteModalDialog } from './ConsoleStoryDeleteModalDialog';
 import { ConsoleStoryDescriptionModalDialog } from './ConsoleStoryDescriptionModalDialog';
 import { ConsoleStoryRenameModalDialog } from './ConsoleStoryRenameModalDialog';
 import { ConsoleStoryRowFieldToggles } from './ConsoleStoryRowFieldToggles';
+import { ConsoleStoryCountSummary } from './ConsoleStoryCountSummary';
 import { ConsoleStorySortByColorButton } from './ConsoleStorySortByColorButton';
 import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
@@ -567,6 +569,12 @@ export const ConsoleStoryList = ({
     hideEmptyStories,
   });
 
+  const storyCounts = computeConsoleStoryCounts({
+    allStories: stories,
+    showDone,
+    displayedStories: visibleStories,
+  });
+
   const taskCreateEntry =
     taskCreateDialogId !== null
       ? (stories.find((s) => s.storyOptionId === taskCreateDialogId) ?? null)
@@ -624,38 +632,51 @@ export const ConsoleStoryList = ({
       <div
         style={{
           display: 'flex',
-          justifyContent: 'flex-end',
+          justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: 16,
           rowGap: 8,
         }}
       >
-        <StoryVisibilityToggle
-          label="Hide archived"
-          checked={hideArchived}
-          onChange={onToggleHideArchived}
-        />
-        <StoryVisibilityToggle
-          label="Hide triggered"
-          checked={hideTriggered}
-          onChange={onToggleHideTriggered}
-        />
-        <StoryVisibilityToggle
-          label="Hide empty"
-          checked={hideEmptyStories}
-          onChange={onToggleHideEmptyStories}
-        />
-        {storyWriteInFlight && (
-          <span role="status" className="console-story-reorder-progress">
-            Saving story change...
-          </span>
-        )}
-        <ConsoleStorySortByColorButton
-          inProgress={sortByColorState.inProgress || storyWriteInFlight}
-          error={sortByColorState.error}
-          onSortByColor={() => void handleSortStoriesByColor()}
-        />
+        <ConsoleStoryCountSummary counts={storyCounts} />
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 16,
+            rowGap: 8,
+            marginLeft: 'auto',
+          }}
+        >
+          <StoryVisibilityToggle
+            label="Hide archived"
+            checked={hideArchived}
+            onChange={onToggleHideArchived}
+          />
+          <StoryVisibilityToggle
+            label="Hide triggered"
+            checked={hideTriggered}
+            onChange={onToggleHideTriggered}
+          />
+          <StoryVisibilityToggle
+            label="Hide empty"
+            checked={hideEmptyStories}
+            onChange={onToggleHideEmptyStories}
+          />
+          {storyWriteInFlight && (
+            <span role="status" className="console-story-reorder-progress">
+              Saving story change...
+            </span>
+          )}
+          <ConsoleStorySortByColorButton
+            inProgress={sortByColorState.inProgress || storyWriteInFlight}
+            error={sortByColorState.error}
+            onSortByColor={() => void handleSortStoriesByColor()}
+          />
+        </div>
       </div>
       {visibleStories.length === 0 ? (
         <p className="console-list-empty">No active stories</p>

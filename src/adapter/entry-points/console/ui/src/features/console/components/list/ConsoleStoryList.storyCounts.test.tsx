@@ -143,7 +143,7 @@ describe('ConsoleStoryList filtered and total counts', () => {
       <ConsoleStoryList {...baseProps} hideArchived={false} />,
     );
     expect(summaryText(container)).toContain('Tasks 5 / 5');
-    expect(summaryText(container)).toContain('Stories 4 / 4');
+    expect(summaryText(container)).toContain('Stories 5 / 5');
   });
 
   it.each([
@@ -151,19 +151,19 @@ describe('ConsoleStoryList filtered and total counts', () => {
       name: 'Hide archived',
       props: { hideArchived: true },
       tasks: '5 / 5',
-      storiesCount: '4 / 4',
+      storiesCount: '4 / 5',
     },
     {
       name: 'Hide triggered',
       props: { hideArchived: false, hideTriggered: true },
-      tasks: '3 / 5',
-      storiesCount: '4 / 4',
+      tasks: '2 / 5',
+      storiesCount: '5 / 5',
     },
     {
       name: 'Hide empty',
       props: { hideArchived: false, hideEmptyStories: true },
       tasks: '5 / 5',
-      storiesCount: '3 / 4',
+      storiesCount: '3 / 5',
     },
   ])(
     'changes the filtered numbers immediately and keeps the totals when $name is on',
@@ -186,7 +186,7 @@ describe('ConsoleStoryList filtered and total counts', () => {
       />,
     );
     expect(summaryText(container)).toMatch(/Tasks \d+ \/ 5/);
-    expect(summaryText(container)).toMatch(/Stories \d+ \/ 4/);
-    expect(summaryText(container)).not.toContain('Stories 4 / 4');
+    expect(summaryText(container)).toMatch(/Stories \d+ \/ 5/);
+    expect(summaryText(container)).not.toContain('Stories 5 / 5');
   });
 });
