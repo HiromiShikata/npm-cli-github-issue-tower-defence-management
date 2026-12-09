@@ -124,4 +124,16 @@ describe('createIssueWithAttachments created task URL publication', () => {
       within(group).getAllByRole('button', { name: 'Copy URL' }),
     ).toHaveLength(2);
   });
+
+  it('shows an Open link to the created issue URL after a task is created', async () => {
+    const view = render(<CreatedTaskUrlPageHarness />);
+
+    publishConsoleCreatedTaskUrl(CREATED_ISSUE_URL);
+
+    const openLink = await waitFor(() =>
+      view.getByRole('link', { name: 'Open' }),
+    );
+    expect(openLink.getAttribute('href')).toBe(CREATED_ISSUE_URL);
+    expect(openLink.getAttribute('target')).toBe('_blank');
+  });
 });

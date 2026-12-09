@@ -52,6 +52,25 @@ describe('ConsoleCreatedTaskUrlToastStack', () => {
     expect(onDismiss).toHaveBeenCalledWith(urls[0]);
   });
 
+  it('renders one Open link per toast, each pointing at its own URL', () => {
+    const urls = [
+      'https://github.com/acme/portal/issues/42',
+      'https://github.com/acme/portal/issues/43',
+    ];
+
+    const view = render(
+      <ConsoleCreatedTaskUrlToastStack urls={urls} onDismiss={() => {}} />,
+    );
+
+    const group = view.getByRole('group', { name: 'Created tasks' });
+    const openLinks = within(group).getAllByRole('link', { name: 'Open' });
+    expect(openLinks.map((link) => link.getAttribute('href'))).toEqual(urls);
+    openLinks.forEach((link) => {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+    });
+  });
+
   it('renders nothing when there are no URLs', () => {
     const { container } = render(
       <ConsoleCreatedTaskUrlToastStack urls={[]} onDismiss={() => {}} />,
