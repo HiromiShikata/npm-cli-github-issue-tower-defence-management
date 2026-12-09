@@ -12,9 +12,9 @@ export type ConsoleQueuedItemRowProps = {
 
 const queuedBadgeStyle = (colorEnum: string | null) => ({
   ...badgeStyle(colorEnum),
-  fontSize: '12px',
+  fontSize: '11px',
+  padding: '0 4px',
   whiteSpace: 'nowrap' as const,
-  flexShrink: 0,
 });
 
 export const ConsoleQueuedItemRow = ({
