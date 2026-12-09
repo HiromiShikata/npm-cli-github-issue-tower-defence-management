@@ -841,7 +841,7 @@ body {
 
 .console-queued-item-title {
   flex: 1 1 0;
-  min-width: 48px;
+  min-width: 40px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -858,8 +858,7 @@ body {
 }
 
 .console-queued-item-actions {
-  flex: 0 0 0;
-  min-width: 0;
+  display: none;
 }
 
 .console-group-header {
@@ -3165,13 +3164,6 @@ body {
   border-radius: 4px;
   border: 1px solid #30363d;
   color: #8b949e;
-}
-
-.console-queued-item-badge:not(:first-child):last-child {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .console-prs-agent-filter {
