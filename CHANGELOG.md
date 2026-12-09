@@ -1,3 +1,10 @@
+## [2.246.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.0...v2.246.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **console:** do not switch project when timer mode turns on ([#3991](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3991)) ([d14e3c9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d14e3c9e5e7c6a705ce424f94d9121cbcb1063f6))
+
 # [2.246.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.245.0...v2.246.0) (2026-12-09)
 
 
