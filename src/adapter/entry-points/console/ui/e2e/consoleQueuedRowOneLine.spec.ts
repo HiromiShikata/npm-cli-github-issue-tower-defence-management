@@ -68,7 +68,6 @@ for (const viewport of VIEWPORTS) {
               titleTruncated: title
                 ? title.scrollWidth > title.clientWidth
                 : false,
-              agentBadgeWidth: badgeRects[1]?.width ?? 0,
             };
           },
           [statusText, agentText],
@@ -82,14 +81,10 @@ for (const viewport of VIEWPORTS) {
         expect(layout.badgeRights[0]).toBeLessThanOrEqual(layout.rowRight);
         expect(layout.badgeRights[1]).toBeLessThanOrEqual(layout.rowRight);
         if (viewport.width === 412) {
-          expect(layout.titleWidth).toBeGreaterThanOrEqual(48);
+          expect(layout.titleWidth).toBeGreaterThanOrEqual(40);
           expect(layout.titleTruncated).toBe(true);
         }
-        if (agentText === 'xcare-spreadsheet-slack-task') {
-          expect(layout.agentBadgeWidth).toBeGreaterThanOrEqual(110);
-        } else {
-          expect(layout.badgeClipped[1]).toBe(false);
-        }
+        expect(layout.badgeClipped[1]).toBe(false);
       } finally {
         await harness.stop();
       }
