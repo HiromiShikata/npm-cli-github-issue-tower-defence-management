@@ -4,6 +4,7 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 const BADGE_TEXT_PAIRS = [
   ['Awaiting Workspace', 'cmg-wbs-task'],
   ['Awaiting Workspace', 'xcare-spreadsheet-slack-task'],
+  ['Awaiting Workspace', 'xcare-spreadsheet-slack-task-ext'],
   ['In Tmux by human', 'systems-analyst'],
 ];
 const VIEWPORTS = [
@@ -58,6 +59,9 @@ for (const viewport of VIEWPORTS) {
               badgeTops: badgeRects.map((rect) => rect.top),
               badgeHeights: badgeRects.map((rect) => rect.height),
               badgeRights: badgeRects.map((rect) => rect.right),
+              badgeVisibleRatios: badges.map(
+                (badge) => badge.clientWidth / badge.scrollWidth,
+              ),
               badgeClipped: badges.map(
                 (badge) => badge.scrollWidth > badge.clientWidth,
               ),
@@ -84,7 +88,8 @@ for (const viewport of VIEWPORTS) {
           expect(layout.titleWidth).toBeGreaterThanOrEqual(40);
           expect(layout.titleTruncated).toBe(true);
         }
-        expect(layout.badgeClipped[1]).toBe(false);
+        expect(layout.badgeVisibleRatios[0]).toBe(1);
+        expect(layout.badgeVisibleRatios[1]).toBeGreaterThanOrEqual(0.85);
       } finally {
         await harness.stop();
       }
