@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { colorFromEnum } from '../../logic/colors';
 import { buildConsoleStoryRenderEntries } from '../../logic/consoleStoryHideFilters';
-import type { ConsoleStoryRowField } from '../../logic/consoleStoryRowFields';
+import {
+  CONSOLE_STORY_ROW_FIELDS,
+  type ConsoleStoryRowField,
+} from '../../logic/consoleStoryRowFields';
 import { resolveEffectiveConsoleStoryStatusSelection } from '../../logic/consoleStoryStatusSelection';
 import { parseDependedIssueUrlsInput } from '../../logic/consoleStoryTaskPatch';
 import type {
@@ -148,12 +152,6 @@ const StoryTaskRow = ({
   };
 
   const storedDateValue = toDateInputValue(item.nextActionDate);
-  const showDependedIssueUrl = isRowFieldShown(
-    hiddenRowFields,
-    'dependedIssueUrl',
-  );
-  const showNextActionDate = isRowFieldShown(hiddenRowFields, 'nextActionDate');
-  const showNextActionHour = isRowFieldShown(hiddenRowFields, 'nextActionHour');
 
   // The date input is a draft: a partial, empty, or unchanged value is never
   // sent. Only a complete YYYY-MM-DD different from the stored date commits.
@@ -169,6 +167,125 @@ const StoryTaskRow = ({
     runChange(() => actions.onSetNextActionDate(item, draft));
   };
 
+  const rowFieldElements: Record<ConsoleStoryRowField, ReactNode> = {
+    story: (
+      <ConsoleStorySelectActions
+        key={`story-${revision}`}
+        storyOptions={storyOptions}
+        currentStoryName={null}
+        currentStoryOptionId={currentStoryOptionId}
+        onSetStory={(option) =>
+          runChange(() => actions.onSetStory(item, option))
+        }
+        disabled={pending}
+      />
+    ),
+    status: (
+      <div
+        key={`status-${revision}`}
+        className="console-op-group console-story-task-field"
+      >
+        <ConsoleFieldOptionSelect
+          className="console-story-task-status-select"
+          ariaLabel="Set status"
+          placeholder="— status —"
+          currentOption={currentStatusOption}
+          options={statusOptions}
+          onSelect={(option) =>
+            runChange(() => actions.onSetStatus(item, option))
+          }
+          disabled={pending}
+        />
+      </div>
+    ),
+    dependedIssueUrl: (
+      <input
+        key={`depended-${dependedIssueUrlsText}-${revision}`}
+        type="text"
+        className="console-story-task-depended-input"
+        aria-label="Set depended issue URL"
+        placeholder="Depended issue URL"
+        defaultValue={dependedIssueUrlsText}
+        disabled={pending}
+        onBlur={(event) => commitDependedIssueUrls(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+    ),
+    nextActionDate: (
+      <>
+        <input
+          key={`date-${storedDateValue}-${revision}`}
+          type="date"
+          className="console-story-task-date-input"
+          aria-label="Set next action date"
+          defaultValue={storedDateValue}
+          disabled={pending}
+          onBlur={(event) => commitNextActionDate(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+        />
+        {item.nextActionDate !== null && (
+          <button
+            type="button"
+            className="console-story-task-date-clear"
+            aria-label="Clear next action date"
+            disabled={pending}
+            onClick={() =>
+              runChange(() => actions.onSetNextActionDate(item, ''))
+            }
+          >
+            Clear
+          </button>
+        )}
+      </>
+    ),
+    nextActionHour: (
+      <select
+        className="console-story-task-hour-select"
+        aria-label="Set next action hour"
+        value={item.nextActionHour === null ? '' : String(item.nextActionHour)}
+        disabled={pending}
+        onChange={(event) => {
+          const next = event.target.value;
+          const current =
+            item.nextActionHour === null ? '' : String(item.nextActionHour);
+          if (next === current) {
+            return;
+          }
+          runChange(() =>
+            actions.onSetNextActionHour(
+              item,
+              next === '' ? null : Number(next),
+            ),
+          );
+        }}
+      >
+        <option value="">— hour —</option>
+        {HOUR_OPTIONS.map((hour) => (
+          <option key={hour} value={String(hour)}>
+            {String(hour).padStart(2, '0')}:00
+          </option>
+        ))}
+      </select>
+    ),
+    agent: (
+      <div key={`agent-${revision}`} className="console-story-task-field">
+        <ConsoleAgentSelectActions
+          agentOptions={agentOptions}
+          currentAgentName={item.agent}
+          currentAgentOptionId={item.agentOptionId ?? null}
+          onSetAgent={(option) =>
+            runChange(() => actions.onSetAgent(item, option))
+          }
+          disabled={pending}
+        />
+      </div>
+    ),
+  };
+
   return (
     <li className="console-story-task-row">
       <button
@@ -179,133 +296,10 @@ const StoryTaskRow = ({
         {item.title}
       </button>
       <div className="console-story-task-ops">
-        {(showDependedIssueUrl || showNextActionDate || showNextActionHour) && (
-          <div className="console-op-group console-story-task-trigger">
-            {showDependedIssueUrl && (
-              <input
-                key={`depended-${dependedIssueUrlsText}-${revision}`}
-                type="text"
-                className="console-story-task-depended-input"
-                aria-label="Set depended issue URL"
-                placeholder="Depended issue URL"
-                defaultValue={dependedIssueUrlsText}
-                disabled={pending}
-                onBlur={(event) =>
-                  commitDependedIssueUrls(event.currentTarget.value)
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
-              />
-            )}
-            {showNextActionDate && (
-              <>
-                <input
-                  key={`date-${storedDateValue}-${revision}`}
-                  type="date"
-                  className="console-story-task-date-input"
-                  aria-label="Set next action date"
-                  defaultValue={storedDateValue}
-                  disabled={pending}
-                  onBlur={(event) => commitNextActionDate(event.currentTarget)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
-                />
-                {item.nextActionDate !== null && (
-                  <button
-                    type="button"
-                    className="console-story-task-date-clear"
-                    aria-label="Clear next action date"
-                    disabled={pending}
-                    onClick={() =>
-                      runChange(() => actions.onSetNextActionDate(item, ''))
-                    }
-                  >
-                    Clear
-                  </button>
-                )}
-              </>
-            )}
-            {showNextActionHour && (
-              <select
-                className="console-story-task-hour-select"
-                aria-label="Set next action hour"
-                value={
-                  item.nextActionHour === null
-                    ? ''
-                    : String(item.nextActionHour)
-                }
-                disabled={pending}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  const current =
-                    item.nextActionHour === null
-                      ? ''
-                      : String(item.nextActionHour);
-                  if (next === current) {
-                    return;
-                  }
-                  runChange(() =>
-                    actions.onSetNextActionHour(
-                      item,
-                      next === '' ? null : Number(next),
-                    ),
-                  );
-                }}
-              >
-                <option value="">— hour —</option>
-                {HOUR_OPTIONS.map((hour) => (
-                  <option key={hour} value={String(hour)}>
-                    {String(hour).padStart(2, '0')}:00
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
-        {isRowFieldShown(hiddenRowFields, 'agent') && (
-          <div key={`agent-${revision}`} className="console-story-task-field">
-            <ConsoleAgentSelectActions
-              agentOptions={agentOptions}
-              currentAgentName={item.agent}
-              currentAgentOptionId={item.agentOptionId ?? null}
-              onSetAgent={(option) =>
-                runChange(() => actions.onSetAgent(item, option))
-              }
-              disabled={pending}
-            />
-          </div>
-        )}
-        {isRowFieldShown(hiddenRowFields, 'story') && (
-          <ConsoleStorySelectActions
-            key={`story-${revision}`}
-            storyOptions={storyOptions}
-            currentStoryName={null}
-            currentStoryOptionId={currentStoryOptionId}
-            onSetStory={(option) =>
-              runChange(() => actions.onSetStory(item, option))
-            }
-            disabled={pending}
-          />
-        )}
-        {isRowFieldShown(hiddenRowFields, 'status') && (
-          <div
-            key={`status-${revision}`}
-            className="console-op-group console-story-task-field"
-          >
-            <ConsoleFieldOptionSelect
-              className="console-story-task-status-select"
-              ariaLabel="Set status"
-              placeholder="— status —"
-              currentOption={currentStatusOption}
-              options={statusOptions}
-              onSelect={(option) =>
-                runChange(() => actions.onSetStatus(item, option))
-              }
-              disabled={pending}
-            />
-          </div>
+        {CONSOLE_STORY_ROW_FIELDS.map((field) =>
+          isRowFieldShown(hiddenRowFields, field) ? (
+            <Fragment key={field}>{rowFieldElements[field]}</Fragment>
+          ) : null,
         )}
       </div>
       {error !== null && (
