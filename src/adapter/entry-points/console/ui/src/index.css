@@ -848,16 +848,17 @@ body {
 }
 
 .console-queued-item-badges {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   align-items: center;
+  overflow: hidden;
 }
 
 .console-queued-item-actions {
-  flex: 1 1 0;
+  flex: 0 0 0;
   min-width: 0;
 }
 
