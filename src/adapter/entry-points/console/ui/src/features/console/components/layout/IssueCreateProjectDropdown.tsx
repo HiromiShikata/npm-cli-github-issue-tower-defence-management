@@ -67,7 +67,8 @@ export const IssueCreateProjectDropdown = ({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-pressed={isDestinationSelected}
-        aria-label={`Project ${selectedPjcode}`}
+        aria-label="Project"
+        title={`Project: ${selectedPjcode}`}
         disabled={disabled}
         onClick={toggleMenu}
       >
