@@ -19,6 +19,10 @@ export const OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE =
   'Moved to Awaiting Owner because an owner decision is pending.';
 export const INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD =
   'Moved to Awaiting Owner because Depended Issue URL is not a GitHub issue URL:';
+export const OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE =
+  'Kept in Awaiting Workspace although an owner decision is pending, because a reactivation trigger is set.';
+export const INVALID_DEPENDED_ISSUE_URL_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE_HEAD =
+  'Kept in Awaiting Workspace although Depended Issue URL is not a GitHub issue URL:';
 
 export const DEPENDENCY_NOTIFICATION_COMMENT_HEADS = [
   DEPENDED_ISSUE_URLS_COMMENT_HEAD,
