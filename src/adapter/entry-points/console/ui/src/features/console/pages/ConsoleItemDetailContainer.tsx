@@ -735,7 +735,6 @@ export const ConsoleItemDetailContainer = ({
     },
     onDeleteStory: onDeleteStory ?? null,
     onSetDependedIssueUrl: null,
-
   };
 
   const issueRename = useCallback(
@@ -1112,10 +1111,16 @@ export const ConsoleItemDetailContainer = ({
           (url, index) => url !== item.dependedIssueUrls[index],
         )
       ) {
-        await operations.replaceDependedIssueUrl(item, draft.dependedIssueUrls.join(','));
+        await operations.replaceDependedIssueUrl(
+          item,
+          draft.dependedIssueUrls.join(','),
+        );
       }
       if (draft.nextActionDate !== currentNextActionDate) {
-        await operations.setNextActionDateValue(item, draft.nextActionDate ?? '');
+        await operations.setNextActionDateValue(
+          item,
+          draft.nextActionDate ?? '',
+        );
       }
       if (draft.nextActionHour !== item.nextActionHour) {
         await operations.setNextActionHourValue(item, draft.nextActionHour);
@@ -1137,91 +1142,93 @@ export const ConsoleItemDetailContainer = ({
     <>
       <ConsoleItemDetail
         item={item}
-      storyName={resolvedStoryName}
-      storyColorEnum={storyColorEnum}
-      overlayStatus={overlayStatus}
-      statusOptions={statusOptions}
-      state={detail.state}
-      stateError={detail.stateError}
-      body={displayedBody}
-      bodyIsLoading={detail.bodyIsLoading}
-      bodyIsReadingStoredCopy={detail.bodyIsReadingStoredCopy}
-      bodyError={detail.bodyError}
-      comments={displayedComments}
-      commentsAreLoading={detail.commentsAreLoading}
-      commentsAreReadingStoredCopy={detail.commentsAreReadingStoredCopy}
-      commentsError={detail.commentsError}
-      crossReferences={detail.crossReferences}
-      crossReferencesError={detail.crossReferencesError}
-      files={detail.files}
-      filesAreLoading={detail.filesAreLoading}
-      filesError={detail.filesError}
-      commits={detail.commits}
-      commitsAreLoading={detail.commitsAreLoading}
-      commitsError={detail.commitsError}
-      pullRequestStatus={detail.pullRequestStatus}
-      pullRequestStatusError={detail.pullRequestStatusError}
-      relatedPullRequests={detail.relatedPullRequests}
-      relatedPullRequestsError={detail.relatedPullRequestsError}
-      unconfirmedSections={detail.unconfirmedSections}
-      now={now}
-      buildImageProxyUrl={resolveImageProxyUrl}
-      renderReferenceLink={renderReferenceLink}
-      onAddInlineComment={addInlineComment}
-      onTitleRename={issueRename}
-      onBodyCheckboxToggle={toggleBodyCheckbox}
-      onCommentCheckboxToggle={toggleCommentCheckbox}
-      commentFoldSettings={commentFoldSettings}
-      storyEntries={storyEntries}
-      agentOptions={agentOptions}
-      onCreateIssueFromComment={onCreateIssueFromComment}
-      createTaskBridge={createTaskBridge}
-      commentComposer={
-        <ConsoleCommentComposer
-          key={commentDraftRevision}
-          initiallyOpen
-          initialDraft={initialCommentDraft}
-          onSubmit={addComment}
-          onDraftChange={handleDraftChange}
-          onOkAndAwaitingWorkspace={
-            awaitingWorkspaceOption !== null
-              ? () => handlers.onOkAndAwaitingWorkspace(awaitingWorkspaceOption)
-              : undefined
-          }
-          onSubmitAndMoveToAwaitingWorkspace={
-            addCommentAndMoveToAwaitingWorkspace
-          }
-          onUploadFile={
-            onUploadFile ?? ((file) => operations.uploadAttachment(item, file))
-          }
-          onOpenChange={setIsCommentComposerOpen}
-        />
-      }
+        storyName={resolvedStoryName}
+        storyColorEnum={storyColorEnum}
+        overlayStatus={overlayStatus}
+        statusOptions={statusOptions}
+        state={detail.state}
+        stateError={detail.stateError}
+        body={displayedBody}
+        bodyIsLoading={detail.bodyIsLoading}
+        bodyIsReadingStoredCopy={detail.bodyIsReadingStoredCopy}
+        bodyError={detail.bodyError}
+        comments={displayedComments}
+        commentsAreLoading={detail.commentsAreLoading}
+        commentsAreReadingStoredCopy={detail.commentsAreReadingStoredCopy}
+        commentsError={detail.commentsError}
+        crossReferences={detail.crossReferences}
+        crossReferencesError={detail.crossReferencesError}
+        files={detail.files}
+        filesAreLoading={detail.filesAreLoading}
+        filesError={detail.filesError}
+        commits={detail.commits}
+        commitsAreLoading={detail.commitsAreLoading}
+        commitsError={detail.commitsError}
+        pullRequestStatus={detail.pullRequestStatus}
+        pullRequestStatusError={detail.pullRequestStatusError}
+        relatedPullRequests={detail.relatedPullRequests}
+        relatedPullRequestsError={detail.relatedPullRequestsError}
+        unconfirmedSections={detail.unconfirmedSections}
+        now={now}
+        buildImageProxyUrl={resolveImageProxyUrl}
+        renderReferenceLink={renderReferenceLink}
+        onAddInlineComment={addInlineComment}
+        onTitleRename={issueRename}
+        onBodyCheckboxToggle={toggleBodyCheckbox}
+        onCommentCheckboxToggle={toggleCommentCheckbox}
+        commentFoldSettings={commentFoldSettings}
+        storyEntries={storyEntries}
+        agentOptions={agentOptions}
+        onCreateIssueFromComment={onCreateIssueFromComment}
+        createTaskBridge={createTaskBridge}
+        commentComposer={
+          <ConsoleCommentComposer
+            key={commentDraftRevision}
+            initiallyOpen
+            initialDraft={initialCommentDraft}
+            onSubmit={addComment}
+            onDraftChange={handleDraftChange}
+            onOkAndAwaitingWorkspace={
+              awaitingWorkspaceOption !== null
+                ? () =>
+                    handlers.onOkAndAwaitingWorkspace(awaitingWorkspaceOption)
+                : undefined
+            }
+            onSubmitAndMoveToAwaitingWorkspace={
+              addCommentAndMoveToAwaitingWorkspace
+            }
+            onUploadFile={
+              onUploadFile ??
+              ((file) => operations.uploadAttachment(item, file))
+            }
+            onOpenChange={setIsCommentComposerOpen}
+          />
+        }
         operationBar={
-        <ConsoleOperationMenu
-          tab={tab}
-          item={item}
-          hasPullRequest={hasPullRequest}
-          rejectEnabled={pendingReviewComments.length > 0}
-          statusOptions={statusOptions}
-          storyOptions={storyOptions}
-          currentStoryName={resolvedStoryName}
-          currentStoryOptionId={resolvedStoryOptionId}
-          agentOptions={agentOptions}
-          currentAgentName={item.agent}
-          currentAgentOptionId={item.agentOptionId ?? null}
-          handlers={handlers}
-          storyNameForDeletion={storyNameForDeletion}
-          onCommentAndClose={commentAndCloseWithDraft}
-          onOkAndClose={okAndClose}
-          isDraftEmpty={isDraftEmpty}
-          isVisible={isCommentComposerOpen}
-          onOpenReactivationTrigger={() => {
-            setReactivationTriggerSaveError(null);
-            setIsReactivationTriggerOpen(true);
-          }}
-        />
-      }
+          <ConsoleOperationMenu
+            tab={tab}
+            item={item}
+            hasPullRequest={hasPullRequest}
+            rejectEnabled={pendingReviewComments.length > 0}
+            statusOptions={statusOptions}
+            storyOptions={storyOptions}
+            currentStoryName={resolvedStoryName}
+            currentStoryOptionId={resolvedStoryOptionId}
+            agentOptions={agentOptions}
+            currentAgentName={item.agent}
+            currentAgentOptionId={item.agentOptionId ?? null}
+            handlers={handlers}
+            storyNameForDeletion={storyNameForDeletion}
+            onCommentAndClose={commentAndCloseWithDraft}
+            onOkAndClose={okAndClose}
+            isDraftEmpty={isDraftEmpty}
+            isVisible={isCommentComposerOpen}
+            onOpenReactivationTrigger={() => {
+              setReactivationTriggerSaveError(null);
+              setIsReactivationTriggerOpen(true);
+            }}
+          />
+        }
       />
       <ConsoleReactivationTriggerModalDialog
         isOpen={isReactivationTriggerOpen}

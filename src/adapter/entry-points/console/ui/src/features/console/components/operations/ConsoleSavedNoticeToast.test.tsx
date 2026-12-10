@@ -22,9 +22,7 @@ describe('ConsoleSavedNoticeToast', () => {
 
   it('dismisses exactly once after five seconds and not before', () => {
     const onDismiss = jest.fn();
-    render(
-      <ConsoleSavedNoticeToast message="saved" onDismiss={onDismiss} />,
-    );
+    render(<ConsoleSavedNoticeToast message="saved" onDismiss={onDismiss} />);
     act(() => {
       jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS - 1);
     });

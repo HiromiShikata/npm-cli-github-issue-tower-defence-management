@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ACTION_TOAST_DELAY_MS } from '../../logic/actionToast';
 
 export type ConsoleSavedNoticeToastProps = {
@@ -10,10 +10,19 @@ export const ConsoleSavedNoticeToast = ({
   message,
   onDismiss,
 }: ConsoleSavedNoticeToastProps) => {
+  const onDismissRef = useRef(onDismiss);
+
   useEffect(() => {
-    const timeoutId = window.setTimeout(onDismiss, ACTION_TOAST_DELAY_MS);
-    return () => window.clearTimeout(timeoutId);
+    onDismissRef.current = onDismiss;
   }, [onDismiss]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(
+      () => onDismissRef.current(),
+      ACTION_TOAST_DELAY_MS,
+    );
+    return () => window.clearTimeout(timeoutId);
+  }, []);
 
   return (
     <div className="console-saved-notice-toast" role="status">

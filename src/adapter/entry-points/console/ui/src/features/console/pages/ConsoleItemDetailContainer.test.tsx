@@ -26,10 +26,7 @@ import {
   useConsoleOperations,
 } from '../hooks/useConsoleOperations';
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
-import {
-  COMMENT_OPERATION_PATH,
-  ConsoleNetworkError,
-} from '../lib/consoleApi';
+import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
@@ -4614,7 +4611,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
   );
 });
 
-
 describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
   const currentItem = {
     ...issueItem,
@@ -4655,49 +4651,90 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     expect(dialog.querySelector('textarea')).toHaveValue(
       'https://github.com/owner/repo/issues/10',
     );
-    expect(dialog.querySelector('input[type="date"]')).toHaveValue('2026-12-14');
+    expect(dialog.querySelector('input[type="date"]')).toHaveValue(
+      '2026-12-14',
+    );
     expect(dialog.querySelector('select')).toHaveValue('1');
-    expect(view.getByRole('button', { name: 'Clear next action date' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Clear next action hour' })).toBeInTheDocument();
+    expect(
+      view.getByRole('button', { name: 'Clear next action date' }),
+    ).toBeInTheDocument();
+    expect(
+      view.getByRole('button', { name: 'Clear next action hour' }),
+    ).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-    fireEvent.change(dialog.querySelector('input[type="date"]') as HTMLInputElement, {
-      target: { value: '2026-12-15' },
-    });
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      {
+        target: { value: '2026-12-15' },
+      },
+    );
     expect(view.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it.each([
-    { field: 'url', change: () => ({ value: 'https://github.com/owner/repo/issues/11' }) },
+    {
+      field: 'url',
+      change: () => ({ value: 'https://github.com/owner/repo/issues/11' }),
+    },
     { field: 'date', change: () => ({ value: '2026-12-15' }) },
     { field: 'hour', change: () => ({ value: '2' }) },
-  ])('writes only the changed $field field and never queues status, navigation, or comment actions', async ({ field, change }) => {
-    const operations = buildOperations();
-    const view = renderDetail(operations);
-    const dialog = openModal(view);
-    const target = field === 'url' ? dialog.querySelector('textarea') : field === 'date' ? dialog.querySelector('input[type="date"]') : dialog.querySelector('select');
-    fireEvent.change(target as HTMLInputElement, { target: change() });
-    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+  ])(
+    'writes only the changed $field field and never queues status, navigation, or comment actions',
+    async ({ field, change }) => {
+      const operations = buildOperations();
+      const view = renderDetail(operations);
+      const dialog = openModal(view);
+      const target =
+        field === 'url'
+          ? dialog.querySelector('textarea')
+          : field === 'date'
+            ? dialog.querySelector('input[type="date"]')
+            : dialog.querySelector('select');
+      fireEvent.change(target as HTMLInputElement, { target: change() });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(view.queryByRole('dialog', { name: 'Reactivation Trigger' })).toBeNull());
-    expect(operations.setStatus).not.toHaveBeenCalled();
-    expect(operations.addComment).not.toHaveBeenCalled();
-    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(field === 'url' ? 1 : 0);
-    expect(operations.setNextActionDateValue).toHaveBeenCalledTimes(field === 'date' ? 1 : 0);
-    expect(operations.setNextActionHourValue).toHaveBeenCalledTimes(field === 'hour' ? 1 : 0);
-  });
+      await waitFor(() =>
+        expect(
+          view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+        ).toBeNull(),
+      );
+      expect(operations.setStatus).not.toHaveBeenCalled();
+      expect(operations.addComment).not.toHaveBeenCalled();
+      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(
+        field === 'url' ? 1 : 0,
+      );
+      expect(operations.setNextActionDateValue).toHaveBeenCalledTimes(
+        field === 'date' ? 1 : 0,
+      );
+      expect(operations.setNextActionHourValue).toHaveBeenCalledTimes(
+        field === 'hour' ? 1 : 0,
+      );
+    },
+  );
 
   it('shows the saved toast, stays on the same task, and dismisses it after five seconds', async () => {
     jest.useFakeTimers();
     try {
       const view = renderDetail();
       const dialog = openModal(view);
-      fireEvent.change(dialog.querySelector('input[type="date"]') as HTMLInputElement, {
-        target: { value: '2026-12-15' },
-      });
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        {
+          target: { value: '2026-12-15' },
+        },
+      );
       fireEvent.click(view.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(view.getByText('Reactivation Trigger saved: depended issue https://github.com/owner/repo/issues/10, 2026-12-15 01:00 UTC')).toBeInTheDocument());
-      expect(view.container.querySelector('.console-detail-number')).toHaveTextContent(`#${currentItem.number}`);
+      await waitFor(() =>
+        expect(
+          view.getByText(
+            'Reactivation Trigger saved: depended issue https://github.com/owner/repo/issues/10, 2026-12-15 01:00 UTC',
+          ),
+        ).toBeInTheDocument(),
+      );
+      expect(
+        view.container.querySelector('.console-detail-number'),
+      ).toHaveTextContent(`#${currentItem.number}`);
       await act(async () => {
         jest.advanceTimersByTime(5000);
       });
@@ -4714,14 +4751,23 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     });
     const view = renderDetail(operations);
     const dialog = openModal(view);
-    fireEvent.change(dialog.querySelector('input[type="date"]') as HTMLInputElement, {
-      target: { value: '2026-12-15' },
-    });
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      {
+        target: { value: '2026-12-15' },
+      },
+    );
     fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('date write failed'));
-    expect(view.getByRole('dialog', { name: 'Reactivation Trigger' })).toBeInTheDocument();
-    expect(dialog.querySelector('input[type="date"]')).toHaveValue('2026-12-15');
+    await waitFor(() =>
+      expect(view.getByRole('alert')).toHaveTextContent('date write failed'),
+    );
+    expect(
+      view.getByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeInTheDocument();
+    expect(dialog.querySelector('input[type="date"]')).toHaveValue(
+      '2026-12-15',
+    );
   });
 
   it('cancels without writing and does not close when the overlay is clicked', () => {
@@ -4732,9 +4778,13 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       target: { value: 'https://github.com/owner/repo/issues/11' },
     });
     fireEvent.click(view.getByTestId('reactivation-trigger-overlay'));
-    expect(view.getByRole('dialog', { name: 'Reactivation Trigger' })).toBeInTheDocument();
+    expect(
+      view.getByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeInTheDocument();
     fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
-    expect(view.queryByRole('dialog', { name: 'Reactivation Trigger' })).toBeNull();
+    expect(
+      view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeNull();
     expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
     expect(operations.setNextActionDateValue).not.toHaveBeenCalled();
     expect(operations.setNextActionHourValue).not.toHaveBeenCalled();

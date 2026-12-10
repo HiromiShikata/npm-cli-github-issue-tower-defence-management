@@ -40,59 +40,123 @@ describe('consoleReactivationTrigger', () => {
 
   it.each([
     {
-      current: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: null },
-      draft: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: null },
+      current: {
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
+      draft: {
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
       expected: false,
     },
     {
-      current: { dependedIssueUrls: ['first'], nextActionDate: '2026-12-14', nextActionHour: 1 },
-      draft: { dependedIssueUrls: ['second'], nextActionDate: '2026-12-14', nextActionHour: 1 },
+      current: {
+        dependedIssueUrls: ['first'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
+      draft: {
+        dependedIssueUrls: ['second'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
       expected: true,
     },
     {
-      current: { dependedIssueUrls: ['first'], nextActionDate: '2026-12-14', nextActionHour: 1 },
-      draft: { dependedIssueUrls: ['first'], nextActionDate: '2026-12-15', nextActionHour: 1 },
+      current: {
+        dependedIssueUrls: ['first'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
+      draft: {
+        dependedIssueUrls: ['first'],
+        nextActionDate: '2026-12-15',
+        nextActionHour: 1,
+      },
       expected: true,
     },
     {
-      current: { dependedIssueUrls: ['first'], nextActionDate: '2026-12-14', nextActionHour: 1 },
-      draft: { dependedIssueUrls: ['first'], nextActionDate: '2026-12-14', nextActionHour: 2 },
+      current: {
+        dependedIssueUrls: ['first'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
+      draft: {
+        dependedIssueUrls: ['first'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 2,
+      },
       expected: true,
     },
     {
-      current: { dependedIssueUrls: ['first', 'second'], nextActionDate: null, nextActionHour: null },
-      draft: { dependedIssueUrls: ['second', 'first'], nextActionDate: null, nextActionHour: null },
+      current: {
+        dependedIssueUrls: ['first', 'second'],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
+      draft: {
+        dependedIssueUrls: ['second', 'first'],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
       expected: true,
     },
-  ])('detects whether a reactivation trigger changed', ({ current, draft, expected }) => {
-    expect(
-      isReactivationTriggerChanged(
-        current as ReactivationTriggerValue,
-        draft as ReactivationTriggerValue,
-      ),
-    ).toBe(expected);
-  });
+  ])(
+    'detects whether a reactivation trigger changed',
+    ({ current, draft, expected }) => {
+      expect(
+        isReactivationTriggerChanged(
+          current as ReactivationTriggerValue,
+          draft as ReactivationTriggerValue,
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it.each([
     {
-      value: { dependedIssueUrls: [], nextActionDate: '2026-12-14', nextActionHour: 1 },
-      expected: 'Reactivation Trigger saved: no depended issue, 2026-12-14 01:00 UTC',
+      value: {
+        dependedIssueUrls: [],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
+      expected:
+        'Reactivation Trigger saved: no depended issue, 2026-12-14 01:00 UTC',
     },
     {
-      value: { dependedIssueUrls: ['first', 'second'], nextActionDate: '2026-12-14', nextActionHour: 1 },
-      expected: 'Reactivation Trigger saved: depended issue first, second, 2026-12-14 01:00 UTC',
+      value: {
+        dependedIssueUrls: ['first', 'second'],
+        nextActionDate: '2026-12-14',
+        nextActionHour: 1,
+      },
+      expected:
+        'Reactivation Trigger saved: depended issue first, second, 2026-12-14 01:00 UTC',
     },
     {
-      value: { dependedIssueUrls: [], nextActionDate: '2026-12-14', nextActionHour: null },
-      expected: 'Reactivation Trigger saved: no depended issue, 2026-12-14 (no hour)',
+      value: {
+        dependedIssueUrls: [],
+        nextActionDate: '2026-12-14',
+        nextActionHour: null,
+      },
+      expected:
+        'Reactivation Trigger saved: no depended issue, 2026-12-14 (no hour)',
     },
     {
       value: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: 1 },
-      expected: 'Reactivation Trigger saved: no depended issue, 01:00 UTC (no date)',
+      expected:
+        'Reactivation Trigger saved: no depended issue, 01:00 UTC (no date)',
     },
     {
-      value: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: null },
-      expected: 'Reactivation Trigger saved: no depended issue, no next action date or hour',
+      value: {
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
+      expected:
+        'Reactivation Trigger saved: no depended issue, no next action date or hour',
     },
   ])('formats saved message: $expected', ({ value, expected }) => {
     expect(

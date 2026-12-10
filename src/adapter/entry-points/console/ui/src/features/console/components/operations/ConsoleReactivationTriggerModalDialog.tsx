@@ -137,9 +137,7 @@ export const ConsoleReactivationTriggerModalDialog = ({
           <button
             type="button"
             onClick={() => onSave(draft)}
-            disabled={
-              isSaving || !isReactivationTriggerChanged(current, draft)
-            }
+            disabled={isSaving || !isReactivationTriggerChanged(current, draft)}
           >
             Save
           </button>

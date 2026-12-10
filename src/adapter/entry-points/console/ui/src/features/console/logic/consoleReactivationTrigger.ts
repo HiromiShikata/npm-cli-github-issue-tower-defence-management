@@ -10,9 +10,8 @@ export const parseDependedIssueUrlsText = (text: string): string[] =>
     .map((url) => url.trim())
     .filter((url) => url.length > 0);
 
-export const formatDependedIssueUrlsText = (
-  urls: readonly string[],
-): string => urls.join(',');
+export const formatDependedIssueUrlsText = (urls: readonly string[]): string =>
+  urls.join(',');
 
 export const formatNextActionHourLabel = (hour: number): string =>
   `${String(hour).padStart(2, '0')}:00`;

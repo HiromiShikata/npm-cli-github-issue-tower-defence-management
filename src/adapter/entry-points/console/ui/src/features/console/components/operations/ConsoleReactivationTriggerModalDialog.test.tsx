@@ -33,10 +33,9 @@ describe('ConsoleReactivationTriggerModalDialog', () => {
         onCancel={jest.fn()}
       />,
     );
-    expect(getByRole('dialog', { name: 'Reactivation Trigger' })).toHaveAttribute(
-      'aria-modal',
-      'true',
-    );
+    expect(
+      getByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toHaveAttribute('aria-modal', 'true');
     expect(getByLabelText('Depended Issue URL')).toHaveValue(
       'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/issues/2',
     );
@@ -48,7 +47,11 @@ describe('ConsoleReactivationTriggerModalDialog', () => {
     const { getByRole } = render(
       <ConsoleReactivationTriggerModalDialog
         isOpen
-        current={{ dependedIssueUrls: [], nextActionDate: null, nextActionHour: null }}
+        current={{
+          dependedIssueUrls: [],
+          nextActionDate: null,
+          nextActionHour: null,
+        }}
         onSave={jest.fn()}
         onCancel={jest.fn()}
       />,
@@ -86,7 +89,11 @@ describe('ConsoleReactivationTriggerModalDialog', () => {
     const { getByRole, getByLabelText } = render(
       <ConsoleReactivationTriggerModalDialog
         isOpen
-        current={{ dependedIssueUrls: [], nextActionDate: null, nextActionHour: null }}
+        current={{
+          dependedIssueUrls: [],
+          nextActionDate: null,
+          nextActionHour: null,
+        }}
         onSave={onSave}
         onCancel={jest.fn()}
       />,
