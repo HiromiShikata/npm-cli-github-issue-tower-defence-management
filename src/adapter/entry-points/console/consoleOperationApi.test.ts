@@ -16402,6 +16402,7 @@ describe('consoleOperationApi', () => {
       expect(response.statusCode).toBe(200);
       expect(errorLog).toHaveBeenCalledWith(
         expect.stringContaining('bulk ok approval propagation failed'),
+        workIssueUrl,
         expect.any(Error),
       );
       errorLog.mockRestore();

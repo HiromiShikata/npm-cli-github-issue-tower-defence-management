@@ -1414,7 +1414,11 @@ const propagateBulkOkApprovalInBackground = (
     return;
   }
   const useCase = new BulkOkApprovalPropagationUseCase((message, error) =>
-    console.error(`[console-operation] ${message}:`, error),
+    console.error(
+      '[console-operation] bulk ok approval item failed:',
+      message,
+      error,
+    ),
   );
   void (async () => {
     const bindings = await listProjectBindings();
@@ -1433,7 +1437,8 @@ const propagateBulkOkApprovalInBackground = (
     }
   })().catch((error) =>
     console.error(
-      `[console-operation] bulk ok approval propagation failed for ${workIssueUrl}:`,
+      '[console-operation] bulk ok approval propagation failed for:',
+      workIssueUrl,
       error,
     ),
   );
