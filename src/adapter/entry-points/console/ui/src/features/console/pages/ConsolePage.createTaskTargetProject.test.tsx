@@ -51,19 +51,34 @@ const SNAPSHOTS: Record<string, ReturnType<typeof listSnapshotFor>> = {
 const createRequests: Record<string, unknown>[] = [];
 const requestedUrls: string[] = [];
 let failCreates = false;
+const failingListPjcodes = new Set<string>();
+const nullNameWithOwnerPjcodes = new Set<string>();
 
 const installFetch = (): void => {
   createRequests.length = 0;
   requestedUrls.length = 0;
   failCreates = false;
+  failingListPjcodes.clear();
+  nullNameWithOwnerPjcodes.clear();
   global.fetch = jest.fn(async (url: string, options?: { body?: string }) => {
     requestedUrls.push(url);
     const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
+      const listedPjcode = listMatch[1];
+      if (listMatch[2] === 'stories' && failingListPjcodes.has(listedPjcode)) {
+        return {
+          ok: false,
+          status: 500,
+          json: async () => ({ ok: false, error: 'stories list unavailable' }),
+        };
+      }
       return {
         ok: true,
         status: 200,
-        json: async () => SNAPSHOTS[listMatch[1]],
+        json: async () =>
+          nullNameWithOwnerPjcodes.has(listedPjcode)
+            ? { ...SNAPSHOTS[listedPjcode], defaultNameWithOwner: null }
+            : SNAPSHOTS[listedPjcode],
       };
     }
     if (url === '/api/projects') {
@@ -347,5 +362,86 @@ describe('ConsolePage create-task dialog target project', () => {
       pjcode: 'acme',
       nameWithOwner: 'acme-org/acme-repo',
     });
+  });
+
+  it('keeps the previous target label and options, shows a failure naming the project, and still creates the task in the shown project when the chosen project stories list fails to load', async () => {
+    failingListPjcodes.add('globex');
+    const { dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Typed before the failed switch' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Body'), {
+      target: { value: 'Body before the failed switch' },
+    });
+    chooseTargetProject(dialog, 'globex');
+
+    await waitFor(() => {
+      expect(within(dialog).getByText(/globex/i)).toBeInTheDocument();
+    });
+    expect(findButtonByText(dialog, 'acme ▾')).toBeDefined();
+    expect(findButtonByText(dialog, 'globex ▾')).toBeUndefined();
+    expect(within(dialog).getByText('Acme only story')).toBeInTheDocument();
+    expect(within(dialog).getByText('acme-agent')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Globex only story')).toBeNull();
+    expect(within(dialog).queryByText('globex-agent')).toBeNull();
+    expect(within(dialog).getByLabelText('Title')).toHaveValue(
+      'Typed before the failed switch',
+    );
+    expect(within(dialog).getByLabelText('Body')).toHaveValue(
+      'Body before the failed switch',
+    );
+
+    await submitAndFlush(dialog);
+    expect(createRequests).toHaveLength(1);
+    expect(createRequests[0]).toMatchObject({
+      pjcode: 'acme',
+      nameWithOwner: 'acme-org/acme-repo',
+      title: 'Typed before the failed switch',
+    });
+  });
+
+  it('switches the label and options to the project when it is picked again after a failed load and the load now succeeds', async () => {
+    failingListPjcodes.add('globex');
+    const { dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Typed across the retry' },
+    });
+    chooseTargetProject(dialog, 'globex');
+    await waitFor(() => {
+      expect(within(dialog).getByText(/globex/i)).toBeInTheDocument();
+    });
+    expect(findButtonByText(dialog, 'acme ▾')).toBeDefined();
+
+    failingListPjcodes.clear();
+    chooseTargetProject(dialog, 'globex');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Globex only story')).toBeInTheDocument();
+    });
+    expect(findButtonByText(dialog, 'globex ▾')).toBeDefined();
+    expect(within(dialog).getByText('globex-agent')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Acme only story')).toBeNull();
+    expect(within(dialog).getByLabelText('Title')).toHaveValue(
+      'Typed across the retry',
+    );
+  });
+
+  it('shows an error, keeps the dialog open with the draft and sends no create request when the chosen project has no repository', async () => {
+    nullNameWithOwnerPjcodes.add('globex');
+    const { view, dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Task for a project without repository' },
+    });
+    chooseTargetProject(dialog, 'globex');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Globex only story')).toBeInTheDocument();
+    });
+    await submitAndFlush(dialog);
+
+    expect(createRequests).toHaveLength(0);
+    const stillOpen = view.getByRole('dialog', { name: 'Create new task' });
+    expect(within(stillOpen).getByRole('alert').textContent ?? '').not.toBe('');
+    expect(within(stillOpen).getByLabelText('Title')).toHaveValue(
+      'Task for a project without repository',
+    );
   });
 });
