@@ -12,6 +12,7 @@ const makeProps = (
   selectedPjcode: 'acme',
   isDestinationSelected: true,
   disabled: false,
+  onSelectDestination: jest.fn(),
   onSelectProject: jest.fn(),
   ...overrides,
 });
@@ -45,6 +46,20 @@ describe('IssueCreateProjectDropdown', () => {
   it('keeps the menu closed until the trigger is clicked', () => {
     render(<IssueCreateProjectDropdown {...makeProps()} />);
 
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('selects the project destination instead of opening the menu when another destination is selected', () => {
+    const onSelectDestination = jest.fn();
+    render(
+      <IssueCreateProjectDropdown
+        {...makeProps({ isDestinationSelected: false, onSelectDestination })}
+      />,
+    );
+
+    fireEvent.click(trigger());
+
+    expect(onSelectDestination).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 

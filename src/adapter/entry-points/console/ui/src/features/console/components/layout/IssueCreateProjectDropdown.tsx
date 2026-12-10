@@ -7,6 +7,7 @@ export type IssueCreateProjectDropdownProps = {
   selectedPjcode: string;
   isDestinationSelected: boolean;
   disabled: boolean;
+  onSelectDestination: () => void;
   onSelectProject: (pjcode: string) => void;
 };
 
@@ -18,6 +19,7 @@ export const IssueCreateProjectDropdown = ({
   selectedPjcode,
   isDestinationSelected,
   disabled,
+  onSelectDestination,
   onSelectProject,
 }: IssueCreateProjectDropdownProps) => {
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
@@ -44,6 +46,10 @@ export const IssueCreateProjectDropdown = ({
   }, [isOpen]);
 
   const toggleMenu = (): void => {
+    if (!isDestinationSelected) {
+      onSelectDestination();
+      return;
+    }
     if (isOpen || buttonRef.current === null) {
       setMenuPosition(null);
       return;

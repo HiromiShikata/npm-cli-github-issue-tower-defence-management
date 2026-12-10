@@ -348,6 +348,7 @@ export const IssueCreateModalDialog = ({
                   selectedPjcode={projectSwitcher.selectedPjcode}
                   isDestinationSelected={destination === 'project'}
                   disabled={submitting}
+                  onSelectDestination={() => setDestination('project')}
                   onSelectProject={handleSelectProject}
                 />
               ) : (
