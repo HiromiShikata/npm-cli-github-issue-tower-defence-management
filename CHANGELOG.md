@@ -1,3 +1,10 @@
+## [2.247.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.0...v2.247.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **console:** skip TDPM notification comments in the Awaiting Owner list text ([#3996](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3996)) ([071d4b4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/071d4b42c3163e67690ced45ca1d5fd0296bfcb8))
+
 # [2.247.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.2...v2.247.0) (2026-12-10)
 
 
