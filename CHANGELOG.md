@@ -1,3 +1,10 @@
+## [2.249.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.2...v2.249.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **domain:** match GitHub and network transient phrases anywhere in the message ([#4008](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4008)) ([784e5ca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/784e5cab79329cfdc6bb6afe405416b516f2af21))
+
 ## [2.249.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.1...v2.249.2) (2026-12-10)
 
 
