@@ -168,6 +168,18 @@ describe('CliErrorReportUseCase', () => {
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
     });
 
+    it('should suppress issue filing for a GraphQL transient error whose message wraps the GitHub phrase onto a later line', async () => {
+      const error = new Error(
+        'updateProjectField failed: projectId=PVT_x, fieldId=PVTSSF_x, itemId=PVTI_x, value={"singleSelectOptionId":"abc"}\nSomething went wrong while executing your query on 2026-12-10T17:05:04Z. Please include `AE4C:185E9E:1B045B8:4D66AF2:6B1ADBBE` when reporting this issue.',
+      );
+      mockIssueRepository.searchIssue.mockResolvedValue([]);
+
+      await useCase.run({ error, owner, repo, commandLine });
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    });
+
     it('should truncate long messages to 80 characters in the title', async () => {
       const longMessage = 'a'.repeat(120);
       const error = new Error(longMessage);
