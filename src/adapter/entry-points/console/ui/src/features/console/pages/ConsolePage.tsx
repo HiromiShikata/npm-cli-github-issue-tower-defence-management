@@ -427,11 +427,6 @@ export const createEmptyAttachmentSubmissionProgress =
     permanentFailureByFileName: new Map(),
   });
 
-type HeaderDialogTargetLoad = {
-  pjcode: string;
-  failureReason: string | null;
-};
-
 export type CreateIssueNotice = {
   issueUrl: string;
   message: string;
@@ -1207,14 +1202,15 @@ export const ConsolePage = () => {
     open: false,
     pjcode: null,
   });
-  const [headerDialogTargetLoad, setHeaderDialogTargetLoad] =
-    useState<HeaderDialogTargetLoad | null>(null);
+  const [headerDialogTargetError, setHeaderDialogTargetError] = useState<
+    string | null
+  >(null);
   const headerDialogTargetRequestRef = useRef<string | null>(null);
   const openHeaderCreateDialog = useCallback(
     (snapshot: ConsoleCreateTaskDialogSnapshot): void => {
       headerDialogRef.current = { open: true, pjcode: snapshot.pjcode };
       headerDialogTargetRequestRef.current = null;
-      setHeaderDialogTargetLoad(null);
+      setHeaderDialogTargetError(null);
       setHeaderDialogSnapshot(snapshot);
       setIsDialogOpen(true);
     },
@@ -1226,7 +1222,7 @@ export const ConsolePage = () => {
       pjcode: headerDialogRef.current.pjcode,
     };
     headerDialogTargetRequestRef.current = null;
-    setHeaderDialogTargetLoad(null);
+    setHeaderDialogTargetError(null);
     setIsDialogOpen(false);
   }, []);
   const commentCreateSnapshotRef =
@@ -2056,17 +2052,15 @@ export const ConsolePage = () => {
         return;
       }
       headerDialogTargetRequestRef.current = target;
-      setHeaderDialogTargetLoad({ pjcode: target, failureReason: null });
+      setHeaderDialogTargetError(null);
       void fetchConsoleProjectStoriesSnapshot(target).then((result) => {
         if (headerDialogTargetRequestRef.current !== target) {
           return;
         }
         if (result.snapshot === null) {
-          setHeaderDialogTargetLoad({
-            pjcode: target,
-            failureReason:
-              result.error?.message ?? 'The project data was not returned.',
-          });
+          setHeaderDialogTargetError(
+            `Could not load ${target}: ${result.error?.message ?? 'no project data was returned'}`,
+          );
           return;
         }
         openHeaderCreateDialog({
@@ -2224,7 +2218,9 @@ export const ConsolePage = () => {
       snapshot: ConsoleCreateTaskDialogSnapshot,
     ): Promise<void> => {
       if (snapshot.nameWithOwner === null) {
-        return Promise.resolve();
+        return Promise.reject(
+          new Error(`No repository is configured for ${snapshot.pjcode}.`),
+        );
       }
       const capturedPjcode = snapshot.pjcode;
       const capturedNameWithOwner = snapshot.nameWithOwner;
@@ -3208,27 +3204,16 @@ export const ConsolePage = () => {
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
                     workflowAgentOptions={workflowAgentOptions ?? undefined}
                     initialDestination="project"
-                    onSubmitProject={(params) => {
-                      if (headerDialogTargetLoad !== null) {
-                        return Promise.reject(
-                          new Error(
-                            headerDialogTargetLoad.failureReason === null
-                              ? `Loading ${headerDialogTargetLoad.pjcode} options. Try again in a moment.`
-                              : `Could not load ${headerDialogTargetLoad.pjcode} options: ${headerDialogTargetLoad.failureReason}`,
-                          ),
-                        );
-                      }
-                      return handleCreateIssueFromDialog(
+                    onSubmitProject={(params) =>
+                      handleCreateIssueFromDialog(
                         params,
                         'header',
                         headerDialogSnapshot,
-                      );
-                    }}
-                    projectOptions={headerDialogProjectOptions}
-                    targetPjcode={
-                      headerDialogTargetLoad?.pjcode ??
-                      headerDialogSnapshot.pjcode
+                      )
                     }
+                    projectOptions={headerDialogProjectOptions}
+                    targetPjcode={headerDialogSnapshot.pjcode}
+                    targetProjectError={headerDialogTargetError}
                     onTargetProjectChange={
                       handleHeaderDialogTargetProjectChange
                     }

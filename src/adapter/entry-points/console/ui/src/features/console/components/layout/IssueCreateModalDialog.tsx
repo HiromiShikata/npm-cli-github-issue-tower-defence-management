@@ -40,6 +40,7 @@ export type IssueCreateModalDialogProps = {
   containerClassName?: string;
   projectOptions?: ConsoleCreateTaskProjectOption[];
   targetPjcode?: string;
+  targetProjectError?: string | null;
   onTargetProjectChange?: (pjcode: string) => void;
 };
 
@@ -60,6 +61,7 @@ export const IssueCreateModalDialog = ({
   containerClassName,
   projectOptions,
   targetPjcode,
+  targetProjectError,
   onTargetProjectChange,
 }: IssueCreateModalDialogProps) => {
   const [destination, setDestination] =
@@ -703,6 +705,12 @@ export const IssueCreateModalDialog = ({
                 ))}
               </div>
             </>
+          )}
+
+          {targetProjectError != null && (
+            <p role="alert" className="console-list-error">
+              {targetProjectError}
+            </p>
           )}
 
           {submitError !== null && (
