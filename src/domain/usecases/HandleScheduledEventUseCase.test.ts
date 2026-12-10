@@ -4197,6 +4197,23 @@ describe('HandleScheduledEventUseCase', () => {
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       });
 
+      it('should not create or comment an incident issue for a GraphQL transient error whose message wraps the GitHub phrase onto a later line', async () => {
+        const transientError = new Error(
+          'updateProjectField failed: projectId=PVT_x, fieldId=PVTSSF_x, itemId=PVTI_x, value={"singleSelectOptionId":"abc"}\nSomething went wrong while executing your query on 2026-12-10T17:05:04Z. Please include `AE4C:185E9E:1B045B8:4D66AF2:6B1ADBBE` when reporting this issue.',
+        );
+        mockCreateNewStoryByLabelUseCase.run.mockRejectedValueOnce(
+          transientError,
+        );
+
+        await expect(useCase.run(errorInput)).rejects.toThrow(
+          'Something went wrong',
+        );
+
+        expect(mockIssueRepository.searchIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      });
+
       it('should not create or comment an incident issue for a bad credentials error', async () => {
         const transientError = new Error('Bad credentials');
         mockCreateNewStoryByLabelUseCase.run.mockRejectedValueOnce(
@@ -4540,6 +4557,50 @@ describe('HandleScheduledEventUseCase', () => {
         mockProjectRequiredFieldCreateUseCase.run.mockRejectedValueOnce(
           new Error(
             'Request failed with status code 403: GET https://api.github.com/orgs/test-org/projectsV2/18/fields?per_page=100',
+          ),
+        );
+
+        const result = await useCase.run(transientSetupInput);
+
+        expect(result).not.toBeNull();
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'Error in HandleScheduledEvent / workflow incident',
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        );
+        expect(warnSpy).toHaveBeenCalled();
+        expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalled();
+      });
+
+      it('should skip field setup and continue the cycle when projectRequiredFieldCreateUseCase throws a GraphQL transient error whose message wraps the GitHub phrase onto a later line', async () => {
+        mockProjectRequiredFieldCreateUseCase.run.mockRejectedValueOnce(
+          new Error(
+            'updateProjectField failed: projectId=PVT_x, fieldId=PVTSSF_x, itemId=PVTI_x, value={"singleSelectOptionId":"abc"}\nSomething went wrong while executing your query on 2026-12-10T17:05:04Z. Please include `AE4C:185E9E:1B045B8:4D66AF2:6B1ADBBE` when reporting this issue.',
+          ),
+        );
+
+        const result = await useCase.run(transientSetupInput);
+
+        expect(result).not.toBeNull();
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'Error in HandleScheduledEvent / workflow incident',
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        );
+        expect(warnSpy).toHaveBeenCalled();
+        expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalled();
+      });
+
+      it('should skip project setup and continue the cycle when setupTowerDefenceProjectUseCase throws a GraphQL transient error whose message wraps the GitHub phrase onto a later line', async () => {
+        mockSetupTowerDefenceProjectUseCase.run.mockRejectedValueOnce(
+          new Error(
+            'updateProjectField failed: projectId=PVT_x, fieldId=PVTSSF_x, itemId=PVTI_x, value={"singleSelectOptionId":"abc"}\nSomething went wrong while executing your query on 2026-12-10T17:05:04Z. Please include `AE4C:185E9E:1B045B8:4D66AF2:6B1ADBBE` when reporting this issue.',
           ),
         );
 
