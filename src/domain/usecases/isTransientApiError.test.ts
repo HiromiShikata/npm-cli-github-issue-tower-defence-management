@@ -47,6 +47,12 @@ describe('isTransientApiError', () => {
         'Request failed due to a network error: GET https://api.github.com/users/HiromiShikata/projectsV2/48/fields?per_page=100',
       ),
     },
+    {
+      name: 'a ky network-error message wrapped after a first line of context',
+      error: new Error(
+        'some context\nRequest failed due to a network error: GET https://api.github.com/users/example/projectsV2/1/fields?per_page=100',
+      ),
+    },
   ];
 
   it.each(transientCases)(
