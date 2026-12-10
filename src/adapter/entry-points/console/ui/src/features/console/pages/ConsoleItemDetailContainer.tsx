@@ -7,6 +7,8 @@ import type { ConsoleAddInlineComment } from '../components/detail/ConsoleFileDi
 import { ConsoleItemDetail } from '../components/detail/ConsoleItemDetail';
 import type { IssueCreateParams } from '../components/layout/IssueCreateModalDialog';
 import { ConsoleOperationMenu } from '../components/operations/ConsoleOperationMenu';
+import { ConsoleReactivationTriggerModalDialog } from '../components/operations/ConsoleReactivationTriggerModalDialog';
+import { ConsoleSavedNoticeToast } from '../components/operations/ConsoleSavedNoticeToast';
 import {
   actionDiagnosticFields,
   diagnoseSubmitHeldOffline,
@@ -21,7 +23,6 @@ import {
   type ConsoleOfflineQueuedAction,
   type ConsoleUncommittedOutcome,
   consoleActionStepsRun,
-  isHeldOfflineCommitFailure,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
@@ -41,7 +42,6 @@ import {
   COMMENT_OPERATION_PATH,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
-  SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
@@ -62,7 +62,10 @@ import {
   recordConsoleItemOpened,
   withConsoleActionTiming,
 } from '../logic/consoleItemOpenTimes';
-import { parseDependedIssueUrlsInput } from '../logic/consoleStoryTaskPatch';
+import {
+  formatReactivationTriggerSavedMessage,
+  type ReactivationTriggerValue,
+} from '../logic/consoleReactivationTrigger';
 import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
 import { resolveStoryColorEnum } from '../logic/grouping';
 import {
@@ -184,22 +187,6 @@ const commentOfflinePayloadBuild = (
   ...itemOfflineBase(item),
   apiPath: COMMENT_OPERATION_PATH,
   requestBody: commentRequestBuild(pjcode, item, body, actionId),
-});
-
-const dependedIssueUrlOfflinePayloadBuild = (
-  pjcode: string,
-  item: ConsoleListItem,
-  dependedIssueUrl: string,
-): ConsoleOfflinePayload => ({
-  ...itemOfflineBase(item),
-  apiPath: SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
-  requestBody: {
-    pjcode,
-    issueUrl: item.url,
-    dependedIssueUrl,
-    projectItemId: item.projectItemId,
-    replaceExisting: true,
-  },
 });
 
 const deleteAllCommentsOfflinePayloadBuild = (
@@ -336,18 +323,6 @@ export type ConsoleItemDetailContainerProps = {
   createTaskBridge?: ConsoleCreateTaskBridge;
 };
 
-type SavedDependedIssueUrls = {
-  projectItemId: string;
-  baseUrls: string[];
-  urls: string[];
-};
-
-const isSameUrlList = (
-  left: readonly string[],
-  right: readonly string[],
-): boolean =>
-  left.length === right.length && left.every((url, i) => url === right[i]);
-
 const reconcileCheckboxToConfirmedState = (
   source: string,
   checkboxIndex: number,
@@ -422,40 +397,14 @@ export const ConsoleItemDetailContainer = ({
   );
   const [postedComments, setPostedComments] = useState<ConsoleComment[]>([]);
   const [bodyOverride, setBodyOverride] = useState<string | null>(null);
-  const [savedDependedIssueUrls, setSavedDependedIssueUrls] =
-    useState<SavedDependedIssueUrls | null>(null);
-  const latestDependedIssueUrlsRef = useRef(item.dependedIssueUrls);
-  latestDependedIssueUrlsRef.current = item.dependedIssueUrls;
-  useEffect(() => {
-    setSavedDependedIssueUrls((saved) =>
-      saved !== null && !isSameUrlList(saved.baseUrls, item.dependedIssueUrls)
-        ? null
-        : saved,
-    );
-  }, [item.dependedIssueUrls]);
-  const recordSavedDependedIssueUrls = (
-    baseUrls: string[],
-    dependedIssueUrl: string,
-  ): void => {
-    if (!isSameUrlList(baseUrls, latestDependedIssueUrlsRef.current)) {
-      return;
-    }
-    setSavedDependedIssueUrls({
-      projectItemId: item.projectItemId,
-      baseUrls,
-      urls: parseDependedIssueUrlsInput(dependedIssueUrl),
-    });
-  };
-  const savedDependedIssueUrlsOverride =
-    savedDependedIssueUrls !== null &&
-    savedDependedIssueUrls.projectItemId === item.projectItemId &&
-    isSameUrlList(savedDependedIssueUrls.baseUrls, item.dependedIssueUrls)
-      ? savedDependedIssueUrls.urls
-      : null;
-  const operationMenuItem =
-    savedDependedIssueUrlsOverride === null
-      ? item
-      : { ...item, dependedIssueUrls: savedDependedIssueUrlsOverride };
+  const [isReactivationTriggerOpen, setIsReactivationTriggerOpen] =
+    useState(false);
+  const [isReactivationTriggerSaving, setIsReactivationTriggerSaving] =
+    useState(false);
+  const [reactivationTriggerSaveError, setReactivationTriggerSaveError] =
+    useState<string | null>(null);
+  const [savedReactivationTriggerMessage, setSavedReactivationTriggerMessage] =
+    useState<string | null>(null);
   const [commentBodyOverrides, setCommentBodyOverrides] = useState<
     Record<number, string>
   >({});
@@ -785,103 +734,8 @@ export const ConsoleItemDetailContainer = ({
       });
     },
     onDeleteStory: onDeleteStory ?? null,
-    onSetDependedIssueUrl: async (dependedIssueUrl: string) => {
-      const timing = consoleItemActionTiming(item, {
-        action: 'set_depended_issue_url',
-        value: dependedIssueUrl,
-      });
-      if (dependedIssueUrl === '' || awaitingWorkspaceOption === null) {
-        const baseUrls = item.dependedIssueUrls;
-        await operations.replaceDependedIssueUrl(
-          item,
-          dependedIssueUrl,
-          timing.openedToActionMs,
-          timing.actionRecord,
-        );
-        recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
-        return;
-      }
-      const baseUrls = item.dependedIssueUrls;
-      const option = awaitingWorkspaceOption;
-      const offline = [
-        withConsoleActionTiming(
-          dependedIssueUrlOfflinePayloadBuild(pjcode, item, dependedIssueUrl),
-          timing,
-        ),
-        buildTriageOfflinePayload(pjcode, item, 'set_status', {
-          statusName: option.name,
-        }),
-      ];
-      await new Promise<void>((resolve, reject) => {
-        onQueueAction({
-          kind: {
-            type: 'set_status',
-            optionName: option.name,
-          },
-          item,
-          commit: (sentStepCount) => {
-            const commitRun = consoleActionStepsRun(
-              [
-                () =>
-                  operations
-                    .replaceDependedIssueUrl(
-                      item,
-                      dependedIssueUrl,
-                      timing.openedToActionMs,
-                      timing.actionRecord,
-                    )
-                    .then(() =>
-                      recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl),
-                    ),
-                () =>
-                  operations.setStatus(
-                    item,
-                    option,
-                    undefined,
-                    undefined,
-                    undefined,
-                  ),
-              ],
-              sentStepCount,
-            );
-            commitRun.then(resolve, (cause: unknown) => {
-              if (
-                !isHeldOfflineCommitFailure(
-                  cause,
-                  sentStepCount,
-                  offline.length,
-                )
-              ) {
-                reject(cause);
-              }
-            });
-            return commitRun;
-          },
-          onUncommitted: (outcome) => {
-            if (outcome.status === 'held_offline') {
-              resolve();
-            } else if (outcome.status === 'undone') {
-              reject(
-                new Error(
-                  'The depended issue URL change was undone and not saved.',
-                ),
-              );
-            } else {
-              reject(outcome.cause);
-            }
-          },
-          offline,
-          overlayPatch: {
-            done: true,
-            status: {
-              name: option.name,
-              color: option.color,
-            },
-          },
-        });
-      });
-      recordSavedDependedIssueUrls(baseUrls, dependedIssueUrl);
-    },
+    onSetDependedIssueUrl: null,
+
   };
 
   const issueRename = useCallback(
@@ -1243,10 +1097,46 @@ export const ConsoleItemDetailContainer = ({
       ? { ...comment, body: commentBodyOverrides[comment.id] }
       : comment,
   );
+  const currentNextActionDate =
+    item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
+
+  const saveReactivationTrigger = async (
+    draft: ReactivationTriggerValue,
+  ): Promise<void> => {
+    setIsReactivationTriggerSaving(true);
+    setReactivationTriggerSaveError(null);
+    try {
+      if (
+        draft.dependedIssueUrls.length !== item.dependedIssueUrls.length ||
+        draft.dependedIssueUrls.some(
+          (url, index) => url !== item.dependedIssueUrls[index],
+        )
+      ) {
+        await operations.replaceDependedIssueUrl(item, draft.dependedIssueUrls.join(','));
+      }
+      if (draft.nextActionDate !== currentNextActionDate) {
+        await operations.setNextActionDateValue(item, draft.nextActionDate ?? '');
+      }
+      if (draft.nextActionHour !== item.nextActionHour) {
+        await operations.setNextActionHourValue(item, draft.nextActionHour);
+      }
+      setIsReactivationTriggerOpen(false);
+      setSavedReactivationTriggerMessage(
+        formatReactivationTriggerSavedMessage(draft),
+      );
+    } catch (cause) {
+      setReactivationTriggerSaveError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    } finally {
+      setIsReactivationTriggerSaving(false);
+    }
+  };
 
   return (
-    <ConsoleItemDetail
-      item={item}
+    <>
+      <ConsoleItemDetail
+        item={item}
       storyName={resolvedStoryName}
       storyColorEnum={storyColorEnum}
       overlayStatus={overlayStatus}
@@ -1307,10 +1197,10 @@ export const ConsoleItemDetailContainer = ({
           onOpenChange={setIsCommentComposerOpen}
         />
       }
-      operationBar={
+        operationBar={
         <ConsoleOperationMenu
           tab={tab}
-          item={operationMenuItem}
+          item={item}
           hasPullRequest={hasPullRequest}
           rejectEnabled={pendingReviewComments.length > 0}
           statusOptions={statusOptions}
@@ -1326,8 +1216,34 @@ export const ConsoleItemDetailContainer = ({
           onOkAndClose={okAndClose}
           isDraftEmpty={isDraftEmpty}
           isVisible={isCommentComposerOpen}
+          onOpenReactivationTrigger={() => {
+            setReactivationTriggerSaveError(null);
+            setIsReactivationTriggerOpen(true);
+          }}
         />
       }
-    />
+      />
+      <ConsoleReactivationTriggerModalDialog
+        isOpen={isReactivationTriggerOpen}
+        current={{
+          dependedIssueUrls: item.dependedIssueUrls,
+          nextActionDate: currentNextActionDate,
+          nextActionHour: item.nextActionHour,
+        }}
+        onSave={saveReactivationTrigger}
+        onCancel={() => {
+          setReactivationTriggerSaveError(null);
+          setIsReactivationTriggerOpen(false);
+        }}
+        saveErrorMessage={reactivationTriggerSaveError}
+        isSaving={isReactivationTriggerSaving}
+      />
+      {savedReactivationTriggerMessage !== null && (
+        <ConsoleSavedNoticeToast
+          message={savedReactivationTriggerMessage}
+          onDismiss={() => setSavedReactivationTriggerMessage(null)}
+        />
+      )}
+    </>
   );
 };
