@@ -39,6 +39,12 @@ describe('isTransientApiError', () => {
       error: new Error('Failed to write to Internal Reporting API: 500'),
     },
     {
+      name: 'a bare 503 status code on a line after a wrapper prefix',
+      error: new Error(
+        'updateProjectField failed: projectId=PVT_test, fieldId=PVTF_test, itemId=PVTI_test\n503',
+      ),
+    },
+    {
       name: 'a ky NetworkError raised after retries are exhausted',
       error: Object.assign(
         new Error(
@@ -92,6 +98,10 @@ describe('isTransientApiError', () => {
       error: new Error(
         'Order processing failed: something went wrong while processing your payment, please retry',
       ),
+    },
+    {
+      name: 'a line starting with a number that is not an HTTP status code',
+      error: new Error('wrapper failed\n42 records skipped'),
     },
   ];
 
