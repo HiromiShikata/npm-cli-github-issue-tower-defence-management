@@ -2039,8 +2039,8 @@ export const ConsolePage = () => {
         pjcode: code,
         disabled:
           disabledPjcodes.includes(code) ||
-          (nameWithOwnerByPjcode !== null &&
-            nameWithOwnerByPjcode[code] === undefined),
+          nameWithOwnerByPjcode === null ||
+          nameWithOwnerByPjcode[code] === undefined,
       })),
     [pjcodes, disabledPjcodes, nameWithOwnerByPjcode],
   );
@@ -3233,7 +3233,8 @@ export const ConsolePage = () => {
                       );
                     }}
                     initialDraft={
-                      visibleDialogSubmitFailure !== null
+                      dialogDraft ??
+                      (visibleDialogSubmitFailure !== null
                         ? {
                             title: visibleDialogSubmitFailure.params.title,
                             body: visibleDialogSubmitFailure.params.body,
@@ -3243,7 +3244,7 @@ export const ConsolePage = () => {
                               visibleDialogSubmitFailure.params.agentOptionId,
                             files: visibleDialogSubmitFailure.params.files,
                           }
-                        : dialogDraft
+                        : undefined)
                     }
                     initialSubmitError={
                       visibleDialogSubmitFailure?.reason ?? null
