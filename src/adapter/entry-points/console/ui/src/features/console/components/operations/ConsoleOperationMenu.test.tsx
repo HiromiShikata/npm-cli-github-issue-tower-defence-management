@@ -240,6 +240,51 @@ describe('ConsoleOperationMenu', () => {
     expect(getByTitle('Rare actions')).toBeInTheDocument();
   });
 
+  it('opens the reactivation trigger from the rare actions button', () => {
+    const testCases = [
+      {
+        onOpenReactivationTrigger: jest.fn(),
+        expectedDisabled: false,
+      },
+      {
+        onOpenReactivationTrigger: undefined,
+        expectedDisabled: true,
+      },
+    ];
+
+    testCases.forEach(({ onOpenReactivationTrigger, expectedDisabled }) => {
+      const { getByTitle, unmount } = render(
+        <ConsoleOperationMenu
+          tab="prs"
+          item={prItem}
+          hasPullRequest
+          rejectEnabled={false}
+          statusOptions={consoleStatusOptionsFixture}
+          storyOptions={[]}
+          currentStoryName={null}
+          currentStoryOptionId={null}
+          agentOptions={[]}
+          currentAgentName={null}
+          handlers={handlers}
+          isVisible={true}
+          {...(onOpenReactivationTrigger ? { onOpenReactivationTrigger } : {})}
+        />,
+      );
+      const rareActionsButton = getByTitle('Rare actions');
+
+      if (expectedDisabled) {
+        expect(rareActionsButton).toBeDisabled();
+      } else {
+        expect(rareActionsButton).not.toBeDisabled();
+      }
+      if (onOpenReactivationTrigger) {
+        fireEvent.click(rareActionsButton);
+        expect(onOpenReactivationTrigger).toHaveBeenCalledTimes(1);
+      }
+      unmount();
+    });
+  });
+
   it('renders the rare actions toggle in the same row as dangerous and close actions', () => {
     const { getByTitle, getByText } = render(
       <ConsoleOperationMenu
