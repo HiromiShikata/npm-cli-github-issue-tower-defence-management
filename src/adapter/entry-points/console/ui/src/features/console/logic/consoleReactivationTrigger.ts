@@ -6,7 +6,7 @@ export type ReactivationTriggerValue = {
 
 export const parseDependedIssueUrlsText = (text: string): string[] =>
   text
-    .split(',')
+    .split(/[\n,]/)
     .map((url) => url.trim())
     .filter((url) => url.length > 0);
 

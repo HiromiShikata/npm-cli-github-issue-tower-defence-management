@@ -405,6 +405,15 @@ export const ConsoleItemDetailContainer = ({
     useState<string | null>(null);
   const [savedReactivationTriggerMessage, setSavedReactivationTriggerMessage] =
     useState<string | null>(null);
+  const [
+    savedReactivationTriggerMessageId,
+    setSavedReactivationTriggerMessageId,
+  ] = useState(0);
+  const [savedReactivationTriggerOverlay, setSavedReactivationTriggerOverlay] =
+    useState<{
+      itemUrl: string;
+      value: ReactivationTriggerValue;
+    } | null>(null);
   const [commentBodyOverrides, setCommentBodyOverrides] = useState<
     Record<number, string>
   >({});
@@ -1098,6 +1107,14 @@ export const ConsoleItemDetailContainer = ({
   );
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
+  const currentReactivationTrigger =
+    savedReactivationTriggerOverlay?.itemUrl === item.url
+      ? savedReactivationTriggerOverlay.value
+      : {
+          dependedIssueUrls: item.dependedIssueUrls,
+          nextActionDate: currentNextActionDate,
+          nextActionHour: item.nextActionHour,
+        };
 
   const saveReactivationTrigger = async (
     draft: ReactivationTriggerValue,
@@ -1126,9 +1143,11 @@ export const ConsoleItemDetailContainer = ({
         await operations.setNextActionHourValue(item, draft.nextActionHour);
       }
       setIsReactivationTriggerOpen(false);
+      setSavedReactivationTriggerOverlay({ itemUrl: item.url, value: draft });
       setSavedReactivationTriggerMessage(
         formatReactivationTriggerSavedMessage(draft),
       );
+      setSavedReactivationTriggerMessageId((current) => current + 1);
     } catch (cause) {
       setReactivationTriggerSaveError(
         cause instanceof Error ? cause.message : String(cause),
@@ -1232,11 +1251,7 @@ export const ConsoleItemDetailContainer = ({
       />
       <ConsoleReactivationTriggerModalDialog
         isOpen={isReactivationTriggerOpen}
-        current={{
-          dependedIssueUrls: item.dependedIssueUrls,
-          nextActionDate: currentNextActionDate,
-          nextActionHour: item.nextActionHour,
-        }}
+        current={currentReactivationTrigger}
         onSave={saveReactivationTrigger}
         onCancel={() => {
           setReactivationTriggerSaveError(null);
@@ -1247,6 +1262,7 @@ export const ConsoleItemDetailContainer = ({
       />
       {savedReactivationTriggerMessage !== null && (
         <ConsoleSavedNoticeToast
+          key={savedReactivationTriggerMessageId}
           message={savedReactivationTriggerMessage}
           onDismiss={() => setSavedReactivationTriggerMessage(null)}
         />
