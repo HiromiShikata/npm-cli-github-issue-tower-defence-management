@@ -55,8 +55,8 @@ const isVersionAtLeast = (actual: string, required: string): boolean => {
 };
 
 const bundledAdvisoryIds = {
-  glob: ['GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
-  minimatch: ['GHSA-c859-jr93-m5j4'],
+  glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
+  minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
   tar: [
     'GHSA-25mm-r35j-6hgm',
     'GHSA-343g-5v7x-x325',
@@ -87,8 +87,8 @@ const bundledAdvisoryIds = {
 describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
   const allBundledIds = Object.values(bundledAdvisoryIds).flat();
 
-  it('lists 26 distinct bundled advisory ids', () => {
-    expect(new Set(allBundledIds).size).toBe(26);
+  it('lists 28 distinct bundled advisory ids', () => {
+    expect(new Set(allBundledIds).size).toBe(28);
   });
 
   it.each(allBundledIds)(
@@ -116,17 +116,15 @@ describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
     },
   );
 
-  it.each([
-    'GHSA-gcqx-w48m-w2h4',
-    'GHSA-3g3m-2fjr-6pw4',
-    'GHSA-g3hv-75wg-m249',
-    'GHSA-fc5q-39xc-vjpf',
-  ])('keeps the existing ignore of %s until 2026-12-10', (id) => {
-    const entries = readIgnoredVulns().filter((entry) => entry.id === id);
+  it.each(['GHSA-gcqx-w48m-w2h4', 'GHSA-fc5q-39xc-vjpf'])(
+    'keeps the existing ignore of %s until 2026-12-10',
+    (id) => {
+      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
 
-    expect(entries).toHaveLength(1);
-    expect(entries[0].ignoreUntil).toBe('2026-12-10');
-  });
+      expect(entries).toHaveLength(1);
+      expect(entries[0].ignoreUntil).toBe('2026-12-10');
+    },
+  );
 });
 
 describe('every non-bundled copy justifies ignoring the bundled npm advisories', () => {
