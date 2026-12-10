@@ -99,73 +99,70 @@ const installFetch = (scripts: {
   create: CreateScript;
   upload: UploadScript;
 }): jest.Mock => {
-  const fetchMock = jest.fn(
-    async (url: string): Promise<unknown> => {
-      const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
-      if (listMatch !== null) {
-        const [, pjcode, tab] = listMatch;
-        const payload = tab === 'stories' ? STORIES_BY_PJCODE[pjcode] : {};
-        return {
+  const fetchMock = jest.fn(async (url: string): Promise<unknown> => {
+    const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
+    if (listMatch !== null) {
+      const [, pjcode, tab] = listMatch;
+      const payload = tab === 'stories' ? STORIES_BY_PJCODE[pjcode] : {};
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pjcode,
+          generatedAt: '2026-06-19T00:00:00.000Z',
+          statusOptions: [],
+          agentOptions: [],
+          storyOptions: [],
+          storyColors: {},
+          stories: [],
+          items: [],
+          defaultNameWithOwner: STORIES_BY_PJCODE[pjcode]?.defaultNameWithOwner,
+          ...payload,
+        }),
+      };
+    }
+    if (url === '/api/projects') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pjcodes: ['acme', 'beta'],
+          disabledPjcodes: [],
+        }),
+      };
+    }
+    const scripted =
+      url === '/api/createissue'
+        ? scripts.create
+        : url === '/api/upload'
+          ? scripts.upload
+          : null;
+    if (scripted !== null) {
+      return {
+        ok: scripted.ok,
+        status: scripted.status,
+        json: async () => scripted.body,
+        text: async () => JSON.stringify(scripted.body),
+      };
+    }
+    if (url === '/api/comment') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
           ok: true,
-          status: 200,
-          json: async () => ({
-            pjcode,
-            generatedAt: '2026-06-19T00:00:00.000Z',
-            statusOptions: [],
-            agentOptions: [],
-            storyOptions: [],
-            storyColors: {},
-            stories: [],
-            items: [],
-            defaultNameWithOwner: STORIES_BY_PJCODE[pjcode]
-              ?.defaultNameWithOwner,
-            ...payload,
-          }),
-        };
-      }
-      if (url === '/api/projects') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            pjcodes: ['acme', 'beta'],
-            disabledPjcodes: [],
-          }),
-        };
-      }
-      const scripted =
-        url === '/api/createissue'
-          ? scripts.create
-          : url === '/api/upload'
-            ? scripts.upload
-            : null;
-      if (scripted !== null) {
-        return {
-          ok: scripted.ok,
-          status: scripted.status,
-          json: async () => scripted.body,
-          text: async () => JSON.stringify(scripted.body),
-        };
-      }
-      if (url === '/api/comment') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            comment: {
-              id: 1,
-              author: 'bot',
-              body: 'x',
-              createdAt: '2026-06-19T00:00:00.000Z',
-            },
-          }),
-          text: async () => '{}',
-        };
-      }
-      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
-    },
-  );
+          comment: {
+            id: 1,
+            author: 'bot',
+            body: 'x',
+            createdAt: '2026-06-19T00:00:00.000Z',
+          },
+        }),
+        text: async () => '{}',
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 };
@@ -250,23 +247,25 @@ const fillCrossProjectDraft = async (): Promise<void> => {
 
 const expectReopenedForBeta = (reason: RegExp): void => {
   const reopened = dialog();
-  expect(reopened.getByRole('button', { name: 'Project beta' })).toBeInTheDocument();
+  expect(
+    reopened.getByRole('button', { name: 'Project beta' }),
+  ).toBeInTheDocument();
   expect(reopened.getByLabelText('Title')).toHaveValue('Task for beta');
   expect(reopened.getByLabelText('Body')).toHaveValue('Body for beta');
-  expect(
-    reopened.getByRole('button', { name: 'Beta story' }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  expect(
-    reopened.getByRole('button', { name: 'beta-agent' }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  expect(reopened.getByRole('button', { name: 'Beta story' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(reopened.getByRole('button', { name: 'beta-agent' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   expect(
     document.querySelector('.console-task-create-dialog-file-name'),
   ).toHaveTextContent('evidence.png');
   expect(reopened.getByRole('alert').textContent ?? '').toMatch(reason);
   expect(window.location.pathname).toBe('/projects/acme/stories');
 };
-
-
 
 const selectProject = (pjcode: string, from = 'acme'): void => {
   fireEvent.click(screen.getByRole('button', { name: `Project ${from}` }));
