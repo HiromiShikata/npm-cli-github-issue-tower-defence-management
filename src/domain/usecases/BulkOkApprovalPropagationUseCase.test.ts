@@ -434,6 +434,45 @@ describe('BulkOkApprovalPropagationUseCase', () => {
     expect(second.repository.statusWrites).toEqual([]);
   });
 
+  it('retries a failed status write within the same run and moves the status', async () => {
+    const repository = new FakeRepository(
+      new Map([
+        [WORK_URL, workIssue()],
+        [TARGET_A, target()],
+        [TARGET_B, target({ state: 'closed' })],
+      ]),
+    );
+    const realUpdateStatus = repository.updateStatus;
+    let remainingFailures = 2;
+    repository.updateStatus = async (...args) => {
+      if (remainingFailures > 0) {
+        remainingFailures -= 1;
+        throw new Error('transient status write failure');
+      }
+      return realUpdateStatus(...args);
+    };
+
+    const outcomes = await new BulkOkApprovalPropagationUseCase(
+      () => undefined,
+    ).run({
+      workIssueUrl: WORK_URL,
+      workIssueRepository: repository,
+      projects: [project],
+      resolveIssueRepository: () => repository,
+    });
+
+    expect(outcomes[0]).toEqual({
+      issueUrl: TARGET_A,
+      kind: 'approved',
+      commentPosted: true,
+      statusChange: 'moved-to-awaiting-workspace',
+    });
+    expect(repository.postedComments).toHaveLength(1);
+    expect(repository.statusWrites).toEqual([
+      { url: TARGET_A, statusId: 'workspace' },
+    ]);
+  });
+
   it('continues with the remaining targets when one fails, and logs the failure', async () => {
     const { repository, outcomes, errors } = await run(
       new Map([

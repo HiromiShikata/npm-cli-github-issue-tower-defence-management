@@ -18,6 +18,7 @@ import {
 
 const WORK_ISSUE_TITLE_PATTERN = /^\d{8}作業$/;
 const AGENT_COMMENT_PREFIX = 'From: :robot:';
+const STATUS_WRITE_ATTEMPT_COUNT = 3;
 const OK_AND_CLOSE_ACTION_PATTERN = /"action":"ok_and_close"/;
 
 export type BulkOkApprovalIssueRepository = Pick<
@@ -291,6 +292,34 @@ export class BulkOkApprovalPropagationUseCase {
     };
   };
 
+  private writeStatusWithRetry = async (
+    repository: BulkOkApprovalIssueRepository,
+    project: Project,
+    issue: Issue,
+    statusId: string,
+  ): Promise<void> => {
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= STATUS_WRITE_ATTEMPT_COUNT; attempt += 1) {
+      try {
+        await repository.updateStatus(project, issue, statusId);
+        const readBack = await repository.get(issue.url, project);
+        if (
+          readBack !== null &&
+          readBack.status?.toLowerCase() ===
+            AWAITING_WORKSPACE_STATUS_NAME.toLowerCase()
+        ) {
+          return;
+        }
+        lastError = new Error(
+          `status read-back for ${issue.url} is ${readBack?.status ?? 'null'}, expected ${AWAITING_WORKSPACE_STATUS_NAME}`,
+        );
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  };
+
   private moveAwaitingOwnerToAwaitingWorkspace = async (
     repository: BulkOkApprovalIssueRepository,
     projects: Project[],
@@ -316,17 +345,12 @@ export class BulkOkApprovalPropagationUseCase {
           `status option "${AWAITING_WORKSPACE_STATUS_NAME}" not found in project ${project.id}`,
         );
       }
-      await repository.updateStatus(project, issue, targetStatus.id);
-      const readBack = await repository.get(issueUrl, project);
-      if (
-        readBack === null ||
-        readBack.status?.toLowerCase() !==
-          AWAITING_WORKSPACE_STATUS_NAME.toLowerCase()
-      ) {
-        throw new Error(
-          `status read-back for ${issueUrl} is ${readBack?.status ?? 'null'}, expected ${AWAITING_WORKSPACE_STATUS_NAME}`,
-        );
-      }
+      await this.writeStatusWithRetry(
+        repository,
+        project,
+        issue,
+        targetStatus.id,
+      );
       return 'moved-to-awaiting-workspace';
     }
     return 'not-on-any-board';
