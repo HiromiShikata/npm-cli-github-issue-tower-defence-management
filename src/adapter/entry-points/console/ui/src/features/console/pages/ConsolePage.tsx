@@ -1305,6 +1305,7 @@ export const ConsolePage = () => {
       subscribeConsoleActionDelivered((action) => {
         if (dialogSubmitFailureRef.current?.progress.actionId === action.id) {
           setDialogSubmitFailure(null);
+          setDialogDraft(undefined);
           closeHeaderCreateDialog();
         }
         if (
@@ -2340,6 +2341,13 @@ export const ConsolePage = () => {
                       (!headerDialog.open ||
                         headerDialog.pjcode === snapshot.pjcode)
                     ) {
+                      setDialogDraft({
+                        title: capturedParams.title,
+                        body: capturedParams.body,
+                        storyName: capturedParams.storyName,
+                        agentOptionId: capturedParams.agentOptionId,
+                        files: capturedParams.files,
+                      });
                       openHeaderCreateDialog(snapshot);
                     }
                   }
