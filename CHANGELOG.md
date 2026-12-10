@@ -1,3 +1,11 @@
+## [2.249.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.1...v2.249.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **osv-scanner:** renew ignores for npm-bundled glob and minimatch findings ([#4005](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4005)) ([553d1b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/553d1b3897f9ec0aa16cda5cbd46b96a0280be0f))
+* **transient-error:** classify GraphQL transient message on any line ([#4006](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4006)) ([cf01f3b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf01f3be63a72ec9405e6175210bee707e2cee6a))
+
 ## [2.249.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.0...v2.249.1) (2026-12-10)
 
 
