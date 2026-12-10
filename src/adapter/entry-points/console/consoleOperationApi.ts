@@ -55,6 +55,7 @@ import {
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { IssueCloseOutcomeConfirmUseCase } from '../../../domain/usecases/IssueCloseOutcomeConfirmUseCase';
+import { BulkOkApprovalPropagationUseCase } from '../../../domain/usecases/BulkOkApprovalPropagationUseCase';
 import {
   type ConsoleActionRecord,
   ACTION_RESULT_LIMIT,
@@ -124,6 +125,7 @@ export type ConsoleOperationContext = {
   resolveWorkflowProjectBinding:
     (() => Promise<ConsoleProjectBinding | null>) | null;
   workflowRepositoryNameWithOwner: string | null;
+  listProjectBindings?: (() => Promise<ConsoleProjectBinding[]>) | null;
   priorAttempt?: ConsoleActionRecord | null;
   actionOnceClaimed?: boolean;
 };
@@ -1403,6 +1405,45 @@ const handleReviewImpl = async (
   return badRequest(`unknown review action "${action}"`);
 };
 
+const propagateBulkOkApprovalInBackground = (
+  context: ConsoleOperationContext,
+  workIssueUrl: string,
+): void => {
+  const listProjectBindings = context.listProjectBindings ?? null;
+  if (listProjectBindings === null) {
+    return;
+  }
+  const useCase = new BulkOkApprovalPropagationUseCase((message, error) =>
+    console.error(
+      '[console-operation] bulk ok approval item failed:',
+      message,
+      error,
+    ),
+  );
+  void (async () => {
+    const bindings = await listProjectBindings();
+    const outcomes = await useCase.run({
+      workIssueUrl,
+      workIssueRepository: context.resolveIssueRepository(workIssueUrl),
+      projects: bindings.map((binding) => binding.project),
+      resolveIssueRepository: context.resolveIssueRepository,
+    });
+    for (const outcome of outcomes) {
+      console.log(
+        '[console-operation] bulk ok approval',
+        workIssueUrl,
+        outcome,
+      );
+    }
+  })().catch((error) =>
+    console.error(
+      '[console-operation] bulk ok approval propagation failed for:',
+      workIssueUrl,
+      error,
+    ),
+  );
+};
+
 const handleTriageImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -1489,6 +1530,9 @@ const handleTriageImpl = async (
     const closedAtMs = Date.now();
     recordDone(context, pjcode, projectItemId);
     recordTaskClose(context, pjcode);
+    if (action === 'close' && !isPullRequestUrl(issueUrl)) {
+      propagateBulkOkApprovalInBackground(context, issueUrl);
+    }
     const elapsedCommentPosted = await postElapsedTimeCommentAfterAction(
       context.resolveIssueRepository(issueUrl),
       issueUrl,

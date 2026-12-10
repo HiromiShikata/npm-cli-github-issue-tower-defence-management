@@ -16272,4 +16272,140 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.listIssuesCreatedSince).not.toHaveBeenCalled();
     });
   });
+
+  describe('handleTriage close of a daily work issue answered with ok_and_close', () => {
+    const workIssueUrl = 'https://github.com/o/r/issues/1';
+    const targetUrl = 'https://github.com/o/t/issues/10';
+    const listBody = [
+      'From: :robot: general (m)',
+      '',
+      '- 例の「タスク」です。',
+      `  - ${targetUrl}`,
+      '  - 判断 1: 例の判断 割合が最も高い選択肢は `例の選択肢`（80%）です。',
+    ].join('\n');
+    const okBody = `ok\n\n${formatConsoleElapsedTimeLine({ openedToActionMs: 1, action: 'ok_and_close' })}`;
+
+    const arrange = (workIssueTitle: string): void => {
+      issueRepository.getIssueOrPullRequestState.mockImplementation(
+        async (url: string) => ({
+          state: url === workIssueUrl ? 'closed' : 'open',
+          merged: false,
+          isPullRequest: false,
+          title: url === workIssueUrl ? workIssueTitle : 'target',
+          stateReason: '',
+        }),
+      );
+      issueRepository.getIssueOrPullRequestComments.mockImplementation(
+        async (url: string) =>
+          url === workIssueUrl
+            ? [
+                {
+                  id: 1,
+                  author: 'HiromiShikata',
+                  body: listBody,
+                  createdAt: new Date('2026-12-09T06:00:00Z'),
+                },
+                {
+                  id: 2,
+                  author: 'HiromiShikata',
+                  body: okBody,
+                  createdAt: new Date('2026-12-09T09:00:00Z'),
+                },
+              ]
+            : [],
+      );
+      issueRepository.get.mockImplementation(async (url: string) =>
+        url === targetUrl
+          ? { ...issue, url: targetUrl, status: 'Awaiting Owner' }
+          : null,
+      );
+    };
+
+    const contextWithBindings = (): ConsoleOperationContext => ({
+      ...context,
+      listProjectBindings: async () => [{ pjcode: 'acme', project }],
+    });
+
+    const closeWorkIssue = (ctx: ConsoleOperationContext) =>
+      handleTriage(ctx, {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: workIssueUrl,
+        projectItemId: 'PVTI_h',
+      });
+
+    const settleBackgroundWork = async (): Promise<void> => {
+      for (let turn = 0; turn < 50; turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+
+    it('comments on each listed issue with the ok URL and moves it to Awaiting workspace', async () => {
+      arrange('20261209作業');
+      issueRepository.get
+        .mockResolvedValueOnce({
+          ...issue,
+          url: targetUrl,
+          status: 'Awaiting Owner',
+        })
+        .mockResolvedValueOnce({
+          ...issue,
+          url: targetUrl,
+          status: 'Awaiting workspace',
+        });
+
+      const response = await closeWorkIssue(contextWithBindings());
+      await settleBackgroundWork();
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        targetUrl,
+        expect.stringContaining(`${workIssueUrl}#issuecomment-2`),
+      );
+      expect(issueRepository.updateStatus).toHaveBeenCalledWith(
+        project,
+        expect.objectContaining({ url: targetUrl }),
+        'status_aw',
+      );
+    });
+
+    it('does nothing for an issue whose title is not a daily work issue title', async () => {
+      arrange('some other issue');
+
+      await closeWorkIssue(contextWithBindings());
+      await settleBackgroundWork();
+
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the console serves no project bindings', async () => {
+      arrange('20261209作業');
+
+      await closeWorkIssue(context);
+      await settleBackgroundWork();
+
+      expect(issueRepository.getIssueOrPullRequestState).not.toHaveBeenCalled();
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    });
+
+    it('still reports the close as successful when the propagation fails', async () => {
+      arrange('20261209作業');
+      issueRepository.getIssueOrPullRequestComments.mockRejectedValue(
+        new Error('rate limited'),
+      );
+      const errorLog = jest.spyOn(console, 'error').mockImplementation();
+
+      const response = await closeWorkIssue(contextWithBindings());
+      await settleBackgroundWork();
+
+      expect(response.statusCode).toBe(200);
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.stringContaining('bulk ok approval propagation failed'),
+        workIssueUrl,
+        expect.any(Error),
+      );
+      errorLog.mockRestore();
+    });
+  });
 });

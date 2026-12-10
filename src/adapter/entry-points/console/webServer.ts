@@ -77,6 +77,7 @@ import {
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
+  type ConsoleProjectBinding,
   type ConsolePjcodeValidator,
   type ConsoleProjectRepositoryResolver,
   type ConsoleProjectResolver,
@@ -1323,6 +1324,19 @@ const operationContextOf = (
     resolveWorkflowProjectBinding:
       workflowOwningPjcode !== null
         ? () => resolveProject(workflowOwningPjcode)
+        : null,
+    listProjectBindings:
+      options.dashboardProjectUrls != null
+        ? async () => {
+            const bindings = await Promise.all(
+              Object.keys(options.dashboardProjectUrls ?? {}).map((pjcode) =>
+                resolveProject(pjcode),
+              ),
+            );
+            return bindings.filter(
+              (binding): binding is ConsoleProjectBinding => binding !== null,
+            );
+          }
         : null,
     priorAttempt: null,
   };
