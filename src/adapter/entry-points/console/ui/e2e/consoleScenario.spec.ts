@@ -1089,9 +1089,7 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
   const dialog = page.getByRole('dialog', { name: 'Reactivation Trigger' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Depended Issue URL')).toBeVisible();
-  await expect(
-    dialog.getByRole('textbox', { name: 'Next Action Date' }),
-  ).toBeVisible();
+  await expect(dialog.getByLabel('Next Action Date')).toBeVisible();
   await expect(
     dialog.getByRole('combobox', { name: 'Next Action Hour (UTC)' }),
   ).toBeVisible();
