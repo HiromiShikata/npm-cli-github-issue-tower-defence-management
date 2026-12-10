@@ -1,3 +1,10 @@
+## [2.249.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.0...v2.249.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **console:** style the reactivation trigger buttons and title like the console ([#4001](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4001)) ([6c6991d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6c6991d34b6a3c1e1ba0440a427b29debdeddbb3))
+
 # [2.249.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.248.1...v2.249.0) (2026-12-10)
 
 
