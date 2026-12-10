@@ -366,6 +366,74 @@ describe('BulkOkApprovalPropagationUseCase', () => {
     },
   );
 
+  it('retries the status move without a second comment when it failed after the comment was posted', async () => {
+    const issues = new Map([
+      [WORK_URL, workIssue()],
+      [TARGET_A, target()],
+      [TARGET_B, target({ state: 'closed' })],
+    ]);
+    const failing = new FakeRepository(issues);
+    failing.updateStatus = async () => {
+      throw new Error('status write rejected');
+    };
+    const errors: string[] = [];
+    const first = await new BulkOkApprovalPropagationUseCase((m) =>
+      errors.push(m),
+    ).run({
+      workIssueUrl: WORK_URL,
+      workIssueRepository: failing,
+      projects: [project],
+      resolveIssueRepository: () => failing,
+    });
+    const second = await run(issues);
+
+    expect(first[0]).toMatchObject({ kind: 'failed' });
+    expect(failing.postedComments).toHaveLength(1);
+    expect(second.outcomes[0]).toEqual({
+      issueUrl: TARGET_A,
+      kind: 'approved',
+      commentPosted: false,
+      statusChange: 'moved-to-awaiting-workspace',
+    });
+    expect(second.repository.postedComments).toEqual([]);
+    expect(second.repository.statusWrites).toEqual([
+      { url: TARGET_A, statusId: 'workspace' },
+    ]);
+  });
+
+  it('does not move the status again when the agent reported after the approval comment', async () => {
+    const issues = new Map([
+      [WORK_URL, workIssue()],
+      [TARGET_A, target()],
+      [TARGET_B, target({ state: 'closed' })],
+    ]);
+    const failing = new FakeRepository(issues);
+    failing.updateStatus = async () => {
+      throw new Error('status write rejected');
+    };
+    await new BulkOkApprovalPropagationUseCase(() => undefined).run({
+      workIssueUrl: WORK_URL,
+      workIssueRepository: failing,
+      projects: [project],
+      resolveIssueRepository: () => failing,
+    });
+    issues.get(TARGET_A)?.comments.push({
+      id: 2000,
+      author: 'HiromiShikata',
+      body: 'From: :robot: dev (m)\n\nnew question',
+      createdAt: new Date('2026-12-10T01:00:00Z'),
+    });
+
+    const second = await run(issues);
+
+    expect(second.outcomes[0]).toEqual({
+      issueUrl: TARGET_A,
+      kind: 'skipped',
+      reason: 'already-approved',
+    });
+    expect(second.repository.statusWrites).toEqual([]);
+  });
+
   it('continues with the remaining targets when one fails, and logs the failure', async () => {
     const { repository, outcomes, errors } = await run(
       new Map([

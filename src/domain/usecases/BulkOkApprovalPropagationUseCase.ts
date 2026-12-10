@@ -34,7 +34,7 @@ export type BulkOkApprovalOutcome =
   | {
       issueUrl: string;
       kind: 'approved';
-      commentPosted: true;
+      commentPosted: boolean;
       statusChange:
         | 'moved-to-awaiting-workspace'
         | 'not-awaiting-owner'
@@ -91,6 +91,33 @@ const findListCommentIndex = (
 const isOwnerComment = (comment: WorkComment): boolean =>
   !comment.body.trimStart().startsWith(AGENT_COMMENT_PREFIX) &&
   isHumanComment({ author: comment.author, content: comment.body }, () => true);
+
+const findLastIndex = <T>(
+  values: T[],
+  predicate: (value: T) => boolean,
+): number => {
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    if (predicate(values[index])) {
+      return index;
+    }
+  }
+  return -1;
+};
+
+const isOwnApprovalCommentFollowedOnlyByNotifications = (
+  comments: WorkComment[],
+  approvalIndex: number,
+): boolean =>
+  comments[approvalIndex].body.startsWith(
+    BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
+  ) &&
+  comments
+    .slice(approvalIndex + 1)
+    .every(
+      (comment) =>
+        !comment.body.trimStart().startsWith(AGENT_COMMENT_PREFIX) &&
+        !isOwnerComment(comment),
+    );
 
 const formatApprovalComment = (params: {
   workIssueUrl: string;
@@ -195,11 +222,39 @@ export class BulkOkApprovalPropagationUseCase {
     const targetComments = await repository.getIssueOrPullRequestComments(
       item.issueUrl,
     );
-    if (targetComments.some((c) => c.body.includes(params.okCommentUrl))) {
+    const priorApprovalIndex = findLastIndex(targetComments, (c) =>
+      c.body.includes(params.okCommentUrl),
+    );
+    if (priorApprovalIndex >= 0) {
+      if (
+        !isOwnApprovalCommentFollowedOnlyByNotifications(
+          targetComments,
+          priorApprovalIndex,
+        )
+      ) {
+        return {
+          issueUrl: item.issueUrl,
+          kind: 'skipped',
+          reason: 'already-approved',
+        };
+      }
+      const statusChange = await this.moveAwaitingOwnerToAwaitingWorkspace(
+        repository,
+        params.projects,
+        item.issueUrl,
+      );
+      if (statusChange !== 'moved-to-awaiting-workspace') {
+        return {
+          issueUrl: item.issueUrl,
+          kind: 'skipped',
+          reason: 'already-approved',
+        };
+      }
       return {
         issueUrl: item.issueUrl,
-        kind: 'skipped',
-        reason: 'already-approved',
+        kind: 'approved',
+        commentPosted: false,
+        statusChange,
       };
     }
     if (
