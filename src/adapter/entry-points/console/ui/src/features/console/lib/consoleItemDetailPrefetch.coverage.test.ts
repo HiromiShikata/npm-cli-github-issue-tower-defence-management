@@ -1,4 +1,4 @@
-import type { ConsoleApiClient } from './consoleApi';
+import { type ConsoleApiClient } from './consoleApi';
 import {
   CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   createItemDetailPrefetcher,
