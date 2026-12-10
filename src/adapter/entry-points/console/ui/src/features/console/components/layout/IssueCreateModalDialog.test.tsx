@@ -2276,3 +2276,407 @@ describe('IssueCreateModalDialog story list with many entries', () => {
     expect(agentList).not.toHaveClass(STORY_LIST_CLASS);
   });
 });
+
+describe('IssueCreateModalDialog target project dropdown', () => {
+  const projectOptions = [
+    { pjcode: 'acme', disabled: false },
+    { pjcode: 'globex', disabled: false },
+    { pjcode: 'initech', disabled: true },
+  ];
+
+  const otherProjectStoryEntries: ConsoleStoryEntry[] = [
+    {
+      storyName: 'regular / workflow improvement',
+      storyOptionId: 'other-opt-workflow-improvement',
+      color: 'BLUE',
+      description: '',
+      openItemCount: 1,
+      storyViewUrl: null,
+      items: [],
+    },
+    {
+      storyName: 'globex only story',
+      storyOptionId: 'other-opt-globex-only',
+      color: 'RED',
+      description: '',
+      openItemCount: 2,
+      storyViewUrl: null,
+      items: [],
+    },
+  ];
+
+  const otherProjectAgentOptions: ConsoleFieldOption[] = [
+    { id: 'other-agent-developer', name: 'developer', color: 'BLUE' },
+    { id: 'other-agent-reviewer', name: 'reviewer', color: 'GRAY' },
+  ];
+
+  const dropdownProps = (
+    overrides: Partial<IssueCreateModalDialogProps> = {},
+  ): IssueCreateModalDialogProps => ({
+    ...baseProps,
+    onSubmitProject: jest.fn().mockResolvedValue(undefined),
+    onClose: jest.fn(),
+    projectOptions,
+    targetPjcode: 'acme',
+    onTargetProjectChange: jest.fn(),
+    ...overrides,
+  });
+
+  const findButtonByText = (text: string): HTMLElement | undefined =>
+    screen
+      .queryAllByRole('button')
+      .find((button) => button.textContent?.trim() === text);
+
+  const menuOptions = (): HTMLButtonElement[] =>
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.console-tab-pjname-dropdown .console-tab-pjname-option',
+      ),
+    );
+
+  const menuOptionFor = (pjcode: string): HTMLButtonElement => {
+    const option = menuOptions().find((candidate) =>
+      (candidate.textContent ?? '').trim().startsWith(pjcode),
+    );
+    if (option === undefined) {
+      throw new Error(`No menu option for ${pjcode}`);
+    }
+    return option;
+  };
+
+  const openMenu = (): void => {
+    const button = findButtonByText('acme ▾');
+    if (button === undefined) {
+      throw new Error('Dropdown button "acme ▾" not found');
+    }
+    fireEvent.click(button);
+  };
+
+  describe('target project dropdown button', () => {
+    it('labels the Project destination button with the target pjcode followed by a down arrow', () => {
+      render(<IssueCreateModalDialog {...dropdownProps()} />);
+      const button = findButtonByText('acme ▾');
+      expect(button).toBeDefined();
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      expect(findButtonByText('Project')).toBeUndefined();
+    });
+
+    it('labels the button with the pjcode passed as targetPjcode', () => {
+      render(
+        <IssueCreateModalDialog
+          {...dropdownProps({ targetPjcode: 'globex' })}
+        />,
+      );
+      expect(findButtonByText('globex ▾')).toBeDefined();
+    });
+
+    it('keeps the menu closed until the button is clicked', () => {
+      render(<IssueCreateModalDialog {...dropdownProps()} />);
+      expect(menuOptions()).toHaveLength(0);
+    });
+
+    it('lists every project of the console in order when the button is clicked', () => {
+      render(<IssueCreateModalDialog {...dropdownProps()} />);
+      openMenu();
+      expect(
+        document.querySelector('.console-tab-pjname-dropdown'),
+      ).not.toBeNull();
+      expect(
+        menuOptions().map(
+          (option) => (option.textContent ?? '').trim().split(/\s/)[0],
+        ),
+      ).toEqual(['acme', 'globex', 'initech']);
+    });
+
+    it('marks only the target project option as active', () => {
+      render(<IssueCreateModalDialog {...dropdownProps()} />);
+      openMenu();
+      expect(menuOptionFor('acme')).toHaveAttribute('data-active', 'true');
+      expect(menuOptionFor('globex')).not.toHaveAttribute(
+        'data-active',
+        'true',
+      );
+      expect(menuOptionFor('initech')).not.toHaveAttribute(
+        'data-active',
+        'true',
+      );
+    });
+
+    it('renders disabled projects with the disabled attribute and enabled ones without', () => {
+      render(<IssueCreateModalDialog {...dropdownProps()} />);
+      openMenu();
+      expect(menuOptionFor('initech')).toBeDisabled();
+      expect(menuOptionFor('acme')).not.toBeDisabled();
+      expect(menuOptionFor('globex')).not.toBeDisabled();
+    });
+
+    it('does not call onTargetProjectChange nor close the menu when a disabled project is clicked', () => {
+      const onTargetProjectChange = jest.fn();
+      render(
+        <IssueCreateModalDialog
+          {...dropdownProps({ onTargetProjectChange })}
+        />,
+      );
+      openMenu();
+      fireEvent.click(menuOptionFor('initech'));
+      expect(onTargetProjectChange).not.toHaveBeenCalled();
+      expect(menuOptions()).toHaveLength(3);
+    });
+
+    it('calls onTargetProjectChange with the picked pjcode and closes the menu', () => {
+      const onTargetProjectChange = jest.fn();
+      render(
+        <IssueCreateModalDialog
+          {...dropdownProps({ onTargetProjectChange })}
+        />,
+      );
+      openMenu();
+      fireEvent.click(menuOptionFor('globex'));
+      expect(onTargetProjectChange).toHaveBeenCalledTimes(1);
+      expect(onTargetProjectChange).toHaveBeenCalledWith('globex');
+      expect(menuOptions()).toHaveLength(0);
+    });
+
+    it('switches the destination from workflow to project when a project is picked', async () => {
+      const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+      const onSubmitWorkflow = jest.fn().mockResolvedValue(undefined);
+      render(
+        <IssueCreateModalDialog
+          {...dropdownProps({
+            initialDestination: 'workflow',
+            onSubmitProject,
+            onSubmitWorkflow,
+          })}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Workflow' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const projectButton = findButtonByText('acme ▾');
+      expect(projectButton).toBeDefined();
+      expect(projectButton).toHaveAttribute('aria-pressed', 'false');
+      openMenu();
+      fireEvent.click(menuOptionFor('globex'));
+      expect(findButtonByText('acme ▾')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(screen.getByRole('button', { name: 'Workflow' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Goes to project' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await waitFor(() => expect(onSubmitProject).toHaveBeenCalledTimes(1));
+      expect(onSubmitWorkflow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('keeping the draft when the parent swaps in the options of the newly chosen project', () => {
+    it('keeps Title, Body and attachments when storyEntries and agentOptions props change', () => {
+      const props = dropdownProps();
+      const { container, rerender } = render(
+        <IssueCreateModalDialog {...props} />,
+      );
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Typed title' },
+      });
+      fireEvent.change(screen.getByLabelText('Body'), {
+        target: { value: 'Typed body' },
+      });
+      const file = new File(['text'], 'notes.txt', { type: 'text/plain' });
+      const input = container.ownerDocument.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+      fireEvent.change(input, { target: { files: [file] } });
+      expect(screen.getByText('notes.txt')).toBeInTheDocument();
+
+      openMenu();
+      fireEvent.click(menuOptionFor('globex'));
+      rerender(
+        <IssueCreateModalDialog
+          {...props}
+          targetPjcode="globex"
+          storyEntries={otherProjectStoryEntries}
+          agentOptions={otherProjectAgentOptions}
+        />,
+      );
+
+      expect(findButtonByText('globex ▾')).toBeDefined();
+      expect(screen.getByLabelText('Title')).toHaveValue('Typed title');
+      expect(screen.getByLabelText('Body')).toHaveValue('Typed body');
+      expect(screen.getByText('notes.txt')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /globex only story/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'reviewer' }),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the selected Story and Agent, re-pointed to the new ids, when the new lists hold options with the same names', async () => {
+      const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+      const props = dropdownProps({ onSubmitProject });
+      const { rerender } = render(<IssueCreateModalDialog {...props} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: /regular \/ workflow improvement/ }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'developer' }));
+
+      openMenu();
+      fireEvent.click(menuOptionFor('globex'));
+      rerender(
+        <IssueCreateModalDialog
+          {...props}
+          targetPjcode="globex"
+          storyEntries={otherProjectStoryEntries}
+          agentOptions={otherProjectAgentOptions}
+        />,
+      );
+
+      expect(
+        screen.getByRole('button', { name: /regular \/ workflow improvement/ }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'developer' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Keep selections' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await waitFor(() => expect(onSubmitProject).toHaveBeenCalledTimes(1));
+      expect(onSubmitProject.mock.calls[0][0]).toMatchObject({
+        storyName: 'regular / workflow improvement',
+        agentOptionId: 'other-agent-developer',
+      });
+    });
+
+    it('clears the selected Story and Agent when the new lists hold no option with the same name', async () => {
+      const onSubmitProject = jest.fn().mockResolvedValue(undefined);
+      const props = dropdownProps({ onSubmitProject });
+      const { rerender } = render(<IssueCreateModalDialog {...props} />);
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: /regular \/ tdpm dashboard & console improvement/,
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'chore' }));
+
+      openMenu();
+      fireEvent.click(menuOptionFor('globex'));
+      rerender(
+        <IssueCreateModalDialog
+          {...props}
+          targetPjcode="globex"
+          storyEntries={otherProjectStoryEntries}
+          agentOptions={otherProjectAgentOptions}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: 'No story' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(screen.getByRole('button', { name: 'reviewer' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(screen.getByRole('button', { name: 'developer' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Cleared selections' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await waitFor(() => expect(onSubmitProject).toHaveBeenCalledTimes(1));
+      expect(onSubmitProject.mock.calls[0][0]).toMatchObject({
+        storyName: null,
+        agentOptionId: null,
+      });
+    });
+  });
+
+  describe('pinned current behavior without the target project props', () => {
+    it('shows the plain Project button and no dropdown when projectOptions and targetPjcode are absent', () => {
+      render(<IssueCreateModalDialog {...baseProps} />);
+      expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(findButtonByText('Project')).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Project' }));
+      expect(document.querySelector('.console-tab-pjname-dropdown')).toBeNull();
+    });
+
+    it('keeps the Workflow button and its toggle behavior with the dropdown props present', () => {
+      render(
+        <IssueCreateModalDialog
+          {...dropdownProps({
+            onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
+          })}
+        />,
+      );
+      const workflowButton = screen.getByRole('button', { name: 'Workflow' });
+      expect(workflowButton).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(workflowButton);
+      expect(workflowButton).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('keeps the Workflow button and toggle behavior without the dropdown props', () => {
+      render(
+        <IssueCreateModalDialog
+          {...baseProps}
+          onSubmitWorkflow={jest.fn().mockResolvedValue(undefined)}
+        />,
+      );
+      const workflowButton = screen.getByRole('button', { name: 'Workflow' });
+      const projectButton = screen.getByRole('button', { name: 'Project' });
+      expect(projectButton).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(workflowButton);
+      expect(workflowButton).toHaveAttribute('aria-pressed', 'true');
+      expect(projectButton).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(projectButton);
+      expect(projectButton).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('clears a selected Story whose option id is absent after the story entries are replaced', () => {
+      const { rerender } = render(<IssueCreateModalDialog {...baseProps} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: /regular \/ workflow improvement/ }),
+      );
+      rerender(
+        <IssueCreateModalDialog
+          {...baseProps}
+          storyEntries={otherProjectStoryEntries}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'No story' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+
+    it('keeps Title and Body when the story entries are replaced', () => {
+      const { rerender } = render(<IssueCreateModalDialog {...baseProps} />);
+      fireEvent.change(screen.getByLabelText('Title'), {
+        target: { value: 'Stay' },
+      });
+      fireEvent.change(screen.getByLabelText('Body'), {
+        target: { value: 'Stay body' },
+      });
+      rerender(
+        <IssueCreateModalDialog
+          {...baseProps}
+          storyEntries={otherProjectStoryEntries}
+        />,
+      );
+      expect(screen.getByLabelText('Title')).toHaveValue('Stay');
+      expect(screen.getByLabelText('Body')).toHaveValue('Stay body');
+    });
+  });
+});
