@@ -53,6 +53,7 @@ const requestedUrls: string[] = [];
 let failCreates = false;
 const failingListPjcodes = new Set<string>();
 const nullNameWithOwnerPjcodes = new Set<string>();
+const agentNameOverrides: Record<string, string> = {};
 const NAME_WITH_OWNER_BY_PJCODE: Record<string, string> = {
   acme: 'acme-org/acme-repo',
   globex: 'globex-org/globex-repo',
@@ -68,6 +69,9 @@ const installFetch = (): void => {
   failCreates = false;
   failingListPjcodes.clear();
   nullNameWithOwnerPjcodes.clear();
+  for (const key of Object.keys(agentNameOverrides)) {
+    delete agentNameOverrides[key];
+  }
   projectsPayload = {
     pjcodes: ['acme', 'globex'],
     nameWithOwnerByPjcode: NAME_WITH_OWNER_BY_PJCODE,
@@ -87,10 +91,23 @@ const installFetch = (): void => {
       return {
         ok: true,
         status: 200,
-        json: async () =>
-          nullNameWithOwnerPjcodes.has(listedPjcode)
-            ? { ...SNAPSHOTS[listedPjcode], defaultNameWithOwner: null }
-            : SNAPSHOTS[listedPjcode],
+        json: async () => ({
+          ...SNAPSHOTS[listedPjcode],
+          ...(agentNameOverrides[listedPjcode] !== undefined
+            ? {
+                agentOptions: [
+                  {
+                    id: `ag-${listedPjcode}`,
+                    name: agentNameOverrides[listedPjcode],
+                    color: 'GRAY',
+                  },
+                ],
+              }
+            : {}),
+          ...(nullNameWithOwnerPjcodes.has(listedPjcode)
+            ? { defaultNameWithOwner: null }
+            : {}),
+        }),
       };
     }
     if (url === '/api/projects') {
@@ -590,5 +607,82 @@ describe('ConsolePage create-task dialog target project', () => {
     expect(within(currentDialog()).getByLabelText('Body')).toHaveValue(
       'Seeded failing body',
     );
+  });
+
+  it('shows the same-named Agent of the newly chosen project selected and submits its option id when the target is switched right after a failed create', async () => {
+    agentNameOverrides.acme = 'developer';
+    agentNameOverrides.globex = 'developer';
+    failCreates = true;
+    const { view, dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Agent kept by name' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'developer' }));
+    await submitAndFlush(dialog);
+    const currentDialog = (): HTMLElement =>
+      view.getByRole('dialog', { name: 'Create new task' });
+    await waitFor(() => {
+      expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+        'Agent kept by name',
+      );
+    });
+    expect(
+      within(currentDialog()).getByRole('button', { name: 'developer' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    chooseTargetProject(currentDialog(), 'globex');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Globex only story'),
+      ).toBeInTheDocument();
+    });
+    expect(
+      within(currentDialog()).getByRole('button', { name: 'developer' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    failCreates = false;
+    createRequests.length = 0;
+    await submitAndFlush(currentDialog());
+    expect(createRequests).toHaveLength(1);
+    expect(createRequests[0]).toMatchObject({
+      pjcode: 'globex',
+      nameWithOwner: 'globex-org/globex-repo',
+      agentOptionId: 'ag-globex',
+    });
+  });
+
+  it('selects no Agent and submits no agent option id when the newly chosen project has no Agent of the selected name after a failed create', async () => {
+    agentNameOverrides.acme = 'developer';
+    failCreates = true;
+    const { view, dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Agent cleared by name' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'developer' }));
+    await submitAndFlush(dialog);
+    const currentDialog = (): HTMLElement =>
+      view.getByRole('dialog', { name: 'Create new task' });
+    await waitFor(() => {
+      expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+        'Agent cleared by name',
+      );
+    });
+
+    chooseTargetProject(currentDialog(), 'globex');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Globex only story'),
+      ).toBeInTheDocument();
+    });
+    expect(
+      within(currentDialog()).getByRole('button', { name: 'globex-agent' }),
+    ).toHaveAttribute('aria-pressed', 'false');
+
+    failCreates = false;
+    createRequests.length = 0;
+    await submitAndFlush(currentDialog());
+    expect(createRequests).toHaveLength(1);
+    expect(createRequests[0]).toMatchObject({ pjcode: 'globex' });
+    expect(createRequests[0].agentOptionId ?? null).toBeNull();
   });
 });
