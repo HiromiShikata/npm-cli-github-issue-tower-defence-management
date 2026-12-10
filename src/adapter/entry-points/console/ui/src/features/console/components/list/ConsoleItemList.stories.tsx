@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { REACTIVATION_TRIGGER_COMMENT_HEAD } from '../../../../../../../../../domain/usecases/dependencyNotificationCommentHeads';
 import { extractLastCommentDisplayText } from '../../logic/executiveSummary';
 import { buildConsoleListRows } from '../../logic/grouping';
 import type { ConsoleOverlay } from '../../logic/types';
@@ -74,6 +75,43 @@ const ownerAnswerAgentReportSummary = extractLastCommentDisplayText([
 ]);
 const ownerAnswerAgentReportExecutiveSummaries = Object.fromEntries(
   prsItems.map((item) => [item.projectItemId, ownerAnswerAgentReportSummary]),
+);
+
+const trailingNoticeAgentReportBody = [
+  'From: :robot: developer (claude-sonnet-5-5)',
+  '',
+  '## エグゼクティブサマリ',
+  '',
+  '種別: 判断依頼 1 件',
+  '- ゴール: サンプル商品を購入する',
+  '- 結論: 候補は 2 点に絞り込み済み',
+  '- 判断 1: 購入する商品の選択',
+  '  - 60% ｜ `商品A`: 価格が低い',
+  '  - 40% ｜ `商品B`: 納期が短い',
+  '- 残作業: 選択後に注文する',
+  '',
+  'Report time: 2026-12-10T00:00:00Z',
+  '',
+  '## Loaded skills',
+  'sample-skill',
+].join('\n');
+const trailingReactivationNoticeBody = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: not set\n- Next Action Date: 2026-12-11\n- Moved to Awaiting Owner because an owner decision is pending.`;
+const trailingNoticeSummary = extractLastCommentDisplayText([
+  {
+    id: 1,
+    author: 'bot',
+    body: trailingNoticeAgentReportBody,
+    createdAt: '2026-12-10T00:00:00.000Z',
+  },
+  {
+    id: 2,
+    author: 'bot',
+    body: trailingReactivationNoticeBody,
+    createdAt: '2026-12-10T00:01:00.000Z',
+  },
+]);
+const trailingNoticeExecutiveSummaries = Object.fromEntries(
+  prsItems.map((item) => [item.projectItemId, trailingNoticeSummary]),
 );
 
 const meta: Meta<typeof ConsoleItemList> = {
@@ -206,6 +244,20 @@ export const PrsTabWithOwnerAnswerAgentReport: Story = {
     error: null,
     onSelectItem: () => {},
     executiveSummaries: ownerAnswerAgentReportExecutiveSummaries,
+    onOkAndAwaitingWorkspace: () => {},
+  },
+};
+
+export const PrsTabWithAgentReportAndTrailingReactivationNotice: Story = {
+  args: {
+    rows: prsRows,
+    storyColors: consoleStoryColorsFixture,
+    statusOptions: consoleStatusOptionsFixture,
+    activeItemId: null,
+    isLoading: false,
+    error: null,
+    onSelectItem: () => {},
+    executiveSummaries: trailingNoticeExecutiveSummaries,
     onOkAndAwaitingWorkspace: () => {},
   },
 };
