@@ -23,6 +23,12 @@ describe('isTransientApiError', () => {
       ),
     },
     {
+      name: 'a GitHub GraphQL transient query failure wrapped after a first line of context',
+      error: new Error(
+        'updateProjectField failed: projectId=PVT_x, fieldId=PVTSSF_x, itemId=PVTI_x, value={"singleSelectOptionId":"abc"}\nSomething went wrong while executing your query on 2026-12-10T17:05:04Z. Please include `AE4C:185E9E:1B045B8:4D66AF2:6B1ADBBE` when reporting this issue.',
+      ),
+    },
+    {
       name: 'an API-prefixed status code not covered by the rate limit check',
       error: new Error('Failed to write to Internal Reporting API: 500'),
     },
@@ -62,6 +68,12 @@ describe('isTransientApiError', () => {
     {
       name: 'a colon-prefixed number that is not an API status code',
       error: new Error('Order number: 500'),
+    },
+    {
+      name: 'the GitHub GraphQL transient phrase mentioned mid-line rather than at a line start',
+      error: new Error(
+        'updateProjectField failed: note Something went wrong while executing your query on 2026-12-10T17:05:04Z',
+      ),
     },
   ];
 
