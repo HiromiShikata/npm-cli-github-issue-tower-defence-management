@@ -26,11 +26,7 @@ import {
   useConsoleOperations,
 } from '../hooks/useConsoleOperations';
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
-import {
-  COMMENT_OPERATION_PATH,
-  ConsoleNetworkError,
-  SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
-} from '../lib/consoleApi';
+import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
@@ -228,50 +224,6 @@ const DurableSubmitQueueHarness = ({
           commitWithActionId: input.commitWithActionId,
           offline: input.offline,
           advance: () => {},
-        });
-      }}
-      pjcode="acme"
-    />
-  );
-};
-
-const RealQueueHarness = ({
-  item,
-  operations,
-  queueHandles,
-}: {
-  item: ItemDetailProps['item'];
-  operations: ConsoleOperationsApi;
-  queueHandles: { undoFirstPending: () => void };
-}) => {
-  const actionQueue = useConsoleActionQueue({
-    projectCode: 'acme',
-  });
-  queueHandles.undoFirstPending = () => {
-    actionQueue.undo(actionQueue.pending[0].id);
-  };
-  return (
-    <ConsoleItemDetailContainer
-      tab="todo-by-human"
-      item={item}
-      caches={buildCaches()}
-      operations={operations}
-      statusOptions={consoleStatusOptionsFixture}
-      storyOptions={[]}
-      agentOptions={[]}
-      storyColors={consoleStoryColorsFixture}
-      storyName="TDPM Console port"
-      overlayStatus={null}
-      now={Date.parse('2026-06-19T12:00:00.000Z')}
-      onQueueAction={(input) => {
-        actionQueue.enqueue({
-          message: 'Set depended issue URL',
-          color: 'blue',
-          commit: input.commit,
-          onUncommitted: input.onUncommitted,
-          offline: input.offline,
-          advance: () => {},
-          revertAdvance: input.revertAdvance,
         });
       }}
       pjcode="acme"
@@ -4659,869 +4611,437 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
   );
 });
 
-describe('ConsoleItemDetailContainer onSetDependedIssueUrl bundling with Awaiting Workspace status', () => {
-  const renderIssueDetailForDependedIssueUrl = (
-    overrides: Partial<ConsoleItemDetailContainerProps> = {},
+describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
+  const currentItem = {
+    ...issueItem,
+    dependedIssueUrls: ['https://github.com/owner/repo/issues/10'],
+    nextActionDate: '2026-12-14T00:00:00.000Z',
+    nextActionHour: 1,
+  };
+
+  const renderDetail = (
+    operations = buildOperations(),
+    item: ConsoleListItem = currentItem,
   ) =>
     render(
       <ConsoleItemDetailContainer
         tab="todo-by-human"
-        item={issueItem}
+        item={item}
         caches={buildCaches()}
-        operations={buildOperations()}
+        operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
         agentOptions={[]}
         storyColors={consoleStoryColorsFixture}
         storyName="TDPM Console port"
         overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
         onQueueAction={jest.fn()}
         pjcode="acme"
-        {...overrides}
       />,
     );
 
-  const findAwaitingWorkspaceOption = () => {
-    const option = consoleStatusOptionsFixture.find(
-      (o) => o.name === AWAITING_WORKSPACE_NAME,
-    );
-    if (option === undefined) {
-      throw new Error(
-        'consoleStatusOptionsFixture is missing an Awaiting Workspace option',
-      );
-    }
-    return option;
-  };
-  const awaitingWorkspaceOption = findAwaitingWorkspaceOption();
-
-  const dependedIssueUrlToSubmit = 'https://github.com/owner/repo/issues/99';
-
-  const submitDependedIssueUrl = (
-    getByTitle: (text: string) => HTMLElement,
-    getByPlaceholderText: (text: string) => HTMLElement,
-    getByText: (text: string) => HTMLElement,
-    url: string = dependedIssueUrlToSubmit,
-  ): void => {
-    fireEvent.click(getByTitle('Rare actions'));
-    fireEvent.change(getByPlaceholderText('Depended issue URL'), {
-      target: { value: url },
-    });
-    fireEvent.click(getByText('Set Depended Issue'));
+  const openModal = (view: ReturnType<typeof render>): HTMLElement => {
+    fireEvent.click(view.getByRole('button', { name: 'Reactivation Trigger' }));
+    return view.getByRole('dialog', { name: 'Reactivation Trigger' });
   };
 
-  it('queues exactly one set_status action for Awaiting Workspace, with the overlayPatch matching the Status badge, when submitting a Depended Issue URL', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
+  it('opens the titled modal with current values and disables Save until a field changes', () => {
+    const view = renderDetail();
+    const dialog = openModal(view);
 
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-    expect(input.kind).toEqual({
-      type: 'set_status',
-      optionName: AWAITING_WORKSPACE_NAME,
-    });
-    expect(input.item).toBe(issueItem);
-    expect(input.overlayPatch).toEqual({
-      done: true,
-      status: { name: 'Awaiting Workspace', color: 'BLUE' },
-    });
-  });
-
-  it('bundles the same Awaiting Workspace transition again on a second submission after the panel reopens with an empty field', async () => {
-    let clockMs = 1000;
-    const now = jest.spyOn(Date, 'now').mockImplementation(() => clockMs);
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const {
-      getByTitle,
-      getByPlaceholderText,
-      getByText,
-      queryByPlaceholderText,
-    } = renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    clockMs = 3500;
-    submitDependedIssueUrl(
-      getByTitle,
-      getByPlaceholderText,
-      getByText,
-      'https://github.com/owner/repo/issues/99',
+    expect(dialog).toHaveTextContent('Reactivation Trigger');
+    expect(dialog.querySelector('textarea')).toHaveValue(
+      'https://github.com/owner/repo/issues/10',
     );
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    await act(async () => {
-      await onQueueAction.mock.calls[0][0].commit(0);
-    });
-    await waitFor(() => {
-      expect(queryByPlaceholderText('Depended issue URL')).toBeNull();
-    });
-
-    clockMs = 5000;
-    submitDependedIssueUrl(
-      getByTitle,
-      getByPlaceholderText,
-      getByText,
-      'https://github.com/owner/repo/issues/100',
+    expect(dialog.querySelector('input[type="date"]')).toHaveValue(
+      '2026-12-14',
     );
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(2);
-    });
-
-    for (const call of onQueueAction.mock.calls) {
-      expect(call[0].kind).toEqual({
-        type: 'set_status',
-        optionName: AWAITING_WORKSPACE_NAME,
-      });
-    }
-    expect(onQueueAction.mock.calls[1][0].offline[0].requestBody).toEqual({
-      pjcode: 'acme',
-      issueUrl: issueItem.url,
-      dependedIssueUrl: 'https://github.com/owner/repo/issues/100',
-      projectItemId: issueItem.projectItemId,
-      replaceExisting: true,
-      openedToActionMs: 4000,
-      elapsedAction: 'set_depended_issue_url',
-      elapsedValue: 'https://github.com/owner/repo/issues/100',
-    });
-    expect(onQueueAction.mock.calls[1][0].offline[1].requestBody).toEqual(
-      buildTriageRequest('acme', issueItem, 'set_status', {
-        statusName: AWAITING_WORKSPACE_NAME,
-      }),
-    );
-    now.mockRestore();
-  });
-
-  it('runs the bundled commit by writing the depended issue URL and then the Awaiting Workspace status, in that order, without ever calling operations.addComment', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-    expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
-    expect(operations.setStatus).not.toHaveBeenCalled();
-
-    await input.commit(0);
-
-    const replaceDependedIssueUrlMock =
-      operations.replaceDependedIssueUrl as jest.Mock;
-    const setStatusMock = operations.setStatus as jest.Mock;
-    expect(replaceDependedIssueUrlMock.mock.calls).toEqual([
-      [
-        issueItem,
-        dependedIssueUrlToSubmit,
-        expect.any(Number),
-        { action: 'set_depended_issue_url', value: dependedIssueUrlToSubmit },
-      ],
-    ]);
-    expect(setStatusMock.mock.calls).toEqual([
-      [issueItem, awaitingWorkspaceOption, undefined, undefined, undefined],
-    ]);
+    expect(dialog.querySelector('select')).toHaveValue('1');
     expect(
-      replaceDependedIssueUrlMock.mock.invocationCallOrder[0],
-    ).toBeLessThan(setStatusMock.mock.invocationCallOrder[0]);
-    expect(operations.addComment).not.toHaveBeenCalled();
+      view.getByRole('button', { name: 'Clear next action date' }),
+    ).toBeInTheDocument();
+    expect(
+      view.getByRole('button', { name: 'Clear next action hour' }),
+    ).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      {
+        target: { value: '2026-12-15' },
+      },
+    );
+    expect(view.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it.each([
     {
-      sentStepCount: 0,
-      expectedSetDependedIssueUrlCalls: [
-        [
-          issueItem,
-          dependedIssueUrlToSubmit,
-          expect.any(Number),
-          { action: 'set_depended_issue_url', value: dependedIssueUrlToSubmit },
-        ],
-      ],
-      expectedSetStatusCalls: [
-        [issueItem, awaitingWorkspaceOption, undefined, undefined, undefined],
-      ],
+      field: 'url',
+      change: () => ({ value: 'https://github.com/owner/repo/issues/11' }),
     },
-    {
-      sentStepCount: 1,
-      expectedSetDependedIssueUrlCalls: [],
-      expectedSetStatusCalls: [
-        [issueItem, awaitingWorkspaceOption, undefined, undefined, undefined],
-      ],
-    },
+    { field: 'date', change: () => ({ value: '2026-12-15' }) },
+    { field: 'hour', change: () => ({ value: '2' }) },
   ])(
-    'commit told sentStepCount $sentStepCount re-runs only the steps not yet sent',
-    async ({
-      sentStepCount,
-      expectedSetDependedIssueUrlCalls,
-      expectedSetStatusCalls,
-    }) => {
+    'writes only the changed $field field and never queues status, navigation, or comment actions',
+    async ({ field, change }) => {
       const operations = buildOperations();
-      const onQueueAction = jest.fn();
-      const { getByTitle, getByPlaceholderText, getByText } =
-        renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-      submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-      await waitFor(() => {
-        expect(onQueueAction).toHaveBeenCalledTimes(1);
-      });
-      const input = onQueueAction.mock.calls[0][0];
+      const view = renderDetail(operations);
+      const dialog = openModal(view);
+      const target =
+        field === 'url'
+          ? dialog.querySelector('textarea')
+          : field === 'date'
+            ? dialog.querySelector('input[type="date"]')
+            : dialog.querySelector('select');
+      fireEvent.change(target as HTMLInputElement, { target: change() });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
-      await input.commit(sentStepCount);
-
-      expect(
-        (operations.replaceDependedIssueUrl as jest.Mock).mock.calls,
-      ).toEqual(expectedSetDependedIssueUrlCalls);
-      expect((operations.setStatus as jest.Mock).mock.calls).toEqual(
-        expectedSetStatusCalls,
+      await waitFor(() =>
+        expect(
+          view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+        ).toBeNull(),
+      );
+      expect(operations.setStatus).not.toHaveBeenCalled();
+      expect(operations.addComment).not.toHaveBeenCalled();
+      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(
+        field === 'url' ? 1 : 0,
+      );
+      expect(operations.setNextActionDateValue).toHaveBeenCalledTimes(
+        field === 'date' ? 1 : 0,
+      );
+      expect(operations.setNextActionHourValue).toHaveBeenCalledTimes(
+        field === 'hour' ? 1 : 0,
       );
     },
   );
 
-  it('rejects the commit with a partially sent error counting the depended issue URL write when the status write fails', async () => {
-    const operations = buildOperations();
-    const statusFailure = new Error('status write failed');
-    operations.setStatus = jest.fn(async () => {
-      throw statusFailure;
-    });
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-
-    const rejection = await input.commit(0).then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-    expect(rejection).toBeInstanceOf(ConsoleActionPartiallySentError);
-    expect(rejection).toMatchObject({ sentStepCount: 1 });
-    expect((rejection as ConsoleActionPartiallySentError).cause).toBe(
-      statusFailure,
-    );
-    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
-      issueItem,
-      dependedIssueUrlToSubmit,
-      expect.any(Number),
-      {
-        action: 'set_depended_issue_url',
-        value: 'https://github.com/owner/repo/issues/99',
-      },
-    );
-  });
-
-  it('keeps the Rare actions panel open with the typed URL while the queued write is still pending', async () => {
-    const operations = buildOperations();
-    operations.replaceDependedIssueUrl = jest.fn(() => new Promise(() => {}));
-    const onQueueAction = jest.fn(
-      (input: { commit: (sentStepCount: number) => Promise<void> }) => {
-        void input.commit(0);
-      },
-    );
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(getByPlaceholderText('Depended issue URL')).toHaveValue(
-      dependedIssueUrlToSubmit,
-    );
-  });
-
-  it('shows the error of a failed queued depended issue URL write and keeps the typed URL in the Rare actions field', async () => {
-    const operations = buildOperations();
-    operations.replaceDependedIssueUrl = jest.fn(async () => {
-      throw new Error('replace failed');
-    });
-    const onQueueAction = jest.fn(
-      (input: { commit: (sentStepCount: number) => Promise<void> }) => {
-        input.commit(0).catch(() => undefined);
-      },
-    );
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(getByText(/replace failed/)).toBeInTheDocument();
-    });
-    expect(getByPlaceholderText('Depended issue URL')).toHaveValue(
-      dependedIssueUrlToSubmit,
-    );
-  });
-
-  it('builds a two-entry offline payload array for the depended issue URL write and then the Awaiting Workspace status write', async () => {
-    const now = jest
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(1000)
-      .mockReturnValueOnce(3500);
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ onQueueAction });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-    const expectedBase = {
-      itemUrl: issueItem.url,
-      projectItemId: issueItem.projectItemId,
-      itemNumber: issueItem.number,
-      repo: issueItem.repo,
-      nameWithOwner: issueItem.nameWithOwner,
-      isPr: issueItem.isPr,
-    };
-
-    expect(input.offline).toEqual([
-      {
-        ...expectedBase,
-        apiPath: SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
-        requestBody: {
-          pjcode: 'acme',
-          issueUrl: issueItem.url,
-          dependedIssueUrl: dependedIssueUrlToSubmit,
-          projectItemId: issueItem.projectItemId,
-          replaceExisting: true,
-          openedToActionMs: 2500,
-          elapsedAction: 'set_depended_issue_url',
-          elapsedValue: 'https://github.com/owner/repo/issues/99',
-        },
-      },
-      {
-        ...expectedBase,
-        apiPath: TRIAGE_OPERATION_PATH,
-        requestBody: {
-          ...buildTriageRequest('acme', issueItem, 'set_status', {
-            statusName: AWAITING_WORKSPACE_NAME,
-          }),
-        },
-      },
-    ]);
-    now.mockRestore();
-  });
-
-  it('never produces a comment offline payload or calls operations.addComment for the bundled Set Depended Issue action', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-
-    expect(
-      (input.offline ?? []).some(
-        (payload: ConsoleOfflinePayload) =>
-          payload.apiPath === COMMENT_OPERATION_PATH,
-      ),
-    ).toBe(false);
-
-    await input.commit(0);
-    expect(operations.addComment).not.toHaveBeenCalled();
-  });
-
-  it('calls only operations.replaceDependedIssueUrl, with no onQueueAction call and no Status write, when no status option named Awaiting Workspace exists', async () => {
-    const statusOptionsWithoutAwaitingWorkspace =
-      consoleStatusOptionsFixture.filter(
-        (o) => o.name !== AWAITING_WORKSPACE_NAME,
-      );
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({
-        operations,
-        onQueueAction,
-        statusOptions: statusOptionsWithoutAwaitingWorkspace,
-      });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText);
-
-    await waitFor(() => {
-      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
-        issueItem,
-        dependedIssueUrlToSubmit,
-        expect.any(Number),
+  it('shows the saved toast, stays on the same task, and dismisses it after five seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = renderDetail();
+      const dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
         {
-          action: 'set_depended_issue_url',
-          value: 'https://github.com/owner/repo/issues/99',
+          target: { value: '2026-12-15' },
         },
       );
-    });
-    expect(onQueueAction).not.toHaveBeenCalled();
-    expect(operations.setStatus).not.toHaveBeenCalled();
-  });
-
-  it('prefills the Rare actions field with the item current depended issue URLs, one per line', () => {
-    const itemWithDependedIssueUrls = {
-      ...issueItem,
-      dependedIssueUrls: [
-        'https://github.com/owner/repo/issues/10',
-        'https://github.com/owner/repo/pull/11',
-      ],
-    };
-    const { getByTitle, getByPlaceholderText } =
-      renderIssueDetailForDependedIssueUrl({
-        item: itemWithDependedIssueUrls,
-      });
-
-    fireEvent.click(getByTitle('Rare actions'));
-
-    expect(getByPlaceholderText('Depended issue URL')).toHaveValue(
-      'https://github.com/owner/repo/issues/10\nhttps://github.com/owner/repo/pull/11',
-    );
-  });
-
-  it('saves several URLs as one comma-joined replace payload and queues the Awaiting Workspace move', async () => {
-    const now = jest
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(1000)
-      .mockReturnValueOnce(3500);
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({ operations, onQueueAction });
-
-    submitDependedIssueUrl(
-      getByTitle,
-      getByPlaceholderText,
-      getByText,
-      'https://github.com/owner/repo/issues/1\nhttps://github.com/owner/repo/pull/2',
-    );
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-    expect(input.offline[0].requestBody).toEqual({
-      pjcode: 'acme',
-      issueUrl: issueItem.url,
-      dependedIssueUrl:
-        'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
-      projectItemId: issueItem.projectItemId,
-      replaceExisting: true,
-      openedToActionMs: 2500,
-      elapsedAction: 'set_depended_issue_url',
-      elapsedValue:
-        'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
-    });
-    expect(input.offline[1].requestBody).toEqual(
-      buildTriageRequest('acme', issueItem, 'set_status', {
-        statusName: AWAITING_WORKSPACE_NAME,
-      }),
-    );
-
-    await input.commit(0);
-
-    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
-      issueItem,
-      'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
-      expect.any(Number),
-      {
-        action: 'set_depended_issue_url',
-        value:
-          'https://github.com/owner/repo/issues/1,https://github.com/owner/repo/pull/2',
-      },
-    );
-    expect(operations.setStatus).toHaveBeenCalledWith(
-      issueItem,
-      awaitingWorkspaceOption,
-      undefined,
-      undefined,
-      undefined,
-    );
-    now.mockRestore();
-  });
-
-  it('saves a line deletion as a replace of the remaining URL only, and still queues the Awaiting Workspace move', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const itemWithTwoDependedIssueUrls = {
-      ...issueItem,
-      dependedIssueUrls: [
-        'https://github.com/owner/repo/issues/10',
-        'https://github.com/owner/repo/issues/11',
-      ],
-    };
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({
-        item: itemWithTwoDependedIssueUrls,
-        operations,
-        onQueueAction,
-      });
-
-    submitDependedIssueUrl(
-      getByTitle,
-      getByPlaceholderText,
-      getByText,
-      'https://github.com/owner/repo/issues/10',
-    );
-
-    await waitFor(() => {
-      expect(onQueueAction).toHaveBeenCalledTimes(1);
-    });
-    const input = onQueueAction.mock.calls[0][0];
-    expect(input.offline[0].requestBody.dependedIssueUrl).toBe(
-      'https://github.com/owner/repo/issues/10',
-    );
-    expect(input.kind).toEqual({
-      type: 'set_status',
-      optionName: AWAITING_WORKSPACE_NAME,
-    });
-  });
-
-  it('clearing the field replaces with an empty value immediately, without queuing a status move', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const itemWithDependedIssueUrl = {
-      ...issueItem,
-      dependedIssueUrls: ['https://github.com/owner/repo/issues/10'],
-    };
-    const { getByTitle, getByPlaceholderText, getByText } =
-      renderIssueDetailForDependedIssueUrl({
-        item: itemWithDependedIssueUrl,
-        operations,
-        onQueueAction,
-      });
-
-    submitDependedIssueUrl(getByTitle, getByPlaceholderText, getByText, '');
-
-    await waitFor(() => {
-      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
-        itemWithDependedIssueUrl,
-        '',
-        expect.any(Number),
-        { action: 'set_depended_issue_url', value: '' },
-      );
-    });
-    expect(onQueueAction).not.toHaveBeenCalled();
-    expect(operations.setStatus).not.toHaveBeenCalled();
-  });
-});
-
-describe('ConsoleItemDetailContainer depended issue save outcomes and reopened prefill', () => {
-  const urlA = 'https://github.com/owner/repo/issues/1';
-  const urlB = 'https://github.com/owner/repo/issues/2';
-  const itemWithDependedIssues = {
-    ...issueItem,
-    dependedIssueUrls: [urlA, urlB],
-  };
-  const statusOptionsWithoutAwaitingWorkspace =
-    consoleStatusOptionsFixture.filter(
-      (o) => o.name !== AWAITING_WORKSPACE_NAME,
-    );
-
-  const readStoredOfflineQueue = async (): Promise<unknown[]> =>
-    (await readDurableSubmits()).filter(
-      (action) => action.failedReason === undefined,
-    );
-
-  const openRareActionsAndSubmit = (
-    view: ReturnType<typeof render>,
-    urlsText: string,
-  ): void => {
-    fireEvent.click(view.getByTitle('Rare actions'));
-    fireEvent.change(view.getByPlaceholderText('Depended issue URL'), {
-      target: { value: urlsText },
-    });
-    fireEvent.click(view.getByText('Set Depended Issue'));
-  };
-
-  const readRareActionsTextareaValue = (view: ReturnType<typeof render>) =>
-    (view.getByPlaceholderText('Depended issue URL') as HTMLTextAreaElement)
-      .value;
-
-  const renderDirect = (
-    operations: ConsoleOperationsApi,
-    statusOptions = consoleStatusOptionsFixture,
-  ) =>
-    render(
-      <ConsoleItemDetailContainer
-        tab="todo-by-human"
-        item={itemWithDependedIssues}
-        caches={buildCaches()}
-        operations={operations}
-        statusOptions={statusOptions}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        onQueueAction={jest.fn()}
-        pjcode="acme"
-      />,
-    );
-
-  const renderWithRealQueue = (operations: ConsoleOperationsApi) => {
-    const queueHandles = {
-      undoFirstPending: (): void => {
-        throw new Error('The queue harness has not rendered yet');
-      },
-    };
-    const view = render(
-      <RealQueueHarness
-        item={itemWithDependedIssues}
-        operations={operations}
-        queueHandles={queueHandles}
-      />,
-    );
-    return { view, queueHandles };
-  };
-
-  const runFakeWindow = async (): Promise<void> => {
-    await act(async () => {
-      jest.advanceTimersByTime(5000);
-      await Promise.resolve();
-    });
-  };
-
-  it('collapses the panel with no error when a queued save fails with a network error and its payloads are held offline', async () => {
-    jest.useFakeTimers();
-    localStorage.clear();
-    try {
-      const operations = buildOperations();
-      (operations.replaceDependedIssueUrl as jest.Mock).mockRejectedValue(
-        new TypeError('Failed to fetch'),
-      );
-      const { view } = renderWithRealQueue(operations);
-
-      openRareActionsAndSubmit(view, urlB);
-      await runFakeWindow();
-
-      await waitFor(async () => {
-        expect(await readStoredOfflineQueue()).toHaveLength(2);
-      });
-      await waitFor(() => {
-        expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-      });
-      expect(
-        view.container.querySelector('.console-settings-modal-error'),
-      ).toBeNull();
-    } finally {
-      jest.useRealTimers();
-      localStorage.clear();
-    }
-  });
-
-  it('keeps the typed URL and shows the undo outcome as an error when the user undoes the queued save before it runs', async () => {
-    jest.useFakeTimers();
-    localStorage.clear();
-    try {
-      const operations = buildOperations();
-      const { view, queueHandles } = renderWithRealQueue(operations);
-
-      openRareActionsAndSubmit(view, urlB);
-      await act(async () => {
-        queueHandles.undoFirstPending();
-        jest.advanceTimersByTime(6000);
-        await Promise.resolve();
-      });
-
-      await waitFor(() => {
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
         expect(
           view.getByText(
-            'The depended issue URL change was undone and not saved.',
+            'Reactivation Trigger saved: depended issue https://github.com/owner/repo/issues/10, 2026-12-15 01:00 UTC',
           ),
-        ).toBeTruthy();
+        ).toBeInTheDocument(),
+      );
+      expect(
+        view.container.querySelector('.console-detail-number'),
+      ).toHaveTextContent(`#${currentItem.number}`);
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
       });
-      expect(readRareActionsTextareaValue(view)).toBe(urlB);
-      expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
-      expect(operations.setStatus).not.toHaveBeenCalled();
+      expect(view.queryByText(/Reactivation Trigger saved:/)).toBeNull();
     } finally {
       jest.useRealTimers();
-      localStorage.clear();
     }
   });
 
-  it.each([
-    {
-      outcomeCase:
-        'the list is emptied while an Awaiting Workspace option exists',
-      statusOptions: consoleStatusOptionsFixture,
-      submittedText: '',
-      expectedReopenedText: '',
-    },
-    {
-      outcomeCase:
-        'the list is changed while no Awaiting Workspace option exists',
-      statusOptions: statusOptionsWithoutAwaitingWorkspace,
-      submittedText: urlB,
-      expectedReopenedText: urlB,
-    },
-  ])(
-    'reopens the panel with the saved list, not the previous list, on the direct path when $outcomeCase',
-    async ({ statusOptions, submittedText, expectedReopenedText }) => {
-      const operations = buildOperations();
-      const view = renderDirect(operations, statusOptions);
+  it('reopened dialog shows the saved values even while the item snapshot is still the old one', async () => {
+    const view = renderDetail();
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
-      openRareActionsAndSubmit(view, submittedText);
-      await waitFor(() => {
-        expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-      });
-      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    openModal(view);
 
-      fireEvent.click(view.getByTitle('Rare actions'));
-      expect(readRareActionsTextareaValue(view)).toBe(expectedReopenedText);
-    },
-  );
-
-  it('reopens the panel with the saved list, not the previous list, on the queued path when the list is changed and an Awaiting Workspace option exists', async () => {
-    jest.useFakeTimers();
-    localStorage.clear();
-    try {
-      const operations = buildOperations();
-      const { view } = renderWithRealQueue(operations);
-
-      fireEvent.click(view.getByTitle('Rare actions'));
-      expect(readRareActionsTextareaValue(view)).toBe(`${urlA}\n${urlB}`);
-      fireEvent.change(view.getByPlaceholderText('Depended issue URL'), {
-        target: { value: urlB },
-      });
-      fireEvent.click(view.getByText('Set Depended Issue'));
-      await runFakeWindow();
-      await waitFor(() => {
-        expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-      });
-
-      fireEvent.click(view.getByTitle('Rare actions'));
-      expect(readRareActionsTextareaValue(view)).toBe(urlB);
-    } finally {
-      jest.useRealTimers();
-      localStorage.clear();
-    }
+    expect(
+      view
+        .getByRole('dialog', { name: 'Reactivation Trigger' })
+        .querySelector('input[type="date"]'),
+    ).toHaveValue('2026-12-15');
+    expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('reopens the panel with the item prop list, not the saved list, after the item prop changed to a different list and returned to the base list on the direct path', async () => {
+  it('clearing a date saved earlier writes the clear to the server', async () => {
+    const item = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
     const operations = buildOperations();
-    const renderItemWithDependedIssueUrls = (dependedIssueUrls: string[]) => (
+    const view = renderDetail(operations, item);
+    let dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    dialog = openModal(view);
+    fireEvent.click(
+      view.getByRole('button', { name: 'Clear next action date' }),
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(operations.setNextActionDateValue).toHaveBeenCalledWith(item, '');
+  });
+
+  it('detail view shows the saved depended issue URL before the list refreshes', async () => {
+    const item = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const operations = buildOperations();
+    const view = renderDetail(operations, item);
+    const dialog = openModal(view);
+    const dependedIssueUrl = 'https://github.com/owner/repo/issues/7';
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, {
+      target: { value: dependedIssueUrl },
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
+      item,
+      dependedIssueUrl,
+    );
+    expect(view.getByText(dependedIssueUrl)).toBeInTheDocument();
+  });
+
+  it('saved overlay is dropped once the list item refreshes', async () => {
+    const operations = buildOperations();
+    const view = renderDetail(operations);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const refreshedItem = {
+      ...currentItem,
+      nextActionDate: '2026-12-20T00:00:00.000Z',
+    };
+    view.rerender(
       <ConsoleItemDetailContainer
         tab="todo-by-human"
-        item={{ ...issueItem, dependedIssueUrls }}
+        item={refreshedItem}
         caches={buildCaches()}
         operations={operations}
-        statusOptions={statusOptionsWithoutAwaitingWorkspace}
+        statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
         agentOptions={[]}
         storyColors={consoleStoryColorsFixture}
         storyName="TDPM Console port"
         overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
         onQueueAction={jest.fn()}
         pjcode="acme"
-      />
+      />,
     );
-    const view = render(renderItemWithDependedIssueUrls([urlA, urlB]));
-
-    openRareActionsAndSubmit(view, urlB);
-    await waitFor(() => {
-      expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-    });
-    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(1);
-
-    view.rerender(renderItemWithDependedIssueUrls([urlB]));
-    view.rerender(renderItemWithDependedIssueUrls([urlA, urlB]));
-
-    fireEvent.click(view.getByTitle('Rare actions'));
-    expect(readRareActionsTextareaValue(view)).toBe(`${urlA}\n${urlB}`);
+    openModal(view);
+    expect(
+      view
+        .getByRole('dialog', { name: 'Reactivation Trigger' })
+        .querySelector('input[type="date"]'),
+    ).toHaveValue('2026-12-20');
   });
 
-  it('reopens the panel with the item prop list when the item changed while a depended issue save was in flight and later returned to the save base list', async () => {
+  it('a saved value does not revive after the list shows a newer value and then returns to the base value', async () => {
     const operations = buildOperations();
-    let resolvePendingReplace: () => void = () => {};
-    operations.replaceDependedIssueUrl = jest.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolvePendingReplace = resolve;
-        }),
+    const baseItem = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const view = renderDetail(operations, baseItem);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
     );
-    const urlC = 'https://github.com/o/r/issues/3';
-    const renderItemWithDependedIssueUrls = (dependedIssueUrls: string[]) => (
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const newerItem = {
+      ...baseItem,
+      nextActionDate: '2026-12-16T00:00:00.000Z',
+    };
+    view.rerender(
       <ConsoleItemDetailContainer
         tab="todo-by-human"
-        item={{ ...issueItem, dependedIssueUrls }}
+        item={newerItem}
         caches={buildCaches()}
         operations={operations}
-        statusOptions={statusOptionsWithoutAwaitingWorkspace}
+        statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
         agentOptions={[]}
         storyColors={consoleStoryColorsFixture}
         storyName="TDPM Console port"
         overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
         onQueueAction={jest.fn()}
         pjcode="acme"
-      />
+      />,
     );
-    const view = render(renderItemWithDependedIssueUrls([urlA, urlB]));
+    const revertedItem = {
+      ...baseItem,
+    };
+    view.rerender(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={revertedItem}
+        caches={buildCaches()}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
+        onQueueAction={jest.fn()}
+        pjcode="acme"
+      />,
+    );
 
-    openRareActionsAndSubmit(view, urlB);
-    await waitFor(() => {
-      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(1);
-    });
-
-    view.rerender(renderItemWithDependedIssueUrls([urlB, urlC]));
-
-    await act(async () => {
-      resolvePendingReplace();
-      await Promise.resolve();
-    });
-    await waitFor(() => {
-      expect(view.queryByPlaceholderText('Depended issue URL')).toBeNull();
-    });
-
-    view.rerender(renderItemWithDependedIssueUrls([urlA, urlB]));
-
-    fireEvent.click(view.getByTitle('Rare actions'));
-    expect(readRareActionsTextareaValue(view)).toBe(`${urlA}\n${urlB}`);
+    const reopenedDialog = openModal(view);
+    expect(reopenedDialog.querySelector('input[type="date"]')).toHaveValue('');
+    expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('reopens the panel with the saved list on the queued path when the replace write succeeds and the status write fails with a non-network error', async () => {
+  it('a second save restarts the five second toast', async () => {
     jest.useFakeTimers();
-    localStorage.clear();
     try {
-      const operations = buildOperations();
-      operations.setStatus = jest.fn(async () => {
-        throw new Error('status write failed');
-      });
-      const { view } = renderWithRealQueue(operations);
+      const view = renderDetail();
+      let dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-15' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(
+          view.getByText(/Reactivation Trigger saved:.*2026-12-15 01:00 UTC/),
+        ).toBeInTheDocument(),
+      );
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-15 01:00 UTC',
+      );
 
-      openRareActionsAndSubmit(view, urlB);
-      await runFakeWindow();
-      await waitFor(() => {
-        expect(view.getByText(/status write failed/)).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(4000);
       });
-      expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(1);
+      dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-16' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(
+          view.getByText(/Reactivation Trigger saved:.*2026-12-16 01:00 UTC/),
+        ).toBeInTheDocument(),
+      );
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-16 01:00 UTC',
+      );
 
-      fireEvent.click(view.getByTitle('Rare actions'));
-      fireEvent.click(view.getByTitle('Rare actions'));
-      expect(readRareActionsTextareaValue(view)).toBe(urlB);
+      await act(async () => {
+        jest.advanceTimersByTime(4999);
+      });
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-16 01:00 UTC',
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(view.queryByRole('status')).toBeNull();
     } finally {
       jest.useRealTimers();
-      localStorage.clear();
     }
+  });
+
+  it('keeps the dialog and typed values visible when a write fails', async () => {
+    const operations = buildOperations();
+    operations.setNextActionDateValue = jest.fn(async () => {
+      throw new Error('date write failed');
+    });
+    const view = renderDetail(operations);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      {
+        target: { value: '2026-12-15' },
+      },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(view.getByRole('alert')).toHaveTextContent('date write failed'),
+    );
+    expect(
+      view.getByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeInTheDocument();
+    expect(dialog.querySelector('input[type="date"]')).toHaveValue(
+      '2026-12-15',
+    );
+  });
+
+  it('cancels without writing and does not close when the overlay is clicked', () => {
+    const operations = buildOperations();
+    const view = renderDetail(operations);
+    const dialog = openModal(view);
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, {
+      target: { value: 'https://github.com/owner/repo/issues/11' },
+    });
+    fireEvent.click(view.getByTestId('reactivation-trigger-overlay'));
+    expect(
+      view.getByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeInTheDocument();
+    fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    expect(
+      view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+    ).toBeNull();
+    expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
+    expect(operations.setNextActionDateValue).not.toHaveBeenCalled();
+    expect(operations.setNextActionHourValue).not.toHaveBeenCalled();
   });
 });
 

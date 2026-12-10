@@ -1948,30 +1948,6 @@ body {
   justify-content: flex-start;
 }
 
-.console-op-group-rare-actions-expanded {
-  flex-basis: 100%;
-}
-
-.console-op-group-bottom-row:has(
-  > .console-op-group-left-pair > .console-op-group-rare-actions-expanded
-) {
-  flex-wrap: wrap;
-}
-
-.console-op-group-bottom-row
-  > .console-op-group-left-pair:has(> .console-op-group-rare-actions-expanded) {
-  flex-basis: 100%;
-}
-
-.console-rare-actions-textarea {
-  flex-basis: 100%;
-  width: 100%;
-  box-sizing: border-box;
-  text-align: left;
-  font: inherit;
-  resize: vertical;
-}
-
 .console-op-group-left-pair {
   display: flex;
   align-items: center;
@@ -2338,6 +2314,99 @@ body {
 .console-error-toast-message {
   flex: 1;
   min-width: 0;
+}
+
+.console-reactivation-trigger-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.console-reactivation-trigger-dialog {
+  width: min(100%, 420px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid #6e7681;
+  border-radius: 10px;
+  background: #161b22;
+  color: #f0f6fc;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+}
+
+.console-reactivation-trigger-title {
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+}
+
+.console-reactivation-trigger-label,
+.console-reactivation-trigger-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.console-reactivation-trigger-label textarea,
+.console-reactivation-trigger-field input,
+.console-reactivation-trigger-field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid #6e7681;
+  border-radius: 6px;
+  background: #0d1117;
+  color: inherit;
+  font: inherit;
+}
+
+.console-reactivation-trigger-label textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.console-reactivation-trigger-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.console-reactivation-trigger-input-row > :first-child {
+  flex: 1;
+}
+
+.console-reactivation-trigger-error {
+  margin: 0 0 14px;
+  color: #f85149;
+  overflow-wrap: anywhere;
+}
+
+.console-reactivation-trigger-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.console-saved-notice-toast {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 9998;
+  width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 12px 18px;
+  border: 1px solid #2ea043;
+  border-radius: 10px;
+  background: #0d3320;
+  color: #3fb950;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
 }
 
 .console-undo-toast-undo,

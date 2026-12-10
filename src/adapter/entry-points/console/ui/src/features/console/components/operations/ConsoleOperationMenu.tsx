@@ -35,11 +35,11 @@ export type ConsoleOperationBarProps = {
   onOkAndClose?: () => Promise<void>;
   isDraftEmpty?: boolean;
   isVisible: boolean;
+  onOpenReactivationTrigger?: (() => void) | null;
 };
 
 export const ConsoleOperationMenu = ({
   tab,
-  item,
   hasPullRequest,
   rejectEnabled,
   statusOptions,
@@ -55,12 +55,12 @@ export const ConsoleOperationMenu = ({
   onOkAndClose,
   isDraftEmpty,
   isVisible,
+  onOpenReactivationTrigger = null,
 }: ConsoleOperationBarProps) => {
   const [showFieldSelectors, setShowFieldSelectors] = useState(false);
   if (!isVisible) {
     return null;
   }
-  const onSetDependedIssueUrl = handlers.onSetDependedIssueUrl;
   return (
     <div className="console-operation-bar">
       {hasPullRequest && (
@@ -109,12 +109,7 @@ export const ConsoleOperationMenu = ({
             </div>
           )}
           <ConsoleRareActions
-            dependedIssueUrls={item.dependedIssueUrls}
-            onReplaceDependedIssueUrls={
-              onSetDependedIssueUrl === null
-                ? null
-                : (urls) => onSetDependedIssueUrl(urls.join(','))
-            }
+            onOpenReactivationTrigger={onOpenReactivationTrigger}
           />
           <ConsoleDangerousActions
             onDeleteAllComments={handlers.onDeleteAllComments}
