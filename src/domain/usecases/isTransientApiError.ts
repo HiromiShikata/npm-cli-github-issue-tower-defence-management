@@ -15,6 +15,6 @@ export const isTransientApiError = (error: unknown): boolean => {
     /does not belong to the field/i.test(msg) ||
     /^Something went wrong while executing your query on /im.test(msg) ||
     error.name === 'NetworkError' ||
-    /^request failed due to a network error/i.test(msg)
+    /^request failed due to a network error/im.test(msg)
   );
 };
