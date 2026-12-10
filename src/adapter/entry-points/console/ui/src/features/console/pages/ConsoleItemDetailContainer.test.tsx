@@ -4878,6 +4878,74 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     ).toHaveValue('2026-12-20');
   });
 
+  it('a saved value does not revive after the list shows a newer value and then returns to the base value', async () => {
+    const operations = buildOperations();
+    const baseItem = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const view = renderDetail(operations, baseItem);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const newerItem = {
+      ...baseItem,
+      nextActionDate: '2026-12-16T00:00:00.000Z',
+    };
+    view.rerender(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={newerItem}
+        caches={buildCaches()}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
+        onQueueAction={jest.fn()}
+        pjcode="acme"
+      />,
+    );
+    const revertedItem = {
+      ...baseItem,
+    };
+    view.rerender(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={revertedItem}
+        caches={buildCaches()}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
+        onQueueAction={jest.fn()}
+        pjcode="acme"
+      />,
+    );
+
+    const reopenedDialog = openModal(view);
+    expect(reopenedDialog.querySelector('input[type="date"]')).toHaveValue('');
+    expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
   it('a second save restarts the five second toast', async () => {
     jest.useFakeTimers();
     try {
