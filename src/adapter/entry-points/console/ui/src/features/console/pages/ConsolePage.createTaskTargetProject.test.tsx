@@ -546,4 +546,49 @@ describe('ConsolePage create-task dialog target project', () => {
       'Body edited after failure',
     );
   });
+
+  it('keeps the Title and Body seeded from a failed create when the target is switched to another project without editing, and when switched back', async () => {
+    failCreates = true;
+    const { view, dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Seeded failing title' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Body'), {
+      target: { value: 'Seeded failing body' },
+    });
+    await submitAndFlush(dialog);
+    const currentDialog = (): HTMLElement =>
+      view.getByRole('dialog', { name: 'Create new task' });
+    await waitFor(() => {
+      expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+        'Seeded failing title',
+      );
+    });
+
+    chooseTargetProject(currentDialog(), 'globex');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Globex only story'),
+      ).toBeInTheDocument();
+    });
+    expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+      'Seeded failing title',
+    );
+    expect(within(currentDialog()).getByLabelText('Body')).toHaveValue(
+      'Seeded failing body',
+    );
+
+    chooseTargetProject(currentDialog(), 'acme');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Acme only story'),
+      ).toBeInTheDocument();
+    });
+    expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+      'Seeded failing title',
+    );
+    expect(within(currentDialog()).getByLabelText('Body')).toHaveValue(
+      'Seeded failing body',
+    );
+  });
 });
