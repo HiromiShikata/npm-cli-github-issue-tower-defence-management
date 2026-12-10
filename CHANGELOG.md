@@ -1,3 +1,10 @@
+# [2.249.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.248.1...v2.249.0) (2026-12-10)
+
+
+### Features
+
+* **console:** edit reactivation trigger fields in a modal ([#4000](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4000)) ([d2cec72](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d2cec72bfe439d76e3ed58381a4732070560b3f9))
+
 ## [2.248.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.248.0...v2.248.1) (2026-12-10)
 
 
