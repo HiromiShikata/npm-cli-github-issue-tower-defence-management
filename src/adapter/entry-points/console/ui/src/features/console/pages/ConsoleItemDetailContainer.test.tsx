@@ -4619,11 +4619,14 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     nextActionHour: 1,
   };
 
-  const renderDetail = (operations = buildOperations()) =>
+  const renderDetail = (
+    operations = buildOperations(),
+    item: ConsoleListItem = currentItem,
+  ) =>
     render(
       <ConsoleItemDetailContainer
         tab="todo-by-human"
-        item={currentItem}
+        item={item}
         caches={buildCaches()}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
@@ -4766,6 +4769,113 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         .querySelector('input[type="date"]'),
     ).toHaveValue('2026-12-15');
     expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('clearing a date saved earlier writes the clear to the server', async () => {
+    const item = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const operations = buildOperations();
+    const view = renderDetail(operations, item);
+    let dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    dialog = openModal(view);
+    fireEvent.click(
+      view.getByRole('button', { name: 'Clear next action date' }),
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(operations.setNextActionDateValue).toHaveBeenCalledWith(item, '');
+  });
+
+  it('detail view shows the saved depended issue URL before the list refreshes', async () => {
+    const item = {
+      ...currentItem,
+      dependedIssueUrls: [],
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const operations = buildOperations();
+    const view = renderDetail(operations, item);
+    const dialog = openModal(view);
+    const dependedIssueUrl = 'https://github.com/owner/repo/issues/7';
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, {
+      target: { value: dependedIssueUrl },
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
+      item,
+      dependedIssueUrl,
+    );
+    expect(view.getByText(dependedIssueUrl)).toBeInTheDocument();
+  });
+
+  it('saved overlay is dropped once the list item refreshes', async () => {
+    const operations = buildOperations();
+    const view = renderDetail(operations);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const refreshedItem = {
+      ...currentItem,
+      nextActionDate: '2026-12-20T00:00:00.000Z',
+    };
+    view.rerender(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={refreshedItem}
+        caches={buildCaches()}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-12-10T00:00:00.000Z')}
+        onQueueAction={jest.fn()}
+        pjcode="acme"
+      />,
+    );
+    openModal(view);
+    expect(
+      view
+        .getByRole('dialog', { name: 'Reactivation Trigger' })
+        .querySelector('input[type="date"]'),
+    ).toHaveValue('2026-12-20');
   });
 
   it('a second save restarts the five second toast', async () => {
