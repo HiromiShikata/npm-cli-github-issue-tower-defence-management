@@ -879,11 +879,13 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
     const tomorrow = issueReactivationTriggerStartOfTomorrow(new Date());
-    await this.issueRepository.updateNextActionDate(
-      issue.url,
-      project,
-      tomorrow,
-    );
+    if (!isTriggerPending) {
+      await this.issueRepository.updateNextActionDate(
+        issue.url,
+        project,
+        tomorrow,
+      );
+    }
     issue.status = AWAITING_WORKSPACE_STATUS_NAME;
     await this.issueRepository.update(issue, project);
     await this.issueRepository.updateStatus(

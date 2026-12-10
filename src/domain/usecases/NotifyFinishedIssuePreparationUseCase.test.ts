@@ -9487,6 +9487,11 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
             expect.objectContaining({ status: expectedStatus }),
             expectedOptionId,
           );
+          if (isPending) {
+            expect(
+              mockIssueRepository.updateNextActionDate,
+            ).not.toHaveBeenCalled();
+          }
         },
       );
     });
