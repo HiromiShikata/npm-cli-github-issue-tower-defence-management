@@ -1,3 +1,10 @@
+## [2.247.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.1...v2.247.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **notify-finished:** keep issues with a pending reactivation trigger in Awaiting Workspace ([#3997](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3997)) ([3ba2127](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3ba2127088a2d022d5feb4c210567c1820263008))
+
 ## [2.247.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.0...v2.247.1) (2026-12-10)
 
 
