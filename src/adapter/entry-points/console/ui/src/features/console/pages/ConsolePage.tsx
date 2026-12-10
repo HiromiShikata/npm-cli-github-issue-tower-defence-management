@@ -2067,9 +2067,9 @@ export const ConsolePage = () => {
     { storyEntries, agentOptions },
     (target) => pjcode === target,
   );
-  const newIssueUrl =
-    defaultNameWithOwner !== null
-      ? `https://github.com/${defaultNameWithOwner}/issues/new`
+  const headerDialogNewIssueUrl =
+    headerDialogSnapshot?.nameWithOwner != null
+      ? `https://github.com/${headerDialogSnapshot.nameWithOwner}/issues/new`
       : null;
 
   const selectedItemStoryEntry = useMemo<ConsoleStoryEntry | null>(() => {
@@ -3242,7 +3242,7 @@ export const ConsolePage = () => {
                     }
                     onDraftChange={setDialogDraft}
                     fleetTaskCreateUrl={fleetTaskCreateUrl}
-                    newIssueUrl={newIssueUrl}
+                    newIssueUrl={headerDialogNewIssueUrl}
                     projectSwitcher={{
                       pjcodes,
                       disabledPjcodes,
