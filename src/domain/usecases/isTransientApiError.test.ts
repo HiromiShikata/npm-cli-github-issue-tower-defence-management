@@ -29,6 +29,12 @@ describe('isTransientApiError', () => {
       ),
     },
     {
+      name: 'the GitHub GraphQL transient phrase mentioned mid-line after a wrapper prefix',
+      error: new Error(
+        'updateProjectField failed: note Something went wrong while executing your query on 2026-12-10T17:05:04Z',
+      ),
+    },
+    {
       name: 'an API-prefixed status code not covered by the rate limit check',
       error: new Error('Failed to write to Internal Reporting API: 500'),
     },
@@ -51,6 +57,12 @@ describe('isTransientApiError', () => {
       name: 'a ky network-error message wrapped after a first line of context',
       error: new Error(
         'some context\nRequest failed due to a network error: GET https://api.github.com/users/example/projectsV2/1/fields?per_page=100',
+      ),
+    },
+    {
+      name: 'a ky network-error phrase mentioned mid-line after a wrapper prefix',
+      error: new Error(
+        'note: Request failed due to a network error: GET https://api.github.com/users/example/projectsV2/1/fields?per_page=100',
       ),
     },
   ];
@@ -76,9 +88,9 @@ describe('isTransientApiError', () => {
       error: new Error('Order number: 500'),
     },
     {
-      name: 'the GitHub GraphQL transient phrase mentioned mid-line rather than at a line start',
+      name: 'an unrelated error that merely contains "went wrong" elsewhere',
       error: new Error(
-        'updateProjectField failed: note Something went wrong while executing your query on 2026-12-10T17:05:04Z',
+        'Order processing failed: something went wrong while processing your payment, please retry',
       ),
     },
   ];
