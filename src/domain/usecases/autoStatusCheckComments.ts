@@ -1,4 +1,4 @@
-import { Comment } from '../entities/Comment';
+import type { Comment } from '../entities/Comment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 
 export const AUTO_STATUS_CHECK_MESSAGE_HEAD = 'Auto Status Check:';

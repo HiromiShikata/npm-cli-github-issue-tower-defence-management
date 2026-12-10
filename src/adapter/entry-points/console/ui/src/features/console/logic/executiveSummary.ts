@@ -1,3 +1,4 @@
+import { isTdpmNotificationCommentBody } from '../../../../../../../../domain/usecases/isTdpmNotificationCommentBody';
 import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
@@ -161,36 +162,28 @@ export const extractExecutiveSummary = (body: string): string | null => {
   );
 };
 
+const isEmptyElapsedTimeCommentBody = (body: string): boolean =>
+  (isConsoleElapsedTimeCommentBody(body) &&
+    stripConsoleElapsedTimeLine(body).trim() === '') ||
+  /^\[Elapsed time\].*$/.test(body.trim());
+
 export const extractLastCommentDisplayText = (
   comments: ConsoleComment[],
 ): string | null => {
-  if (comments.length === 0) {
+  const nonElapsed = comments.filter(
+    (comment) => !isEmptyElapsedTimeCommentBody(comment.body),
+  );
+  if (nonElapsed.length === 0) {
     return null;
   }
-  const lastComment = comments[comments.length - 1].body;
-  if (
-    (isConsoleElapsedTimeCommentBody(lastComment) &&
-      stripConsoleElapsedTimeLine(lastComment).trim() === '') ||
-    /^\[Elapsed time\].*$/.test(lastComment.trim())
-  ) {
-    const remaining = comments
-      .slice(0, -1)
-      .filter(
-        (comment) =>
-          !(
-            (isConsoleElapsedTimeCommentBody(comment.body) &&
-              stripConsoleElapsedTimeLine(comment.body).trim() === '') ||
-            /^\[Elapsed time\].*$/.test(comment.body.trim())
-          ),
-      );
-    if (remaining.length === 0) return null;
-    const body = stripConsoleElapsedTimeLine(
-      remaining[remaining.length - 1].body,
-    );
-    const summary = extractExecutiveSummary(body);
-    return summary ?? (body.trim().length > 0 ? body.trim() : null);
-  }
-  const body = stripConsoleElapsedTimeLine(lastComment);
+  const nonNotification = nonElapsed.filter(
+    (comment) => !isTdpmNotificationCommentBody(comment.body),
+  );
+  const target =
+    nonNotification.length > 0
+      ? nonNotification[nonNotification.length - 1]
+      : nonElapsed[nonElapsed.length - 1];
+  const body = stripConsoleElapsedTimeLine(target.body);
   const summary = extractExecutiveSummary(body);
   if (summary !== null) {
     return summary;

@@ -2,7 +2,7 @@ import {
   AUTO_STATUS_CHECK_MESSAGE_HEAD,
   RATE_LIMIT_SESSION_END_MESSAGE,
 } from './autoStatusCheckComments';
-import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from './CreateEstimationIssueUseCase';
+import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from './estimationFieldClearedCommentSuffix';
 import {
   BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   DEPENDENCY_NOTIFICATION_COMMENT_HEADS,

@@ -12,9 +12,9 @@ import {
   Sleep,
 } from '../services/commentCreateWithDedupRetry';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from './estimationFieldClearedCommentSuffix';
 
-export const ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX =
-  ' is removed to re-estimate.';
+export { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX };
 
 export class CreateEstimationIssueUseCase {
   constructor(
