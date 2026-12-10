@@ -1,3 +1,10 @@
+## [2.248.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.248.0...v2.248.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **console:** point New tab link at the dialog's selected project repository ([#3999](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3999)) ([0486882](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/04868828691ec7900419295879100033e946519a))
+
 # [2.248.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.2...v2.248.0) (2026-12-10)
 
 
