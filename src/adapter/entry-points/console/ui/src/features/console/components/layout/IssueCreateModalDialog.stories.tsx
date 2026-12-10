@@ -165,15 +165,15 @@ export const WithScreenshotPreview: Story = {
 };
 
 const projectOptions: ConsoleCreateTaskProjectOption[] = [
-  { pjcode: 'umino', disabled: false },
-  { pjcode: 'xcare', disabled: false },
-  { pjcode: 'cmg', disabled: true },
+  { pjcode: 'acme', disabled: false },
+  { pjcode: 'beta', disabled: false },
+  { pjcode: 'gamma', disabled: true },
 ];
 
-const xcareStoryEntries: ConsoleStoryEntry[] = [
+const betaStoryEntries: ConsoleStoryEntry[] = [
   {
     storyName: 'regular / workflow improvement',
-    storyOptionId: 'xcare-opt-workflow-improvement',
+    storyOptionId: 'beta-opt-workflow-improvement',
     color: 'BLUE',
     description: '',
     openItemCount: 2,
@@ -182,7 +182,7 @@ const xcareStoryEntries: ConsoleStoryEntry[] = [
   },
   {
     storyName: 'regular / release operation',
-    storyOptionId: 'xcare-opt-release',
+    storyOptionId: 'beta-opt-release',
     color: 'RED',
     description: '',
     openItemCount: 4,
@@ -191,26 +191,26 @@ const xcareStoryEntries: ConsoleStoryEntry[] = [
   },
 ];
 
-const xcareAgentOptions: ConsoleFieldOption[] = [
-  { id: 'xcare-agent-developer', name: 'developer', color: 'BLUE' },
-  { id: 'xcare-agent-reviewer', name: 'reviewer', color: 'GRAY' },
+const betaAgentOptions: ConsoleFieldOption[] = [
+  { id: 'beta-agent-developer', name: 'developer', color: 'BLUE' },
+  { id: 'beta-agent-reviewer', name: 'reviewer', color: 'GRAY' },
 ];
 
 const projectContents: Record<
   string,
   { storyEntries: ConsoleStoryEntry[]; agentOptions: ConsoleFieldOption[] }
 > = {
-  umino: { storyEntries, agentOptions },
-  xcare: { storyEntries: xcareStoryEntries, agentOptions: xcareAgentOptions },
+  acme: { storyEntries, agentOptions },
+  beta: { storyEntries: betaStoryEntries, agentOptions: betaAgentOptions },
 };
 
 const TargetProjectSwitchingDialog = (
   props: React.ComponentProps<typeof IssueCreateModalDialog>,
 ) => {
   const [targetPjcode, setTargetPjcode] = useState(
-    props.targetPjcode ?? 'umino',
+    props.targetPjcode ?? 'acme',
   );
-  const contents = projectContents[targetPjcode] ?? projectContents.umino;
+  const contents = projectContents[targetPjcode] ?? projectContents.acme;
   return (
     <IssueCreateModalDialog
       {...props}
@@ -230,46 +230,46 @@ const openProjectMenu = async (label: string): Promise<void> => {
 };
 
 export const TargetProjectDropdownClosed: Story = {
-  args: { projectOptions, targetPjcode: 'umino' },
+  args: { projectOptions, targetPjcode: 'acme' },
   render: (args) => <TargetProjectSwitchingDialog {...args} />,
 };
 
 export const TargetProjectDropdownOpen: Story = {
-  args: { projectOptions, targetPjcode: 'umino' },
+  args: { projectOptions, targetPjcode: 'acme' },
   render: (args) => <TargetProjectSwitchingDialog {...args} />,
   play: async () => {
-    await openProjectMenu('umino ▾');
+    await openProjectMenu('acme ▾');
   },
 };
 
 export const TargetProjectDropdownDisabledOption: Story = {
-  args: { projectOptions, targetPjcode: 'umino' },
+  args: { projectOptions, targetPjcode: 'acme' },
   render: (args) => <TargetProjectSwitchingDialog {...args} />,
   play: async () => {
-    await openProjectMenu('umino ▾');
+    await openProjectMenu('acme ▾');
     const disabledOption = await waitFor(() =>
-      within(document.body).getByRole('menuitem', { name: /cmg/ }),
+      within(document.body).getByRole('menuitem', { name: /gamma/ }),
     );
     if (
       !(disabledOption instanceof HTMLButtonElement) ||
       !disabledOption.disabled
     ) {
-      throw new Error('The cmg option is not disabled');
+      throw new Error('The gamma option is not disabled');
     }
   },
 };
 
 export const TargetProjectSwitched: Story = {
-  args: { projectOptions, targetPjcode: 'umino' },
+  args: { projectOptions, targetPjcode: 'acme' },
   render: (args) => <TargetProjectSwitchingDialog {...args} />,
   play: async () => {
-    await openProjectMenu('umino ▾');
+    await openProjectMenu('acme ▾');
     const option = await waitFor(() =>
-      within(document.body).getByRole('menuitem', { name: 'xcare' }),
+      within(document.body).getByRole('menuitem', { name: 'beta' }),
     );
     await userEvent.click(option);
     await waitFor(() =>
-      within(document.body).getByRole('button', { name: 'xcare ▾' }),
+      within(document.body).getByRole('button', { name: 'beta ▾' }),
     );
   },
 };
