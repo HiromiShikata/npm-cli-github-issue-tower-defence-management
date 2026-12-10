@@ -1,3 +1,10 @@
+# [2.247.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.2...v2.247.0) (2026-12-10)
+
+
+### Features
+
+* **console:** propagate bulk ok approval when a daily work issue is closed with ok_and_close ([#3994](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3994)) ([722f4f1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/722f4f1423cf15e3acbd851f4ccfa34a165bfe07))
+
 ## [2.246.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.246.1...v2.246.2) (2026-12-09)
 
 
