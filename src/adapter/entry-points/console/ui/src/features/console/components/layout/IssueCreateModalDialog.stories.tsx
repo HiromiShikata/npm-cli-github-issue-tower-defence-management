@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
+import type { ConsoleCreateTaskProjectOption } from '../../logic/createTaskProject';
 import type { ConsoleFieldOption, ConsoleStoryEntry } from '../../logic/types';
 import { IssueCreateModalDialog } from './IssueCreateModalDialog';
 
@@ -159,5 +161,115 @@ export const WithScreenshotPreview: Story = {
       within(document.body).getByRole('button', { name: 'screenshot.png' }),
     );
     await userEvent.click(thumbnailButton);
+  },
+};
+
+const projectOptions: ConsoleCreateTaskProjectOption[] = [
+  { pjcode: 'umino', disabled: false },
+  { pjcode: 'xcare', disabled: false },
+  { pjcode: 'cmg', disabled: true },
+];
+
+const xcareStoryEntries: ConsoleStoryEntry[] = [
+  {
+    storyName: 'regular / workflow improvement',
+    storyOptionId: 'xcare-opt-workflow-improvement',
+    color: 'BLUE',
+    description: '',
+    openItemCount: 2,
+    storyViewUrl: null,
+    items: [],
+  },
+  {
+    storyName: 'regular / release operation',
+    storyOptionId: 'xcare-opt-release',
+    color: 'RED',
+    description: '',
+    openItemCount: 4,
+    storyViewUrl: null,
+    items: [],
+  },
+];
+
+const xcareAgentOptions: ConsoleFieldOption[] = [
+  { id: 'xcare-agent-developer', name: 'developer', color: 'BLUE' },
+  { id: 'xcare-agent-reviewer', name: 'reviewer', color: 'GRAY' },
+];
+
+const projectContents: Record<
+  string,
+  { storyEntries: ConsoleStoryEntry[]; agentOptions: ConsoleFieldOption[] }
+> = {
+  umino: { storyEntries, agentOptions },
+  xcare: { storyEntries: xcareStoryEntries, agentOptions: xcareAgentOptions },
+};
+
+const TargetProjectSwitchingDialog = (
+  props: React.ComponentProps<typeof IssueCreateModalDialog>,
+) => {
+  const [targetPjcode, setTargetPjcode] = useState(
+    props.targetPjcode ?? 'umino',
+  );
+  const contents = projectContents[targetPjcode] ?? projectContents.umino;
+  return (
+    <IssueCreateModalDialog
+      {...props}
+      storyEntries={contents.storyEntries}
+      agentOptions={contents.agentOptions}
+      targetPjcode={targetPjcode}
+      onTargetProjectChange={setTargetPjcode}
+    />
+  );
+};
+
+const openProjectMenu = async (label: string): Promise<void> => {
+  const button = await waitFor(() =>
+    within(document.body).getByRole('button', { name: label }),
+  );
+  await userEvent.click(button);
+};
+
+export const TargetProjectDropdownClosed: Story = {
+  args: { projectOptions, targetPjcode: 'umino' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+};
+
+export const TargetProjectDropdownOpen: Story = {
+  args: { projectOptions, targetPjcode: 'umino' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('umino ▾');
+  },
+};
+
+export const TargetProjectDropdownDisabledOption: Story = {
+  args: { projectOptions, targetPjcode: 'umino' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('umino ▾');
+    const disabledOption = await waitFor(() =>
+      within(document.body).getByRole('menuitem', { name: /cmg/ }),
+    );
+    if (
+      !(disabledOption instanceof HTMLButtonElement) ||
+      !disabledOption.disabled
+    ) {
+      throw new Error('The cmg option is not disabled');
+    }
+  },
+};
+
+export const TargetProjectSwitched: Story = {
+  args: { projectOptions, targetPjcode: 'umino' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('umino ▾');
+    const option = await waitFor(() =>
+      within(document.body).getByRole('menuitem', { name: 'xcare' }),
+    );
+    await userEvent.click(option);
+    await waitFor(() =>
+      within(document.body).getByRole('button', { name: 'xcare ▾' }),
+    );
   },
 };

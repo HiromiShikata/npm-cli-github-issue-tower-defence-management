@@ -63,6 +63,7 @@ import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
+  fetchConsoleProjectStoriesSnapshot,
   isConsoleActiveTabLoading,
   useConsoleTabData,
 } from '../hooks/useConsoleTabData';
@@ -160,7 +161,10 @@ import type {
   ConsoleCreateTaskDialogSnapshot,
   ConsoleCreateTaskDraft,
 } from '../logic/createTaskProject';
-import { resolveCreateTaskDialogOptions } from '../logic/createTaskProject';
+import {
+  type ConsoleCreateTaskProjectOption,
+  resolveCreateTaskDialogOptions,
+} from '../logic/createTaskProject';
 import {
   buildConsoleListRows,
   resolveItemStory,
@@ -422,6 +426,11 @@ export const createEmptyAttachmentSubmissionProgress =
     commentedFileNames: new Set(),
     permanentFailureByFileName: new Map(),
   });
+
+type HeaderDialogTargetLoad = {
+  pjcode: string;
+  failureReason: string | null;
+};
 
 export type CreateIssueNotice = {
   issueUrl: string;
@@ -1198,9 +1207,14 @@ export const ConsolePage = () => {
     open: false,
     pjcode: null,
   });
+  const [headerDialogTargetLoad, setHeaderDialogTargetLoad] =
+    useState<HeaderDialogTargetLoad | null>(null);
+  const headerDialogTargetRequestRef = useRef<string | null>(null);
   const openHeaderCreateDialog = useCallback(
     (snapshot: ConsoleCreateTaskDialogSnapshot): void => {
       headerDialogRef.current = { open: true, pjcode: snapshot.pjcode };
+      headerDialogTargetRequestRef.current = null;
+      setHeaderDialogTargetLoad(null);
       setHeaderDialogSnapshot(snapshot);
       setIsDialogOpen(true);
     },
@@ -1211,6 +1225,8 @@ export const ConsolePage = () => {
       open: false,
       pjcode: headerDialogRef.current.pjcode,
     };
+    headerDialogTargetRequestRef.current = null;
+    setHeaderDialogTargetLoad(null);
     setIsDialogOpen(false);
   }, []);
   const commentCreateSnapshotRef =
@@ -2021,6 +2037,48 @@ export const ConsolePage = () => {
     { storyEntries, agentOptions },
     (target) => pjcode === target,
   );
+  const headerDialogProjectOptions = useMemo<ConsoleCreateTaskProjectOption[]>(
+    () =>
+      pjcodes.map((code) => ({
+        pjcode: code,
+        disabled:
+          disabledPjcodes.includes(code) ||
+          (nameWithOwnerByPjcode !== null &&
+            nameWithOwnerByPjcode[code] === undefined),
+      })),
+    [pjcodes, disabledPjcodes, nameWithOwnerByPjcode],
+  );
+  const handleHeaderDialogTargetProjectChange = useCallback(
+    (target: string): void => {
+      const displayedSnapshot = createTaskSnapshotRef.current;
+      if (displayedSnapshot !== null && displayedSnapshot.pjcode === target) {
+        openHeaderCreateDialog(displayedSnapshot);
+        return;
+      }
+      headerDialogTargetRequestRef.current = target;
+      setHeaderDialogTargetLoad({ pjcode: target, failureReason: null });
+      void fetchConsoleProjectStoriesSnapshot(target).then((result) => {
+        if (headerDialogTargetRequestRef.current !== target) {
+          return;
+        }
+        if (result.snapshot === null) {
+          setHeaderDialogTargetLoad({
+            pjcode: target,
+            failureReason:
+              result.error?.message ?? 'The project data was not returned.',
+          });
+          return;
+        }
+        openHeaderCreateDialog({
+          pjcode: target,
+          nameWithOwner: result.snapshot.defaultNameWithOwner,
+          storyEntries: result.snapshot.stories,
+          agentOptions: result.snapshot.agentOptions,
+        });
+      });
+    },
+    [openHeaderCreateDialog],
+  );
   const newIssueUrl =
     defaultNameWithOwner !== null
       ? `https://github.com/${defaultNameWithOwner}/issues/new`
@@ -2170,6 +2228,10 @@ export const ConsolePage = () => {
       }
       const capturedPjcode = snapshot.pjcode;
       const capturedNameWithOwner = snapshot.nameWithOwner;
+      const displayedPjcodeAtSubmit = pjcodeRef.current;
+      const isBoardStillOnSubmitContext = (): boolean =>
+        pjcodeRef.current === capturedPjcode ||
+        pjcodeRef.current === displayedPjcodeAtSubmit;
       const capturedParams = { title, storyName, agentOptionId, body, files };
       const failureOfCapturedProject =
         dialogSubmitFailure !== null &&
@@ -2243,7 +2305,7 @@ export const ConsolePage = () => {
                     }
                     throw pendingWorkError;
                   }
-                  if (pjcodeRef.current !== capturedPjcode) return;
+                  if (!isBoardStillOnSubmitContext()) return;
                   if (progress.postCreationStepsIncomplete === true) {
                     setDialogSubmitFailure({
                       pjcode: capturedPjcode,
@@ -2260,7 +2322,7 @@ export const ConsolePage = () => {
                 })
                 .catch((cause: unknown) => {
                   progress.onProgress?.(progress);
-                  if (pjcodeRef.current === capturedPjcode) {
+                  if (isBoardStillOnSubmitContext()) {
                     const retriedAutomaticallyOnly =
                       cause === automaticRetryError;
                     setDialogSubmitFailure({
@@ -3146,12 +3208,29 @@ export const ConsolePage = () => {
                     workflowStoryEntries={workflowStoryEntries ?? undefined}
                     workflowAgentOptions={workflowAgentOptions ?? undefined}
                     initialDestination="project"
-                    onSubmitProject={(params) =>
-                      handleCreateIssueFromDialog(
+                    onSubmitProject={(params) => {
+                      if (headerDialogTargetLoad !== null) {
+                        return Promise.reject(
+                          new Error(
+                            headerDialogTargetLoad.failureReason === null
+                              ? `Loading ${headerDialogTargetLoad.pjcode} options. Try again in a moment.`
+                              : `Could not load ${headerDialogTargetLoad.pjcode} options: ${headerDialogTargetLoad.failureReason}`,
+                          ),
+                        );
+                      }
+                      return handleCreateIssueFromDialog(
                         params,
                         'header',
                         headerDialogSnapshot,
-                      )
+                      );
+                    }}
+                    projectOptions={headerDialogProjectOptions}
+                    targetPjcode={
+                      headerDialogTargetLoad?.pjcode ??
+                      headerDialogSnapshot.pjcode
+                    }
+                    onTargetProjectChange={
+                      handleHeaderDialogTargetProjectChange
                     }
                     onSubmitWorkflow={
                       fleetTaskCreateUrl !== null
