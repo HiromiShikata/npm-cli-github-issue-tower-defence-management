@@ -273,3 +273,12 @@ export const TargetProjectSwitched: Story = {
     );
   },
 };
+
+export const TargetProjectLoadFailed: Story = {
+  args: {
+    projectOptions,
+    targetPjcode: 'acme',
+    targetProjectError: 'Could not load beta: stories list unavailable',
+  },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+};
