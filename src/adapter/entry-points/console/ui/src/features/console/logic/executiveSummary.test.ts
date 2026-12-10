@@ -3,6 +3,13 @@ import {
   extractLastCommentDisplayText,
 } from './executiveSummary';
 import type { ConsoleComment } from './types';
+import { RATE_LIMIT_SESSION_END_MESSAGE } from '../../../../../../../../domain/usecases/autoStatusCheckComments';
+import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from '../../../../../../../../domain/usecases/CreateEstimationIssueUseCase';
+import {
+  BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
+  DEPENDED_ISSUE_URLS_COMMENT_HEAD,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from '../../../../../../../../domain/usecases/dependencyNotificationCommentHeads';
 
 const makeComment = (body: string): ConsoleComment => ({
   id: 1,
@@ -465,5 +472,126 @@ describe('extractLastCommentDisplayText with an owner answer section', () => {
     expect(extractLastCommentDisplayText([makeComment(body)])).toBe(
       body.trim(),
     );
+  });
+});
+
+const REPORT_SUMMARY =
+  'タスクのゴール: Awaiting Owner 一覧にボタンと要約を表示する\n実施内容: ConsoleItemList と ConsoleItemSummary を拡張した\n残りの作業と判断: レビュー待ち';
+const ELAPSED_ONLY = '[Elapsed time] 3m 12s — 「Close」を押しました';
+const REACTIVATION_NOTICE = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Moved to Awaiting Owner because an owner decision is pending.`;
+const DEPENDED_NOTICE = `${DEPENDED_ISSUE_URLS_COMMENT_HEAD} https://github.com/HiromiShikata/repo/issues/1`;
+const ESTIMATION_NOTICE = `Estimation field${ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX}`;
+const BULK_OK_NOTICE = `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD} https://github.com/HiromiShikata/repo/issues/1`;
+const OWNER_REPLY = 'Please go ahead with option A.';
+
+describe('extractLastCommentDisplayText pinned fallbacks', () => {
+  it.each([
+    {
+      name: 'report, human reply mentioning a notice head mid-text',
+      comments: [
+        AGENT_COMMENT,
+        `I saw "${REACTIVATION_TRIGGER_COMMENT_HEAD}" in the log, please go ahead.`,
+      ],
+      expected: `I saw "${REACTIVATION_TRIGGER_COMMENT_HEAD}" in the log, please go ahead.`,
+    },
+    {
+      name: 'report, human reply, elapsed-only',
+      comments: [AGENT_COMMENT, OWNER_REPLY, ELAPSED_ONLY],
+      expected: OWNER_REPLY,
+    },
+    {
+      name: 'several elapsed-only comments',
+      comments: [ELAPSED_ONLY, ELAPSED_ONLY],
+      expected: null,
+    },
+  ])('shows $name', ({ comments, expected }) => {
+    expect(extractLastCommentDisplayText(comments.map(makeComment))).toBe(
+      expected,
+    );
+  });
+});
+
+describe('extractLastCommentDisplayText skipping TDPM notification comments', () => {
+  it.each([
+    {
+      name: 'agent report followed by a reactivation notice',
+      comments: [AGENT_COMMENT, REACTIVATION_NOTICE],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report, reactivation notice, elapsed-only',
+      comments: [AGENT_COMMENT, REACTIVATION_NOTICE, ELAPSED_ONLY],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report, elapsed-only, reactivation notice',
+      comments: [AGENT_COMMENT, ELAPSED_ONLY, REACTIVATION_NOTICE],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report followed by notices of different heads',
+      comments: [
+        AGENT_COMMENT,
+        DEPENDED_NOTICE,
+        REACTIVATION_NOTICE,
+        ESTIMATION_NOTICE,
+        RATE_LIMIT_SESSION_END_MESSAGE,
+        BULK_OK_NOTICE,
+      ],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report followed by an estimation-cleared notice',
+      comments: [AGENT_COMMENT, ESTIMATION_NOTICE],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report followed by a rate-limit session end notice',
+      comments: [AGENT_COMMENT, RATE_LIMIT_SESSION_END_MESSAGE],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'agent report followed by a bulk owner ok notice',
+      comments: [AGENT_COMMENT, BULK_OK_NOTICE],
+      expected: REPORT_SUMMARY,
+    },
+    {
+      name: 'owner reply after the notice',
+      comments: [AGENT_COMMENT, REACTIVATION_NOTICE, OWNER_REPLY],
+      expected: OWNER_REPLY,
+    },
+    {
+      name: 'owner reply, then a notice',
+      comments: [AGENT_COMMENT, OWNER_REPLY, REACTIVATION_NOTICE],
+      expected: OWNER_REPLY,
+    },
+    {
+      name: 'only a notice',
+      comments: [REACTIVATION_NOTICE],
+      expected: REACTIVATION_NOTICE,
+    },
+    {
+      name: 'only notices',
+      comments: [DEPENDED_NOTICE, REACTIVATION_NOTICE],
+      expected: REACTIVATION_NOTICE,
+    },
+    {
+      name: 'a notice and an elapsed-only comment',
+      comments: [REACTIVATION_NOTICE, ELAPSED_ONLY],
+      expected: REACTIVATION_NOTICE,
+    },
+    {
+      name: 'an elapsed-only comment only',
+      comments: [ELAPSED_ONLY],
+      expected: null,
+    },
+  ])('shows the expected text for $name', ({ comments, expected }) => {
+    expect(extractLastCommentDisplayText(comments.map(makeComment))).toBe(
+      expected,
+    );
+  });
+
+  it('returns null for an empty list', () => {
+    expect(extractLastCommentDisplayText([])).toBeNull();
   });
 });
