@@ -470,13 +470,17 @@ describe('ConsolePage create-task dialog target project', () => {
     for (const option of options) {
       expect(option).toBeDisabled();
     }
-    fireEvent.click(options[1]);
-    expect(findButtonByText(dialog, 'acme ▾')).toBeDefined();
-    expect(
-      requestedUrls.some((url) =>
+    const globexListRequestCount = (): number =>
+      requestedUrls.filter((url) =>
         /\/projects\/globex\/stories\/list\.json/.test(url),
-      ),
-    ).toBe(false);
+      ).length;
+    const countBeforeClick = globexListRequestCount();
+    fireEvent.click(options[1]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(findButtonByText(dialog, 'acme ▾')).toBeDefined();
+    expect(globexListRequestCount()).toBe(countBeforeClick);
   });
 
   it('disables only the projects lacking an entry when the nameWithOwnerByPjcode map is present', async () => {
