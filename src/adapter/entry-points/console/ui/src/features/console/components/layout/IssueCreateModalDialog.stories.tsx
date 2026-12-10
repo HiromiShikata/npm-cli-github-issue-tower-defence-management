@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
+import type { ConsoleCreateTaskProjectOption } from '../../logic/createTaskProject';
 import type { ConsoleFieldOption, ConsoleStoryEntry } from '../../logic/types';
 import { IssueCreateModalDialog } from './IssueCreateModalDialog';
 
@@ -160,4 +162,123 @@ export const WithScreenshotPreview: Story = {
     );
     await userEvent.click(thumbnailButton);
   },
+};
+
+const projectOptions: ConsoleCreateTaskProjectOption[] = [
+  { pjcode: 'acme', disabled: false },
+  { pjcode: 'beta', disabled: false },
+  { pjcode: 'gamma', disabled: true },
+];
+
+const betaStoryEntries: ConsoleStoryEntry[] = [
+  {
+    storyName: 'regular / workflow improvement',
+    storyOptionId: 'beta-opt-workflow-improvement',
+    color: 'BLUE',
+    description: '',
+    openItemCount: 2,
+    storyViewUrl: null,
+    items: [],
+  },
+  {
+    storyName: 'regular / release operation',
+    storyOptionId: 'beta-opt-release',
+    color: 'RED',
+    description: '',
+    openItemCount: 4,
+    storyViewUrl: null,
+    items: [],
+  },
+];
+
+const betaAgentOptions: ConsoleFieldOption[] = [
+  { id: 'beta-agent-developer', name: 'developer', color: 'BLUE' },
+  { id: 'beta-agent-reviewer', name: 'reviewer', color: 'GRAY' },
+];
+
+const projectContents: Record<
+  string,
+  { storyEntries: ConsoleStoryEntry[]; agentOptions: ConsoleFieldOption[] }
+> = {
+  acme: { storyEntries, agentOptions },
+  beta: { storyEntries: betaStoryEntries, agentOptions: betaAgentOptions },
+};
+
+const TargetProjectSwitchingDialog = (
+  props: React.ComponentProps<typeof IssueCreateModalDialog>,
+) => {
+  const [targetPjcode, setTargetPjcode] = useState(
+    props.targetPjcode ?? 'acme',
+  );
+  const contents = projectContents[targetPjcode] ?? projectContents.acme;
+  return (
+    <IssueCreateModalDialog
+      {...props}
+      storyEntries={contents.storyEntries}
+      agentOptions={contents.agentOptions}
+      targetPjcode={targetPjcode}
+      onTargetProjectChange={setTargetPjcode}
+    />
+  );
+};
+
+const openProjectMenu = async (label: string): Promise<void> => {
+  const button = await waitFor(() =>
+    within(document.body).getByRole('button', { name: label }),
+  );
+  await userEvent.click(button);
+};
+
+export const TargetProjectDropdownClosed: Story = {
+  args: { projectOptions, targetPjcode: 'acme' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+};
+
+export const TargetProjectDropdownOpen: Story = {
+  args: { projectOptions, targetPjcode: 'acme' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('acme ▾');
+  },
+};
+
+export const TargetProjectDropdownDisabledOption: Story = {
+  args: { projectOptions, targetPjcode: 'acme' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('acme ▾');
+    const disabledOption = await waitFor(() =>
+      within(document.body).getByRole('menuitem', { name: /gamma/ }),
+    );
+    if (
+      !(disabledOption instanceof HTMLButtonElement) ||
+      !disabledOption.disabled
+    ) {
+      throw new Error('The gamma option is not disabled');
+    }
+  },
+};
+
+export const TargetProjectSwitched: Story = {
+  args: { projectOptions, targetPjcode: 'acme' },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
+  play: async () => {
+    await openProjectMenu('acme ▾');
+    const option = await waitFor(() =>
+      within(document.body).getByRole('menuitem', { name: 'beta' }),
+    );
+    await userEvent.click(option);
+    await waitFor(() =>
+      within(document.body).getByRole('button', { name: 'beta ▾' }),
+    );
+  },
+};
+
+export const TargetProjectLoadFailed: Story = {
+  args: {
+    projectOptions,
+    targetPjcode: 'acme',
+    targetProjectError: 'Could not load beta: stories list unavailable',
+  },
+  render: (args) => <TargetProjectSwitchingDialog {...args} />,
 };

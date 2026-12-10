@@ -322,6 +322,10 @@ const fetchSingleSnapshot = (
   return started;
 };
 
+export const fetchConsoleProjectStoriesSnapshot = (
+  pjcode: string,
+): Promise<SingleSnapshotResult> => fetchSingleSnapshot(pjcode, 'stories');
+
 export const forgetInFlightConsoleListRequests = (): void => {
   singleSnapshotInFlight.clear();
   projectRefreshInFlight.clear();

@@ -9462,7 +9462,7 @@ describe('ConsolePage task creation action queue', () => {
       ).toBe('true');
       expect(
         within(reopenedDialog)
-          .getByRole('button', { name: 'Project' })
+          .getByRole('button', { name: 'acme ▾' })
           .getAttribute('aria-pressed'),
       ).toBe('true');
       expect(within(reopenedDialog).getByRole('alert').textContent).toBe(
@@ -11789,7 +11789,9 @@ describe('ConsolePage workflow issue creation', () => {
       ).toBeInTheDocument();
     });
     expect(
-      getByRole('button', { name: 'Project' }).getAttribute('aria-pressed'),
+      within(getByRole('dialog', { name: 'Create new task' }))
+        .getByRole('button', { name: 'acme ▾' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
     expect(
       getByRole('button', { name: 'Workflow' }).getAttribute('aria-pressed'),
@@ -11808,7 +11810,12 @@ describe('ConsolePage workflow issue creation', () => {
         getByRole('dialog', { name: 'Create new task' }),
       ).toBeInTheDocument();
     });
-    expect(getByRole('button', { name: 'Project' })).toBeInTheDocument();
+    expect(
+      within(getByRole('dialog', { name: 'Create new task' })).getByRole(
+        'button',
+        { name: 'acme ▾' },
+      ),
+    ).toBeInTheDocument();
     expect(queryByRole('button', { name: 'Workflow' })).toBeNull();
   });
 
@@ -17900,7 +17907,7 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
   const submitAndWaitClosed = async (
     view: ReturnType<typeof render>,
     dialog: HTMLElement,
-    destination: 'Project' | 'Workflow',
+    destination: 'Project' | 'acme ▾' | 'Workflow',
   ): Promise<void> => {
     fireEvent.click(within(dialog).getByRole('button', { name: destination }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
@@ -17946,7 +17953,7 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
     fireEvent.change(within(dialog).getByLabelText('Title'), {
       target: { value: 'header Project submission check' },
     });
-    await submitAndWaitClosed(view, dialog, 'Project');
+    await submitAndWaitClosed(view, dialog, 'acme ▾');
 
     const reopened = await openHeaderDialog(view);
     expect(titleOf(reopened)).toBe('');
@@ -17977,7 +17984,7 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Workflow' }));
     expect(titleOf(dialog)).toBe('title kept across destination switch');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Project' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'acme ▾' }));
     expect(titleOf(dialog)).toBe('title kept across destination switch');
   });
 

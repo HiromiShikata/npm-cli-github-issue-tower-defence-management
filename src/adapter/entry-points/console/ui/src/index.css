@@ -194,6 +194,10 @@ body {
   color: #8b949e;
 }
 
+.console-task-create-dialog-project-menu {
+  z-index: 1100;
+}
+
 .console-tab-pjname-disabled-label {
   margin-left: 4px;
   font-size: 0.625rem;

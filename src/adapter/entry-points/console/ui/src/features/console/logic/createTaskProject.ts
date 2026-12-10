@@ -7,6 +7,11 @@ export type ConsoleCreateTaskDialogSnapshot = {
   agentOptions: ConsoleFieldOption[];
 };
 
+export type ConsoleCreateTaskProjectOption = {
+  pjcode: string;
+  disabled: boolean;
+};
+
 export type ConsoleCreateTaskDialogOptions = {
   storyEntries: ConsoleStoryEntry[];
   agentOptions: ConsoleFieldOption[];

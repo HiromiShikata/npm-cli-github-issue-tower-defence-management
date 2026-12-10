@@ -63,6 +63,7 @@ import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
+  fetchConsoleProjectStoriesSnapshot,
   isConsoleActiveTabLoading,
   useConsoleTabData,
 } from '../hooks/useConsoleTabData';
@@ -160,7 +161,10 @@ import type {
   ConsoleCreateTaskDialogSnapshot,
   ConsoleCreateTaskDraft,
 } from '../logic/createTaskProject';
-import { resolveCreateTaskDialogOptions } from '../logic/createTaskProject';
+import {
+  type ConsoleCreateTaskProjectOption,
+  resolveCreateTaskDialogOptions,
+} from '../logic/createTaskProject';
 import {
   buildConsoleListRows,
   resolveItemStory,
@@ -422,6 +426,15 @@ export const createEmptyAttachmentSubmissionProgress =
     commentedFileNames: new Set(),
     permanentFailureByFileName: new Map(),
   });
+
+const withAgentName = (
+  draft: IssueCreateDraft,
+  agentOptions: ConsoleFieldOption[],
+): IssueCreateDraft => ({
+  ...draft,
+  agentName:
+    agentOptions.find((o) => o.id === draft.agentOptionId)?.name ?? null,
+});
 
 export type CreateIssueNotice = {
   issueUrl: string;
@@ -1198,9 +1211,15 @@ export const ConsolePage = () => {
     open: false,
     pjcode: null,
   });
+  const [headerDialogTargetError, setHeaderDialogTargetError] = useState<
+    string | null
+  >(null);
+  const headerDialogTargetRequestRef = useRef<string | null>(null);
   const openHeaderCreateDialog = useCallback(
     (snapshot: ConsoleCreateTaskDialogSnapshot): void => {
       headerDialogRef.current = { open: true, pjcode: snapshot.pjcode };
+      headerDialogTargetRequestRef.current = null;
+      setHeaderDialogTargetError(null);
       setHeaderDialogSnapshot(snapshot);
       setIsDialogOpen(true);
     },
@@ -1211,6 +1230,8 @@ export const ConsolePage = () => {
       open: false,
       pjcode: headerDialogRef.current.pjcode,
     };
+    headerDialogTargetRequestRef.current = null;
+    setHeaderDialogTargetError(null);
     setIsDialogOpen(false);
   }, []);
   const commentCreateSnapshotRef =
@@ -1293,6 +1314,7 @@ export const ConsolePage = () => {
       subscribeConsoleActionDelivered((action) => {
         if (dialogSubmitFailureRef.current?.progress.actionId === action.id) {
           setDialogSubmitFailure(null);
+          setDialogDraft(undefined);
           closeHeaderCreateDialog();
         }
         if (
@@ -2021,6 +2043,46 @@ export const ConsolePage = () => {
     { storyEntries, agentOptions },
     (target) => pjcode === target,
   );
+  const headerDialogProjectOptions = useMemo<ConsoleCreateTaskProjectOption[]>(
+    () =>
+      pjcodes.map((code) => ({
+        pjcode: code,
+        disabled:
+          disabledPjcodes.includes(code) ||
+          nameWithOwnerByPjcode === null ||
+          nameWithOwnerByPjcode[code] === undefined,
+      })),
+    [pjcodes, disabledPjcodes, nameWithOwnerByPjcode],
+  );
+  const handleHeaderDialogTargetProjectChange = useCallback(
+    (target: string): void => {
+      const displayedSnapshot = createTaskSnapshotRef.current;
+      if (displayedSnapshot !== null && displayedSnapshot.pjcode === target) {
+        openHeaderCreateDialog(displayedSnapshot);
+        return;
+      }
+      headerDialogTargetRequestRef.current = target;
+      setHeaderDialogTargetError(null);
+      void fetchConsoleProjectStoriesSnapshot(target).then((result) => {
+        if (headerDialogTargetRequestRef.current !== target) {
+          return;
+        }
+        if (result.snapshot === null) {
+          setHeaderDialogTargetError(
+            `Could not load ${target}: ${result.error?.message ?? 'no project data was returned'}`,
+          );
+          return;
+        }
+        openHeaderCreateDialog({
+          pjcode: target,
+          nameWithOwner: result.snapshot.defaultNameWithOwner,
+          storyEntries: result.snapshot.stories,
+          agentOptions: result.snapshot.agentOptions,
+        });
+      });
+    },
+    [openHeaderCreateDialog],
+  );
   const newIssueUrl =
     defaultNameWithOwner !== null
       ? `https://github.com/${defaultNameWithOwner}/issues/new`
@@ -2166,10 +2228,16 @@ export const ConsolePage = () => {
       snapshot: ConsoleCreateTaskDialogSnapshot,
     ): Promise<void> => {
       if (snapshot.nameWithOwner === null) {
-        return Promise.resolve();
+        return Promise.reject(
+          new Error(`No repository is configured for ${snapshot.pjcode}.`),
+        );
       }
       const capturedPjcode = snapshot.pjcode;
       const capturedNameWithOwner = snapshot.nameWithOwner;
+      const displayedPjcodeAtSubmit = pjcodeRef.current;
+      const isBoardStillOnSubmitContext = (): boolean =>
+        pjcodeRef.current === capturedPjcode ||
+        pjcodeRef.current === displayedPjcodeAtSubmit;
       const capturedParams = { title, storyName, agentOptionId, body, files };
       const failureOfCapturedProject =
         dialogSubmitFailure !== null &&
@@ -2243,7 +2311,7 @@ export const ConsolePage = () => {
                     }
                     throw pendingWorkError;
                   }
-                  if (pjcodeRef.current !== capturedPjcode) return;
+                  if (!isBoardStillOnSubmitContext()) return;
                   if (progress.postCreationStepsIncomplete === true) {
                     setDialogSubmitFailure({
                       pjcode: capturedPjcode,
@@ -2260,7 +2328,7 @@ export const ConsolePage = () => {
                 })
                 .catch((cause: unknown) => {
                   progress.onProgress?.(progress);
-                  if (pjcodeRef.current === capturedPjcode) {
+                  if (isBoardStillOnSubmitContext()) {
                     const retriedAutomaticallyOnly =
                       cause === automaticRetryError;
                     setDialogSubmitFailure({
@@ -2282,6 +2350,18 @@ export const ConsolePage = () => {
                       (!headerDialog.open ||
                         headerDialog.pjcode === snapshot.pjcode)
                     ) {
+                      setDialogDraft(
+                        withAgentName(
+                          {
+                            title: capturedParams.title,
+                            body: capturedParams.body,
+                            storyName: capturedParams.storyName,
+                            agentOptionId: capturedParams.agentOptionId,
+                            files: capturedParams.files,
+                          },
+                          snapshot.agentOptions,
+                        ),
+                      );
                       openHeaderCreateDialog(snapshot);
                     }
                   }
@@ -3153,6 +3233,12 @@ export const ConsolePage = () => {
                         headerDialogSnapshot,
                       )
                     }
+                    projectOptions={headerDialogProjectOptions}
+                    targetPjcode={headerDialogSnapshot.pjcode}
+                    targetProjectError={headerDialogTargetError}
+                    onTargetProjectChange={
+                      handleHeaderDialogTargetProjectChange
+                    }
                     onSubmitWorkflow={
                       fleetTaskCreateUrl !== null
                         ? (params) =>
@@ -3169,7 +3255,8 @@ export const ConsolePage = () => {
                       );
                     }}
                     initialDraft={
-                      visibleDialogSubmitFailure !== null
+                      dialogDraft ??
+                      (visibleDialogSubmitFailure !== null
                         ? {
                             title: visibleDialogSubmitFailure.params.title,
                             body: visibleDialogSubmitFailure.params.body,
@@ -3179,12 +3266,16 @@ export const ConsolePage = () => {
                               visibleDialogSubmitFailure.params.agentOptionId,
                             files: visibleDialogSubmitFailure.params.files,
                           }
-                        : dialogDraft
+                        : undefined)
                     }
                     initialSubmitError={
                       visibleDialogSubmitFailure?.reason ?? null
                     }
-                    onDraftChange={setDialogDraft}
+                    onDraftChange={(draft) =>
+                      setDialogDraft(
+                        withAgentName(draft, headerDialogOptions.agentOptions),
+                      )
+                    }
                     fleetTaskCreateUrl={fleetTaskCreateUrl}
                     newIssueUrl={newIssueUrl}
                   />

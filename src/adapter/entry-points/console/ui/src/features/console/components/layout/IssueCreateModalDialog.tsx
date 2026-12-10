@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
 import { colorFromEnum } from '../../logic/colors';
+import type { ConsoleCreateTaskProjectOption } from '../../logic/createTaskProject';
 import type { ConsoleFieldOption, ConsoleStoryEntry } from '../../logic/types';
 
 export type IssueCreateParams = {
@@ -17,6 +18,7 @@ export type IssueCreateDraft = {
   body: string | null;
   storyName?: string | null;
   agentOptionId: string | null;
+  agentName?: string | null;
   files?: File[];
 };
 
@@ -37,6 +39,10 @@ export type IssueCreateModalDialogProps = {
   fleetTaskCreateUrl?: string | null;
   newIssueUrl?: string | null;
   containerClassName?: string;
+  projectOptions?: ConsoleCreateTaskProjectOption[];
+  targetPjcode?: string;
+  targetProjectError?: string | null;
+  onTargetProjectChange?: (pjcode: string) => void;
 };
 
 export const IssueCreateModalDialog = ({
@@ -54,6 +60,10 @@ export const IssueCreateModalDialog = ({
   fleetTaskCreateUrl,
   newIssueUrl,
   containerClassName,
+  projectOptions,
+  targetPjcode,
+  targetProjectError,
+  onTargetProjectChange,
 }: IssueCreateModalDialogProps) => {
   const [destination, setDestination] =
     useState<IssueCreateDestination>(initialDestination);
@@ -78,7 +88,15 @@ export const IssueCreateModalDialog = ({
   });
   const [selectedAgentOptionId, setSelectedAgentOptionId] = useState<
     string | null
-  >(initialDraft?.agentOptionId ?? null);
+  >(() => {
+    if (initialDraft?.agentName === undefined) {
+      return initialDraft?.agentOptionId ?? null;
+    }
+    return (
+      activeAgentOptions.find((o) => o.name === initialDraft.agentName)?.id ??
+      null
+    );
+  });
   const [titleValue, setTitleValue] = useState(initialDraft?.title ?? '');
   const [bodyValue, setBodyValue] = useState(initialDraft?.body ?? '');
   const [selectedFiles, setSelectedFiles] = useState<File[]>(
@@ -88,6 +106,13 @@ export const IssueCreateModalDialog = ({
   const [submitError, setSubmitError] = useState<string | null>(
     initialSubmitError ?? null,
   );
+  const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
+  const [projectMenuPosition, setProjectMenuPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const projectButtonRef = useRef<HTMLButtonElement>(null);
+  const projectMenuRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyCursorToRestoreRef = useRef<{ start: number; end: number } | null>(
@@ -146,6 +171,88 @@ export const IssueCreateModalDialog = ({
     selectedStoryOptionId,
     selectedAgentOptionId,
   ]);
+
+  const previousStoryEntriesPropRef = useRef(storyEntries);
+  const previousAgentOptionsPropRef = useRef(agentOptions);
+  useEffect(() => {
+    const previousStoryEntries = previousStoryEntriesPropRef.current;
+    const previousAgentOptions = previousAgentOptionsPropRef.current;
+    previousStoryEntriesPropRef.current = storyEntries;
+    previousAgentOptionsPropRef.current = agentOptions;
+    if (
+      destination !== 'project' ||
+      projectOptions === undefined ||
+      targetPjcode === undefined
+    ) {
+      return;
+    }
+    if (previousStoryEntries !== storyEntries) {
+      const previousStoryName = previousStoryEntries.find(
+        (e) => e.storyOptionId === selectedStoryOptionId,
+      )?.storyName;
+      if (previousStoryName !== undefined) {
+        setSelectedStoryOptionId(
+          storyEntries.find((e) => e.storyName === previousStoryName)
+            ?.storyOptionId ?? null,
+        );
+      }
+    }
+    if (previousAgentOptions !== agentOptions) {
+      const previousAgentName = previousAgentOptions.find(
+        (o) => o.id === selectedAgentOptionId,
+      )?.name;
+      if (previousAgentName !== undefined) {
+        setSelectedAgentOptionId(
+          agentOptions.find((o) => o.name === previousAgentName)?.id ?? null,
+        );
+      }
+    }
+  }, [
+    storyEntries,
+    agentOptions,
+    destination,
+    projectOptions,
+    targetPjcode,
+    selectedStoryOptionId,
+    selectedAgentOptionId,
+  ]);
+
+  useEffect(() => {
+    if (!isProjectMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        projectMenuRef.current !== null &&
+        !projectMenuRef.current.contains(target) &&
+        projectButtonRef.current !== null &&
+        !projectButtonRef.current.contains(target)
+      ) {
+        setIsProjectMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isProjectMenuOpen]);
+
+  const handleProjectButtonClick = (): void => {
+    if (projectOptions === undefined || targetPjcode === undefined) {
+      setDestination('project');
+      return;
+    }
+    if (!isProjectMenuOpen && projectButtonRef.current !== null) {
+      const rect = projectButtonRef.current.getBoundingClientRect();
+      setProjectMenuPosition({ top: rect.bottom + 4, left: rect.left });
+    }
+    setIsProjectMenuOpen((previous) => !previous);
+  };
+
+  const handleProjectOptionClick = (pjcode: string): void => {
+    onTargetProjectChange?.(pjcode);
+    setDestination('project');
+    setIsProjectMenuOpen(false);
+  };
 
   const [thumbnailUrls, setThumbnailUrls] = useState<Map<File, string>>(
     new Map(),
@@ -290,14 +397,69 @@ export const IssueCreateModalDialog = ({
             )}
             <div className="console-task-create-dialog-destination-selector">
               <button
+                ref={projectButtonRef}
                 type="button"
                 className={`console-task-create-dialog-option-button${destination === 'project' ? ' console-task-create-dialog-option-button--selected' : ''}`}
                 aria-pressed={destination === 'project'}
-                onClick={() => setDestination('project')}
+                aria-haspopup={
+                  projectOptions !== undefined && targetPjcode !== undefined
+                    ? 'menu'
+                    : undefined
+                }
+                aria-expanded={
+                  projectOptions !== undefined && targetPjcode !== undefined
+                    ? isProjectMenuOpen
+                    : undefined
+                }
+                onClick={handleProjectButtonClick}
                 disabled={submitting}
               >
-                Project
+                {projectOptions !== undefined && targetPjcode !== undefined
+                  ? `${targetPjcode} ▾`
+                  : 'Project'}
               </button>
+              {isProjectMenuOpen &&
+                projectOptions !== undefined &&
+                projectMenuPosition !== null &&
+                createPortal(
+                  <div
+                    ref={projectMenuRef}
+                    role="menu"
+                    className="console-tab-pjname-dropdown console-task-create-dialog-project-menu"
+                    aria-label="Select project"
+                    style={{
+                      position: 'fixed',
+                      top: projectMenuPosition.top,
+                      left: projectMenuPosition.left,
+                    }}
+                  >
+                    {projectOptions.map((option) => (
+                      <button
+                        key={option.pjcode}
+                        type="button"
+                        role="menuitem"
+                        className="console-tab-pjname-option"
+                        data-active={
+                          option.pjcode === targetPjcode ? 'true' : undefined
+                        }
+                        data-disabled={option.disabled ? 'true' : undefined}
+                        disabled={option.disabled}
+                        onClick={() => handleProjectOptionClick(option.pjcode)}
+                      >
+                        {option.pjcode}
+                        {option.disabled && (
+                          <>
+                            {' '}
+                            <span className="console-tab-pjname-disabled-label">
+                              disabled
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    ))}
+                  </div>,
+                  document.body,
+                )}
               {onSubmitWorkflow !== undefined && (
                 <button
                   type="button"
@@ -552,6 +714,12 @@ export const IssueCreateModalDialog = ({
                 ))}
               </div>
             </>
+          )}
+
+          {targetProjectError != null && (
+            <p role="alert" className="console-list-error">
+              {targetProjectError}
+            </p>
           )}
 
           {submitError !== null && (
