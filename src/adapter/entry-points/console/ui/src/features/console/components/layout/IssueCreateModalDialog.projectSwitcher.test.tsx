@@ -257,7 +257,9 @@ describe('IssueCreateModalDialog project switcher', () => {
     it('shows the options passed by the parent after the switch', () => {
       const switcher = makeSwitcher();
       const { rerender } = render(
-        <IssueCreateModalDialog {...makeProps({ projectSwitcher: switcher })} />,
+        <IssueCreateModalDialog
+          {...makeProps({ projectSwitcher: switcher })}
+        />,
       );
       expect(
         screen.getByRole('button', { name: 'regular / dev' }),
@@ -325,7 +327,9 @@ describe('IssueCreateModalDialog project switcher', () => {
     it('keeps the Title and Body typed before the switch', () => {
       const switcher = makeSwitcher();
       const { rerender } = render(
-        <IssueCreateModalDialog {...makeProps({ projectSwitcher: switcher })} />,
+        <IssueCreateModalDialog
+          {...makeProps({ projectSwitcher: switcher })}
+        />,
       );
       fireEvent.change(screen.getByLabelText('Title'), {
         target: { value: 'Fix the thing' },
@@ -343,7 +347,9 @@ describe('IssueCreateModalDialog project switcher', () => {
     it('keeps the chosen attachment across the switch', () => {
       const switcher = makeSwitcher();
       const { rerender } = render(
-        <IssueCreateModalDialog {...makeProps({ projectSwitcher: switcher })} />,
+        <IssueCreateModalDialog
+          {...makeProps({ projectSwitcher: switcher })}
+        />,
       );
       attachFile(new File(['x'], 'evidence.txt', { type: 'text/plain' }));
       expect(screen.getByText('evidence.txt')).toBeInTheDocument();

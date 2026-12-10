@@ -84,56 +84,53 @@ type FetchOptions = {
 };
 
 const installFetch = (options: FetchOptions = {}): jest.Mock => {
-  const fetchMock = jest.fn(
-    async (url: string): Promise<unknown> => {
-      const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
-      if (listMatch !== null) {
-        const [, pjcode, tab] = listMatch;
-        if (pjcode === 'beta' && tab === 'stories' && options.failBetaStories) {
-          return { ok: false, status: 500, json: async () => ({}) };
-        }
-        const payload = tab === 'stories' ? STORIES_BY_PJCODE[pjcode] : {};
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            pjcode,
-            generatedAt: '2026-06-19T00:00:00.000Z',
-            statusOptions: [],
-            agentOptions: [],
-            storyOptions: [],
-            storyColors: {},
-            stories: [],
-            items: [],
-            defaultNameWithOwner: STORIES_BY_PJCODE[pjcode]
-              ?.defaultNameWithOwner,
-            ...payload,
-          }),
-        };
+  const fetchMock = jest.fn(async (url: string): Promise<unknown> => {
+    const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
+    if (listMatch !== null) {
+      const [, pjcode, tab] = listMatch;
+      if (pjcode === 'beta' && tab === 'stories' && options.failBetaStories) {
+        return { ok: false, status: 500, json: async () => ({}) };
       }
-      if (url === '/api/projects') {
-        return {
+      const payload = tab === 'stories' ? STORIES_BY_PJCODE[pjcode] : {};
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pjcode,
+          generatedAt: '2026-06-19T00:00:00.000Z',
+          statusOptions: [],
+          agentOptions: [],
+          storyOptions: [],
+          storyColors: {},
+          stories: [],
+          items: [],
+          defaultNameWithOwner: STORIES_BY_PJCODE[pjcode]?.defaultNameWithOwner,
+          ...payload,
+        }),
+      };
+    }
+    if (url === '/api/projects') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pjcodes: ['acme', 'beta', 'gamma'],
+          disabledPjcodes: ['gamma'],
+        }),
+      };
+    }
+    if (url === '/api/createissue') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
           ok: true,
-          status: 200,
-          json: async () => ({
-            pjcodes: ['acme', 'beta', 'gamma'],
-            disabledPjcodes: ['gamma'],
-          }),
-        };
-      }
-      if (url === '/api/createissue') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            issueUrl: 'https://github.com/example/repo/issues/99',
-          }),
-        };
-      }
-      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
-    },
-  );
+          issueUrl: 'https://github.com/example/repo/issues/99',
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 };
@@ -257,7 +254,9 @@ describe('ConsolePage create task project switch', () => {
       target: { value: 'Task for beta' },
     });
     selectProject('beta');
-    fireEvent.click(await dialog().findByRole('button', { name: 'Beta story' }));
+    fireEvent.click(
+      await dialog().findByRole('button', { name: 'Beta story' }),
+    );
     fireEvent.click(dialog().getByRole('button', { name: 'beta-agent' }));
 
     await waitFor(() => {
@@ -330,10 +329,9 @@ describe('ConsolePage create task project switch', () => {
       'aria-pressed',
       'true',
     );
-    expect(dialog().getByRole('button', { name: 'Beta story' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    expect(
+      dialog().getByRole('button', { name: 'Beta story' }),
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('keeps the typed Title and Body after the switch', async () => {

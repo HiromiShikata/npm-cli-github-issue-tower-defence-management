@@ -11789,7 +11789,9 @@ describe('ConsolePage workflow issue creation', () => {
       ).toBeInTheDocument();
     });
     expect(
-      getByRole('button', { name: /^Project( acme)?$/ }).getAttribute('aria-pressed'),
+      getByRole('button', { name: /^Project( acme)?$/ }).getAttribute(
+        'aria-pressed',
+      ),
     ).toBe('true');
     expect(
       getByRole('button', { name: 'Workflow' }).getAttribute('aria-pressed'),
@@ -11808,7 +11810,9 @@ describe('ConsolePage workflow issue creation', () => {
         getByRole('dialog', { name: 'Create new task' }),
       ).toBeInTheDocument();
     });
-    expect(getByRole('button', { name: /^Project( acme)?$/ })).toBeInTheDocument();
+    expect(
+      getByRole('button', { name: /^Project( acme)?$/ }),
+    ).toBeInTheDocument();
     expect(queryByRole('button', { name: 'Workflow' })).toBeNull();
   });
 
@@ -11830,7 +11834,9 @@ describe('ConsolePage workflow issue creation', () => {
       getByRole('button', { name: 'Workflow' }).getAttribute('aria-pressed'),
     ).toBe('true');
     expect(
-      getByRole('button', { name: /^Project( acme)?$/ }).getAttribute('aria-pressed'),
+      getByRole('button', { name: /^Project( acme)?$/ }).getAttribute(
+        'aria-pressed',
+      ),
     ).toBe('false');
   });
 
@@ -17981,7 +17987,9 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Workflow' }));
     expect(titleOf(dialog)).toBe('title kept across destination switch');
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Project( acme)?$/ }));
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /^Project( acme)?$/ }),
+    );
     expect(titleOf(dialog)).toBe('title kept across destination switch');
   });
 
