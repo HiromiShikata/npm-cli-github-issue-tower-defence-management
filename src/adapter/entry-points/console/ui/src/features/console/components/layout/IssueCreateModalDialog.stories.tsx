@@ -161,3 +161,40 @@ export const WithScreenshotPreview: Story = {
     await userEvent.click(thumbnailButton);
   },
 };
+
+export const WithProjectSwitcher: Story = {
+  args: {
+    projectSwitcher: {
+      pjcodes: ['acme', 'beta', 'gamma', 'delta'],
+      disabledPjcodes: [],
+      selectedPjcode: 'acme',
+      isLoadingOptions: false,
+      loadError: null,
+      onSelectProject: () => {},
+    },
+  },
+};
+
+export const WithProjectSwitcherOpen: Story = {
+  args: WithProjectSwitcher.args,
+  play: async () => {
+    await userEvent.click(
+      within(document.body).getByRole('button', { name: 'Project acme' }),
+    );
+  },
+};
+
+export const WithProjectSwitcherLoading: Story = {
+  args: {
+    storyEntries: [],
+    agentOptions: [],
+    projectSwitcher: {
+      pjcodes: ['acme', 'beta', 'gamma', 'delta'],
+      disabledPjcodes: [],
+      selectedPjcode: 'beta',
+      isLoadingOptions: true,
+      loadError: null,
+      onSelectProject: () => {},
+    },
+  },
+};
