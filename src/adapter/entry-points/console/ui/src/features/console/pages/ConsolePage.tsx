@@ -63,6 +63,7 @@ import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
+  fetchConsoleProjectCreateOptions,
   isConsoleActiveTabLoading,
   useConsoleTabData,
 } from '../hooks/useConsoleTabData';
@@ -1198,20 +1199,65 @@ export const ConsolePage = () => {
     open: false,
     pjcode: null,
   });
+  const [headerDialogOriginPjcode, setHeaderDialogOriginPjcode] = useState<
+    string | null
+  >(null);
+  const [headerProjectOptionsLoad, setHeaderProjectOptionsLoad] = useState<
+    { status: 'ready' } | { status: 'loading' } | { status: 'failed' }
+  >({ status: 'ready' });
+  const headerProjectSelectionRef = useRef(0);
   const openHeaderCreateDialog = useCallback(
     (snapshot: ConsoleCreateTaskDialogSnapshot): void => {
+      headerProjectSelectionRef.current += 1;
       headerDialogRef.current = { open: true, pjcode: snapshot.pjcode };
+      setHeaderProjectOptionsLoad({ status: 'ready' });
+      setHeaderDialogOriginPjcode(snapshot.pjcode);
       setHeaderDialogSnapshot(snapshot);
       setIsDialogOpen(true);
     },
     [],
   );
   const closeHeaderCreateDialog = useCallback((): void => {
+    headerProjectSelectionRef.current += 1;
     headerDialogRef.current = {
       open: false,
       pjcode: headerDialogRef.current.pjcode,
     };
     setIsDialogOpen(false);
+  }, []);
+  const selectHeaderDialogProject = useCallback((target: string): void => {
+    headerProjectSelectionRef.current += 1;
+    const selection = headerProjectSelectionRef.current;
+    headerDialogRef.current = { open: true, pjcode: target };
+    const displayed = createTaskSnapshotRef.current;
+    if (displayed !== null && displayed.pjcode === target) {
+      setHeaderProjectOptionsLoad({ status: 'ready' });
+      setHeaderDialogSnapshot(displayed);
+      return;
+    }
+    setHeaderProjectOptionsLoad({ status: 'loading' });
+    setHeaderDialogSnapshot({
+      pjcode: target,
+      nameWithOwner: null,
+      storyEntries: [],
+      agentOptions: [],
+    });
+    fetchConsoleProjectCreateOptions(target).then(
+      (loaded) => {
+        if (headerProjectSelectionRef.current !== selection) return;
+        if (loaded.nameWithOwner === null) {
+          setHeaderProjectOptionsLoad({ status: 'failed' });
+          return;
+        }
+        setHeaderDialogSnapshot(loaded);
+        setHeaderProjectOptionsLoad({ status: 'ready' });
+      },
+      (cause: unknown) => {
+        console.error('Failed to load the create task project options', cause);
+        if (headerProjectSelectionRef.current !== selection) return;
+        setHeaderProjectOptionsLoad({ status: 'failed' });
+      },
+    );
   }, []);
   const commentCreateSnapshotRef =
     useRef<ConsoleCreateTaskDialogSnapshot | null>(null);
@@ -1275,7 +1321,7 @@ export const ConsolePage = () => {
   } | null>(null);
   const visibleDialogSubmitFailure =
     dialogSubmitFailure !== null &&
-    dialogSubmitFailure.pjcode === (headerDialogSnapshot?.pjcode ?? pjcode)
+    dialogSubmitFailure.pjcode === (headerDialogOriginPjcode ?? pjcode)
       ? dialogSubmitFailure
       : null;
   const [fleetDialogSubmitFailure, setFleetDialogSubmitFailure] = useState<{
@@ -3187,6 +3233,18 @@ export const ConsolePage = () => {
                     onDraftChange={setDialogDraft}
                     fleetTaskCreateUrl={fleetTaskCreateUrl}
                     newIssueUrl={newIssueUrl}
+                    projectSwitcher={{
+                      pjcodes,
+                      disabledPjcodes,
+                      selectedPjcode: headerDialogSnapshot.pjcode,
+                      isLoadingOptions:
+                        headerProjectOptionsLoad.status === 'loading',
+                      loadError:
+                        headerProjectOptionsLoad.status === 'failed'
+                          ? `Could not load ${headerDialogSnapshot.pjcode}. Pick the project again.`
+                          : null,
+                      onSelectProject: selectHeaderDialogProject,
+                    }}
                   />
                 )}
               </>

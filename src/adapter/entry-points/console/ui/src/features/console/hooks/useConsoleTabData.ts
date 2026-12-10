@@ -17,6 +17,7 @@ import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
+import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
   ConsoleFieldOption,
   ConsoleListItem,
@@ -270,6 +271,20 @@ const readListPayload = (url: string): Promise<unknown> =>
     }
     return response.json();
   }, CONSOLE_LIST_READ_TIMEOUT_MS);
+
+export const fetchConsoleProjectCreateOptions = async (
+  pjcode: string,
+): Promise<ConsoleCreateTaskDialogSnapshot> => {
+  const data = parseSnapshotData(
+    await readListPayload(buildListUrl(pjcode, 'stories')),
+  );
+  return {
+    pjcode,
+    nameWithOwner: data.defaultNameWithOwner,
+    storyEntries: data.stories,
+    agentOptions: data.agentOptions,
+  };
+};
 
 const projectRefreshInFlight = new Map<string, Promise<void>>();
 

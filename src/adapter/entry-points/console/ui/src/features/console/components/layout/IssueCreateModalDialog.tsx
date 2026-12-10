@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
 import { colorFromEnum } from '../../logic/colors';
 import type { ConsoleFieldOption, ConsoleStoryEntry } from '../../logic/types';
+import { IssueCreateProjectDropdown } from './IssueCreateProjectDropdown';
 
 export type IssueCreateParams = {
   storyName: string | null;
@@ -22,6 +23,15 @@ export type IssueCreateDraft = {
 
 export type IssueCreateDestination = 'project' | 'workflow';
 
+export type IssueCreateProjectSwitcher = {
+  pjcodes: string[];
+  disabledPjcodes: string[];
+  selectedPjcode: string;
+  isLoadingOptions: boolean;
+  loadError: string | null;
+  onSelectProject: (pjcode: string) => void;
+};
+
 export type IssueCreateModalDialogProps = {
   storyEntries: ConsoleStoryEntry[];
   agentOptions: ConsoleFieldOption[];
@@ -37,6 +47,7 @@ export type IssueCreateModalDialogProps = {
   fleetTaskCreateUrl?: string | null;
   newIssueUrl?: string | null;
   containerClassName?: string;
+  projectSwitcher?: IssueCreateProjectSwitcher;
 };
 
 export const IssueCreateModalDialog = ({
@@ -54,6 +65,7 @@ export const IssueCreateModalDialog = ({
   fleetTaskCreateUrl,
   newIssueUrl,
   containerClassName,
+  projectSwitcher,
 }: IssueCreateModalDialogProps) => {
   const [destination, setDestination] =
     useState<IssueCreateDestination>(initialDestination);
@@ -146,6 +158,46 @@ export const IssueCreateModalDialog = ({
     selectedStoryOptionId,
     selectedAgentOptionId,
   ]);
+
+  const selectionToCarryToProjectRef = useRef<{
+    storyName: string | null;
+    agentName: string | null;
+  } | null>(null);
+  const isLoadingProjectOptions = projectSwitcher?.isLoadingOptions === true;
+  useEffect(() => {
+    const carried = selectionToCarryToProjectRef.current;
+    if (carried === null || isLoadingProjectOptions) {
+      return;
+    }
+    selectionToCarryToProjectRef.current = null;
+    setSelectedStoryOptionId(
+      storyEntries.find((e) => e.storyName === carried.storyName)
+        ?.storyOptionId ?? null,
+    );
+    setSelectedAgentOptionId(
+      agentOptions.find((o) => o.name === carried.agentName)?.id ?? null,
+    );
+  }, [storyEntries, agentOptions, isLoadingProjectOptions]);
+
+  const handleSelectProject = (pjcode: string): void => {
+    setDestination('project');
+    if (
+      projectSwitcher === undefined ||
+      (pjcode === projectSwitcher.selectedPjcode &&
+        projectSwitcher.loadError === null)
+    ) {
+      return;
+    }
+    selectionToCarryToProjectRef.current = {
+      storyName: resolvedStoryName(),
+      agentName:
+        activeAgentOptions.find((o) => o.id === selectedAgentOptionId)?.name ??
+        null,
+    };
+    setSelectedStoryOptionId(null);
+    setSelectedAgentOptionId(null);
+    projectSwitcher.onSelectProject(pjcode);
+  };
 
   const [thumbnailUrls, setThumbnailUrls] = useState<Map<File, string>>(
     new Map(),
@@ -289,15 +341,26 @@ export const IssueCreateModalDialog = ({
               </a>
             )}
             <div className="console-task-create-dialog-destination-selector">
-              <button
-                type="button"
-                className={`console-task-create-dialog-option-button${destination === 'project' ? ' console-task-create-dialog-option-button--selected' : ''}`}
-                aria-pressed={destination === 'project'}
-                onClick={() => setDestination('project')}
-                disabled={submitting}
-              >
-                Project
-              </button>
+              {projectSwitcher !== undefined ? (
+                <IssueCreateProjectDropdown
+                  pjcodes={projectSwitcher.pjcodes}
+                  disabledPjcodes={projectSwitcher.disabledPjcodes}
+                  selectedPjcode={projectSwitcher.selectedPjcode}
+                  isDestinationSelected={destination === 'project'}
+                  disabled={submitting}
+                  onSelectProject={handleSelectProject}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className={`console-task-create-dialog-option-button${destination === 'project' ? ' console-task-create-dialog-option-button--selected' : ''}`}
+                  aria-pressed={destination === 'project'}
+                  onClick={() => setDestination('project')}
+                  disabled={submitting}
+                >
+                  Project
+                </button>
+              )}
               {onSubmitWorkflow !== undefined && (
                 <button
                   type="button"
@@ -554,6 +617,12 @@ export const IssueCreateModalDialog = ({
             </>
           )}
 
+          {projectSwitcher?.loadError != null && (
+            <p role="alert" className="console-list-error">
+              {projectSwitcher.loadError}
+            </p>
+          )}
+
           {submitError !== null && (
             <p role="alert" className="console-list-error">
               {submitError}
@@ -573,7 +642,12 @@ export const IssueCreateModalDialog = ({
             <button
               type="button"
               className="console-task-create-dialog-submit"
-              disabled={submitting}
+              disabled={
+                submitting ||
+                (destination === 'project' &&
+                  (isLoadingProjectOptions ||
+                    projectSwitcher?.loadError != null))
+              }
               onClick={() => void handleSubmit()}
             >
               {submitting ? 'Creating…' : 'Create'}
