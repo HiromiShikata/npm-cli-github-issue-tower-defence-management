@@ -1063,7 +1063,7 @@ test('in timer mode, reloading the page keeps the header countdown running from 
   expect(secondsAfterReload).toBeLessThanOrEqual(secondsBeforeReload);
 });
 
-test('rare actions toggle is in the bottom row left pair alongside the dangerous actions toggle and expands the depended issue URL input', async ({
+test('rare actions toggle is in the bottom row left pair alongside the dangerous actions toggle and opens the reactivation trigger dialog', async ({
   page,
 }) => {
   await page.goto(harness.appRootUrl);
@@ -1086,8 +1086,27 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
 
   await rareToggle.click();
 
-  const urlInput = page.getByPlaceholder('Depended issue URL');
-  await expect(urlInput).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Reactivation Trigger' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Depended Issue URL')).toBeVisible();
+  await expect(
+    dialog.getByRole('textbox', { name: 'Next Action Date' }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Next Action Hour (UTC)' }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+  const saveButton = dialog.getByRole('button', { name: 'Save' });
+  await expect(saveButton).toBeDisabled();
+
+  await dialog
+    .getByLabel('Depended Issue URL')
+    .fill('https://github.com/owner/repo/issues/1');
+  await expect(saveButton).toBeEnabled();
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test('prs agent filter shows counts, hides zero-task agents, narrows the list, and navigation respects the filter', async ({
