@@ -1088,6 +1088,18 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
 
   const dialog = page.getByRole('dialog', { name: 'Reactivation Trigger' });
   await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  const nonNullBox = box as NonNullable<typeof box>;
+  const nonNullViewport = viewport as NonNullable<typeof viewport>;
+  expect(
+    Math.abs(nonNullBox.x + nonNullBox.width / 2 - nonNullViewport.width / 2),
+  ).toBeLessThan(2);
+  expect(
+    Math.abs(nonNullBox.y + nonNullBox.height / 2 - nonNullViewport.height / 2),
+  ).toBeLessThan(2);
   await expect(dialog.getByLabel('Depended Issue URL')).toBeVisible();
   await expect(
     dialog.getByLabel('Next Action Date', { exact: true }),
