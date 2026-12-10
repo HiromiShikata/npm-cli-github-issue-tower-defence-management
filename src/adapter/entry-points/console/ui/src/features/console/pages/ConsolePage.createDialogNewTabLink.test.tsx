@@ -133,6 +133,11 @@ const installFetch = (options: FetchOptions = {}): jest.Mock => {
   return fetchMock;
 };
 
+const storiesListCalls = (fetchMock: jest.Mock, pjcode: string): string[] =>
+  fetchMock.mock.calls
+    .map(([url]: [string]) => url)
+    .filter((url) => url.includes(`/projects/${pjcode}/stories/list.json`));
+
 const openHeaderCreateDialog = async (): Promise<void> => {
   window.history.replaceState({}, '', '/projects/acme/stories?k=token');
   render(<ConsolePage />);
@@ -222,5 +227,57 @@ describe('ConsolePage create task dialog New tab link', () => {
     await dialog().findByRole('button', { name: 'Acme story' });
 
     await expectNewTabHref(ACME_NEW_ISSUE_URL);
+  });
+
+  it('shows no New tab link while the selected project options are loading and points it at that project once loaded', async () => {
+    installFetch();
+    const delegate = global.fetch;
+    let releaseBetaStories: () => void = () => undefined;
+    const betaStoriesGate = new Promise<void>((resolve) => {
+      releaseBetaStories = resolve;
+    });
+    const gatedFetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/projects/beta/stories/list.json')) {
+        await betaStoriesGate;
+      }
+      return delegate(url, init);
+    });
+    global.fetch = gatedFetch as unknown as typeof fetch;
+    await openHeaderCreateDialog();
+    await expectNewTabHref(ACME_NEW_ISSUE_URL);
+
+    selectProject('beta');
+
+    await waitFor(() => {
+      expect(
+        dialog().queryByRole('link', { name: 'New tab' }),
+      ).not.toBeInTheDocument();
+    });
+    expect(storiesListCalls(gatedFetch, 'beta').length).toBeGreaterThan(0);
+
+    releaseBetaStories();
+
+    await dialog().findByRole('button', { name: 'Beta story' });
+    await expectNewTabHref(BETA_NEW_ISSUE_URL);
+  });
+
+  it('shows no New tab link after the selected project options failed to load', async () => {
+    const fetchMock = installFetch({ failBetaStories: true });
+    await openHeaderCreateDialog();
+    await expectNewTabHref(ACME_NEW_ISSUE_URL);
+
+    selectProject('beta');
+
+    await waitFor(() => {
+      expect(storiesListCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
+    });
+    await waitFor(() => {
+      expect(
+        dialog().queryByRole('link', { name: 'New tab' }),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      document.querySelector('a[href="' + ACME_NEW_ISSUE_URL + '"]'),
+    ).toBeNull();
   });
 });
