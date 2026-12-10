@@ -38,4 +38,28 @@ describe('ConsoleSavedNoticeToast', () => {
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the original five second timer when the parent passes a new dismiss callback', () => {
+    const onDismissA = jest.fn();
+    const onDismissB = jest.fn();
+    const { rerender } = render(
+      <ConsoleSavedNoticeToast message="saved" onDismiss={onDismissA} />,
+    );
+    act(() => {
+      jest.advanceTimersByTime(3000);
+    });
+    rerender(
+      <ConsoleSavedNoticeToast message="saved" onDismiss={onDismissB} />,
+    );
+    act(() => {
+      jest.advanceTimersByTime(1999);
+    });
+    expect(onDismissA).not.toHaveBeenCalled();
+    expect(onDismissB).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(onDismissB).toHaveBeenCalledTimes(1);
+    expect(onDismissA).not.toHaveBeenCalled();
+  });
 });
