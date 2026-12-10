@@ -1,8 +1,3 @@
-import {
-  extractExecutiveSummary,
-  extractLastCommentDisplayText,
-} from './executiveSummary';
-import type { ConsoleComment } from './types';
 import { RATE_LIMIT_SESSION_END_MESSAGE } from '../../../../../../../../domain/usecases/autoStatusCheckComments';
 import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from '../../../../../../../../domain/usecases/CreateEstimationIssueUseCase';
 import {
@@ -10,6 +5,11 @@ import {
   DEPENDED_ISSUE_URLS_COMMENT_HEAD,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
 } from '../../../../../../../../domain/usecases/dependencyNotificationCommentHeads';
+import {
+  extractExecutiveSummary,
+  extractLastCommentDisplayText,
+} from './executiveSummary';
+import type { ConsoleComment } from './types';
 
 const makeComment = (body: string): ConsoleComment => ({
   id: 1,

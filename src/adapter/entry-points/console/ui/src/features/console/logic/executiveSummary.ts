@@ -1,8 +1,8 @@
+import { isTdpmNotificationCommentBody } from '../../../../../../../../domain/usecases/isTdpmNotificationCommentBody';
 import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from '../../../../../consoleElapsedTimeComment';
-import { isTdpmNotificationCommentBody } from '../../../../../../../../domain/usecases/isTdpmNotificationCommentBody';
 import type { ConsoleComment } from './types';
 
 const EXECUTIVE_SUMMARY_HEADING =
