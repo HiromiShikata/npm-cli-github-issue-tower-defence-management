@@ -78,8 +78,8 @@ const makeProps = (
   ...overrides,
 });
 
-const pickProject = (from: string, to: string): void => {
-  fireEvent.click(screen.getByRole('button', { name: `Project ${from}` }));
+const pickProject = (to: string): void => {
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }));
   const menu = screen.getByRole('menu', { name: 'Select project' });
   fireEvent.click(within(menu).getByRole('menuitem', { name: `${to}` }));
 };
@@ -132,7 +132,7 @@ describe('IssueCreateModalDialog project switcher rapid switching', () => {
         target: { value: 'Rapid switch task' },
       });
 
-      pickProject('alpha', 'beta');
+      pickProject('beta');
       rerender(
         <IssueCreateModalDialog
           {...makeProps({
@@ -148,7 +148,7 @@ describe('IssueCreateModalDialog project switcher rapid switching', () => {
         />,
       );
 
-      pickProject('beta', 'gamma');
+      pickProject('gamma');
       rerender(
         <IssueCreateModalDialog
           {...makeProps({

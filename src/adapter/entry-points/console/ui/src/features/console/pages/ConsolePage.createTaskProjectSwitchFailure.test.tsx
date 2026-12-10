@@ -190,9 +190,9 @@ const openHeaderCreateDialog = async (): Promise<void> => {
     ).toBeInTheDocument();
   });
   await waitFor(() => {
-    expect(
-      screen.getByRole('button', { name: 'Project acme' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveTextContent(
+      'acme ▾',
+    );
   });
 };
 
@@ -247,9 +247,9 @@ const fillCrossProjectDraft = async (): Promise<void> => {
 
 const expectReopenedForBeta = (reason: RegExp): void => {
   const reopened = dialog();
-  expect(
-    reopened.getByRole('button', { name: 'Project beta' }),
-  ).toBeInTheDocument();
+  expect(reopened.getByRole('button', { name: 'Project' })).toHaveTextContent(
+    'beta ▾',
+  );
   expect(reopened.getByLabelText('Title')).toHaveValue('Task for beta');
   expect(reopened.getByLabelText('Body')).toHaveValue('Body for beta');
   expect(reopened.getByRole('button', { name: 'Beta story' })).toHaveAttribute(
@@ -267,8 +267,8 @@ const expectReopenedForBeta = (reason: RegExp): void => {
   expect(window.location.pathname).toBe('/projects/acme/stories');
 };
 
-const selectProject = (pjcode: string, from = 'acme'): void => {
-  fireEvent.click(screen.getByRole('button', { name: `Project ${from}` }));
+const selectProject = (pjcode: string): void => {
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }));
   const menu = screen.getByRole('menu', { name: 'Select project' });
   fireEvent.click(
     within(menu).getByRole('menuitem', { name: new RegExp(`^${pjcode}`) }),

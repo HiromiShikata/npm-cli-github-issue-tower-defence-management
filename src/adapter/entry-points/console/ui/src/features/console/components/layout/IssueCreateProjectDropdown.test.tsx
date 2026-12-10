@@ -17,8 +17,8 @@ const makeProps = (
   ...overrides,
 });
 
-const trigger = (name = 'Project acme'): HTMLElement =>
-  screen.getByRole('button', { name });
+const trigger = (): HTMLElement =>
+  screen.getByRole('button', { name: 'Project' });
 
 describe('IssueCreateProjectDropdown', () => {
   it('renders a trigger labelled with the selected pjcode and a caret', () => {
@@ -26,6 +26,12 @@ describe('IssueCreateProjectDropdown', () => {
 
     expect(trigger()).toHaveTextContent('acme ▾');
     expect(trigger()).toHaveAttribute('aria-haspopup', 'menu');
+  });
+
+  it('exposes the selected pjcode through the trigger title', () => {
+    render(<IssueCreateProjectDropdown {...makeProps()} />);
+
+    expect(trigger()).toHaveAttribute('title', 'Project: acme');
   });
 
   it('reflects whether the destination is selected on the trigger', () => {

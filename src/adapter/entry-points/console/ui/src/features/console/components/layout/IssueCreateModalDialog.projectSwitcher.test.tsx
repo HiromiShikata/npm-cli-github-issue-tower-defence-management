@@ -70,10 +70,8 @@ const makeProps = (
   ...overrides,
 });
 
-const openMenu = (selectedPjcode = 'acme'): HTMLElement => {
-  fireEvent.click(
-    screen.getByRole('button', { name: `Project ${selectedPjcode}` }),
-  );
+const openMenu = (): HTMLElement => {
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }));
   return screen.getByRole('menu', { name: 'Select project' });
 };
 
@@ -96,12 +94,9 @@ describe('IssueCreateModalDialog project switcher', () => {
     it('replaces the Project pill with a button labelled by the selected pjcode', () => {
       render(<IssueCreateModalDialog {...makeProps()} />);
 
-      const trigger = screen.getByRole('button', { name: 'Project acme' });
+      const trigger = screen.getByRole('button', { name: 'Project' });
       expect(trigger).toHaveTextContent('acme ▾');
       expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
-      expect(
-        screen.queryByRole('button', { name: 'Project' }),
-      ).not.toBeInTheDocument();
     });
 
     it('keeps the plain Project button when no projectSwitcher is given', () => {
@@ -111,13 +106,10 @@ describe('IssueCreateModalDialog project switcher', () => {
         />,
       );
 
-      expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      expect(
-        screen.queryByRole('button', { name: 'Project acme' }),
-      ).not.toBeInTheDocument();
+      const plainButton = screen.getByRole('button', { name: 'Project' });
+      expect(plainButton).toHaveAttribute('aria-pressed', 'true');
+      expect(plainButton).not.toHaveAttribute('aria-haspopup');
+      expect(plainButton).not.toHaveTextContent('▾');
     });
 
     it('keeps the Workflow destination button next to the switcher', () => {
@@ -130,9 +122,9 @@ describe('IssueCreateModalDialog project switcher', () => {
       expect(
         screen.getByRole('button', { name: 'Workflow' }),
       ).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: 'Project acme' }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Project' })).toHaveTextContent(
+        'acme ▾',
+      );
     });
   });
 
@@ -248,7 +240,7 @@ describe('IssueCreateModalDialog project switcher', () => {
         />,
       );
 
-      const menu = openMenu('beta');
+      const menu = openMenu();
       fireEvent.click(within(menu).getByRole('menuitem', { name: /^beta$/ }));
 
       expect(onSelectProject).toHaveBeenCalledWith('beta');
@@ -275,9 +267,9 @@ describe('IssueCreateModalDialog project switcher', () => {
         />,
       );
 
-      expect(
-        screen.getByRole('button', { name: 'Project beta' }),
-      ).toHaveTextContent('beta ▾');
+      expect(screen.getByRole('button', { name: 'Project' })).toHaveTextContent(
+        'beta ▾',
+      );
       expect(
         screen.getByRole('button', { name: 'beta only story' }),
       ).toBeInTheDocument();

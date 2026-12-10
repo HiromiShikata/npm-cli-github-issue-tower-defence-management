@@ -163,9 +163,9 @@ const openHeaderCreateDialog = async (): Promise<void> => {
     ).toBeInTheDocument();
   });
   await waitFor(() => {
-    expect(
-      screen.getByRole('button', { name: 'Project acme' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveTextContent(
+      'acme ▾',
+    );
   });
 };
 
@@ -180,8 +180,8 @@ const submitCreate = async (): Promise<void> => {
   });
 };
 
-const selectProject = (pjcode: string, from = 'acme'): void => {
-  fireEvent.click(screen.getByRole('button', { name: `Project ${from}` }));
+const selectProject = (pjcode: string): void => {
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }));
   const menu = screen.getByRole('menu', { name: 'Select project' });
   fireEvent.click(
     within(menu).getByRole('menuitem', { name: new RegExp(`^${pjcode}`) }),
@@ -207,7 +207,7 @@ describe('ConsolePage create task project switch', () => {
     installFetch();
     await openHeaderCreateDialog();
 
-    fireEvent.click(dialog().getByRole('button', { name: 'Project acme' }));
+    fireEvent.click(dialog().getByRole('button', { name: 'Project' }));
 
     const menu = screen.getByRole('menu', { name: 'Select project' });
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
@@ -242,9 +242,9 @@ describe('ConsolePage create task project switch', () => {
     expect(
       dialog().queryByRole('button', { name: 'acme-agent' }),
     ).not.toBeInTheDocument();
-    expect(
-      dialog().getByRole('button', { name: 'Project beta' }),
-    ).toHaveTextContent('beta ▾');
+    expect(dialog().getByRole('button', { name: 'Project' })).toHaveTextContent(
+      'beta ▾',
+    );
   });
 
   it('creates the task in the selected project with its pjcode and nameWithOwner while the board stays on the original project', async () => {
@@ -358,15 +358,15 @@ describe('ConsolePage create task project switch', () => {
     await dialog().findByRole('button', { name: 'Beta story' });
     fetchMock.mockClear();
 
-    selectProject('acme', 'beta');
+    selectProject('acme');
 
     expect(
       await dialog().findByRole('button', { name: 'Acme story' }),
     ).toBeInTheDocument();
     expect(storiesListCalls(fetchMock, 'acme')).toHaveLength(0);
-    expect(
-      dialog().getByRole('button', { name: 'Project acme' }),
-    ).toBeInTheDocument();
+    expect(dialog().getByRole('button', { name: 'Project' })).toHaveTextContent(
+      'acme ▾',
+    );
   });
 
   it('creates the task in the displayed project after switching away and back', async () => {
@@ -377,7 +377,7 @@ describe('ConsolePage create task project switch', () => {
     });
     selectProject('beta');
     await dialog().findByRole('button', { name: 'Beta story' });
-    selectProject('acme', 'beta');
+    selectProject('acme');
     await dialog().findByRole('button', { name: 'Acme story' });
 
     await waitFor(() => {
