@@ -1112,6 +1112,14 @@ export const ConsoleItemDetailContainer = ({
     )
       ? savedReactivationTriggerOverlay
       : null;
+  useEffect(() => {
+    if (
+      savedReactivationTriggerOverlay !== null &&
+      appliedReactivationTriggerOverlay === null
+    ) {
+      setSavedReactivationTriggerOverlay(null);
+    }
+  }, [appliedReactivationTriggerOverlay, savedReactivationTriggerOverlay]);
   const currentReactivationTrigger =
     appliedReactivationTriggerOverlay !== null
       ? appliedReactivationTriggerOverlay.value
