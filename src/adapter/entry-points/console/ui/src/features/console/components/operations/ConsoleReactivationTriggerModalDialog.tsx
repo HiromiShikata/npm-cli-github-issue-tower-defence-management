@@ -66,7 +66,7 @@ export const ConsoleReactivationTriggerModalDialog = ({
         aria-modal="true"
         aria-label="Reactivation Trigger"
       >
-        <h2 className="console-reactivation-trigger-title">
+        <h2 className="console-reactivation-trigger-title console-timer-settings-title">
           Reactivation Trigger
         </h2>
         <label className="console-reactivation-trigger-label">
@@ -90,6 +90,7 @@ export const ConsoleReactivationTriggerModalDialog = ({
             <button
               type="button"
               aria-label="Clear next action date"
+              className="console-reactivation-trigger-clear"
               onClick={() => setNextActionDate('')}
               disabled={isSaving || nextActionDate === ''}
             >
@@ -118,6 +119,7 @@ export const ConsoleReactivationTriggerModalDialog = ({
             <button
               type="button"
               aria-label="Clear next action hour"
+              className="console-reactivation-trigger-clear"
               onClick={() => setNextActionHour('')}
               disabled={isSaving || nextActionHour === ''}
             >
@@ -131,11 +133,17 @@ export const ConsoleReactivationTriggerModalDialog = ({
           </p>
         )}
         <div className="console-reactivation-trigger-actions">
-          <button type="button" onClick={onCancel} disabled={isSaving}>
+          <button
+            type="button"
+            className="console-op-button"
+            onClick={onCancel}
+            disabled={isSaving}
+          >
             Cancel
           </button>
           <button
             type="button"
+            className="console-op-button"
             onClick={() => onSave(draft)}
             disabled={isSaving || !isReactivationTriggerChanged(current, draft)}
           >

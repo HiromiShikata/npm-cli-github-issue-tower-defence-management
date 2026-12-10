@@ -2380,6 +2380,28 @@ body {
   flex: 1;
 }
 
+.console-reactivation-trigger-clear {
+  min-width: 36px;
+  padding: 8px 10px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  color: #e6edf3;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.console-reactivation-trigger-clear:hover {
+  border-color: #484f58;
+}
+
+.console-reactivation-trigger-clear:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .console-reactivation-trigger-error {
   margin: 0 0 14px;
   color: #f85149;
