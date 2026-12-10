@@ -1121,6 +1121,88 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
   await expect(dialog).toBeHidden();
 });
 
+test('reactivation trigger dialog buttons and title use the console styles', async ({
+  page,
+}) => {
+  await page.goto(harness.appRootUrl);
+
+  await tabByLabel(page, 'Workflow Blocker').click();
+  await itemRowByText(
+    page,
+    'Resolve the shared GitHub token rate-limit exhaustion blocker',
+  ).click();
+
+  const rareToggle = page.getByTitle('Rare actions');
+  await expect(rareToggle).toBeVisible();
+
+  const dangerToggle = page.locator('.console-op-button', { hasText: '⚠' });
+  await expect(dangerToggle).toBeVisible();
+
+  const leftPair = page.locator('.console-op-group-left-pair');
+  await expect(leftPair.locator(rareToggle)).toBeVisible();
+  await expect(leftPair.locator(dangerToggle)).toBeVisible();
+
+  await rareToggle.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Reactivation Trigger' });
+  await expect(dialog).toBeVisible();
+
+  const readComputedStyle = async (
+    locator: ReturnType<typeof page.getByRole>,
+    property: 'fontWeight' | 'borderTopWidth' | 'borderTopStyle' | 'opacity',
+  ) => {
+    const element = await locator.elementHandle();
+    expect(element).not.toBeNull();
+    if (element === null) {
+      throw new Error(`Expected ${property} target to exist`);
+    }
+    return element.evaluate(
+      (target, styleProperty) => getComputedStyle(target)[styleProperty],
+      property,
+    );
+  };
+
+  const styleCases = [
+    {
+      locator: dialog.getByRole('heading', { name: 'Reactivation Trigger' }),
+      property: 'fontWeight' as const,
+      expected: '600',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Cancel' }),
+      property: 'fontWeight' as const,
+      expected: '600',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Cancel' }),
+      property: 'borderTopWidth' as const,
+      expected: '1px',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Save' }),
+      property: 'opacity' as const,
+      expected: '0.4',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Clear next action date' }),
+      property: 'borderTopWidth' as const,
+      expected: '1px',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Clear next action date' }),
+      property: 'borderTopStyle' as const,
+      expected: 'solid',
+    },
+  ];
+
+  for (const { locator, property, expected } of styleCases) {
+    await expect(locator).toBeVisible();
+    await expect(readComputedStyle(locator, property)).resolves.toBe(expected);
+  }
+
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
 test('prs agent filter shows counts, hides zero-task agents, narrows the list, and navigation respects the filter', async ({
   page,
 }) => {
