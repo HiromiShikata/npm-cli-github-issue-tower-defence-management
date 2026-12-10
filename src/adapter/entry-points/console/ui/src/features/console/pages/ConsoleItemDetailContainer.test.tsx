@@ -4744,6 +4744,82 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     }
   });
 
+  it('reopened dialog shows the saved values even while the item snapshot is still the old one', async () => {
+    const view = renderDetail();
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    openModal(view);
+
+    expect(
+      view
+        .getByRole('dialog', { name: 'Reactivation Trigger' })
+        .querySelector('input[type="date"]'),
+    ).toHaveValue('2026-12-15');
+    expect(view.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('a second save restarts the five second toast', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = renderDetail();
+      let dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-15' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(
+          view.getByText(/Reactivation Trigger saved:.*2026-12-15 01:00 UTC/),
+        ).toBeInTheDocument(),
+      );
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-15 01:00 UTC',
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(4000);
+      });
+      dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-16' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(
+          view.getByText(/Reactivation Trigger saved:.*2026-12-16 01:00 UTC/),
+        ).toBeInTheDocument(),
+      );
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-16 01:00 UTC',
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(4999);
+      });
+      expect(view.getByRole('status')).toHaveTextContent(
+        '2026-12-16 01:00 UTC',
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(view.queryByRole('status')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the dialog and typed values visible when a write fails', async () => {
     const operations = buildOperations();
     operations.setNextActionDateValue = jest.fn(async () => {

@@ -17,6 +17,20 @@ describe('consoleReactivationTrigger', () => {
         'https://github.com/owner/repo/issues/2',
       ],
     },
+    {
+      text: 'https://github.com/o/r/issues/1\nhttps://github.com/o/r/issues/2',
+      expected: [
+        'https://github.com/o/r/issues/1',
+        'https://github.com/o/r/issues/2',
+      ],
+    },
+    {
+      text: 'https://github.com/o/r/issues/1,\n https://github.com/o/r/issues/2',
+      expected: [
+        'https://github.com/o/r/issues/1',
+        'https://github.com/o/r/issues/2',
+      ],
+    },
     { text: 'first,second,third', expected: ['first', 'second', 'third'] },
   ])('parses depended issue URL text: $text', ({ text, expected }) => {
     expect(parseDependedIssueUrlsText(text)).toEqual(expected);

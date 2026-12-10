@@ -14538,6 +14538,185 @@ describe('ConsolePage operation bar status buttons', () => {
   );
 });
 
+describe('ConsolePage Set Depended Issue submission and Undo return to the submitted task', () => {
+  type ScenarioTabName = 'prs';
+
+  type ScenarioTask = {
+    number: number;
+    title: string;
+    status: string;
+  };
+
+  type ScenarioState = {
+    tabTasks: Partial<Record<ScenarioTabName, ScenarioTask[]>>;
+    generatedAt: string;
+    writeOutcome: 'succeeds';
+  };
+
+  type ScenarioView = ReturnType<typeof render>;
+
+  const INITIAL_SNAPSHOT_GENERATED_AT = '2026-06-19T00:00:00.000Z';
+  const FIRST_AWAITING_OWNER_TASK: ScenarioTask = {
+    number: 101,
+    title: 'Prepare the rollout checklist',
+    status: 'Awaiting Owner',
+  };
+  const SECOND_AWAITING_OWNER_TASK: ScenarioTask = {
+    number: 102,
+    title: 'Review the migration plan',
+    status: 'Awaiting Owner',
+  };
+
+  const projectItemIdOf = (task: ScenarioTask): string => `PVTI_${task.number}`;
+
+  const panelLabelOf = (task: ScenarioTask): string => `#${task.number}`;
+
+  const buildScenarioItem = (task: ScenarioTask) => ({
+    number: task.number,
+    title: task.title,
+    url: `https://github.com/o/r/issues/${task.number}`,
+    repo: 'o/r',
+    nameWithOwner: 'o/r',
+    projectItemId: projectItemIdOf(task),
+    itemId: projectItemIdOf(task),
+    isPr: false,
+    relatedOpenPullRequestUrls: [],
+    story: 'TDPM Console port',
+    status: task.status,
+    agent: null,
+    nextActionDate: null,
+    nextActionHour: null,
+    dependedIssueUrls: [],
+    labels: [],
+    createdAt: new Date(Date.UTC(2026, 5, 17, 0, 0, task.number)).toISOString(),
+  });
+
+  const buildScenarioTabPayload = (
+    tasks: ScenarioTask[],
+    generatedAt: string,
+  ) => ({
+    pjcode: 'acme',
+    generatedAt,
+    statusOptions: [{ id: 's1', name: 'Awaiting Workspace', color: 'BLUE' }],
+    storyOptions: [{ id: 'st1', name: 'TDPM Console port', color: 'BLUE' }],
+    storyColors: { 'TDPM Console port': { color: 'BLUE' } },
+    items: tasks.map(buildScenarioItem),
+  });
+
+  const buildScenario = (
+    tabTasks: ScenarioState['tabTasks'],
+  ): ScenarioState => ({
+    tabTasks,
+    generatedAt: INITIAL_SNAPSHOT_GENERATED_AT,
+    writeOutcome: 'succeeds',
+  });
+
+  const installScenarioFetch = (scenario: ScenarioState): void => {
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const tasks = scenario.tabTasks[listMatch[1] as ScenarioTabName] ?? [];
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            buildScenarioTabPayload(tasks, scenario.generatedAt),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      if (init?.method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+  };
+
+  const renderScenario = (scenario: ScenarioState): ScenarioView => {
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+    installScenarioFetch(scenario);
+    return render(<ConsolePage />);
+  };
+
+  const detailPanelTaskLabel = (container: HTMLElement): string | null =>
+    container.querySelector('.console-detail-screen') === null
+      ? null
+      : (container.querySelector('.console-detail-number')?.textContent ??
+        null);
+
+  const activeTabLabel = (): string | null =>
+    tabBar().querySelector(
+      'a.console-tab[aria-current="page"] .console-tab-label',
+    )?.textContent ?? null;
+
+  const tabBadgeCount = (label: string): string | null =>
+    within(tabBar())
+      .queryByText(label)
+      ?.closest('a')
+      ?.querySelector('.console-tab-badge')?.textContent ?? null;
+
+  const openTaskFromList = async (
+    view: ScenarioView,
+    task: ScenarioTask,
+  ): Promise<void> => {
+    await waitFor(() => expect(view.getByText(task.title)).toBeInTheDocument());
+    fireEvent.click(view.getByText(task.title));
+    await waitFor(() => {
+      expect(detailPanelTaskLabel(view.container)).toBe(panelLabelOf(task));
+    });
+  };
+
+  const submitAwaitingWorkspaceFromStatusChooser = async (
+    view: ScenarioView,
+  ): Promise<void> => {
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Awaiting Workspace' }));
+    });
+  };
+
+  const pressUndo = (view: ScenarioView): void => {
+    fireEvent.click(view.getByRole('button', { name: 'Undo' }));
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+  });
+
+  it('Undo of a Status chooser action keeps the next task in the panel and restores the Awaiting Owner count', async () => {
+    const view = renderScenario(
+      buildScenario({
+        prs: [FIRST_AWAITING_OWNER_TASK, SECOND_AWAITING_OWNER_TASK],
+      }),
+    );
+    await openTaskFromList(view, FIRST_AWAITING_OWNER_TASK);
+
+    await submitAwaitingWorkspaceFromStatusChooser(view);
+
+    await waitFor(() => {
+      expect(detailPanelTaskLabel(view.container)).toBe(
+        panelLabelOf(SECOND_AWAITING_OWNER_TASK),
+      );
+    });
+    expect(tabBadgeCount('Awaiting Owner')).toBe('1');
+
+    pressUndo(view);
+
+    await waitFor(() => {
+      expect(tabBadgeCount('Awaiting Owner')).toBe('2');
+    });
+    expect(activeTabLabel()).toBe('Awaiting Owner');
+    expect(detailPanelTaskLabel(view.container)).toBe(
+      panelLabelOf(SECOND_AWAITING_OWNER_TASK),
+    );
+  });
+});
+
 describe('ConsolePage story status filter', () => {
   const installStoriesFetch = (): void => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
