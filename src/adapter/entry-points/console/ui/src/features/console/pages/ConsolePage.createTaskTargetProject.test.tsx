@@ -53,6 +53,14 @@ const requestedUrls: string[] = [];
 let failCreates = false;
 const failingListPjcodes = new Set<string>();
 const nullNameWithOwnerPjcodes = new Set<string>();
+const NAME_WITH_OWNER_BY_PJCODE: Record<string, string> = {
+  acme: 'acme-org/acme-repo',
+  globex: 'globex-org/globex-repo',
+};
+let projectsPayload: Record<string, unknown> = {
+  pjcodes: ['acme', 'globex'],
+  nameWithOwnerByPjcode: NAME_WITH_OWNER_BY_PJCODE,
+};
 
 const installFetch = (): void => {
   createRequests.length = 0;
@@ -60,6 +68,10 @@ const installFetch = (): void => {
   failCreates = false;
   failingListPjcodes.clear();
   nullNameWithOwnerPjcodes.clear();
+  projectsPayload = {
+    pjcodes: ['acme', 'globex'],
+    nameWithOwnerByPjcode: NAME_WITH_OWNER_BY_PJCODE,
+  };
   global.fetch = jest.fn(async (url: string, options?: { body?: string }) => {
     requestedUrls.push(url);
     const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
@@ -85,7 +97,7 @@ const installFetch = (): void => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ pjcodes: ['acme', 'globex'] }),
+        json: async () => projectsPayload,
       };
     }
     if (url === '/api/createissue') {
@@ -442,6 +454,92 @@ describe('ConsolePage create-task dialog target project', () => {
     expect(within(stillOpen).getByRole('alert').textContent ?? '').not.toBe('');
     expect(within(stillOpen).getByLabelText('Title')).toHaveValue(
       'Task for a project without repository',
+    );
+  });
+
+  it('shows every project disabled and none choosable when /api/projects carries no nameWithOwnerByPjcode map', async () => {
+    projectsPayload = { pjcodes: ['acme', 'globex'] };
+    const { dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.click(findButtonByText(dialog, 'acme ▾') as HTMLElement);
+    const options = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.console-tab-pjname-dropdown .console-tab-pjname-option',
+      ),
+    );
+    expect(options).toHaveLength(2);
+    for (const option of options) {
+      expect(option).toBeDisabled();
+    }
+    fireEvent.click(options[1]);
+    expect(findButtonByText(dialog, 'acme ▾')).toBeDefined();
+    expect(
+      requestedUrls.some((url) =>
+        /\/projects\/globex\/stories\/list\.json/.test(url),
+      ),
+    ).toBe(false);
+  });
+
+  it('disables only the projects lacking an entry when the nameWithOwnerByPjcode map is present', async () => {
+    projectsPayload = {
+      pjcodes: ['acme', 'globex'],
+      nameWithOwnerByPjcode: { acme: 'acme-org/acme-repo' },
+    };
+    const { dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.click(findButtonByText(dialog, 'acme ▾') as HTMLElement);
+    const options = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.console-tab-pjname-dropdown .console-tab-pjname-option',
+      ),
+    );
+    expect(options.map((o) => o.disabled)).toEqual([false, true]);
+  });
+
+  it('keeps the Title and Body edited after a failed create when the target is switched to another project and back', async () => {
+    failCreates = true;
+    const { view, dialog } = await renderAcmeAndOpenDialog();
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Original failing title' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Body'), {
+      target: { value: 'Original failing body' },
+    });
+    await submitAndFlush(dialog);
+    const reopened = await waitFor(() =>
+      view.getByRole('dialog', { name: 'Create new task' }),
+    );
+    expect(within(reopened).getByLabelText('Title')).toHaveValue(
+      'Original failing title',
+    );
+
+    fireEvent.change(within(reopened).getByLabelText('Title'), {
+      target: { value: 'Edited after failure' },
+    });
+    fireEvent.change(within(reopened).getByLabelText('Body'), {
+      target: { value: 'Body edited after failure' },
+    });
+    const currentDialog = (): HTMLElement =>
+      view.getByRole('dialog', { name: 'Create new task' });
+    chooseTargetProject(currentDialog(), 'globex');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Globex only story'),
+      ).toBeInTheDocument();
+    });
+    expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+      'Edited after failure',
+    );
+    chooseTargetProject(currentDialog(), 'acme');
+    await waitFor(() => {
+      expect(
+        within(currentDialog()).getByText('Acme only story'),
+      ).toBeInTheDocument();
+    });
+    expect(findButtonByText(currentDialog(), 'acme ▾')).toBeDefined();
+    expect(within(currentDialog()).getByLabelText('Title')).toHaveValue(
+      'Edited after failure',
+    );
+    expect(within(currentDialog()).getByLabelText('Body')).toHaveValue(
+      'Body edited after failure',
     );
   });
 });
