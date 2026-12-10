@@ -43,8 +43,8 @@ import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
 
 import { isAgentReportBodyFromAgent } from './isAgentReportBody';
 import {
-  INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
-  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  INVALID_DEPENDED_ISSUE_URL_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE_HEAD,
+  OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
 } from './dependencyNotificationCommentHeads';
 import { isGitHubIssueUrl } from './isGitHubIssueUrl';
@@ -269,6 +269,8 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         project,
         failedPreparationStatusOption,
+        awaitingWorkspaceStatusOption,
+        await this.isReactivationTriggerPending(issue, project),
         params.sessionErrorLine ?? null,
       );
       return;
@@ -280,6 +282,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         project,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
+        await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
         params.sessionErrorLine ?? null,
       );
@@ -292,6 +295,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         project,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
+        await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
       );
       return;
@@ -303,6 +307,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         project,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
+        await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
       );
       return;
@@ -407,31 +412,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
 
-    if (issue.dependedIssueUrls.length === 0) {
-      try {
-        const storyObjectMap =
-          await this.issueRepository.getStoryObjectMap(project);
-        for (const storyObject of storyObjectMap.values()) {
-          const towerDefenceIssue = storyObject.issues.find(
-            (i) => i.url === issue.url,
-          );
-          if (towerDefenceIssue) {
-            issue.dependedIssueUrls = towerDefenceIssue.dependedIssueUrls;
-            break;
-          }
-        }
-      } catch (error) {
-        console.warn(
-          'Failed to enrich dependedIssueUrls from story object map:',
-          error,
-        );
-      }
-    }
-
-    const isTriggerPending =
-      issue.dependedIssueUrls.length > 0 ||
-      issueReactivationTriggerIsPending(issue, new Date());
-    if (isTriggerPending) {
+    if (await this.isReactivationTriggerPending(issue, project)) {
       const invalidDependedIssueUrls = issue.dependedIssueUrls.filter(
         (url) => !isGitHubIssueUrl(url),
       );
@@ -440,33 +421,6 @@ export class NotifyFinishedIssuePreparationUseCase {
         params.dispatchStartedAt ?? null,
         isTrustedAuthor,
       );
-      if (invalidDependedIssueUrls.length > 0 || isOwnerDecisionPending) {
-        issue.status = AWAITING_OWNER_STATUS_NAME;
-        await this.issueRepository.update(issue, project);
-        await this.issueRepository.updateStatus(
-          project,
-          issue,
-          awaitingOwnerStatusOption.id,
-        );
-        await this.patchConsoleTab(issue);
-        const addedLines = [
-          ...(invalidDependedIssueUrls.length > 0
-            ? [
-                `${INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD} ${invalidDependedIssueUrls.join(', ')}`,
-              ]
-            : []),
-          ...(isOwnerDecisionPending
-            ? [OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE]
-            : []),
-        ];
-        await this.createCommentWithDedup(
-          issue,
-          [this.formatReactivationTriggerMessage(issue), ...addedLines].join(
-            '\n',
-          ),
-        );
-        return;
-      }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
       await this.issueRepository.update(issue, project);
       await this.issueRepository.updateStatus(
@@ -475,12 +429,26 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
-      if (issue.dependedIssueUrls.length > 0) {
+      const addedLines = [
+        ...(invalidDependedIssueUrls.length > 0
+          ? [
+              `${INVALID_DEPENDED_ISSUE_URL_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE_HEAD} ${invalidDependedIssueUrls.join(', ')}`,
+            ]
+          : []),
+        ...(isOwnerDecisionPending
+          ? [
+              OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
+            ]
+          : []),
+      ];
+      if (issue.dependedIssueUrls.length > 0 && addedLines.length === 0) {
         console.log(this.formatReactivationTriggerMessage(issue));
       } else {
         await this.createCommentWithDedup(
           issue,
-          this.formatReactivationTriggerMessage(issue),
+          [this.formatReactivationTriggerMessage(issue), ...addedLines].join(
+            '\n',
+          ),
         );
       }
       return;
@@ -856,19 +824,28 @@ export class NotifyFinishedIssuePreparationUseCase {
     issue: Issue,
     project: Project,
     failedPreparationStatusOption: { id: string },
+    awaitingWorkspaceStatusOption: { id: string },
+    isTriggerPending: boolean,
     sessionErrorLine: string | null,
   ): Promise<void> => {
-    issue.status = FAILED_PREPARATION_STATUS_NAME;
+    const targetStatusOption = isTriggerPending
+      ? awaitingWorkspaceStatusOption
+      : failedPreparationStatusOption;
+    issue.status = isTriggerPending
+      ? AWAITING_WORKSPACE_STATUS_NAME
+      : FAILED_PREPARATION_STATUS_NAME;
     await this.issueRepository.update(issue, project);
     await this.issueRepository.updateStatus(
       project,
       issue,
-      failedPreparationStatusOption.id,
+      targetStatusOption.id,
     );
     await this.patchConsoleTab(issue);
     await this.createCommentWithDedup(
       issue,
-      `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
+      isTriggerPending
+        ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`
+        : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
     );
   };
 
@@ -877,12 +854,14 @@ export class NotifyFinishedIssuePreparationUseCase {
     project: Project,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
+    isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
     sessionErrorLine: string | null,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
     if (
+      !isTriggerPending &&
       issueHasUnansweredOwnerConfirmationRequest(
         comments,
         isTrustedAuthor,
@@ -923,11 +902,13 @@ export class NotifyFinishedIssuePreparationUseCase {
     project: Project,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
+    isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
     if (
+      !isTriggerPending &&
       issueHasUnansweredOwnerConfirmationRequest(
         comments,
         isTrustedAuthor,
@@ -963,11 +944,13 @@ export class NotifyFinishedIssuePreparationUseCase {
     project: Project,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
+    isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
     if (
+      !isTriggerPending &&
       issueHasUnansweredOwnerConfirmationRequest(
         comments,
         isTrustedAuthor,
@@ -1279,6 +1262,36 @@ export class NotifyFinishedIssuePreparationUseCase {
       item,
       targetTabName,
     });
+  };
+
+  private isReactivationTriggerPending = async (
+    issue: Issue,
+    project: Project,
+  ): Promise<boolean> => {
+    if (issue.dependedIssueUrls.length === 0) {
+      try {
+        const storyObjectMap =
+          await this.issueRepository.getStoryObjectMap(project);
+        for (const storyObject of storyObjectMap.values()) {
+          const towerDefenceIssue = storyObject.issues.find(
+            (i) => i.url === issue.url,
+          );
+          if (towerDefenceIssue) {
+            issue.dependedIssueUrls = towerDefenceIssue.dependedIssueUrls;
+            break;
+          }
+        }
+      } catch (error) {
+        console.warn(
+          'Failed to enrich dependedIssueUrls from story object map:',
+          error,
+        );
+      }
+    }
+    return (
+      issue.dependedIssueUrls.length > 0 ||
+      issueReactivationTriggerIsPending(issue, new Date())
+    );
   };
 
   private hasPendingOwnerDecision = async (
