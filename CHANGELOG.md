@@ -1,3 +1,10 @@
+# [2.248.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.2...v2.248.0) (2026-12-10)
+
+
+### Features
+
+* **console:** choose the target project in the Create new task dialog ([#3998](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/3998)) ([1f09303](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f09303063bb94ab67aa791f7962da024306763f))
+
 ## [2.247.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.247.1...v2.247.2) (2026-12-10)
 
 
