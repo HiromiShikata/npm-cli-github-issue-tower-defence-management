@@ -1112,55 +1112,14 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
   const saveButton = dialog.getByRole('button', { name: 'Save' });
   await expect(saveButton).toBeDisabled();
 
-  await dialog
-    .getByLabel('Depended Issue URL')
-    .fill('https://github.com/owner/repo/issues/1');
-  await expect(saveButton).toBeEnabled();
-
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(dialog).toBeHidden();
-});
-
-test('reactivation trigger dialog buttons and title use the console styles', async ({
-  page,
-}) => {
-  await page.goto(harness.appRootUrl);
-
-  await tabByLabel(page, 'Workflow Blocker').click();
-  await itemRowByText(
-    page,
-    'Resolve the shared GitHub token rate-limit exhaustion blocker',
-  ).click();
-
-  const rareToggle = page.getByTitle('Rare actions');
-  await expect(rareToggle).toBeVisible();
-
-  const dangerToggle = page.locator('.console-op-button', { hasText: '⚠' });
-  await expect(dangerToggle).toBeVisible();
-
-  const leftPair = page.locator('.console-op-group-left-pair');
-  await expect(leftPair.locator(rareToggle)).toBeVisible();
-  await expect(leftPair.locator(dangerToggle)).toBeVisible();
-
-  await rareToggle.click();
-
-  const dialog = page.getByRole('dialog', { name: 'Reactivation Trigger' });
-  await expect(dialog).toBeVisible();
-
   const readComputedStyle = async (
     locator: ReturnType<typeof page.getByRole>,
     property: 'fontWeight' | 'borderTopWidth' | 'borderTopStyle' | 'opacity',
-  ) => {
-    const element = await locator.elementHandle();
-    expect(element).not.toBeNull();
-    if (element === null) {
-      throw new Error(`Expected ${property} target to exist`);
-    }
-    return element.evaluate(
-      (target, styleProperty) => getComputedStyle(target)[styleProperty],
+  ) =>
+    locator.evaluate(
+      (element, styleProperty) => getComputedStyle(element)[styleProperty],
       property,
     );
-  };
 
   const styleCases = [
     {
@@ -1179,7 +1138,7 @@ test('reactivation trigger dialog buttons and title use the console styles', asy
       expected: '1px',
     },
     {
-      locator: dialog.getByRole('button', { name: 'Save' }),
+      locator: saveButton,
       property: 'opacity' as const,
       expected: '0.4',
     },
@@ -1197,10 +1156,29 @@ test('reactivation trigger dialog buttons and title use the console styles', asy
 
   for (const { locator, property, expected } of styleCases) {
     await expect(locator).toBeVisible();
-    await expect(readComputedStyle(locator, property)).resolves.toBe(expected);
+    await expect
+      .poll(() => readComputedStyle(locator, property))
+      .toBe(expected);
   }
 
-  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  const disabledClearButtons = dialog.locator(
+    'button[aria-label^="Clear next action"]:disabled',
+  );
+  await expect.poll(() => disabledClearButtons.count()).toBeGreaterThan(0);
+  const disabledClearButtonCount = await disabledClearButtons.count();
+  for (let index = 0; index < disabledClearButtonCount; index += 1) {
+    await expect
+      .poll(() => readComputedStyle(disabledClearButtons.nth(index), 'opacity'))
+      .toBe('0.4');
+  }
+
+  await dialog
+    .getByLabel('Depended Issue URL')
+    .fill('https://github.com/owner/repo/issues/1');
+  await expect(saveButton).toBeEnabled();
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test('prs agent filter shows counts, hides zero-task agents, narrows the list, and navigation respects the filter', async ({
