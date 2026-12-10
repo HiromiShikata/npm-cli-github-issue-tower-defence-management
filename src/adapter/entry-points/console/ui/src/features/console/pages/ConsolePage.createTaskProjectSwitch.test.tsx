@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import {
   savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
+import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { ConsolePage } from './ConsolePage';
 
 jest.mock('../lib/navigation', () => ({
@@ -170,6 +172,17 @@ const openHeaderCreateDialog = async (): Promise<void> => {
   });
 };
 
+const dialog = () =>
+  within(screen.getByRole('dialog', { name: 'Create new task' }));
+
+const submitCreate = async (): Promise<void> => {
+  jest.useFakeTimers();
+  fireEvent.click(dialog().getByRole('button', { name: 'Create' }));
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+  });
+};
+
 const selectProject = (pjcode: string, from = 'acme'): void => {
   fireEvent.click(screen.getByRole('button', { name: `Project ${from}` }));
   const menu = screen.getByRole('menu', { name: 'Select project' });
@@ -188,6 +201,7 @@ describe('ConsolePage create task project switch', () => {
     savePersistedConsoleActions([]);
     await whenPersistedWritesSettled();
     await flushPersistedConsoleActions();
+    jest.useRealTimers();
     jest.restoreAllMocks();
     sessionStorage.clear();
   });
@@ -196,7 +210,7 @@ describe('ConsolePage create task project switch', () => {
     installFetch();
     await openHeaderCreateDialog();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Project acme' }));
+    fireEvent.click(dialog().getByRole('button', { name: 'Project acme' }));
 
     const menu = screen.getByRole('menu', { name: 'Select project' });
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
@@ -212,27 +226,27 @@ describe('ConsolePage create task project switch', () => {
     const fetchMock = installFetch();
     await openHeaderCreateDialog();
     expect(
-      screen.getByRole('button', { name: 'Acme story' }),
+      dialog().getByRole('button', { name: 'Acme story' }),
     ).toBeInTheDocument();
     fetchMock.mockClear();
 
     selectProject('beta');
 
     expect(
-      await screen.findByRole('button', { name: 'Beta story' }),
+      await dialog().findByRole('button', { name: 'Beta story' }),
     ).toBeInTheDocument();
     expect(storiesListCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
     expect(
-      screen.getByRole('button', { name: 'beta-agent' }),
+      dialog().getByRole('button', { name: 'beta-agent' }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Acme story' }),
+      dialog().queryByRole('button', { name: 'Acme story' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'acme-agent' }),
+      dialog().queryByRole('button', { name: 'acme-agent' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Project beta' }),
+      dialog().getByRole('button', { name: 'Project beta' }),
     ).toHaveTextContent('beta ▾');
   });
 
@@ -243,13 +257,13 @@ describe('ConsolePage create task project switch', () => {
       target: { value: 'Task for beta' },
     });
     selectProject('beta');
-    fireEvent.click(await screen.findByRole('button', { name: 'Beta story' }));
-    fireEvent.click(screen.getByRole('button', { name: 'beta-agent' }));
+    fireEvent.click(await dialog().findByRole('button', { name: 'Beta story' }));
+    fireEvent.click(dialog().getByRole('button', { name: 'beta-agent' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+      expect(dialog().getByRole('button', { name: 'Create' })).toBeEnabled();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await submitCreate();
 
     await waitFor(() => {
       expect(createIssueBodies(fetchMock)).toHaveLength(1);
@@ -272,22 +286,22 @@ describe('ConsolePage create task project switch', () => {
     fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Shared story task' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Shared story' }));
+    fireEvent.click(dialog().getByRole('button', { name: 'Shared story' }));
 
     selectProject('beta');
 
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Beta story' }),
+        dialog().getByRole('button', { name: 'Beta story' }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: 'Shared story' }),
+        dialog().getByRole('button', { name: 'Shared story' }),
       ).toHaveAttribute('aria-pressed', 'true');
     });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+      expect(dialog().getByRole('button', { name: 'Create' })).toBeEnabled();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await submitCreate();
     await waitFor(() => {
       expect(createIssueBodies(fetchMock)).toHaveLength(1);
     });
@@ -303,20 +317,20 @@ describe('ConsolePage create task project switch', () => {
   it('clears a story that the selected project does not have', async () => {
     installFetch();
     await openHeaderCreateDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Acme story' }));
+    fireEvent.click(dialog().getByRole('button', { name: 'Acme story' }));
 
     selectProject('beta');
 
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Beta story' }),
+        dialog().getByRole('button', { name: 'Beta story' }),
       ).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: 'No story' })).toHaveAttribute(
+    expect(dialog().getByRole('button', { name: 'No story' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('button', { name: 'Beta story' })).toHaveAttribute(
+    expect(dialog().getByRole('button', { name: 'Beta story' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
@@ -334,7 +348,7 @@ describe('ConsolePage create task project switch', () => {
 
     selectProject('beta');
 
-    await screen.findByRole('button', { name: 'Beta story' });
+    await dialog().findByRole('button', { name: 'Beta story' });
     expect(screen.getByLabelText('Title')).toHaveValue('Typed title');
     expect(screen.getByLabelText('Body')).toHaveValue('Typed body');
   });
@@ -343,17 +357,17 @@ describe('ConsolePage create task project switch', () => {
     const fetchMock = installFetch();
     await openHeaderCreateDialog();
     selectProject('beta');
-    await screen.findByRole('button', { name: 'Beta story' });
+    await dialog().findByRole('button', { name: 'Beta story' });
     fetchMock.mockClear();
 
     selectProject('acme', 'beta');
 
     expect(
-      await screen.findByRole('button', { name: 'Acme story' }),
+      await dialog().findByRole('button', { name: 'Acme story' }),
     ).toBeInTheDocument();
     expect(storiesListCalls(fetchMock, 'acme')).toHaveLength(0);
     expect(
-      screen.getByRole('button', { name: 'Project acme' }),
+      dialog().getByRole('button', { name: 'Project acme' }),
     ).toBeInTheDocument();
   });
 
@@ -364,14 +378,14 @@ describe('ConsolePage create task project switch', () => {
       target: { value: 'Back home task' },
     });
     selectProject('beta');
-    await screen.findByRole('button', { name: 'Beta story' });
+    await dialog().findByRole('button', { name: 'Beta story' });
     selectProject('acme', 'beta');
-    await screen.findByRole('button', { name: 'Acme story' });
+    await dialog().findByRole('button', { name: 'Acme story' });
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+      expect(dialog().getByRole('button', { name: 'Create' })).toBeEnabled();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await submitCreate();
 
     await waitFor(() => {
       expect(createIssueBodies(fetchMock)).toHaveLength(1);
@@ -393,9 +407,9 @@ describe('ConsolePage create task project switch', () => {
 
     selectProject('beta');
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await dialog().findByRole('alert')).toBeInTheDocument();
+    expect(dialog().getByRole('button', { name: 'Create' })).toBeDisabled();
+    fireEvent.click(dialog().getByRole('button', { name: 'Create' }));
     expect(createIssueBodies(fetchMock)).toHaveLength(0);
   });
 });
