@@ -43,6 +43,87 @@ describe('ConsoleReactivationTriggerModalDialog', () => {
     expect(getByLabelText('Next Action Hour (UTC)')).toHaveValue('1');
   });
 
+  it('renders Cancel and Save with the console operation button class', () => {
+    const { getByRole } = render(
+      <ConsoleReactivationTriggerModalDialog
+        isOpen
+        current={current}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    const buttonCases = [
+      { name: 'Cancel', className: 'console-op-button' },
+      { name: 'Save', className: 'console-op-button' },
+    ];
+
+    for (const buttonCase of buttonCases) {
+      expect(getByRole('button', { name: buttonCase.name })).toHaveClass(
+        buttonCase.className,
+      );
+    }
+  });
+
+  it('renders both clear buttons with the reactivation trigger clear class', () => {
+    const { getByRole } = render(
+      <ConsoleReactivationTriggerModalDialog
+        isOpen
+        current={current}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    const buttonCases = [
+      {
+        name: 'Clear next action date',
+        className: 'console-reactivation-trigger-clear',
+      },
+      {
+        name: 'Clear next action hour',
+        className: 'console-reactivation-trigger-clear',
+      },
+    ];
+
+    for (const buttonCase of buttonCases) {
+      expect(getByRole('button', { name: buttonCase.name })).toHaveClass(
+        buttonCase.className,
+      );
+    }
+  });
+
+  it('renders the title with the bold timer settings title class', () => {
+    const { getByRole } = render(
+      <ConsoleReactivationTriggerModalDialog
+        isOpen
+        current={current}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(
+      getByRole('heading', { name: 'Reactivation Trigger', level: 2 }),
+    ).toHaveClass(
+      'console-timer-settings-title',
+      'console-reactivation-trigger-title',
+    );
+  });
+
+  it('keeps the console operation button class on a disabled Save', () => {
+    const { getByRole } = render(
+      <ConsoleReactivationTriggerModalDialog
+        isOpen
+        current={current}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    const saveButton = getByRole('button', { name: 'Save' });
+
+    expect(saveButton).toBeDisabled();
+    expect(saveButton).toHaveClass('console-op-button');
+  });
+
   it('renders a placeholder and every UTC hour option', () => {
     const { getByRole } = render(
       <ConsoleReactivationTriggerModalDialog

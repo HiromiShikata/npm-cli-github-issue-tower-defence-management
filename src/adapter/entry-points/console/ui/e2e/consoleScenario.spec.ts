@@ -1112,6 +1112,66 @@ test('rare actions toggle is in the bottom row left pair alongside the dangerous
   const saveButton = dialog.getByRole('button', { name: 'Save' });
   await expect(saveButton).toBeDisabled();
 
+  const readComputedStyle = async (
+    locator: ReturnType<typeof page.getByRole>,
+    property: 'fontWeight' | 'borderTopWidth' | 'borderTopStyle' | 'opacity',
+  ) =>
+    locator.evaluate(
+      (element, styleProperty) => getComputedStyle(element)[styleProperty],
+      property,
+    );
+
+  const styleCases = [
+    {
+      locator: dialog.getByRole('heading', { name: 'Reactivation Trigger' }),
+      property: 'fontWeight' as const,
+      expected: '600',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Cancel' }),
+      property: 'fontWeight' as const,
+      expected: '600',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Cancel' }),
+      property: 'borderTopWidth' as const,
+      expected: '1px',
+    },
+    {
+      locator: saveButton,
+      property: 'opacity' as const,
+      expected: '0.4',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Clear next action date' }),
+      property: 'borderTopWidth' as const,
+      expected: '1px',
+    },
+    {
+      locator: dialog.getByRole('button', { name: 'Clear next action date' }),
+      property: 'borderTopStyle' as const,
+      expected: 'solid',
+    },
+  ];
+
+  for (const { locator, property, expected } of styleCases) {
+    await expect(locator).toBeVisible();
+    await expect
+      .poll(() => readComputedStyle(locator, property))
+      .toBe(expected);
+  }
+
+  const disabledClearButtons = dialog.locator(
+    'button[aria-label^="Clear next action"]:disabled',
+  );
+  await expect.poll(() => disabledClearButtons.count()).toBeGreaterThan(0);
+  const disabledClearButtonCount = await disabledClearButtons.count();
+  for (let index = 0; index < disabledClearButtonCount; index += 1) {
+    await expect
+      .poll(() => readComputedStyle(disabledClearButtons.nth(index), 'opacity'))
+      .toBe('0.4');
+  }
+
   await dialog
     .getByLabel('Depended Issue URL')
     .fill('https://github.com/owner/repo/issues/1');
