@@ -188,7 +188,7 @@ export const IssueCreateModalDialog = ({
     ) {
       return;
     }
-    selectionToCarryToProjectRef.current = {
+    selectionToCarryToProjectRef.current ??= {
       storyName: resolvedStoryName(),
       agentName:
         activeAgentOptions.find((o) => o.id === selectedAgentOptionId)?.name ??

@@ -2216,6 +2216,8 @@ export const ConsolePage = () => {
       }
       const capturedPjcode = snapshot.pjcode;
       const capturedNameWithOwner = snapshot.nameWithOwner;
+      const createdOutsideDisplayedProject =
+        sourceDialog === 'header' && capturedPjcode !== pjcodeRef.current;
       const capturedParams = { title, storyName, agentOptionId, body, files };
       const failureOfCapturedProject =
         dialogSubmitFailure !== null &&
@@ -2289,7 +2291,12 @@ export const ConsolePage = () => {
                     }
                     throw pendingWorkError;
                   }
-                  if (pjcodeRef.current !== capturedPjcode) return;
+                  if (
+                    pjcodeRef.current !== capturedPjcode &&
+                    !createdOutsideDisplayedProject
+                  ) {
+                    return;
+                  }
                   if (progress.postCreationStepsIncomplete === true) {
                     setDialogSubmitFailure({
                       pjcode: capturedPjcode,
@@ -2306,7 +2313,10 @@ export const ConsolePage = () => {
                 })
                 .catch((cause: unknown) => {
                   progress.onProgress?.(progress);
-                  if (pjcodeRef.current === capturedPjcode) {
+                  if (
+                    pjcodeRef.current === capturedPjcode ||
+                    createdOutsideDisplayedProject
+                  ) {
                     const retriedAutomaticallyOnly =
                       cause === automaticRetryError;
                     setDialogSubmitFailure({
