@@ -5,13 +5,13 @@ reason = "deepmerge 4.3.1 is the newest release and the advisory lists no patche
 
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
-ignoreUntil = 2026-12-10
-reason = "glob 13.0.6 remains only as the copy bundled inside npm in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.2, the newest npm release, still bundles glob 13.0.6. Every other glob copy in this lockfile is 14.0.2, the first fixed version."
+ignoreUntil = 2027-01-06
+reason = "glob 13.0.6 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/glob in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still bundles glob 13.0.6 with the dependency range ^13.0.6. The fixed versions are 13.0.7 and 14.0.2, and the copy is a development dependency because node_modules/npm has dev true. Every other glob copy in this lockfile is 14.0.6."
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2026-12-10
-reason = "minimatch 10.2.5 remains as the copy bundled inside npm, which npm overrides cannot replace and which npm 12.2.2, the newest npm release, still bundles, and as the copy used by eslint, @eslint/config-array, @typescript-eslint/typescript-estree and test-exclude, whose newest releases declare minimatch ^10. eslint-plugin-import-x 4.17.1 imports makeRe, which minimatch 11 does not export, and its 4.18 releases that accept minimatch 11 are still inside the repository's min-release-age window."
+ignoreUntil = 2027-01-06
+reason = "minimatch 10.2.5 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/minimatch in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares minimatch ^10.2.5. The advisory lists 11.0.1 as the first fixed version and no 10.x fixed version, and the copy is a development dependency because node_modules/npm has dev true. Every other minimatch copy in this lockfile is 11.0.10."
 
 [[IgnoredVulns]]
 id = "GHSA-fc5q-39xc-vjpf"
