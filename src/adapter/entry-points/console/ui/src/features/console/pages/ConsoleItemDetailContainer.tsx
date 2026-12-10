@@ -369,16 +369,6 @@ export const ConsoleItemDetailContainer = ({
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],
   );
-  const renderReferenceLink = useCallback(
-    (href: string, fallbackText: string) => (
-      <ConsoleReferenceLinkContainer
-        cache={caches.state}
-        href={href}
-        fallbackText={fallbackText}
-      />
-    ),
-    [caches.state],
-  );
   const hasPullRequest =
     item.isPr ||
     item.relatedOpenPullRequestUrls.length > 0 ||
@@ -413,6 +403,7 @@ export const ConsoleItemDetailContainer = ({
     useState<{
       itemUrl: string;
       value: ReactivationTriggerValue;
+      base: ReactivationTriggerValue;
     } | null>(null);
   const [commentBodyOverrides, setCommentBodyOverrides] = useState<
     Record<number, string>
@@ -1107,9 +1098,23 @@ export const ConsoleItemDetailContainer = ({
   );
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
+  const appliedReactivationTriggerOverlay =
+    savedReactivationTriggerOverlay !== null &&
+    savedReactivationTriggerOverlay.itemUrl === item.url &&
+    savedReactivationTriggerOverlay.base.nextActionDate ===
+      currentNextActionDate &&
+    savedReactivationTriggerOverlay.base.nextActionHour ===
+      item.nextActionHour &&
+    savedReactivationTriggerOverlay.base.dependedIssueUrls.length ===
+      item.dependedIssueUrls.length &&
+    savedReactivationTriggerOverlay.base.dependedIssueUrls.every(
+      (url, index) => url === item.dependedIssueUrls[index],
+    )
+      ? savedReactivationTriggerOverlay
+      : null;
   const currentReactivationTrigger =
-    savedReactivationTriggerOverlay?.itemUrl === item.url
-      ? savedReactivationTriggerOverlay.value
+    appliedReactivationTriggerOverlay !== null
+      ? appliedReactivationTriggerOverlay.value
       : {
           dependedIssueUrls: item.dependedIssueUrls,
           nextActionDate: currentNextActionDate,
@@ -1123,9 +1128,11 @@ export const ConsoleItemDetailContainer = ({
     setReactivationTriggerSaveError(null);
     try {
       if (
-        draft.dependedIssueUrls.length !== item.dependedIssueUrls.length ||
+        draft.dependedIssueUrls.length !==
+          currentReactivationTrigger.dependedIssueUrls.length ||
         draft.dependedIssueUrls.some(
-          (url, index) => url !== item.dependedIssueUrls[index],
+          (url, index) =>
+            url !== currentReactivationTrigger.dependedIssueUrls[index],
         )
       ) {
         await operations.replaceDependedIssueUrl(
@@ -1133,17 +1140,25 @@ export const ConsoleItemDetailContainer = ({
           draft.dependedIssueUrls.join(','),
         );
       }
-      if (draft.nextActionDate !== currentNextActionDate) {
+      if (draft.nextActionDate !== currentReactivationTrigger.nextActionDate) {
         await operations.setNextActionDateValue(
           item,
           draft.nextActionDate ?? '',
         );
       }
-      if (draft.nextActionHour !== item.nextActionHour) {
+      if (draft.nextActionHour !== currentReactivationTrigger.nextActionHour) {
         await operations.setNextActionHourValue(item, draft.nextActionHour);
       }
       setIsReactivationTriggerOpen(false);
-      setSavedReactivationTriggerOverlay({ itemUrl: item.url, value: draft });
+      setSavedReactivationTriggerOverlay({
+        itemUrl: item.url,
+        value: draft,
+        base: {
+          dependedIssueUrls: item.dependedIssueUrls,
+          nextActionDate: currentNextActionDate,
+          nextActionHour: item.nextActionHour,
+        },
+      });
       setSavedReactivationTriggerMessage(
         formatReactivationTriggerSavedMessage(draft),
       );
@@ -1157,10 +1172,42 @@ export const ConsoleItemDetailContainer = ({
     }
   };
 
+  const displayItem =
+    appliedReactivationTriggerOverlay !== null
+      ? {
+          ...item,
+          dependedIssueUrls: [
+            ...appliedReactivationTriggerOverlay.value.dependedIssueUrls,
+          ],
+          nextActionDate:
+            appliedReactivationTriggerOverlay.value.nextActionDate === null
+              ? null
+              : `${appliedReactivationTriggerOverlay.value.nextActionDate}T00:00:00.000Z`,
+          nextActionHour:
+            appliedReactivationTriggerOverlay.value.nextActionHour,
+        }
+      : item;
+  const renderReferenceLink = useCallback(
+    (href: string, fallbackText: string) => (
+      <ConsoleReferenceLinkContainer
+        cache={caches.state}
+        href={href}
+        fallbackText={
+          appliedReactivationTriggerOverlay?.value.dependedIssueUrls.includes(
+            href,
+          )
+            ? href
+            : fallbackText
+        }
+      />
+    ),
+    [appliedReactivationTriggerOverlay, caches.state],
+  );
+
   return (
     <>
       <ConsoleItemDetail
-        item={item}
+        item={displayItem}
         storyName={resolvedStoryName}
         storyColorEnum={storyColorEnum}
         overlayStatus={overlayStatus}
@@ -1226,7 +1273,7 @@ export const ConsoleItemDetailContainer = ({
         operationBar={
           <ConsoleOperationMenu
             tab={tab}
-            item={item}
+            item={displayItem}
             hasPullRequest={hasPullRequest}
             rejectEnabled={pendingReviewComments.length > 0}
             statusOptions={statusOptions}
