@@ -18,6 +18,7 @@ export type IssueCreateDraft = {
   body: string | null;
   storyName?: string | null;
   agentOptionId: string | null;
+  agentName?: string | null;
   files?: File[];
 };
 
@@ -87,7 +88,15 @@ export const IssueCreateModalDialog = ({
   });
   const [selectedAgentOptionId, setSelectedAgentOptionId] = useState<
     string | null
-  >(initialDraft?.agentOptionId ?? null);
+  >(() => {
+    if (initialDraft?.agentName === undefined) {
+      return initialDraft?.agentOptionId ?? null;
+    }
+    return (
+      activeAgentOptions.find((o) => o.name === initialDraft.agentName)?.id ??
+      null
+    );
+  });
   const [titleValue, setTitleValue] = useState(initialDraft?.title ?? '');
   const [bodyValue, setBodyValue] = useState(initialDraft?.body ?? '');
   const [selectedFiles, setSelectedFiles] = useState<File[]>(

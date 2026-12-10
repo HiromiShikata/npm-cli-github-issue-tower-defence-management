@@ -427,6 +427,15 @@ export const createEmptyAttachmentSubmissionProgress =
     permanentFailureByFileName: new Map(),
   });
 
+const withAgentName = (
+  draft: IssueCreateDraft,
+  agentOptions: ConsoleFieldOption[],
+): IssueCreateDraft => ({
+  ...draft,
+  agentName:
+    agentOptions.find((o) => o.id === draft.agentOptionId)?.name ?? null,
+});
+
 export type CreateIssueNotice = {
   issueUrl: string;
   message: string;
@@ -2341,13 +2350,18 @@ export const ConsolePage = () => {
                       (!headerDialog.open ||
                         headerDialog.pjcode === snapshot.pjcode)
                     ) {
-                      setDialogDraft({
-                        title: capturedParams.title,
-                        body: capturedParams.body,
-                        storyName: capturedParams.storyName,
-                        agentOptionId: capturedParams.agentOptionId,
-                        files: capturedParams.files,
-                      });
+                      setDialogDraft(
+                        withAgentName(
+                          {
+                            title: capturedParams.title,
+                            body: capturedParams.body,
+                            storyName: capturedParams.storyName,
+                            agentOptionId: capturedParams.agentOptionId,
+                            files: capturedParams.files,
+                          },
+                          snapshot.agentOptions,
+                        ),
+                      );
                       openHeaderCreateDialog(snapshot);
                     }
                   }
@@ -3257,7 +3271,11 @@ export const ConsolePage = () => {
                     initialSubmitError={
                       visibleDialogSubmitFailure?.reason ?? null
                     }
-                    onDraftChange={setDialogDraft}
+                    onDraftChange={(draft) =>
+                      setDialogDraft(
+                        withAgentName(draft, headerDialogOptions.agentOptions),
+                      )
+                    }
                     fleetTaskCreateUrl={fleetTaskCreateUrl}
                     newIssueUrl={newIssueUrl}
                   />
