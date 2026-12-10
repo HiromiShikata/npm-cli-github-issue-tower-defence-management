@@ -23,6 +23,18 @@ describe('isTransientApiError', () => {
       ),
     },
     {
+      name: 'a GitHub GraphQL transient query failure wrapped by another error message',
+      error: new Error(
+        'updateProjectField failed: projectId=PVT_test, fieldId=PVTF_test, itemId=PVTI_test, value={"name":"x"}\nSomething went wrong while executing your query on 2026-09-09T23:34:05Z. Please include `BE9A:BD63D:2E4757E:95BB975:6AA1ECEC` when reporting this issue.',
+      ),
+    },
+    {
+      name: 'a GitHub GraphQL transient query failure on a non-first line',
+      error: new Error(
+        'some context\nSomething went wrong while executing your query on 2026-09-09T23:34:05Z. Please include `BE9A:BD63D:2E4757E:95BB975:6AA1ECEC` when reporting this issue.',
+      ),
+    },
+    {
       name: 'an API-prefixed status code not covered by the rate limit check',
       error: new Error('Failed to write to Internal Reporting API: 500'),
     },
@@ -62,6 +74,16 @@ describe('isTransientApiError', () => {
     {
       name: 'a colon-prefixed number that is not an API status code',
       error: new Error('Order number: 500'),
+    },
+    {
+      name: 'an unrelated "went wrong" message',
+      error: new Error(
+        'Order processing failed: something went wrong while processing your payment, please retry',
+      ),
+    },
+    {
+      name: 'a non-GitHub "Something went wrong" message',
+      error: new Error('Something went wrong while saving your draft.'),
     },
   ];
 
