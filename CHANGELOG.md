@@ -1,3 +1,10 @@
+## [2.250.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.1...v2.250.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** disable persisted checkout credentials in workflow jobs ([#4011](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4011)) ([c97d5c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c97d5c0af44de34db2cb99c0a906d4700351dec7))
+
 ## [2.250.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.0...v2.250.1) (2026-12-11)
 
 
