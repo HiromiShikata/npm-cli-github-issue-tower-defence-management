@@ -13,6 +13,7 @@ import {
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import {
   type IssueRepository,
+  type ProjectItemReference,
   type PullRequestReviewCommentSide,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -659,7 +660,7 @@ const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
   const item = await findProjectItemWithRefresh(
     issueRepository,
     project,
-    (issue) => issue.itemId === projectItemId,
+    projectItemId,
   );
   if (item === undefined) {
     return badRequest(`project item "${projectItemId}" not found in project`);
@@ -689,7 +690,7 @@ const rejectWhenUrlIsNotProjectItemUrl = async (
   const item = await findProjectItemWithRefresh(
     issueRepository,
     project,
-    (issue) => issue.itemId === projectItemId,
+    projectItemId,
   );
   if (item === undefined) {
     return badRequest(`project item "${projectItemId}" not found in project`);
@@ -705,17 +706,39 @@ const rejectWhenUrlIsNotProjectItemUrl = async (
 const findProjectItemWithRefresh = async (
   issueRepository: IssueRepository,
   project: Project,
-  isMatch: (issue: Issue) => boolean,
-): Promise<Issue | undefined> => {
+  projectItemId: string,
+): Promise<ProjectItemReference | undefined> => {
   const firstResult = await issueRepository.getAllIssues(project.id);
-  const firstMatch = firstResult.issues.find(isMatch);
+  const firstMatch = firstResult.issues.find(
+    (issue) => issue.itemId === projectItemId,
+  );
   if (firstMatch !== undefined) {
-    return firstMatch;
+    return {
+      itemId: firstMatch.itemId,
+      projectId: project.id,
+      url: firstMatch.url,
+      isPr: firstMatch.isPr,
+    };
   }
   const refreshedResult = await issueRepository.getAllIssues(project.id, {
     refresh: true,
   });
-  return refreshedResult.issues.find(isMatch);
+  const refreshedMatch = refreshedResult.issues.find(
+    (issue) => issue.itemId === projectItemId,
+  );
+  if (refreshedMatch !== undefined) {
+    return {
+      itemId: refreshedMatch.itemId,
+      projectId: project.id,
+      url: refreshedMatch.url,
+      isPr: refreshedMatch.isPr,
+    };
+  }
+  const directMatch = await issueRepository.getProjectItemById(projectItemId);
+  if (directMatch?.projectId !== project.id) {
+    return undefined;
+  }
+  return directMatch;
 };
 
 const isOperationResponse = <T extends object>(

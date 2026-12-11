@@ -3607,6 +3607,161 @@ describe('GraphqlProjectItemRepository', () => {
     });
   });
 
+  describe('getProjectItemById', () => {
+    afterEach(() => {
+      mockPost.mockReset();
+    });
+
+    it.each([
+      {
+        name: 'issue content',
+        content: {
+          __typename: 'Issue',
+          url: 'https://github.com/o/r/issues/1',
+        },
+        expected: {
+          itemId: 'PVTI_1',
+          projectId: 'PVT_1',
+          url: 'https://github.com/o/r/issues/1',
+          isPr: false,
+        },
+      },
+      {
+        name: 'pull request content',
+        content: {
+          __typename: 'PullRequest',
+          url: 'https://github.com/o/r/pull/2',
+        },
+        expected: {
+          itemId: 'PVTI_1',
+          projectId: 'PVT_1',
+          url: 'https://github.com/o/r/pull/2',
+          isPr: true,
+        },
+      },
+    ])('maps $name and its project id', async ({ content, expected }) => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(
+        mockJsonResponse({
+          data: {
+            node: {
+              __typename: 'ProjectV2Item',
+              id: 'PVTI_1',
+              project: { id: 'PVT_1' },
+              content,
+            },
+          },
+        }),
+      );
+
+      await expect(repository.getProjectItemById('PVTI_1')).resolves.toEqual(
+        expected,
+      );
+    });
+
+    it.each([
+      ['node is null', { data: { node: null } }],
+      [
+        'node is not found',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['node'],
+              message:
+                'Could not resolve to a node with the global id of PVTI_missing',
+            },
+          ],
+        },
+      ],
+      [
+        'node is not a project item',
+        { data: { node: { __typename: 'Issue' } } },
+      ],
+      [
+        'content is a draft issue',
+        {
+          data: {
+            node: {
+              __typename: 'ProjectV2Item',
+              id: 'PVTI_1',
+              project: { id: 'PVT_1' },
+              content: { __typename: 'DraftIssue' },
+            },
+          },
+        },
+      ],
+    ])('returns null when %s', async (_name, response) => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(mockJsonResponse(response));
+
+      await expect(
+        repository.getProjectItemById('PVTI_missing'),
+      ).resolves.toBeNull();
+    });
+
+    it.each([
+      [
+        'NOT_FOUND on a different path',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['other'],
+              message: 'lookup failed',
+            },
+          ],
+        },
+      ],
+      [
+        'mixed NOT_FOUND and another error',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['node'],
+              message: 'node missing',
+            },
+            { type: 'FORBIDDEN', path: ['node'], message: 'access denied' },
+          ],
+        },
+      ],
+    ])('throws when %s', async (_name, response) => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(mockJsonResponse(response));
+
+      await expect(
+        repository.getProjectItemById('PVTI_missing'),
+      ).rejects.toThrow();
+    });
+
+    it('throws GraphQL errors instead of hiding them', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(
+        mockJsonResponse({ errors: [{ message: 'lookup failed' }] }),
+      );
+
+      await expect(repository.getProjectItemById('PVTI_error')).rejects.toThrow(
+        'lookup failed',
+      );
+    });
+  });
+
   describe('fetchItemId', () => {
     afterEach(() => {
       mockPost.mockReset();

@@ -9,6 +9,19 @@ import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+
+type ProjectItemReference = {
+  itemId: string;
+  projectId: Project['id'];
+  url: string;
+  isPr: boolean;
+};
+
+type ProjectItemByIdLookup = {
+  getProjectItemById: (
+    projectItemId: string,
+  ) => Promise<ProjectItemReference | null>;
+};
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
@@ -87,7 +100,9 @@ const errorMessageOf = (body: unknown): string => {
 
 describe('consoleOperationApi', () => {
   let baseDir: string;
-  let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+  let issueRepository: ReturnType<
+    typeof mock<IssueRepository & ProjectItemByIdLookup>
+  >;
   let project: Project;
   let context: ConsoleOperationContext;
 
@@ -267,7 +282,7 @@ describe('consoleOperationApi', () => {
 
   beforeEach(() => {
     baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-op-'));
-    issueRepository = mock<IssueRepository>();
+    issueRepository = mock<IssueRepository & ProjectItemByIdLookup>();
     issueRepository.get.mockResolvedValue(issue);
     issueRepository.getOpenPullRequest.mockResolvedValue({
       url: 'https://github.com/o/r/pull/1',
@@ -15907,6 +15922,139 @@ describe('consoleOperationApi', () => {
   });
 
   describe('triage gate and lookup errors', () => {
+    const projectItemId = 'PVTI_direct_lookup';
+    const issueUrl = 'https://github.com/o/r/issues/1';
+
+    it.each([
+      {
+        name: 'set_story',
+        body: {
+          action: 'set_story',
+          storyOptionId: 'story_opt_1',
+        },
+        write: () => issueRepository.updateStory,
+      },
+      {
+        name: 'set_status',
+        body: {
+          action: 'set_status',
+          statusName: 'Todo',
+        },
+        write: () => issueRepository.updateStatus,
+      },
+    ])(
+      'accepts a $name item found by direct lookup when both lists omit it',
+      async ({ body, write }) => {
+        issueRepository.getAllIssues
+          .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })
+          .mockResolvedValueOnce({ issues: [], project, cacheUsed: false });
+        issueRepository.getProjectItemById.mockResolvedValue({
+          itemId: projectItemId,
+          projectId: project.id,
+          url: issueUrl,
+          isPr: false,
+        });
+
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          ...body,
+          issueUrl,
+          projectItemId,
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(write()).toHaveBeenCalled();
+      },
+    );
+
+    it('does not use direct lookup when the first list contains the matching item', async () => {
+      issueRepository.getAllIssues.mockResolvedValueOnce({
+        issues: [projectItemFor(projectItemId, issueUrl, false)],
+        project,
+        cacheUsed: false,
+      });
+
+      const response = await handleTriage(context, {
+        pjcode: 'acme',
+        action: 'set_story',
+        issueUrl,
+        projectItemId,
+        storyOptionId: 'story_opt_1',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.getProjectItemById).not.toHaveBeenCalled();
+      expect(issueRepository.updateStory).toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        name: 'returns 400 when direct lookup returns null',
+        directItem: null,
+        expectedStatusCode: 400,
+        expectedMessage: `project item "${projectItemId}" not found in project`,
+      },
+      {
+        name: 'returns 400 when direct lookup returns an item from another project',
+        directItem: {
+          itemId: projectItemId,
+          projectId: 'PVT_other',
+          url: issueUrl,
+          isPr: false,
+        },
+        expectedStatusCode: 400,
+        expectedMessage: `project item "${projectItemId}" not found in project`,
+      },
+      {
+        name: 'returns 403 when direct lookup returns a different URL',
+        directItem: {
+          itemId: projectItemId,
+          projectId: 'PVT_1',
+          url: 'https://github.com/o/r/issues/2',
+          isPr: false,
+        },
+        expectedStatusCode: 403,
+        expectedMessage: `url "${issueUrl}" is not the url of project item "${projectItemId}"`,
+      },
+    ])('$name', async ({ directItem, expectedStatusCode, expectedMessage }) => {
+      issueRepository.getAllIssues
+        .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })
+        .mockResolvedValueOnce({ issues: [], project, cacheUsed: false });
+      issueRepository.getProjectItemById.mockResolvedValue(directItem);
+
+      const response = await handleTriage(context, {
+        pjcode: 'acme',
+        action: 'set_story',
+        issueUrl,
+        projectItemId,
+        storyOptionId: 'story_opt_1',
+      });
+
+      expect(response).toEqual({
+        statusCode: expectedStatusCode,
+        body: { error: expectedMessage },
+      });
+      expect(issueRepository.updateStory).not.toHaveBeenCalled();
+    });
+
+    it('rethrows a direct lookup failure instead of returning a 400 response', async () => {
+      const lookupError = new Error('direct lookup unavailable');
+      issueRepository.getAllIssues
+        .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })
+        .mockResolvedValueOnce({ issues: [], project, cacheUsed: false });
+      issueRepository.getProjectItemById.mockRejectedValue(lookupError);
+
+      await expect(
+        handleTriage(context, {
+          pjcode: 'acme',
+          action: 'set_story',
+          issueUrl,
+          projectItemId,
+          storyOptionId: 'story_opt_1',
+        }),
+      ).rejects.toBe(lookupError);
+    });
+
     it('RED rejects a triage set_status whose project item is absent after refresh before any write', async () => {
       issueRepository.getAllIssues
         .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })

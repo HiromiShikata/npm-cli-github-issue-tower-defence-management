@@ -20788,6 +20788,27 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       graphqlProjectItemRepository.fetchProjectItems,
     ).toHaveBeenCalledTimes(2);
   });
+
+  it('delegates getProjectItemById to the GraphQL project item repository', async () => {
+    const { repository, graphqlProjectItemRepository } =
+      createApiV3CheerioRestIssueRepository();
+    const projectItem = {
+      itemId: 'project-item-id',
+      projectId: 'project-id',
+      url: 'https://github.com/o/r/issues/1',
+      isPr: false,
+    };
+    graphqlProjectItemRepository.getProjectItemById.mockResolvedValue(
+      projectItem,
+    );
+
+    const result = await repository.getProjectItemById('project-item-id');
+
+    expect(result).toBe(projectItem);
+    expect(
+      graphqlProjectItemRepository.getProjectItemById,
+    ).toHaveBeenCalledWith('project-item-id');
+  });
 });
 
 describeWhenCredentials(
