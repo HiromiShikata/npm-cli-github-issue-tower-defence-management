@@ -3665,6 +3665,20 @@ describe('GraphqlProjectItemRepository', () => {
     it.each([
       ['node is null', { data: { node: null } }],
       [
+        'node is not found',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['node'],
+              message:
+                'Could not resolve to a node with the global id of PVTI_missing',
+            },
+          ],
+        },
+      ],
+      [
         'node is not a project item',
         { data: { node: { __typename: 'Issue' } } },
       ],
@@ -3691,6 +3705,46 @@ describe('GraphqlProjectItemRepository', () => {
       await expect(
         repository.getProjectItemById('PVTI_missing'),
       ).resolves.toBeNull();
+    });
+
+    it.each([
+      [
+        'NOT_FOUND on a different path',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['other'],
+              message: 'lookup failed',
+            },
+          ],
+        },
+      ],
+      [
+        'mixed NOT_FOUND and another error',
+        {
+          data: { node: null },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              path: ['node'],
+              message: 'node missing',
+            },
+            { type: 'FORBIDDEN', path: ['node'], message: 'access denied' },
+          ],
+        },
+      ],
+    ])('throws when %s', async (_name, response) => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(mockJsonResponse(response));
+
+      await expect(
+        repository.getProjectItemById('PVTI_missing'),
+      ).rejects.toThrow();
     });
 
     it('throws GraphQL errors instead of hiding them', async () => {

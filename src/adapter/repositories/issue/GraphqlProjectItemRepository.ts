@@ -448,6 +448,12 @@ const isNotFoundNodesBatchError = (error: GraphqlError): boolean =>
   error.path[0] === 'nodes' &&
   typeof error.path[1] === 'number';
 
+const isNotFoundNodeError = (error: GraphqlError): boolean =>
+  error.type === 'NOT_FOUND' &&
+  Array.isArray(error.path) &&
+  error.path.length === 1 &&
+  error.path[0] === 'node';
+
 const projectFieldValueToIntendedValueString = (
   value:
     | { text: string }
@@ -528,6 +534,12 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
     });
     throwIfGraphqlRateLimitError(response);
     if (response.errors !== undefined && response.errors.length > 0) {
+      if (
+        response.errors.length === 1 &&
+        isNotFoundNodeError(response.errors[0])
+      ) {
+        return null;
+      }
       throw new Error(response.errors.map((error) => error.message).join('\n'));
     }
     const node = response.data?.node;
