@@ -1,3 +1,10 @@
+# [2.250.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.3...v2.250.0) (2026-12-11)
+
+
+### Features
+
+* **project:** add regular / critical bug required story option ([#4009](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4009)) ([4a3ecbc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4a3ecbc3dcd972475668d9ea55752bfb650f518f))
+
 ## [2.249.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.2...v2.249.3) (2026-12-10)
 
 
