@@ -316,6 +316,27 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
   });
 
   describe('single repository', () => {
+    it('returns the project item from the only repository', async () => {
+      const repo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const projectItem =
+        mock<
+          NonNullable<
+            Awaited<ReturnType<IssueRepository['getProjectItemById']>>
+          >
+        >();
+      repo.getProjectItemById.mockResolvedValue(projectItem);
+
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [repo],
+        writeRepo,
+      );
+      const result = await rotating.getProjectItemById('project-item-id');
+
+      expect(result).toBe(projectItem);
+      expect(repo.getProjectItemById).toHaveBeenCalledWith('project-item-id');
+    });
+
     it('returns the result from the only repository', async () => {
       const repo = mock<IssueRepository>();
       const writeRepo = mock<IssueRepository>();
@@ -490,6 +511,32 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
   });
 
   describe('multiple repositories — rate-limit rotation', () => {
+    it('rotates getProjectItemById when the first repository throws GitHubRateLimitError', async () => {
+      const repo1 = mock<IssueRepository>();
+      const repo2 = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const projectItem =
+        mock<
+          NonNullable<
+            Awaited<ReturnType<IssueRepository['getProjectItemById']>>
+          >
+        >();
+      repo1.getProjectItemById.mockRejectedValue(
+        new GitHubRateLimitError('rate limited token-1'),
+      );
+      repo2.getProjectItemById.mockResolvedValue(projectItem);
+
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [repo1, repo2],
+        writeRepo,
+      );
+      const result = await rotating.getProjectItemById('project-item-id');
+
+      expect(result).toBe(projectItem);
+      expect(repo1.getProjectItemById).toHaveBeenCalledWith('project-item-id');
+      expect(repo2.getProjectItemById).toHaveBeenCalledWith('project-item-id');
+    });
+
     it('tries the second repository when the first throws GitHubRateLimitError', async () => {
       const repo1 = mock<IssueRepository>();
       const repo2 = mock<IssueRepository>();
