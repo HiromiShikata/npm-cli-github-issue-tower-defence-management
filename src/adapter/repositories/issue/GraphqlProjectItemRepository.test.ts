@@ -33,18 +33,6 @@ import {
 import { GitHubRateLimitError } from './githubRateLimitRetry';
 import { GRAPHQL_RETRY_LIMIT } from '../githubGraphqlClient';
 import { LocalStorageRepository } from '../LocalStorageRepository';
-import type { Project } from '../../../domain/entities/Project';
-
-type ProjectItemReference = {
-  itemId: string;
-  projectId: Project['id'];
-  url: string;
-  isPr: boolean;
-};
-
-type ProjectItemByIdLookup = {
-  getProjectItemById: (projectItemId: string) => Promise<ProjectItemReference | null>;
-};
 
 const mockJsonResponse = <T>(data: T) => ({
   json: jest.fn().mockResolvedValue(data),
@@ -3664,9 +3652,7 @@ describe('GraphqlProjectItemRepository', () => {
       );
 
       await expect(
-        (repository as GraphqlProjectItemRepository & ProjectItemByIdLookup).getProjectItemById(
-          'PVTI_1',
-        ),
+        repository.getProjectItemById('PVTI_1'),
       ).resolves.toEqual(expected);
     });
 
@@ -3681,9 +3667,7 @@ describe('GraphqlProjectItemRepository', () => {
       mockPost.mockReturnValueOnce(mockJsonResponse(response));
 
       await expect(
-        (repository as GraphqlProjectItemRepository & ProjectItemByIdLookup).getProjectItemById(
-          'PVTI_missing',
-        ),
+        repository.getProjectItemById('PVTI_missing'),
       ).resolves.toBeNull();
     });
 
@@ -3697,9 +3681,7 @@ describe('GraphqlProjectItemRepository', () => {
       );
 
       await expect(
-        (repository as GraphqlProjectItemRepository & ProjectItemByIdLookup).getProjectItemById(
-          'PVTI_error',
-        ),
+        repository.getProjectItemById('PVTI_error'),
       ).rejects.toThrow('lookup failed');
     });
   });
