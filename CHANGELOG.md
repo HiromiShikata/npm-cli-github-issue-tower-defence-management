@@ -1,3 +1,10 @@
+## [2.250.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.0...v2.250.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **console:** find project item by id when cached lists omit it ([#4010](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4010)) ([0fdae4b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0fdae4b1ebbcd948ca6b98c8b032ebc6a1a3479d))
+
 # [2.250.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.249.3...v2.250.0) (2026-12-11)
 
 
