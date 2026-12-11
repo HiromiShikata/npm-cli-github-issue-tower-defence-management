@@ -3668,6 +3668,19 @@ describe('GraphqlProjectItemRepository', () => {
         'node is not a project item',
         { data: { node: { __typename: 'Issue' } } },
       ],
+      [
+        'content is a draft issue',
+        {
+          data: {
+            node: {
+              __typename: 'ProjectV2Item',
+              id: 'PVTI_1',
+              project: { id: 'PVT_1' },
+              content: { __typename: 'DraftIssue' },
+            },
+          },
+        },
+      ],
     ])('returns null when %s', async (_name, response) => {
       const repository = new GraphqlProjectItemRepository(
         new LocalStorageRepository(),

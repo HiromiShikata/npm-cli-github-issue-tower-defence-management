@@ -541,6 +541,12 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
     ) {
       return null;
     }
+    if (
+      node.content.__typename !== 'Issue' &&
+      node.content.__typename !== 'PullRequest'
+    ) {
+      return null;
+    }
     return {
       itemId: node.id,
       projectId: node.project.id,
