@@ -154,6 +154,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       'regular / NO STORY',
       'regular / inquiry',
       'regular / high priority',
+      'regular / critical bug',
       'regular / workflow management',
       'regular / routine management',
       'regular / middle priority',
@@ -163,6 +164,28 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       'regular / refactor',
       'regular / backlog',
     ]);
+  });
+
+  it('should create the critical bug option in RED directly after regular / high priority in the story field', async () => {
+    const { projectRepository, useCase } = createUseCase(
+      ['Title', 'Status'],
+      projectWithoutStory,
+    );
+
+    await useCase.run({ projectUrl });
+
+    const storyCall = projectRepository.createField.mock.calls.find(
+      (call) => call[1].name === STORY_FIELD_NAME,
+    );
+    const options = storyCall?.[1].options ?? [];
+    const highPriorityIndex = options.findIndex(
+      (option) => option.name === 'regular / high priority',
+    );
+    expect(options[highPriorityIndex + 1]).toEqual({
+      name: 'regular / critical bug',
+      color: 'RED',
+      description: '',
+    });
   });
 
   it('should create the middle priority option in YELLOW and the minor priority option in BLUE in the story field', async () => {
@@ -288,6 +311,12 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       {
         id: 'opt3',
         name: 'regular / high priority',
+        color: 'RED',
+        description: '',
+      },
+      {
+        id: 'opt_critical',
+        name: 'regular / critical bug',
         color: 'RED',
         description: '',
       },
@@ -438,6 +467,42 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
         (o) => o.name === 'regular / inquiry',
       );
       expect(inquiryOption?.id).toBeNull();
+    });
+
+    it('should add regular / critical bug in RED with a null id directly after regular / high priority when the board lacks it', async () => {
+      const existingStoriesWithoutCriticalBug = existingStoriesComplete.filter(
+        (o) => o.name !== 'regular / critical bug',
+      );
+      const project = buildProjectWithStory(existingStoriesWithoutCriticalBug);
+      const { projectRepository, useCase } = createUseCase(
+        [
+          'Title',
+          'Status',
+          'Story',
+          'Next Action Date',
+          'Next Action Hour',
+          'Depended Issue URL separated by comma',
+        ],
+        project,
+      );
+
+      await useCase.run({ projectUrl });
+
+      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
+      const submittedOptions =
+        projectRepository.updateStoryList.mock.calls[0][1];
+      const highPriorityIndex = submittedOptions.findIndex(
+        (o) => o.name === 'regular / high priority',
+      );
+      expect(submittedOptions[highPriorityIndex + 1]).toEqual({
+        id: null,
+        name: 'regular / critical bug',
+        color: 'RED',
+        description: '',
+      });
+      expect(submittedOptions).toHaveLength(
+        existingStoriesWithoutCriticalBug.length + 1,
+      );
     });
 
     it('should preserve the existing option ids in the merged list', async () => {
@@ -606,6 +671,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
       expect(addedNames).toEqual([
         'regular / inquiry',
         'regular / high priority',
+        'regular / critical bug',
         'regular / middle priority',
         'regular / minor priority',
         'regular / middle bug',
@@ -747,8 +813,9 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 5,
-            'regular / minor priority': 10,
+            'regular / critical bug': 3,
+            'regular / middle priority': 6,
+            'regular / minor priority': 11,
           },
           expectedExistingNames: [
             'regular / NO STORY',
@@ -829,8 +896,9 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 5,
-            'regular / minor priority': 8,
+            'regular / critical bug': 4,
+            'regular / middle priority': 6,
+            'regular / minor priority': 9,
           },
           expectedExistingNames: [
             'regular / NO STORY',
@@ -861,7 +929,7 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
               description: '',
             },
           ],
-          expectedPositions: { 'regular / middle priority': 5 },
+          expectedPositions: { 'regular / middle priority': 6 },
           expectedExistingNames: ['regular / NO STORY', 'regular / backlog'],
         },
         {
@@ -912,8 +980,9 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
             },
           ],
           expectedPositions: {
-            'regular / middle priority': 7,
-            'regular / minor priority': 8,
+            'regular / critical bug': 4,
+            'regular / middle priority': 8,
+            'regular / minor priority': 9,
           },
           expectedExistingNames: [
             'regular / NO STORY',
@@ -942,7 +1011,8 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
           expectedPositions: {
             'regular / inquiry': 2,
             'regular / high priority': 3,
-            'regular / workflow management': 4,
+            'regular / critical bug': 4,
+            'regular / workflow management': 5,
           },
           expectedExistingNames: ['regular / backlog', 'regular / NO STORY'],
         },
@@ -971,8 +1041,9 @@ describe('ProjectRequiredFieldCreateUseCase', () => {
           expectedPositions: {
             'regular / inquiry': 2,
             'regular / high priority': 3,
-            'regular / workflow management': 4,
-            'regular / minor priority': 7,
+            'regular / critical bug': 4,
+            'regular / workflow management': 5,
+            'regular / minor priority': 8,
           },
           expectedExistingNames: [
             'regular / minor bug',
