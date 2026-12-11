@@ -18,7 +18,9 @@ type ProjectItemReference = {
 };
 
 type ProjectItemByIdLookup = {
-  getProjectItemById: (projectItemId: string) => Promise<ProjectItemReference | null>;
+  getProjectItemById: (
+    projectItemId: string,
+  ) => Promise<ProjectItemReference | null>;
 };
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';

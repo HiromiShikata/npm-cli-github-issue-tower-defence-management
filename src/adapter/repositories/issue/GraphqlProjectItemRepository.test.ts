@@ -3615,7 +3615,10 @@ describe('GraphqlProjectItemRepository', () => {
     it.each([
       {
         name: 'issue content',
-        content: { __typename: 'Issue', url: 'https://github.com/o/r/issues/1' },
+        content: {
+          __typename: 'Issue',
+          url: 'https://github.com/o/r/issues/1',
+        },
         expected: {
           itemId: 'PVTI_1',
           projectId: 'PVT_1',
@@ -3625,7 +3628,10 @@ describe('GraphqlProjectItemRepository', () => {
       },
       {
         name: 'pull request content',
-        content: { __typename: 'PullRequest', url: 'https://github.com/o/r/pull/2' },
+        content: {
+          __typename: 'PullRequest',
+          url: 'https://github.com/o/r/pull/2',
+        },
         expected: {
           itemId: 'PVTI_1',
           projectId: 'PVT_1',
@@ -3651,14 +3657,17 @@ describe('GraphqlProjectItemRepository', () => {
         }),
       );
 
-      await expect(
-        repository.getProjectItemById('PVTI_1'),
-      ).resolves.toEqual(expected);
+      await expect(repository.getProjectItemById('PVTI_1')).resolves.toEqual(
+        expected,
+      );
     });
 
     it.each([
       ['node is null', { data: { node: null } }],
-      ['node is not a project item', { data: { node: { __typename: 'Issue' } } }],
+      [
+        'node is not a project item',
+        { data: { node: { __typename: 'Issue' } } },
+      ],
     ])('returns null when %s', async (_name, response) => {
       const repository = new GraphqlProjectItemRepository(
         new LocalStorageRepository(),
@@ -3680,9 +3689,9 @@ describe('GraphqlProjectItemRepository', () => {
         mockJsonResponse({ errors: [{ message: 'lookup failed' }] }),
       );
 
-      await expect(
-        repository.getProjectItemById('PVTI_error'),
-      ).rejects.toThrow('lookup failed');
+      await expect(repository.getProjectItemById('PVTI_error')).rejects.toThrow(
+        'lookup failed',
+      );
     });
   });
 
