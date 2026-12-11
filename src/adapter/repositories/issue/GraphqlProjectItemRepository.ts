@@ -2,6 +2,7 @@ import { HTTPError } from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
 import { postGithubGraphqlJson } from '../githubGraphqlClient';
 import { Project } from '../../../domain/entities/Project';
+import type { ProjectItemReference } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { Issue } from '../../../domain/entities/Issue';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { pullRequestRefLineIssueUrls } from '../../../domain/services/pullRequestIssueRelation';
@@ -493,6 +494,60 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
   ) {
     super(localStorageRepository, ghToken, readGhTokens);
   }
+
+  getProjectItemById = async (
+    projectItemId: string,
+  ): Promise<ProjectItemReference | null> => {
+    const response = await postGithubGraphqlJson<{
+      data?: {
+        node?: {
+          __typename?: string;
+          id?: string;
+          project?: { id: string } | null;
+          content?: { __typename: 'Issue' | 'PullRequest'; url: string } | null;
+        } | null;
+      };
+      errors?: GraphqlError[];
+    }>({
+      ghToken: this.ghToken,
+      query: `query GetProjectItemById($projectItemId: ID!) {
+  node(id: $projectItemId) {
+    __typename
+    ... on ProjectV2Item {
+      id
+      project { id }
+      content {
+        __typename
+        ... on Issue { url }
+        ... on PullRequest { url }
+      }
+    }
+  }
+}`,
+      variables: { projectItemId },
+    });
+    throwIfGraphqlRateLimitError(response);
+    if (response.errors !== undefined && response.errors.length > 0) {
+      throw new Error(response.errors.map((error) => error.message).join('\n'));
+    }
+    const node = response.data?.node;
+    if (
+      node?.__typename !== 'ProjectV2Item' ||
+      node.id === undefined ||
+      node.project === null ||
+      node.project === undefined ||
+      node.content === null ||
+      node.content === undefined
+    ) {
+      return null;
+    }
+    return {
+      itemId: node.id,
+      projectId: node.project.id,
+      url: node.content.url,
+      isPr: node.content.__typename === 'PullRequest',
+    };
+  };
 
   fetchItemId = async (
     projectId: string,

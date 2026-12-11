@@ -11,6 +11,13 @@ export const createActionMarkerLine = (actionId: string): string =>
 
 export type PullRequestCiStatusAvailability = 'AVAILABLE' | 'UNAVAILABLE';
 
+export type ProjectItemReference = {
+  itemId: string;
+  projectId: Project['id'];
+  url: string;
+  isPr: boolean;
+};
+
 export type RelatedPullRequest = {
   url: string;
   branchName: string | null;
@@ -101,6 +108,9 @@ export type PullRequestReviewInlineLocation = {
 };
 
 export interface IssueRepository {
+  getProjectItemById: (
+    projectItemId: string,
+  ) => Promise<ProjectItemReference | null>;
   getAllIssues: (
     projectId: Project['id'],
     options?: { refresh: boolean },

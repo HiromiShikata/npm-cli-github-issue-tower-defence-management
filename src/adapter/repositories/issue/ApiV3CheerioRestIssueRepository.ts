@@ -1180,6 +1180,7 @@ export class ApiV3CheerioRestIssueRepository
       | 'fetchProjectItemsLight'
       | 'fetchProjectItemsByIds'
       | 'fetchProjectItemByUrl'
+      | 'getProjectItemById'
       | 'updateProjectField'
       | 'clearProjectField'
       | 'updateProjectTextField'
@@ -1203,6 +1204,9 @@ export class ApiV3CheerioRestIssueRepository
   }
 
   private readonly projectIssuesCacheRepository: ProjectIssuesCacheRepository;
+
+  getProjectItemById = (projectItemId: string) =>
+    this.graphqlProjectItemRepository.getProjectItemById(projectItemId);
 
   private readonly pendingCacheUpdateByIssueUrl = new Map<string, string>();
 
