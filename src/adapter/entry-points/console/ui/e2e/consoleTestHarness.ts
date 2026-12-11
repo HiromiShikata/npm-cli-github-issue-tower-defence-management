@@ -775,6 +775,19 @@ const createStubIssueRepository = (
     project: buildE2eProject(),
     cacheUsed: false,
   }),
+  getProjectItemById: async (projectItemId: string) => {
+    const issue = buildE2eIssues().find(
+      ({ itemId }) => itemId === projectItemId,
+    );
+    return issue
+      ? {
+          itemId: projectItemId,
+          projectId: buildE2eProject().id,
+          url: issue.url,
+          isPr: issue.isPr,
+        }
+      : null;
+  },
   getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
   readCachedIssues: async (): Promise<{
     issues: Issue[];
