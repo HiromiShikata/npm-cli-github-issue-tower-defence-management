@@ -16150,6 +16150,102 @@ describe('consoleOperationApi', () => {
       ).rejects.toBe(lookupError);
     });
 
+    it.each([
+      {
+        name: 'set_story',
+        body: {
+          action: 'set_story',
+          storyOptionId: 'story_opt_1',
+        },
+        write: () => issueRepository.updateStory,
+      },
+      {
+        name: 'set_status',
+        body: {
+          action: 'set_status',
+          statusName: 'Todo',
+        },
+        write: () => issueRepository.updateStatus,
+      },
+    ])(
+      'rethrows a plain direct lookup failure for a $name when the board omits the item',
+      async ({ body, write }) => {
+        const lookupError = new Error('direct lookup unavailable');
+        issueRepository.getAllIssues
+          .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })
+          .mockResolvedValueOnce({ issues: [], project, cacheUsed: false });
+        issueRepository.getProjectItemById.mockRejectedValue(lookupError);
+
+        await expect(
+          handleTriage(context, {
+            pjcode: 'acme',
+            ...body,
+            issueUrl,
+            projectItemId,
+          }),
+        ).rejects.toBe(lookupError);
+        expect(write()).not.toHaveBeenCalled();
+      },
+    );
+
+    it('falls back to the board when a plain direct lookup failure occurs and completes a triage set_status', async () => {
+      issueRepository.getAllIssues.mockResolvedValueOnce({
+        issues: [projectItemFor(projectItemId, issueUrl, false)],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.getProjectItemById.mockRejectedValue(
+        new Error('direct lookup unavailable'),
+      );
+
+      const response = await handleTriage(context, {
+        pjcode: 'acme',
+        action: 'set_status',
+        issueUrl,
+        projectItemId,
+        statusName: 'Todo',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.updateStatus).toHaveBeenCalled();
+    });
+
+    it('logs a plain direct lookup failure with console.error when the board fallback completes a triage set_status', async () => {
+      const lookupError = new Error('direct lookup unavailable');
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        issueRepository.getAllIssues.mockResolvedValueOnce({
+          issues: [projectItemFor(projectItemId, issueUrl, false)],
+          project,
+          cacheUsed: false,
+        });
+        issueRepository.getProjectItemById.mockRejectedValue(lookupError);
+
+        await handleTriage(context, {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl,
+          projectItemId,
+          statusName: 'Todo',
+        });
+
+        const loggedArgs = consoleError.mock.calls.flat();
+        expect(
+          loggedArgs.some(
+            (arg) =>
+              arg === lookupError ||
+              (typeof arg === 'string' &&
+                arg.includes(lookupError.message)),
+          ),
+        ).toBe(true);
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
     it('RED rejects a triage set_status whose project item is absent after refresh before any write', async () => {
       issueRepository.getAllIssues
         .mockResolvedValueOnce({ issues: [], project, cacheUsed: true })
