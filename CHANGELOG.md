@@ -1,3 +1,10 @@
+# [2.251.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.3...v2.251.0) (2026-12-12)
+
+
+### Features
+
+* **console:** show issue title on offline submit rows ([#4013](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4013)) ([825943e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/825943e18b1a00a87c54a1f89c7e821c0f8450f4))
+
 ## [2.250.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.2...v2.250.3) (2026-12-12)
 
 
