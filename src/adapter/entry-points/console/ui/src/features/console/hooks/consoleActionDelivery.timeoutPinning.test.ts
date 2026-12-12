@@ -1,9 +1,12 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import 'fake-indexeddb/auto';
 
 import { ConsoleNetworkError } from '../lib/consoleApi';
 import {
   ConsoleSubmitUnansweredError,
   deliverPersistedConsoleAction,
+  flushPersistedConsoleActions,
+  loadPersistedConsoleActions,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
   SUBMIT_REQUEST_TIMEOUT_MS,
@@ -35,10 +38,29 @@ const action = (actionId: string): ConsoleOfflineQueuedAction => ({
 });
 
 const response = (body: unknown): Response =>
-  ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as Response;
+  ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify(body),
+  }) as Response;
 
 const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+};
+
+const waitForTriageSends = async (
+  triageBodies: unknown[],
+  expectedCount: number,
+): Promise<void> => {
+  for (
+    let turn = 0;
+    turn < 20 && triageBodies.length < expectedCount;
+    turn += 1
+  ) {
+    await settle();
+    await new Promise<void>((resolve) => realSetImmediate(resolve));
+  }
+  expect(triageBodies).toHaveLength(expectedCount);
 };
 
 describe('console action timeout pinning', () => {
@@ -54,7 +76,7 @@ describe('console action timeout pinning', () => {
     jest.useRealTimers();
   });
 
-  it('rejects with ConsoleSubmitUnansweredError after the configured timed-out sends when every status is unknown', async () => {
+  it('marks the persisted action failed with the unanswered reason after the configured timed-out sends when every status is unknown', async () => {
     const triageBodies: unknown[] = [];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
@@ -73,22 +95,32 @@ describe('console action timeout pinning', () => {
 
     const queuedAction = action('action-unknown');
     await persistConsoleActionAndWait(queuedAction);
-    const delivery = deliverPersistedConsoleAction(queuedAction);
-    await settle();
+    const delivery = flushPersistedConsoleActions();
+    await waitForTriageSends(triageBodies, 1);
     for (
       let attempt = 0;
       attempt < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE;
       attempt += 1
     ) {
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
-      await settle();
+      if (attempt + 1 < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
+        await waitForTriageSends(triageBodies, attempt + 2);
+      } else {
+        await settle();
+      }
     }
 
-    await expect(delivery).rejects.toBeInstanceOf(ConsoleSubmitUnansweredError);
+    await expect(delivery).resolves.toBe('drained');
     expect(triageBodies).toHaveLength(SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE);
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => queuedAction.id));
+    expect(loadPersistedConsoleActions()).toEqual([
+      expect.objectContaining({
+        id: queuedAction.id,
+        failedReason: new ConsoleSubmitUnansweredError().message,
+      }),
+    ]);
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
