@@ -404,8 +404,10 @@ export const callWithRateLimitRetry = async <T>(
         error instanceof HTTPError
           ? `HTTP ${error.response.status}`
           : 'GraphQL RATE_LIMIT error';
+      const rateLimitMessage =
+        error instanceof GraphqlRateLimitError ? ` ${error.message}` : '';
       console.log(
-        `fetchProjectItems: GitHub returned ${rateLimitDescription} (rate limit). Backing off ${backoffMs}ms before retry ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES}.`,
+        `fetchProjectItems: GitHub returned ${rateLimitDescription} (rate limit). Backing off ${backoffMs}ms before retry ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES}.${rateLimitMessage}`,
       );
       await sleep(backoffMs);
       attempt++;
