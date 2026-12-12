@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { setImmediate as realSetImmediate } from 'node:timers';
 
 import {
   ConsoleSubmitStillInProgressError,
@@ -7,6 +8,7 @@ import {
   removePersistedConsoleAction,
   SUBMIT_IN_PROGRESS_MAX_WAIT_MS,
   SUBMIT_REQUEST_TIMEOUT_MS,
+  SUBMIT_STATUS_POLL_INTERVAL_MS,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { CONSOLE_CONNECTIVITY_PROBE_PATH } from './useConsoleConnectivity';
@@ -37,7 +39,9 @@ const response = (body: unknown): Response =>
   ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as Response;
 
 const settle = async (): Promise<void> => {
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  for (let turn = 0; turn < 8; turn += 1) {
+    await new Promise<void>((resolve) => realSetImmediate(resolve));
+  }
 };
 
 describe('console action status polling after submit timeout', () => {
@@ -80,13 +84,29 @@ describe('console action status polling after submit timeout', () => {
     const queuedAction = action('action-in-progress');
     await persistConsoleActionAndWait(queuedAction);
     const delivery = deliverPersistedConsoleAction(queuedAction);
+    let settled = false;
+    void delivery.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
     await settle();
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
-    jest.advanceTimersByTime(2000);
-    await settle();
-    jest.advanceTimersByTime(2000);
-    await settle();
+    const maxPollSteps =
+      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
+      2;
+    for (
+      let step = 0;
+      step < maxPollSteps && !settled;
+      step += 1
+    ) {
+      jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
+      await settle();
+    }
 
     await expect(delivery).resolves.toMatchObject({ ok: true });
     expect(triageBodies).toHaveLength(2);
@@ -113,11 +133,29 @@ describe('console action status polling after submit timeout', () => {
     const queuedAction = action('action-still-running');
     await persistConsoleActionAndWait(queuedAction);
     const delivery = deliverPersistedConsoleAction(queuedAction);
+    let settled = false;
+    void delivery.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
     await settle();
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
-    jest.advanceTimersByTime(SUBMIT_IN_PROGRESS_MAX_WAIT_MS);
-    await settle();
+    const maxPollSteps =
+      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
+      2;
+    for (
+      let step = 0;
+      step < maxPollSteps && !settled;
+      step += 1
+    ) {
+      jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
+      await settle();
+    }
 
     await expect(delivery).rejects.toBeInstanceOf(
       ConsoleSubmitStillInProgressError,

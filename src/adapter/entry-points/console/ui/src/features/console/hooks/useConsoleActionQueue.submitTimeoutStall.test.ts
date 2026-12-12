@@ -82,6 +82,9 @@ const installStalledHeadFetch = (options: { consoleReachable: boolean }) => {
         ? Promise.resolve(jsonResponse(200, {}))
         : Promise.reject(new TypeError('Failed to fetch'));
     }
+    if (url === '/api/actionstatus') {
+      return Promise.resolve(jsonResponse(200, { ok: true, state: 'unknown' }));
+    }
     if (url === TRIAGE_PATH) {
       const { actionId } = JSON.parse(String(init?.body)) as {
         actionId: unknown;
