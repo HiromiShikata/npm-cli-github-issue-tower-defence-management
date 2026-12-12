@@ -85,6 +85,7 @@ import {
   handleAttachmentUpload,
   handleComment,
   handleCreateIssue,
+  handleActionStatus,
   handleCreateTaskStatus,
   handleCreateWorkflowIssue,
   handleDeleteAllComments,
@@ -1188,6 +1189,8 @@ const dispatchOperation = (
       return handleCreateIssue(context, body);
     case '/api/createtaskstatus':
       return handleCreateTaskStatus(context, body);
+    case '/api/actionstatus':
+      return handleActionStatus(context, body);
     case '/api/reorderstory':
       return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
@@ -1416,6 +1419,11 @@ const handleOperationApi = async (
     const context = operationContextOf(options);
     if (context === null) {
       return null;
+    }
+    if (requestPath === '/api/actionstatus') {
+      const result = await handleActionStatus(context, body);
+      statusCode = result.statusCode;
+      return result;
     }
     try {
       const dispatched = await runConsoleOperationOnce(

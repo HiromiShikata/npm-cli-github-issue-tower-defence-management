@@ -147,7 +147,6 @@ const pendingActionResults = new Map<
   string,
   Promise<{ statusCode: number; body: unknown }>
 >();
-
 const isHttpStatusError = (error: unknown): error is { status: number } =>
   error !== null &&
   typeof error === 'object' &&
@@ -2613,6 +2612,33 @@ export const handleCreateTaskStatus = async (
       },
     };
   }
+};
+
+export const handleActionStatus = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const { actionId } = body;
+  if (!isNonEmptyString(actionId)) {
+    return {
+      statusCode: 400,
+      body: { ok: false },
+    };
+  }
+  if (pendingActionResults.has(actionId)) {
+    return { statusCode: 200, body: { ok: true, state: 'in_progress' } };
+  }
+  const stored = readStoredActionRecordFor(context, actionId);
+  if (
+    stored !== null &&
+    stored.body.elapsedCommentFailed !== true &&
+    stored.statusCode >= 200 &&
+    stored.statusCode < 300 &&
+    stored.body.ok !== false
+  ) {
+    return { statusCode: 200, body: { ok: true, state: 'completed' } };
+  }
+  return { statusCode: 200, body: { ok: true, state: 'unknown' } };
 };
 
 export const handleCreateIssue = async (

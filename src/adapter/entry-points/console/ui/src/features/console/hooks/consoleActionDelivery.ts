@@ -511,6 +511,7 @@ export const setAttachmentTaskDeliverer = (
 };
 
 export const CREATE_TASK_STATUS_PATH = '/api/createtaskstatus';
+export const CONSOLE_ACTION_STATUS_PATH = '/api/actionstatus';
 
 // Asks the server whether the creation under this actionId already produced an
 // issue. Resolves true when it did, false when it did not, and throws a network
@@ -599,6 +600,18 @@ export class ConsoleSubmitUnansweredError extends Error {
   }
 }
 
+export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
+export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
+
+export class ConsoleSubmitStillInProgressError extends ConsoleNetworkError {
+  constructor() {
+    super(
+      `Submit is still in progress on the server after ${SUBMIT_IN_PROGRESS_MAX_WAIT_MS} ms`,
+    );
+    this.name = 'ConsoleSubmitStillInProgressError';
+  }
+}
+
 const readResponsePayload = async (response: Response): Promise<unknown> => {
   if (typeof response.text === 'function') {
     const raw = await response.text();
@@ -612,6 +625,44 @@ const readResponsePayload = async (response: Response): Promise<unknown> => {
     return response.json().catch(() => ({}));
   }
   return {};
+};
+
+const askServerActionState = async (
+  actionId: string,
+): Promise<'in_progress' | 'completed' | 'unknown'> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actionId }),
+      signal: controller.signal,
+    });
+  } catch (cause: unknown) {
+    throw new ConsoleNetworkError(
+      cause instanceof Error ? cause.message : String(cause),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  announceServerReachable();
+  const payload = await readResponsePayload(response);
+  if (
+    !response.ok ||
+    typeof payload !== 'object' ||
+    payload === null ||
+    (payload as { ok?: unknown }).ok !== true ||
+    !['in_progress', 'completed', 'unknown'].includes(
+      (payload as { state?: unknown }).state as string,
+    )
+  ) {
+    throw new ConsoleNetworkError(
+      `The console could not confirm the submit status (HTTP ${response.status}).`,
+    );
+  }
+  return (payload as { state: 'in_progress' | 'completed' | 'unknown' }).state;
 };
 
 const deliverConsoleActionRequest = async (
@@ -754,7 +805,8 @@ export const deliverPersistedConsoleAction = async (
   inFlightActionIds.add(action.id);
   try {
     await awaitPersistedConsoleAction(action.id);
-    const result = await deliverConsoleAction(action, keepalive);
+    submitKeepalive = keepalive;
+    const result = await deliverUntilAnsweredOrOffline(action);
     removePersistedConsoleAction(action.id, 'delivered');
     return result;
   } catch (error) {
@@ -777,17 +829,18 @@ let submitKeepalive = false;
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
-): Promise<void> => {
-  for (
-    let timedOutSends = 1;
-    timedOutSends <= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE;
-    timedOutSends += 1
-  ) {
-    try {
-      await deliverConsoleAction(action, submitKeepalive);
-      return;
-    } catch (cause: unknown) {
-      if (!(cause instanceof ConsoleSubmitTimeoutError)) throw cause;
+): Promise<unknown> => {
+  let unansweredSends = 0;
+  let inProgressWaitedMs = 0;
+  let sendNeeded = true;
+  for (;;) {
+    if (sendNeeded) {
+      try {
+        const result = await deliverConsoleAction(action, submitKeepalive);
+        return result;
+      } catch (error: unknown) {
+        if (!(error instanceof ConsoleSubmitTimeoutError)) throw error;
+      }
       try {
         await probeConsoleOnline();
       } catch (probeCause: unknown) {
@@ -796,8 +849,46 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
+    const state = await askServerActionState(action.id);
+    if (state === 'in_progress') {
+      if (inProgressWaitedMs >= SUBMIT_IN_PROGRESS_MAX_WAIT_MS) {
+        throw new ConsoleSubmitStillInProgressError();
+      }
+      const waitResult = await new Promise<'poll' | 'limit'>((resolve) => {
+        let settled = false;
+        let pollTimer: ReturnType<typeof setTimeout>;
+        let limitTimer: ReturnType<typeof setTimeout>;
+        const settle = (result: 'poll' | 'limit'): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(pollTimer);
+          clearTimeout(limitTimer);
+          resolve(result);
+        };
+        pollTimer = setTimeout(
+          () => settle('poll'),
+          SUBMIT_STATUS_POLL_INTERVAL_MS,
+        );
+        limitTimer = setTimeout(
+          () => settle('limit'),
+          SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs,
+        );
+      });
+      if (waitResult === 'limit') {
+        throw new ConsoleSubmitStillInProgressError();
+      }
+      inProgressWaitedMs += SUBMIT_STATUS_POLL_INTERVAL_MS;
+      sendNeeded = false;
+      continue;
+    }
+    sendNeeded = true;
+    if (state === 'unknown') {
+      unansweredSends += 1;
+      if (unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
+        throw new ConsoleSubmitUnansweredError();
+      }
+    }
   }
-  throw new ConsoleSubmitUnansweredError();
 };
 
 type ConsoleActionDeliveredListener = (
