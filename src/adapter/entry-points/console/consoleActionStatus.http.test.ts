@@ -27,7 +27,13 @@ const request = (server: http.Server, requestPath: string, body: unknown): Promi
     const httpRequest = http.request({ host: '127.0.0.1', port: address.port, path: `${requestPath}?k=${token}`, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } }, (response) => {
       const chunks: Uint8Array[] = [];
       response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-      response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> }));
+      response.on('end', () => {
+        try {
+          resolve({ statusCode: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> });
+        } catch (error) {
+          reject(error);
+        }
+      });
     });
     httpRequest.on('error', reject);
     httpRequest.end(payload);
@@ -51,18 +57,15 @@ const serverOptions = (dataDir: string, issueRepository: ReturnType<typeof mock<
 describe('console action status endpoint', () => {
   let dataDir: string;
   let issueRepository: ReturnType<typeof mock<IssueRepository>>;
-  let server: http.Server;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-action-status-'));
     issueRepository = mock<IssueRepository>();
     issueRepository.get.mockResolvedValue({ ...mock<Issue>(), url: 'https://github.com/acme/repo/issues/1', itemId: 'item-1' });
     issueRepository.getAllIssues.mockResolvedValue({ issues: [], project: project(), cacheUsed: false });
-    server = await startWebServer(serverOptions(dataDir, issueRepository));
   });
 
-  afterEach(async () => {
-    await stopWebServer(server);
+  afterEach(() => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -71,11 +74,17 @@ describe('console action status endpoint', () => {
     { name: 'non-string actionId', body: { actionId: 42 } },
     { name: 'empty actionId', body: { actionId: '' } },
   ])('returns HTTP 400 for $name', async ({ body }) => {
-    const result = await request(server, '/api/actionstatus', body);
-    expect(result).toEqual({ statusCode: 400, body: { ok: false } });
+    const server = await startWebServer(serverOptions(dataDir, issueRepository));
+    try {
+      const result = await request(server, '/api/actionstatus', body);
+      expect(result).toEqual({ statusCode: 400, body: { ok: false } });
+    } finally {
+      await stopWebServer(server);
+    }
   });
 
   it('returns in_progress promptly while triage is still running and completed afterward without repeating the write', async () => {
+    const server = await startWebServer(serverOptions(dataDir, issueRepository));
     let releaseWrite: () => void = () => undefined;
     const writePending = new Promise<void>((resolve) => { releaseWrite = resolve; });
     issueRepository.closeIssueByUrl.mockImplementation(async () => writePending);
@@ -95,10 +104,16 @@ describe('console action status endpoint', () => {
     } finally {
       releaseWrite();
       await triage.catch(() => undefined);
+      await stopWebServer(server);
     }
   });
 
   it('returns unknown for an action id never seen by triage', async () => {
-    await expect(request(server, '/api/actionstatus', { actionId: 'never-seen' })).resolves.toEqual({ statusCode: 200, body: { ok: true, state: 'unknown' } });
+    const server = await startWebServer(serverOptions(dataDir, issueRepository));
+    try {
+      await expect(request(server, '/api/actionstatus', { actionId: 'never-seen' })).resolves.toEqual({ statusCode: 200, body: { ok: true, state: 'unknown' } });
+    } finally {
+      await stopWebServer(server);
+    }
   });
 });

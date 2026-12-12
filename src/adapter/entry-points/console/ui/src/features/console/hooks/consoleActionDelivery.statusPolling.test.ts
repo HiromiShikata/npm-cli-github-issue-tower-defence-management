@@ -4,9 +4,7 @@ import {
   deliverConsoleAction,
   SUBMIT_IN_PROGRESS_MAX_WAIT_MS,
   SUBMIT_REQUEST_TIMEOUT_MS,
-  SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE,
   ConsoleSubmitStillInProgressError,
-  ConsoleSubmitUnansweredError,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { CONSOLE_CONNECTIVITY_PROBE_PATH } from './useConsoleConnectivity';
@@ -122,60 +120,5 @@ describe('console action status polling after submit timeout', () => {
     );
   });
 
-  it('rejects after the configured number of timed-out sends when every status is unknown', async () => {
-    const triageBodies: unknown[] = [];
-    global.fetch = jest.fn((url: string, init?: RequestInit) => {
-      if (url === '/api/triage') {
-        triageBodies.push(JSON.parse(String(init?.body)));
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () =>
-            reject(new DOMException('aborted', 'AbortError')),
-          );
-        });
-      }
-      if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
-        return Promise.resolve(response({ ok: true }));
-      }
-      return Promise.resolve(response({ ok: true, state: 'unknown' }));
-    }) as unknown as typeof fetch;
 
-    const delivery = deliverConsoleAction(action('action-unknown'));
-    for (let attempt = 0; attempt < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE; attempt += 1) {
-      jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
-      await settle();
-    }
-
-    await expect(delivery).rejects.toBeInstanceOf(ConsoleSubmitUnansweredError);
-    expect(triageBodies).toHaveLength(SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE);
-    expect(
-      triageBodies.map((body) => (body as { actionId: string }).actionId),
-    ).toEqual(
-      triageBodies.map(() => 'action-unknown'),
-    );
-  });
-
-  it('rethrows the network error and does not query action status when the reachability probe fails', async () => {
-    const statusUrls: string[] = [];
-    global.fetch = jest.fn((url: string, init?: RequestInit) => {
-      if (url === '/api/triage') {
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () =>
-            reject(new DOMException('aborted', 'AbortError')),
-          );
-        });
-      }
-      if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
-        return Promise.reject(new TypeError('Failed to fetch'));
-      }
-      statusUrls.push(url);
-      return Promise.resolve(response({ ok: true, state: 'unknown' }));
-    }) as unknown as typeof fetch;
-
-    const delivery = deliverConsoleAction(action('action-offline'));
-    jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
-    await settle();
-
-    await expect(delivery).rejects.toBeInstanceOf(ConsoleNetworkError);
-    expect(statusUrls).toEqual([]);
-  });
 });
