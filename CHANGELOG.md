@@ -1,3 +1,10 @@
+## [2.251.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.0...v2.251.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **error-report:** classify aggregated failures per inner error ([#4014](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4014)) ([b53fd08](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b53fd082c6b72d3a23ab7ab9feb6e1c6998f71db))
+
 # [2.251.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.3...v2.251.0) (2026-12-12)
 
 
