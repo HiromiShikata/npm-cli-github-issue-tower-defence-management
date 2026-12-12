@@ -89,8 +89,8 @@ export type ConsoleOfflineQueuedAction = {
   retryNotBeforeEpochMs?: number;
   saveFailedMessage?: string;
 } & Omit<ConsoleOfflinePayload, 'itemTitle'> & {
-  itemTitle?: string | null;
-};
+    itemTitle?: string | null;
+  };
 
 export type ConsoleUncommittedOutcome =
   | { status: 'undone' }
