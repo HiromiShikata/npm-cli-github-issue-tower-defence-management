@@ -1,3 +1,10 @@
+## [2.250.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.2...v2.250.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** hide item detail fetch failure alert while offline ([#4012](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4012)) ([2c5aa2d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2c5aa2da73c126a13e59215007f45e30af86702e))
+
 ## [2.250.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.250.1...v2.250.2) (2026-12-11)
 
 
