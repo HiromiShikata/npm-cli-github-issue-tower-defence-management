@@ -3,6 +3,11 @@ import { nameToEmoji } from 'gemoji';
 import { marked, type Tokens } from 'marked';
 import { markedEmoji } from 'marked-emoji';
 import type { ConsoleRepoContext } from '../logic/references';
+import {
+  type AttachmentKind,
+  BARE_GITHUB_ATTACHMENT_URL_PATTERN,
+  buildAttachmentMediaUrl,
+} from './attachmentMedia';
 import { replaceBlockedMediaWithLinks } from './imageProxy';
 
 export type { ConsoleRepoContext } from '../logic/references';
@@ -131,6 +136,10 @@ export const renderMarkdownToSafeHtml = (
   source: string,
   repoContext?: ConsoleRepoContext,
   checkboxIndexOffset = 0,
+  attachmentMedia?: {
+    itemUrl: string;
+    kinds: ReadonlyMap<string, AttachmentKind>;
+  },
 ): string => {
   const trimmed = source.trim();
   if (trimmed === '') {
@@ -141,17 +150,50 @@ export const renderMarkdownToSafeHtml = (
   try {
     const parsed = marked.parse(source, { async: false });
     const rawHtml = typeof parsed === 'string' ? parsed : '';
-    return withCheckboxIndexes(
-      withLinksOpeningInNewTab(
-        replaceBlockedMediaWithLinks(
-          DOMPurify.sanitize(rawHtml, {
-            FORBID_TAGS: ['style'],
-            FORBID_ATTR: ['style'],
-          }),
-        ),
-      ),
+    const sanitizedHtml = DOMPurify.sanitize(rawHtml, {
+      FORBID_TAGS: ['style'],
+      FORBID_ATTR: ['style'],
+    });
+    const mediaHtml =
+      attachmentMedia === undefined
+        ? sanitizedHtml
+        : (() => {
+            const template = document.createElement('template');
+            template.innerHTML = sanitizedHtml;
+            template.content
+              .querySelectorAll<HTMLAnchorElement>('a[href]')
+              .forEach((anchor) => {
+                const href = anchor.getAttribute('href') ?? '';
+                const paragraph = anchor.parentElement;
+                if (
+                  !BARE_GITHUB_ATTACHMENT_URL_PATTERN.test(href) ||
+                  anchor.textContent !== href ||
+                  paragraph?.tagName !== 'P' ||
+                  paragraph.children.length !== 1 ||
+                  paragraph.textContent !== href ||
+                  attachmentMedia.kinds.get(href) !== 'video'
+                )
+                  return;
+                const video = document.createElement('video');
+                video.setAttribute('controls', '');
+                video.setAttribute('preload', 'metadata');
+                video.setAttribute(
+                  'src',
+                  buildAttachmentMediaUrl(href, attachmentMedia.itemUrl),
+                );
+                anchor.replaceWith(video);
+              });
+            return template.innerHTML
+              .replaceAll(' controls=""', ' controls')
+              .replaceAll('&amp;', '&');
+          })();
+    const renderedHtml = withCheckboxIndexes(
+      withLinksOpeningInNewTab(replaceBlockedMediaWithLinks(mediaHtml)),
       checkboxIndexOffset,
     );
+    return renderedHtml
+      .replaceAll('<video controls=""', '<video controls')
+      .replace(/(<video[^>]*\bsrc="[^"]*)&amp;([^" ]*)/g, '$1&$2');
   } finally {
     activeRepoContext = null;
   }

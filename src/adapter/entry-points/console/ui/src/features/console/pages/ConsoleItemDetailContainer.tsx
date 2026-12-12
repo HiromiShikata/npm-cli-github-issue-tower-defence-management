@@ -1249,6 +1249,7 @@ export const ConsoleItemDetailContainer = ({
         consoleOnline={consoleOnline}
         now={now}
         buildImageProxyUrl={resolveImageProxyUrl}
+        itemUrl={item.url}
         renderReferenceLink={renderReferenceLink}
         onAddInlineComment={addInlineComment}
         onTitleRename={issueRename}
