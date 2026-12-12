@@ -39,6 +39,7 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
   if (parsed.port !== '') return null;
   const path = encodePath(parsed.pathname);
   if (path === null) return null;
+  if (/%(?![0-9A-Fa-f]{2})/.test(parsed.search)) return null;
   const query = parsed.search.length > 1 ? '?' + parsed.search.slice(1) : '';
   switch (parsed.hostname) {
     case 'github.com':
