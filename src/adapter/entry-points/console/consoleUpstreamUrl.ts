@@ -1,5 +1,15 @@
 const LEGACY_GITHUB_ASSETS_PATH =
   /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
+const RAW_PATH_CHARACTERS: Record<string, string> = {
+  '%24': '$',
+  '%26': '&',
+  '%2B': '+',
+  '%2C': ',',
+  '%3A': ':',
+  '%3B': ';',
+  '%3D': '=',
+  '%40': '@',
+};
 
 export const resolveAllowedUpstreamUrl = (url: string): string | null => {
   const encodePath = (pathname: string): string | null => {
@@ -7,7 +17,12 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
       return pathname
         .slice(1)
         .split('/')
-        .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+        .map((segment) =>
+          encodeURIComponent(decodeURIComponent(segment)).replace(
+            /%(24|26|2B|2C|3A|3B|3D|40)/g,
+            (escape) => RAW_PATH_CHARACTERS[escape],
+          ),
+        )
         .join('/');
     } catch {
       return null;
@@ -21,6 +36,7 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
     return null;
   }
   if (parsed.protocol !== 'https:') return null;
+  if (parsed.port !== '') return null;
   const path = encodePath(parsed.pathname);
   if (path === null) return null;
   const query = parsed.search.length > 1 ? '?' + parsed.search.slice(1) : '';
