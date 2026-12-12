@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTimeComment';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ConsoleRepoContext } from '../../lib/markdown';
 import {
   assignCrossReferencesToComments,
@@ -66,6 +67,7 @@ type ConsoleCommentBodyExpandedProps = {
     comment: ConsoleComment,
     checkboxIndex: number,
   ) => void;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 const ConsoleCommentBodyExpanded = ({
@@ -78,6 +80,7 @@ const ConsoleCommentBodyExpanded = ({
   renderReferenceLink,
   repoContext,
   onCommentCheckboxToggle,
+  attachmentKinds,
 }: ConsoleCommentBodyExpandedProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -109,6 +112,7 @@ const ConsoleCommentBodyExpanded = ({
         renderReferenceLink={renderReferenceLink}
         repoContext={repoContext}
         onCheckboxToggle={onCheckboxToggle}
+        attachmentKinds={attachmentKinds}
       />
     </div>
   );
@@ -141,6 +145,7 @@ export type ConsoleCommentListProps = {
   oldestCount?: number;
   latestCount?: number;
   crossReferences?: ConsoleCrossReference[];
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 export const ConsoleCommentList = ({
@@ -164,6 +169,7 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
   crossReferences = [],
+  attachmentKinds,
 }: ConsoleCommentListProps) => {
   const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
     () => new Set(),
@@ -328,6 +334,7 @@ export const ConsoleCommentList = ({
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
+            attachmentKinds={attachmentKinds}
           />
         )}
       </article>

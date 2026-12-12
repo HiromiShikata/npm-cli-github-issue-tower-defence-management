@@ -9,6 +9,7 @@ import {
 
 const itemUrl = 'https://github.com/acme/repo/issues/1';
 const sourceUrl = 'https://github.com/user-attachments/assets/video-1';
+const consoleTokenHeaders = { 'x-pv-token': 'access-token' };
 
 const baseOptions = (
   overrides: Partial<WebServerOptions> = {},
@@ -77,6 +78,7 @@ describe('attachment media web routes', () => {
       const response = await request(
         server,
         `${ATTACHMENT_KIND_REQUEST_PATH}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        consoleTokenHeaders,
       );
       expect(response.status).toBe(200);
       expect(response.body.toString()).toBe('{"kind":"video"}');
@@ -102,7 +104,7 @@ describe('attachment media web routes', () => {
         const response = await request(
           server,
           `${ATTACHMENT_MEDIA_REQUEST_PATH}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
-          { range: 'bytes=0-3' },
+          { ...consoleTokenHeaders, range: 'bytes=0-3' },
         );
         expect(response.status).toBe(status);
         expect(response.body.toString()).toBe('test');
@@ -133,10 +135,12 @@ describe('attachment media web routes', () => {
       const image = await request(
         server,
         `${ATTACHMENT_MEDIA_REQUEST_PATH}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        consoleTokenHeaders,
       );
       const invalid = await request(
         server,
         `${ATTACHMENT_MEDIA_REQUEST_PATH}?url=${encodeURIComponent('https://example.com/x')}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        consoleTokenHeaders,
       );
       expect(image.status).toBe(415);
       expect(invalid.status).toBe(400);
@@ -157,6 +161,7 @@ describe('attachment media web routes', () => {
           request(
             server,
             `${route}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+            consoleTokenHeaders,
           ),
         ).resolves.toMatchObject({ status: 502 });
       }
@@ -164,4 +169,27 @@ describe('attachment media web routes', () => {
       server.close();
     }
   });
+
+  it.each([ATTACHMENT_KIND_REQUEST_PATH, ATTACHMENT_MEDIA_REQUEST_PATH])(
+    'rejects unauthenticated requests to %s without fetching upstream',
+    async (route) => {
+      const attachmentMediaFetcher = jest.fn();
+      const attachmentProbe = jest.fn();
+      const server = createWebServer(
+        baseOptions({ attachmentMediaFetcher, attachmentProbe }),
+      );
+      await listen(server);
+      try {
+        const response = await request(
+          server,
+          `${route}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        );
+        expect(response.status).toBe(401);
+        expect(attachmentMediaFetcher).not.toHaveBeenCalled();
+        expect(attachmentProbe).not.toHaveBeenCalled();
+      } finally {
+        server.close();
+      }
+    },
+  );
 });

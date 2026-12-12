@@ -2144,6 +2144,19 @@ export const handleWebRequest = async (
     requestPath === ATTACHMENT_KIND_REQUEST_PATH ||
     requestPath === ATTACHMENT_MEDIA_REQUEST_PATH
   ) {
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      sendUnauthorized(response);
+      return;
+    }
     if ((request.method ?? 'GET').toUpperCase() === 'GET') {
       await handleTokenedRequest(
         options,

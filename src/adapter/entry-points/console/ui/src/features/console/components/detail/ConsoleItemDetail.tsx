@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { colorFromEnum } from '../../logic/colors';
 import {
   assignCrossReferencesToComments,
@@ -116,6 +117,7 @@ export type ConsoleItemDetailProps = {
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
   };
   createTaskBridge?: ConsoleCreateTaskBridge;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 export const ConsoleItemDetail = ({
@@ -163,6 +165,7 @@ export const ConsoleItemDetail = ({
   agentOptions,
   onCreateIssueFromComment,
   createTaskBridge,
+  attachmentKinds,
 }: ConsoleItemDetailProps) => {
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
@@ -462,6 +465,7 @@ export const ConsoleItemDetail = ({
               renderReferenceLink={renderReferenceLink}
               repoContext={repoContext}
               onCheckboxToggle={onBodyCheckboxToggle}
+              attachmentKinds={attachmentKinds}
             />
           )}
         </ConsolePanel>
@@ -499,6 +503,7 @@ export const ConsoleItemDetail = ({
             onCommentCheckboxToggle={onCommentCheckboxToggle}
             oldestCount={commentFoldSettings?.oldestCount}
             latestCount={commentFoldSettings?.latestCount}
+            attachmentKinds={attachmentKinds}
           />
         </ConsolePanel>
 

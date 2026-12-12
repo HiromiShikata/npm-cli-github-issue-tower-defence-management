@@ -26,6 +26,8 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
+import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
+import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   AWAITING_WORKSPACE_COMMENT_BODY,
   buildIntmuxRequest,
@@ -1099,6 +1101,16 @@ export const ConsoleItemDetailContainer = ({
       ? { ...comment, body: commentBodyOverrides[comment.id] }
       : comment,
   );
+  const attachmentUrls = [
+    ...collectBareAttachmentUrls(displayedBody),
+    ...displayedComments.flatMap((comment) =>
+      collectBareAttachmentUrls(comment.body),
+    ),
+  ];
+  const attachmentKinds = useAttachmentKinds(
+    [...new Set(attachmentUrls)],
+    item.url,
+  );
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
   const appliedReactivationTriggerOverlay =
@@ -1260,6 +1272,7 @@ export const ConsoleItemDetailContainer = ({
         agentOptions={agentOptions}
         onCreateIssueFromComment={onCreateIssueFromComment}
         createTaskBridge={createTaskBridge}
+        attachmentKinds={attachmentKinds}
         commentComposer={
           <ConsoleCommentComposer
             key={commentDraftRevision}

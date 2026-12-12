@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 import {
   type AttachmentKind,
   buildAttachmentKindUrl,
@@ -20,6 +20,7 @@ export const useAttachmentKinds = (
   itemUrl: string | undefined,
 ): ReadonlyMap<string, AttachmentKind> => {
   const [, rerender] = useReducer((version: number) => version + 1, 0);
+  const transientFailureKinds = useRef(new Map<string, AttachmentKind>());
   useEffect(() => {
     if (itemUrl === undefined) return;
     const uncachedUrls = urls.filter((url) => {
@@ -31,18 +32,29 @@ export const useAttachmentKinds = (
       pendingAttachmentKinds.add(key);
       void fetch(buildAttachmentKindUrl(url, itemUrl))
         .then(async (response) => {
-          if (!response.ok) return 'other';
+          if (!response.ok)
+            throw new Error(
+              `attachment kind request failed: ${response.status}`,
+            );
           const body: unknown = await response.json();
-          return typeof body === 'object' &&
+          if (!(
+            typeof body === 'object' &&
             body !== null &&
             'kind' in body &&
             isAttachmentKind(body.kind)
-            ? body.kind
-            : 'other';
+          )) {
+            throw new Error('invalid attachment kind response');
+          }
+          return body.kind;
         })
-        .catch(() => 'other' as const)
         .then((kind) => {
           attachmentKindCache.set(key, kind);
+          transientFailureKinds.current.delete(key);
+          pendingAttachmentKinds.delete(key);
+          rerender();
+        })
+        .catch(() => {
+          transientFailureKinds.current.set(key, 'other');
           pendingAttachmentKinds.delete(key);
           rerender();
         });
@@ -52,7 +64,9 @@ export const useAttachmentKinds = (
   if (itemUrl === undefined) return result;
   urls.forEach((url) => {
     const kind = attachmentKindCache.get(`${itemUrl}\n${url}`);
+    const failedKind = transientFailureKinds.current.get(`${itemUrl}\n${url}`);
     if (kind !== undefined) result.set(url, kind);
+    else if (failedKind !== undefined) result.set(url, failedKind);
   });
   return result;
 };
