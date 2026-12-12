@@ -1,14 +1,16 @@
 import 'fake-indexeddb/auto';
 
+import { ConsoleNetworkError } from '../lib/consoleApi';
 import {
-  deliverConsoleAction,
-  SUBMIT_REQUEST_TIMEOUT_MS,
-  ConsoleSubmitTimeoutError,
   ConsoleSubmitUnansweredError,
+  deliverPersistedConsoleAction,
+  persistConsoleActionAndWait,
+  removePersistedConsoleAction,
+  SUBMIT_REQUEST_TIMEOUT_MS,
+  SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { CONSOLE_CONNECTIVITY_PROBE_PATH } from './useConsoleConnectivity';
-import { ConsoleNetworkError } from '../lib/consoleApi';
 
 const action = (actionId: string): ConsoleOfflineQueuedAction => ({
   id: actionId,
@@ -52,7 +54,7 @@ describe('console action timeout pinning', () => {
     jest.useRealTimers();
   });
 
-  it('rejects with a timeout after one timed-out send when every status is unknown', async () => {
+  it('rejects with ConsoleSubmitUnansweredError after the configured timed-out sends when every status is unknown', async () => {
     const triageBodies: unknown[] = [];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
@@ -69,16 +71,25 @@ describe('console action timeout pinning', () => {
       return Promise.resolve(response({ ok: true, state: 'unknown' }));
     }) as unknown as typeof fetch;
 
-    const delivery = deliverConsoleAction(action('action-unknown'));
-    jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+    const queuedAction = action('action-unknown');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
     await settle();
+    for (
+      let attempt = 0;
+      attempt < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE;
+      attempt += 1
+    ) {
+      jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+      await settle();
+    }
 
-    await expect(delivery).rejects.not.toBeInstanceOf(ConsoleSubmitUnansweredError);
-    await expect(delivery).rejects.toBeInstanceOf(ConsoleSubmitTimeoutError);
-    expect(triageBodies).toHaveLength(1);
+    await expect(delivery).rejects.toBeInstanceOf(ConsoleSubmitUnansweredError);
+    expect(triageBodies).toHaveLength(SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE);
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
-    ).toEqual(['action-unknown']);
+    ).toEqual(triageBodies.map(() => queuedAction.id));
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
   it('rethrows the network error and does not query action status when the reachability probe fails', async () => {
@@ -98,11 +109,15 @@ describe('console action timeout pinning', () => {
       return Promise.resolve(response({ ok: true, state: 'unknown' }));
     }) as unknown as typeof fetch;
 
-    const delivery = deliverConsoleAction(action('action-offline'));
+    const queuedAction = action('action-offline');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await settle();
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
 
     await expect(delivery).rejects.toBeInstanceOf(ConsoleNetworkError);
     expect(statusUrls).toEqual([]);
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 });

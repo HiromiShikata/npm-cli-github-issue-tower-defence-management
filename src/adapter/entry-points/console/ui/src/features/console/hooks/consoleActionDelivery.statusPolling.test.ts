@@ -1,14 +1,15 @@
 import 'fake-indexeddb/auto';
 
 import {
-  deliverConsoleAction,
+  ConsoleSubmitStillInProgressError,
+  deliverPersistedConsoleAction,
+  persistConsoleActionAndWait,
+  removePersistedConsoleAction,
   SUBMIT_IN_PROGRESS_MAX_WAIT_MS,
   SUBMIT_REQUEST_TIMEOUT_MS,
-  ConsoleSubmitStillInProgressError,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { CONSOLE_CONNECTIVITY_PROBE_PATH } from './useConsoleConnectivity';
-import { ConsoleNetworkError } from '../lib/consoleApi';
 
 const action = (actionId: string): ConsoleOfflineQueuedAction => ({
   id: actionId,
@@ -52,7 +53,7 @@ describe('console action status polling after submit timeout', () => {
     jest.useRealTimers();
   });
 
-  it('resolves after an in-progress action becomes completed and keeps one action id on every triage send', async () => {
+  it('resolves after in-progress polls become completed with one timed-out send and one final resend using the same action id', async () => {
     const triageBodies: unknown[] = [];
     const statuses = ['in_progress', 'in_progress', 'completed'];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
@@ -76,7 +77,10 @@ describe('console action status polling after submit timeout', () => {
       return Promise.reject(new Error(`unexpected request to ${url}`));
     }) as unknown as typeof fetch;
 
-    const delivery = deliverConsoleAction(action('action-in-progress'));
+    const queuedAction = action('action-in-progress');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await settle();
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
     jest.advanceTimersByTime(2000);
@@ -85,7 +89,7 @@ describe('console action status polling after submit timeout', () => {
     await settle();
 
     await expect(delivery).resolves.toMatchObject({ ok: true });
-    expect(triageBodies).not.toHaveLength(0);
+    expect(triageBodies).toHaveLength(2);
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => 'action-in-progress'));
@@ -106,7 +110,10 @@ describe('console action status polling after submit timeout', () => {
       return Promise.resolve(response({ ok: true, state: 'in_progress' }));
     }) as unknown as typeof fetch;
 
-    const delivery = deliverConsoleAction(action('action-still-running'));
+    const queuedAction = action('action-still-running');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await settle();
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
     jest.advanceTimersByTime(SUBMIT_IN_PROGRESS_MAX_WAIT_MS);
@@ -118,6 +125,7 @@ describe('console action status polling after submit timeout', () => {
     await expect(delivery).rejects.toThrow(
       `${SUBMIT_IN_PROGRESS_MAX_WAIT_MS} ms`,
     );
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
 
