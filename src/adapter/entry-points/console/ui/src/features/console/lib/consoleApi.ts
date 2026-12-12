@@ -339,6 +339,14 @@ export const announceServerReachable = (): void => {
   }
 };
 
+export const CONSOLE_LOCAL_COPY_SERVED_EVENT = 'console-local-copy-served';
+
+export const announceLocalCopyServed = (): void => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(CONSOLE_LOCAL_COPY_SERVED_EVENT));
+  }
+};
+
 const localCopyServedRequestUrls = new Set<string>();
 
 export const isConsoleResourceServedFromLocalCopy = (
@@ -377,6 +385,7 @@ export const readJsonWithLocalCopy = async (
     const localCopy = await matchLocalCopyJson(url);
     if (localCopy === undefined) throw cause;
     onSource?.(true);
+    announceLocalCopyServed();
     return localCopy;
   }
   onSource?.(false);

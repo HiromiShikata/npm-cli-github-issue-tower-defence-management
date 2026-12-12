@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { recordClientDiagnostic } from '../lib/clientDiagnostics';
-import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
+import {
+  CONSOLE_LOCAL_COPY_SERVED_EVENT,
+  CONSOLE_SERVER_REACHABLE_EVENT,
+} from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
@@ -52,6 +55,7 @@ export const useConsoleConnectivity = (options: {
   const onOnlineRef = useRef(options.onOnline);
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
   const resumeCheckSequenceRef = useRef(0);
+  const localCopyProbePendingRef = useRef(false);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -165,14 +169,31 @@ export const useConsoleConnectivity = (options: {
       markOnline();
       onOnlineRef.current();
     };
+    const onLocalCopyServed = (): void => {
+      if (localCopyProbePendingRef.current) return;
+      localCopyProbePendingRef.current = true;
+      void reportNetworkFailure().finally(() => {
+        localCopyProbePendingRef.current = false;
+      });
+    };
+    const checkOnOnline = (): void => {
+      if (!isOnlineRef.current) void checkRef.current();
+    };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
+    window.addEventListener(CONSOLE_LOCAL_COPY_SERVED_EVENT, onLocalCopyServed);
+    window.addEventListener('online', checkOnOnline);
     return () => {
       window.removeEventListener(
         CONSOLE_SERVER_REACHABLE_EVENT,
         onServerReachable,
       );
+      window.removeEventListener(
+        CONSOLE_LOCAL_COPY_SERVED_EVENT,
+        onLocalCopyServed,
+      );
+      window.removeEventListener('online', checkOnOnline);
     };
-  }, [markOnline]);
+  }, [markOnline, reportNetworkFailure]);
 
   useEffect(() => {
     const checkOnResume = (): void => {
@@ -191,14 +212,16 @@ export const useConsoleConnectivity = (options: {
 
   useEffect(() => {
     mountedRef.current = true;
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      reportOffline(new Error('navigator.onLine false'));
+    } else if (typeof navigator !== 'undefined' && navigator.onLine) {
       markOnline();
     }
     return () => {
       mountedRef.current = false;
       clearTimer();
     };
-  }, [clearTimer, markOnline]);
+  }, [clearTimer, markOnline, reportOffline]);
 
   return {
     isOnline,
