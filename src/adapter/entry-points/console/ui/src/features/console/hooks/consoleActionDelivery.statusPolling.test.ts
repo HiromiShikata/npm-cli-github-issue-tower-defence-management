@@ -4,6 +4,8 @@ import { setImmediate as realSetImmediate } from 'node:timers';
 import {
   ConsoleSubmitStillInProgressError,
   deliverPersistedConsoleAction,
+  flushPersistedConsoleActions,
+  loadPersistedConsoleActions,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
   SUBMIT_IN_PROGRESS_MAX_WAIT_MS,
@@ -163,6 +165,46 @@ describe('console action status polling after submit timeout', () => {
     await expect(delivery).rejects.toThrow(
       `${SUBMIT_IN_PROGRESS_MAX_WAIT_MS} ms`,
     );
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
+  });
+
+  it('keeps the submit queued without a failure reason when the in-progress wait is exhausted', async () => {
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        });
+      }
+      if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
+        return Promise.resolve(response({ ok: true }));
+      }
+      return Promise.resolve(response({ ok: true, state: 'in_progress' }));
+    }) as unknown as typeof fetch;
+
+    const queuedAction = action('action-queued-after-in-progress-timeout');
+    await persistConsoleActionAndWait(queuedAction);
+    const flush = flushPersistedConsoleActions();
+    await settle();
+    jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
+    await settle();
+    const maxPollSteps =
+      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
+      2;
+    for (let step = 0; step < maxPollSteps; step += 1) {
+      jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
+      await settle();
+    }
+
+    const outcome = await flush;
+    expect(outcome).toBe('offline');
+    expect(loadPersistedConsoleActions()).toEqual([
+      expect.objectContaining({
+        id: queuedAction.id,
+        failedReason: undefined,
+      }),
+    ]);
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
