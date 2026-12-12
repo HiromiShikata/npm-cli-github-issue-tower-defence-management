@@ -2,6 +2,18 @@ const LEGACY_GITHUB_ASSETS_PATH =
   /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
 
 export const resolveAllowedUpstreamUrl = (url: string): string | null => {
+  const encodePath = (pathname: string): string | null => {
+    try {
+      return pathname
+        .slice(1)
+        .split('/')
+        .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+        .join('/');
+    } catch {
+      return null;
+    }
+  };
+
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -9,29 +21,33 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
     return null;
   }
   if (parsed.protocol !== 'https:') return null;
-  const rest = parsed.pathname.slice(1) + parsed.search;
+  const path = encodePath(parsed.pathname);
+  if (path === null) return null;
+  const query = parsed.search.length > 1 ? '?' + parsed.search.slice(1) : '';
   switch (parsed.hostname) {
     case 'github.com':
       return parsed.pathname.startsWith('/user-attachments/') ||
         LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname)
-        ? 'https://github.com/' + rest
+        ? 'https://github.com/' + path + query
         : null;
     case 'user-images.githubusercontent.com':
-      return 'https://user-images.githubusercontent.com/' + rest;
+      return 'https://user-images.githubusercontent.com/' + path + query;
     case 'private-user-images.githubusercontent.com':
-      return 'https://private-user-images.githubusercontent.com/' + rest;
+      return (
+        'https://private-user-images.githubusercontent.com/' + path + query
+      );
     case 'raw.githubusercontent.com':
-      return 'https://raw.githubusercontent.com/' + rest;
+      return 'https://raw.githubusercontent.com/' + path + query;
     case 'avatars.githubusercontent.com':
-      return 'https://avatars.githubusercontent.com/' + rest;
+      return 'https://avatars.githubusercontent.com/' + path + query;
     case 'objects.githubusercontent.com':
-      return 'https://objects.githubusercontent.com/' + rest;
+      return 'https://objects.githubusercontent.com/' + path + query;
     case 'release-assets.githubusercontent.com':
-      return 'https://release-assets.githubusercontent.com/' + rest;
+      return 'https://release-assets.githubusercontent.com/' + path + query;
     case 'camo.githubusercontent.com':
-      return 'https://camo.githubusercontent.com/' + rest;
+      return 'https://camo.githubusercontent.com/' + path + query;
     case 'media.githubusercontent.com':
-      return 'https://media.githubusercontent.com/' + rest;
+      return 'https://media.githubusercontent.com/' + path + query;
     default:
       return null;
   }
