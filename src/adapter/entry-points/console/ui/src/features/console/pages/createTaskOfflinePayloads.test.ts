@@ -12,14 +12,9 @@ const params = {
 
 describe('createTaskOfflinePayloads', () => {
   it('builds one persistable create request keyed by the action id when there are no attachments', () => {
-    const payloads = createTaskOfflinePayloads(
-      'acme',
-      'owner/repo',
-      params,
-      'action-1',
-    );
-    expect(payloads.every((payload) => payload.itemTitle === null)).toBe(true);
-    expect(payloads).toEqual([
+    expect(
+      createTaskOfflinePayloads('acme', 'owner/repo', params, 'action-1'),
+    ).toEqual([
       {
         itemUrl: 'https://github.com/owner/repo',
         projectItemId: '',

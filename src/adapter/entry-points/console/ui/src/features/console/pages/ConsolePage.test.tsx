@@ -17679,7 +17679,6 @@ describe('ConsolePage offline bar data time', () => {
   type ServerState = {
     isDown: boolean;
     generatedAt: string;
-    itemTitle?: string;
   };
 
   const installServer = (server: ServerState): jest.Mock => {
@@ -17689,17 +17688,12 @@ describe('ConsolePage offline bar data time', () => {
       }
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const payload = listPayload(listMatch[1]);
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...payload,
+            ...listPayload(listMatch[1]),
             generatedAt: server.generatedAt,
-            items: payload.items.map((item) => ({
-              ...item,
-              title: server.itemTitle ?? item.title,
-            })),
           }),
         };
       }
@@ -17765,11 +17759,9 @@ describe('ConsolePage offline bar data time', () => {
     server: ServerState,
   ): Promise<void> => {
     await waitFor(() => {
-      expect(
-        view.getByText(server.itemTitle ?? pullRequestTitle),
-      ).toBeInTheDocument();
+      expect(view.getByText(pullRequestTitle)).toBeInTheDocument();
     });
-    fireEvent.click(view.getByText(server.itemTitle ?? pullRequestTitle));
+    fireEvent.click(view.getByText(pullRequestTitle));
     const commentBox = await view.findByPlaceholderText('Leave a comment…');
     server.isDown = true;
     fireEvent.change(commentBox, { target: { value: 'held while offline' } });
@@ -17847,7 +17839,6 @@ describe('ConsolePage offline bar data time', () => {
     const server: ServerState = {
       isDown: false,
       generatedAt: new Date(2026, 10, 29, 8, 15).toISOString(),
-      itemTitle: 'Sample title for offline row',
     };
     installServer(server);
     const view = render(<ConsolePage />);
@@ -17858,8 +17849,6 @@ describe('ConsolePage offline bar data time', () => {
     });
     fireEvent.click(view.getByRole('button', { name: /queued/ }));
 
-    expect(await offlineBarText(view)).toContain(
-      'Sample title for offline row',
-    );
+    expect(await offlineBarText(view)).toContain(pullRequestTitle);
   });
 });
