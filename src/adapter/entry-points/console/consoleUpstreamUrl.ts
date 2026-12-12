@@ -56,6 +56,14 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
       return 'https://raw.githubusercontent.com/' + path + query;
     case 'avatars.githubusercontent.com':
       return 'https://avatars.githubusercontent.com/' + path + query;
+    case 'avatars0.githubusercontent.com':
+      return 'https://avatars0.githubusercontent.com/' + path + query;
+    case 'avatars1.githubusercontent.com':
+      return 'https://avatars1.githubusercontent.com/' + path + query;
+    case 'avatars2.githubusercontent.com':
+      return 'https://avatars2.githubusercontent.com/' + path + query;
+    case 'avatars3.githubusercontent.com':
+      return 'https://avatars3.githubusercontent.com/' + path + query;
     case 'objects.githubusercontent.com':
       return 'https://objects.githubusercontent.com/' + path + query;
     case 'release-assets.githubusercontent.com':
@@ -64,6 +72,8 @@ export const resolveAllowedUpstreamUrl = (url: string): string | null => {
       return 'https://camo.githubusercontent.com/' + path + query;
     case 'media.githubusercontent.com':
       return 'https://media.githubusercontent.com/' + path + query;
+    case 'repository-images.githubusercontent.com':
+      return 'https://repository-images.githubusercontent.com/' + path + query;
     default:
       return null;
   }
