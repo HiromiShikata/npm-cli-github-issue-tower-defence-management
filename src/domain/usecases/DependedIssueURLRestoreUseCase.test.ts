@@ -847,17 +847,25 @@ describe('DependedIssueURLRestoreUseCase', () => {
         'https://github.com/example-org/example-repo/issues/21';
       const dependedIssueUrl =
         'https://github.com/example-org/example-repo/issues/10';
+      const dependedIssue = {
+        ...mock<Issue>(),
+        url: dependedIssueUrl,
+        isClosed: false,
+        labels: [],
+        state: 'OPEN' as const,
+        dependedIssueUrls: [],
+      };
       const issues = [
         {
           ...mock<Issue>(),
           url: firstDependingIssueUrl,
-          dependedIssueUrls: [dependedIssueUrl],
+          dependedIssueUrls: [],
           isClosed: false,
         },
         {
           ...mock<Issue>(),
           url: secondDependingIssueUrl,
-          dependedIssueUrls: [dependedIssueUrl],
+          dependedIssueUrls: [],
           isClosed: false,
         },
       ];
@@ -876,15 +884,15 @@ describe('DependedIssueURLRestoreUseCase', () => {
       const rejection = await new DependedIssueURLRestoreUseCase(
         mockIssueRepository,
       )
-        .run({ project, issues })
+        .run({ project, issues: [dependedIssue, ...issues] })
         .catch((error: unknown) => error);
 
       if (!(rejection instanceof AggregateError)) {
         throw new Error('Expected an AggregateError');
       }
       expect(rejection.errors).toEqual(errors);
+      expect(rejection.message).toContain(dependedIssueUrl);
       expect(rejection.message).toContain(firstDependingIssueUrl);
-      expect(rejection.message).toContain(secondDependingIssueUrl);
       expect(isTransientApiError(rejection)).toBe(expectedTransient);
     },
   );

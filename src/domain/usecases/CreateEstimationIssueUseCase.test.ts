@@ -165,8 +165,9 @@ describe('CreateEstimationIssueUseCase', () => {
         storyObjectMap: new Map([[story.id, { story, storyIssue, issues }]]),
         targetDates: [new Date(Date.UTC(2026, 0, 15, 7, 0, 0))],
       });
+      const rejectionPromise = runPromise.catch((error: unknown) => error);
       await jest.runAllTimersAsync();
-      const rejection = await runPromise.catch((error: unknown) => error);
+      const rejection = await rejectionPromise;
       jest.useRealTimers();
 
       if (!(rejection instanceof AggregateError)) {
