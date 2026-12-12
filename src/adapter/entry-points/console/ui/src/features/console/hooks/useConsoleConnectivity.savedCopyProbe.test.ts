@@ -204,7 +204,7 @@ describe('useConsoleConnectivity saved-copy probes', () => {
     },
   );
 
-  it('does not react to a saved-copy event while already online', async () => {
+  it('probes once on a saved-copy event while online and stays online when the server answers', async () => {
     const probeOnline = jest.fn(() => Promise.resolve());
     const onOnline = jest.fn();
     const { result } = renderHook(() =>
@@ -220,7 +220,7 @@ describe('useConsoleConnectivity saved-copy probes', () => {
       onOnlineCalls: onOnline.mock.calls.length,
     }).toEqual({
       isOnline: true,
-      probeCalls: 0,
+      probeCalls: 1,
       onOnlineCalls: 0,
     });
   });
