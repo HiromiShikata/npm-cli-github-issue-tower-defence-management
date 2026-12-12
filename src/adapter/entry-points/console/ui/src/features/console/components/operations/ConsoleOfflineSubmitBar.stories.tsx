@@ -1,19 +1,50 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { ConsoleOfflineSubmitBar } from './ConsoleOfflineSubmitBar';
+import {
+  ConsoleOfflineSubmitBar,
+  formatConsoleOfflineSubmitLabel,
+} from './ConsoleOfflineSubmitBar';
 
 const DATA_GENERATED_AT = '2026-11-29T04:42:00.000Z';
 const NEXT_CHECK = '2026-11-29T04:51:00.000Z';
 
 const queued = [
-  { id: 'q1', label: '#35360 Status → Done', reason: null },
-  { id: 'q2', label: '#35356 comment "ok"', reason: null },
-  { id: 'q3', label: '#35290 Story → regular / NO STORY', reason: null },
+  {
+    id: 'q1',
+    label: formatConsoleOfflineSubmitLabel({
+      itemNumber: 35360,
+      itemTitle: 'Update project status',
+      message: 'Status → Done',
+    }),
+    reason: null,
+  },
+  {
+    id: 'q2',
+    label: formatConsoleOfflineSubmitLabel({
+      itemNumber: 35356,
+      itemTitle: 'Document offline behavior',
+      message: 'comment "ok"',
+    }),
+    reason: null,
+  },
+  {
+    id: 'q3',
+    label: formatConsoleOfflineSubmitLabel({
+      itemNumber: 35290,
+      itemTitle: 'Review story assignment',
+      message: 'Story → regular / NO STORY',
+    }),
+    reason: null,
+  },
 ];
 
 const failed = [
   {
     id: 'f1',
-    label: '#35356 comment "ok"',
+    label: formatConsoleOfflineSubmitLabel({
+      itemNumber: 35356,
+      itemTitle: 'Document offline behavior',
+      message: 'comment "ok"',
+    }),
     reason: '422 Validation Failed',
   },
 ];

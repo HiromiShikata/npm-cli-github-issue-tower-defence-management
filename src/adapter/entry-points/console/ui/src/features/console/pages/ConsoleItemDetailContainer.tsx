@@ -116,6 +116,7 @@ const itemOfflineBase = (item: ConsoleListItem) => ({
   itemUrl: item.url,
   projectItemId: item.projectItemId,
   itemNumber: item.number,
+  itemTitle: item.title,
   repo: item.repo,
   nameWithOwner: item.nameWithOwner,
   isPr: item.isPr,

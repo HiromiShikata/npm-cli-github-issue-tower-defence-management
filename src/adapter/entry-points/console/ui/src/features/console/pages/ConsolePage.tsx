@@ -24,6 +24,7 @@ import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/Consol
 import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarItem,
+  formatConsoleOfflineSubmitLabel,
 } from '../components/operations/ConsoleOfflineSubmitBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
@@ -369,6 +370,7 @@ export const createTaskOfflinePayloads = (
     itemUrl: `https://github.com/${nameWithOwner}`,
     projectItemId: '',
     itemNumber: 0,
+    itemTitle: null,
     repo: nameWithOwner,
     nameWithOwner,
     isPr: false,
@@ -1359,7 +1361,11 @@ export const ConsolePage = () => {
     (): ConsoleOfflineSubmitBarItem[] =>
       actionQueue.consoleQueuedSubmits.map((submit) => ({
         id: submit.id,
-        label: `#${submit.itemNumber} ${submit.message}`,
+        label: formatConsoleOfflineSubmitLabel({
+          itemNumber: submit.itemNumber,
+          itemTitle: submit.itemTitle ?? null,
+          message: submit.message,
+        }),
         reason: null,
       })),
     [actionQueue.consoleQueuedSubmits],
@@ -1368,7 +1374,11 @@ export const ConsolePage = () => {
     (): ConsoleOfflineSubmitBarItem[] =>
       actionQueue.consoleFailedSubmits.map((submit) => ({
         id: submit.id,
-        label: `#${submit.itemNumber} ${submit.message}`,
+        label: formatConsoleOfflineSubmitLabel({
+          itemNumber: submit.itemNumber,
+          itemTitle: submit.itemTitle ?? null,
+          message: submit.message,
+        }),
         reason: submit.failedReason ?? null,
       })),
     [actionQueue.consoleFailedSubmits],

@@ -27,6 +27,15 @@ export type ConsoleOfflineSubmitBarProps = {
 export type ConsoleOfflineSubmitBarState =
   'hidden' | 'offline' | 'flushing' | 'failed';
 
+export const formatConsoleOfflineSubmitLabel = (input: {
+  itemNumber: number;
+  itemTitle: string | null;
+  message: string;
+}): string =>
+  input.itemTitle === null || input.itemTitle === ''
+    ? `#${input.itemNumber} ${input.message}`
+    : `#${input.itemNumber} ${input.itemTitle} — ${input.message}`;
+
 export const resolveConsoleOfflineSubmitBarState = (
   props: Pick<
     ConsoleOfflineSubmitBarProps,
