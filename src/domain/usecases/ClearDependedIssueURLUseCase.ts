@@ -1,5 +1,6 @@
 import { Issue } from '../entities/Issue';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { ICEBOX_STATUS_NAME } from '../entities/WorkflowStatus';
 import {
@@ -49,6 +50,7 @@ export class ClearDependedIssueURLUseCase {
       return;
     }
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
     for (const issue of input.issues) {
       if (issue.dependedIssueUrls.length <= 0 || issue.isClosed) {
         continue;
@@ -70,13 +72,15 @@ export class ClearDependedIssueURLUseCase {
           );
           continue;
         }
+        failures.push(error);
         failedIssueDescriptions.push(
           `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to clear depended issue URL for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }
@@ -95,6 +99,7 @@ export class ClearDependedIssueURLUseCase {
           .map((issue) => issue.url),
       );
       const failedIssueDescriptions: string[] = [];
+      const failures: unknown[] = [];
       for (const issue of input.issues) {
         if (
           issue.isClosed ||
@@ -120,13 +125,15 @@ export class ClearDependedIssueURLUseCase {
             );
             continue;
           }
+          failures.push(error);
           failedIssueDescriptions.push(
             `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       }
       if (failedIssueDescriptions.length > 0) {
-        throw new Error(
+        throw createErrorAggregate(
+          failures,
           `Failed to remove resolved depended issue URLs from ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
         );
       }

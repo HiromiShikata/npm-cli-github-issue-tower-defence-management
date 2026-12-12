@@ -5,6 +5,9 @@ export const isTransientApiError = (error: unknown): boolean => {
   if (!(error instanceof Error)) {
     return false;
   }
+  if (error instanceof AggregateError) {
+    return error.errors.length > 0 && error.errors.every(isTransientApiError);
+  }
   const msg = error.message;
   return (
     HTTP_STATUS_CODE_IN_CONTEXT_PATTERN.test(msg) ||
@@ -18,3 +21,14 @@ export const isTransientApiError = (error: unknown): boolean => {
     /request failed due to a network error/i.test(msg)
   );
 };
+
+export const createErrorAggregate = (
+  errors: unknown[],
+  message: string,
+): AggregateError =>
+  new AggregateError(
+    errors.map((error) =>
+      error instanceof Error ? error : new Error(String(error)),
+    ),
+    message,
+  );

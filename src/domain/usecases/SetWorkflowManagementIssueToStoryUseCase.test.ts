@@ -4,6 +4,7 @@ import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('SetWorkflowManagementIssueToStoryUseCase', () => {
   const mockIssueRepository = mock<IssueRepository>();
@@ -103,6 +104,79 @@ describe('SetWorkflowManagementIssueToStoryUseCase', () => {
   });
 
   describe('run', () => {
+    it.each([
+      {
+        name: 'transient-only failures',
+        errors: [
+          new Error('Something went wrong while executing your query on retry'),
+          new Error('request failed due to a network error'),
+        ],
+        expectedTransient: true,
+      },
+      {
+        name: 'mixed failures',
+        errors: [
+          new Error('Something went wrong while executing your query on retry'),
+          new Error('Validation Failed'),
+        ],
+        expectedTransient: false,
+      },
+      {
+        name: 'non-transient-only failures',
+        errors: [
+          new Error('Validation Failed'),
+          new Error('Permission denied'),
+        ],
+        expectedTransient: false,
+      },
+    ])(
+      'keeps wrapped failures for $name',
+      async ({ errors, expectedTransient }) => {
+        mockIssueRepository.get
+          .mockRejectedValueOnce(errors[0])
+          .mockRejectedValueOnce(errors[1]);
+        const issue = {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/1',
+          labels: ['daily-routine'],
+          story: null,
+          state: 'OPEN' as const,
+          isPr: false,
+          nextActionDate: null,
+          nextActionHour: null,
+        };
+
+        const rejection = await useCase
+          .run({
+            targetDates: [targetDate],
+            project: basicProject,
+            issues: [
+              issue,
+              {
+                ...issue,
+                url: 'https://github.com/example-org/example-repo/issues/2',
+              },
+            ],
+            cacheUsed: false,
+          })
+          .catch((error: unknown) => error);
+
+        expect(rejection).toBeInstanceOf(AggregateError);
+        if (!(rejection instanceof AggregateError)) {
+          throw new Error('Expected an AggregateError');
+        }
+        expect(rejection.errors).toHaveLength(errors.length);
+        rejection.errors.forEach((error, index) => {
+          expect(error).toBeInstanceOf(Error);
+          if (!(error instanceof Error)) {
+            throw new Error('Expected an Error');
+          }
+          expect(error.cause).toBe(errors[index]);
+        });
+        expect(isTransientApiError(rejection)).toBe(expectedTransient);
+      },
+    );
+
     it('should not throw when the target date list is empty', async () => {
       await expect(
         useCase.run({

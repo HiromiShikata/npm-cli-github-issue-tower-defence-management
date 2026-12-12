@@ -1,4 +1,5 @@
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { DateRepository } from './adapter-interfaces/DateRepository';
 import { StoryObjectMap } from '../entities/StoryObjectMap';
@@ -45,6 +46,7 @@ export class ChangeStatusByStoryColorUseCase {
       throw new Error('Icebox status is not found');
     }
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
     for (const storyObject of Array.from(input.storyObjectMap.values())) {
       const isStoryDisabled = storyObject.story.color === 'GRAY';
       for (const issue of storyObject.issues) {
@@ -73,6 +75,7 @@ export class ChangeStatusByStoryColorUseCase {
               );
               continue;
             }
+            failures.push(error);
             failedIssueDescriptions.push(
               `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -117,6 +120,7 @@ export class ChangeStatusByStoryColorUseCase {
               );
               continue;
             }
+            failures.push(error);
             failedIssueDescriptions.push(
               `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -130,7 +134,8 @@ export class ChangeStatusByStoryColorUseCase {
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to change status by story color for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }

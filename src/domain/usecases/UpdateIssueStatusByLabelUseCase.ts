@@ -1,6 +1,7 @@
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export class UpdateIssueStatusByLabelUseCase {
@@ -18,6 +19,7 @@ export class UpdateIssueStatusByLabelUseCase {
 
   run = async (input: { project: Project; issues: Issue[] }): Promise<void> => {
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
     for (const issue of input.issues) {
       const statusLabel = issue.labels.find((label) =>
         label
@@ -58,6 +60,7 @@ export class UpdateIssueStatusByLabelUseCase {
             );
             continue;
           }
+          failures.push(error);
           failedIssueDescriptions.push(
             `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
           );
@@ -67,6 +70,7 @@ export class UpdateIssueStatusByLabelUseCase {
       try {
         await this.issueRepository.removeLabel(issue, statusLabel);
       } catch (error) {
+        failures.push(error);
         failedIssueDescriptions.push(
           `${issue.url}: Failed to remove label ${statusLabel}: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -74,7 +78,8 @@ export class UpdateIssueStatusByLabelUseCase {
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to update issue status by label for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }

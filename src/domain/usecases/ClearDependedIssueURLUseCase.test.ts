@@ -2660,3 +2660,58 @@ describe('ClearDependedIssueURLUseCase', () => {
 //     });
 //   });
 // });
+
+describe('ClearDependedIssueURLUseCase aggregate contract', () => {
+  it('rejects with an AggregateError containing the original failures and preserves the joined message', async () => {
+    const repository = mock<IssueRepository>();
+    repository.getIssueOrPullRequestComments.mockResolvedValue([]);
+    repository.createComment.mockResolvedValue(undefined);
+    const firstError = new Error(
+      'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+    );
+    const secondError = new Error('Validation Failed');
+    repository.clearProjectField
+      .mockRejectedValueOnce(firstError)
+      .mockRejectedValueOnce(secondError);
+    const project = {
+      ...mock<Project>(),
+      url: 'https://github.com/example-user/projects/1',
+      dependedIssueUrlSeparatedByComma: {
+        name: 'Dependencies',
+        fieldId: 'field-id',
+      },
+    };
+    const issues = [
+      {
+        ...mock<Issue>(),
+        url: 'https://github.com/example-org/example-repo/issues/1',
+        dependedIssueUrls: [
+          'https://github.com/example-org/other-repo/issues/1',
+        ],
+        isClosed: false,
+      },
+      {
+        ...mock<Issue>(),
+        url: 'https://github.com/example-org/example-repo/issues/2',
+        dependedIssueUrls: [
+          'https://github.com/example-org/other-repo/issues/2',
+        ],
+        isClosed: false,
+      },
+    ];
+    const useCase = new ClearDependedIssueURLUseCase(repository);
+
+    const rejection = await useCase
+      .run({ project, issues, cacheUsed: false })
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBeInstanceOf(AggregateError);
+    if (!(rejection instanceof AggregateError)) {
+      throw new Error('Expected an AggregateError');
+    }
+    expect(rejection.errors).toEqual([firstError, secondError]);
+    expect(rejection.message).toBe(
+      'Failed to clear depended issue URL for 2 issue(s): https://github.com/example-org/example-repo/issues/1: Something went wrong while executing your query on 2026-12-10T17:07:44Z; https://github.com/example-org/example-repo/issues/2: Validation Failed',
+    );
+  });
+});

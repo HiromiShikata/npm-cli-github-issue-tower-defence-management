@@ -1,5 +1,6 @@
 import { Issue } from '../entities/Issue';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { issueReactivationTriggerStartOfTomorrow } from './issueReactivationTriggerIsPending';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
@@ -77,6 +78,7 @@ export class ClearPastNextActionDateHourUseCase {
     }
     const now = input.targetDates[input.targetDates.length - 1];
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
 
     const nextActionHourField = input.project.nextActionHour;
     if (nextActionHourField) {
@@ -114,6 +116,7 @@ export class ClearPastNextActionDateHourUseCase {
               `Skipping stale project item while clearing Next Action Hour: ${issue.url} (itemId=${error.itemId})`,
             );
           } else {
+            failures.push(error);
             failedIssueDescriptions.push(
               `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -139,6 +142,7 @@ export class ClearPastNextActionDateHourUseCase {
               `Skipping stale project item while clearing Next Action Date: ${issue.url} (itemId=${error.itemId})`,
             );
           } else {
+            failures.push(error);
             failedIssueDescriptions.push(
               `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -178,6 +182,7 @@ export class ClearPastNextActionDateHourUseCase {
               `Skipping stale project item while clearing past Next Action Date: ${issue.url} (itemId=${error.itemId})`,
             );
           } else {
+            failures.push(error);
             failedIssueDescriptions.push(
               `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -188,7 +193,8 @@ export class ClearPastNextActionDateHourUseCase {
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to clear past next action date/hour for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }

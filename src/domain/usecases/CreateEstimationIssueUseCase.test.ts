@@ -6,6 +6,7 @@ import { Project } from '../entities/Project';
 import { StoryObject } from '../entities/StoryObjectMap';
 import { Issue } from '../entities/Issue';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('CreateEstimationIssueUseCase', () => {
   const mockIssueRepository = mock<IssueRepository>();
@@ -73,6 +74,111 @@ describe('CreateEstimationIssueUseCase', () => {
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
     });
   });
+
+  it.each([
+    {
+      name: 'transient-only failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('request failed due to a network error'),
+      ],
+      expectedTransient: true,
+    },
+    {
+      name: 'mixed failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('Validation Failed'),
+      ],
+      expectedTransient: false,
+    },
+  ])(
+    'aggregates original estimation failures for $name',
+    async ({ errors, expectedTransient }) => {
+      jest.useFakeTimers();
+      const story = {
+        id: 'story-aggregate',
+        name: 'Aggregate Story',
+        color: 'BLUE' as const,
+        description: '',
+      };
+      const storyIssue: Issue = {
+        ...mock<Issue>(),
+        title: story.name,
+        labels: ['story', 'story:action:schedule-control'],
+        isClosed: false,
+        isPr: false,
+        url: 'https://github.com/example-org/example-repo/issues/1',
+      };
+      const issues = [
+        {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/2',
+          isClosed: false,
+          isPr: false,
+          labels: [],
+          status: null,
+          estimationMinutes: 30,
+          completionDate50PercentConfidence: null,
+          assignees: [],
+        },
+        {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/3',
+          isClosed: false,
+          isPr: false,
+          labels: [],
+          status: null,
+          estimationMinutes: 30,
+          completionDate50PercentConfidence: null,
+          assignees: [],
+        },
+      ];
+      const project: Project = {
+        ...projectWithStory,
+        story: {
+          name: 'Story',
+          fieldId: 'story-field',
+          databaseId: 1,
+          stories: [story],
+          workflowManagementStory: {
+            id: 'wms-id',
+            name: 'workflow management',
+          },
+        },
+        remainingEstimationMinutes: {
+          name: 'Remaining Estimation',
+          fieldId: 'estimation-field',
+        },
+      };
+      mockIssueRepository.clearProjectField
+        .mockRejectedValueOnce(errors[0])
+        .mockRejectedValueOnce(errors[1]);
+
+      const runPromise = new CreateEstimationIssueUseCase(
+        mockIssueRepository,
+        mockDateRepository,
+      ).run({
+        ...commonInput,
+        project,
+        issues: [storyIssue],
+        storyObjectMap: new Map([[story.id, { story, storyIssue, issues }]]),
+        targetDates: [new Date(Date.UTC(2026, 0, 15, 7, 0, 0))],
+      });
+      const rejectionPromise = runPromise.catch((error: unknown) => error);
+      await jest.runAllTimersAsync();
+      const rejection = await rejectionPromise;
+      jest.useRealTimers();
+
+      if (!(rejection instanceof AggregateError)) {
+        throw new Error('Expected an AggregateError');
+      }
+      expect(rejection.errors).toEqual(errors);
+      expect(rejection.message).toContain(issues[0].url);
+      expect(rejection.message).toContain(issues[1].url);
+      expect(isTransientApiError(rejection)).toBe(expectedTransient);
+    },
+  );
 
   describe('run — weekend skip', () => {
     const projectWithNonRegularStory: Project = {

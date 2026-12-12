@@ -4,6 +4,7 @@ import { ClearPastNextActionDateHourUseCase } from './ClearPastNextActionDateHou
 import { Project } from '../entities/Project';
 import { Issue } from '../entities/Issue';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('ClearPastNextActionDateHourUseCase', () => {
   jest.setTimeout(60 * 1000);
@@ -603,4 +604,60 @@ describe('ClearPastNextActionDateHourUseCase', () => {
       });
     });
   });
+
+  it.each([
+    {
+      name: 'transient-only failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('request failed due to a network error'),
+      ],
+      expectedTransient: true,
+    },
+    {
+      name: 'mixed failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('Validation Failed'),
+      ],
+      expectedTransient: false,
+    },
+  ])(
+    'aggregates original date/hour failures for $name',
+    async ({ errors, expectedTransient }) => {
+      const firstIssue: Issue = {
+        ...openIssueWithHour,
+        url: 'https://github.com/example-org/example-repo/issues/1',
+      };
+      const secondIssue: Issue = {
+        ...openIssueWithHour,
+        url: 'https://github.com/example-org/example-repo/issues/2',
+      };
+      mockIssueRepository.get
+        .mockResolvedValueOnce(firstIssue)
+        .mockResolvedValueOnce(secondIssue);
+      mockIssueRepository.clearProjectField
+        .mockRejectedValueOnce(errors[0])
+        .mockRejectedValueOnce(errors[1]);
+
+      const rejection = await new ClearPastNextActionDateHourUseCase(
+        mockIssueRepository,
+      )
+        .run({
+          targetDates: [new Date('2026-04-02T10:00:00Z')],
+          project: basicProject,
+          issues: [firstIssue, secondIssue],
+          cacheUsed: false,
+        })
+        .catch((error: unknown) => error);
+
+      if (!(rejection instanceof AggregateError)) {
+        throw new Error('Expected an AggregateError');
+      }
+      expect(rejection.errors).toEqual(errors);
+      expect(rejection.message).toContain(firstIssue.url);
+      expect(rejection.message).toContain(secondIssue.url);
+      expect(isTransientApiError(rejection)).toBe(expectedTransient);
+    },
+  );
 });

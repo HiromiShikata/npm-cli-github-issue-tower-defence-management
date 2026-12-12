@@ -19,6 +19,15 @@ const isGitHubRateLimitError = (error: unknown): boolean => {
   if (!(error instanceof Error)) {
     return false;
   }
+  if (error instanceof AggregateError) {
+    return (
+      error.errors.length > 0 &&
+      error.errors.every(
+        (innerError) =>
+          isGitHubRateLimitError(innerError) || isTransientApiError(innerError),
+      )
+    );
+  }
   if (error.name === 'GitHubRateLimitError') {
     return true;
   }

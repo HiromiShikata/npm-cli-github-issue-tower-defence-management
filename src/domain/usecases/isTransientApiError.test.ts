@@ -118,4 +118,58 @@ describe('isTransientApiError', () => {
     expect(() => isTransientApiError(null)).not.toThrow();
     expect(() => isTransientApiError(42)).not.toThrow();
   });
+
+  it.each([
+    {
+      name: 'all inner errors are transient',
+      error: new AggregateError([
+        new Error('Bad credentials'),
+        new Error(
+          'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+        ),
+      ]),
+      expected: true,
+    },
+    {
+      name: 'one transient and one non-transient inner error',
+      error: new AggregateError(
+        [new Error('Bad credentials'), new Error('Validation Failed')],
+        'Something went wrong while executing your query on',
+      ),
+      expected: false,
+    },
+    {
+      name: 'only non-transient inner errors',
+      error: new AggregateError([new Error('Validation Failed')]),
+      expected: false,
+    },
+    {
+      name: 'no inner errors',
+      error: new AggregateError(
+        [],
+        'Something went wrong while executing your query on',
+      ),
+      expected: false,
+    },
+    {
+      name: 'nested aggregate errors are all transient',
+      error: new AggregateError([
+        new AggregateError([new Error('Bad credentials')]),
+        new Error('Request failed due to a network error'),
+      ]),
+      expected: true,
+    },
+    {
+      name: 'nested aggregate errors contain a non-transient error',
+      error: new AggregateError([
+        new AggregateError([
+          new Error('Bad credentials'),
+          new Error('Validation Failed'),
+        ]),
+      ]),
+      expected: false,
+    },
+  ])('classifies AggregateError $name', ({ error, expected }) => {
+    expect(isTransientApiError(error)).toBe(expected);
+  });
 });

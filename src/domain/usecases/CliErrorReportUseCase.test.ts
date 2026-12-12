@@ -479,5 +479,56 @@ describe('CliErrorReportUseCase', () => {
       );
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
     });
+
+    it.each([
+      {
+        name: 'suppresses an aggregate whose inner errors are all transient',
+        error: new AggregateError([
+          new Error('Bad credentials'),
+          new Error(
+            'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+          ),
+        ]),
+        reports: false,
+      },
+      {
+        name: 'reports an aggregate containing a non-transient error',
+        error: new AggregateError(
+          [new Error('Bad credentials'), new Error('Validation Failed')],
+          'rate limit : 403',
+        ),
+        reports: true,
+      },
+      {
+        name: 'reports an aggregate with only non-transient errors',
+        error: new AggregateError([new Error('Validation Failed')]),
+        reports: true,
+      },
+      {
+        name: 'suppresses the nested production transient structure',
+        error: new AggregateError(
+          [
+            new AggregateError([
+              new Error(
+                'https://github.com/example-org/example-repo/issues/780: Something went wrong while executing your query on 2026-12-10T17:07:44Z. Please include `ABCD:1234` when reporting this issue.',
+              ),
+            ]),
+          ],
+          'Failed 1 operation(s) in runSlowSweepUseCases: rate limit : 403',
+        ),
+        reports: false,
+      },
+    ])('handles AggregateError when it $name', async ({ error, reports }) => {
+      mockIssueRepository.searchIssue.mockResolvedValue([]);
+      mockIssueRepository.createNewIssue.mockResolvedValue(1);
+
+      await useCase.run({ error, owner, repo, commandLine });
+
+      if (reports) {
+        expect(mockIssueRepository.createNewIssue).toHaveBeenCalled();
+      } else {
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      }
+    });
   });
 });

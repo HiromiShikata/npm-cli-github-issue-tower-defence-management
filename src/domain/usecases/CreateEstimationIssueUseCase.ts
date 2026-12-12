@@ -1,5 +1,6 @@
 import { Issue } from '../entities/Issue';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { Member } from '../entities/Member';
 import { DateRepository } from './adapter-interfaces/DateRepository';
@@ -59,6 +60,7 @@ export class CreateEstimationIssueUseCase {
     }
 
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
     for (const story of input.project.story?.stories || []) {
       const storyIssue = input.issues.find((issue) =>
         story.name.startsWith(issue.title),
@@ -108,6 +110,7 @@ export class CreateEstimationIssueUseCase {
                 `Skipping stale project item while clearing estimation minutes field: ${issueInStory.url} (itemId=${error.itemId})`,
               );
             } else {
+              failures.push(error);
               failedIssueDescriptions.push(
                 `${issueInStory.url}: ${error instanceof Error ? error.message : String(error)}`,
               );
@@ -139,6 +142,7 @@ export class CreateEstimationIssueUseCase {
                 `Skipping stale project item while clearing completion date field: ${issueInStory.url} (itemId=${error.itemId})`,
               );
             } else {
+              failures.push(error);
               failedIssueDescriptions.push(
                 `${issueInStory.url}: ${error instanceof Error ? error.message : String(error)}`,
               );
@@ -168,7 +172,8 @@ export class CreateEstimationIssueUseCase {
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to create estimation issue for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }
