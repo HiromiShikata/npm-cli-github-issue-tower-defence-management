@@ -9,8 +9,6 @@ const videoUrl = 'https://github.com/user-attachments/assets/video-attachment';
 const imageUrl = 'https://github.com/user-attachments/assets/image-attachment';
 const sentenceUrl =
   'https://github.com/user-attachments/assets/inline-attachment';
-const itemUrl =
-  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/911';
 const commentBody = `${videoUrl}\n\n${imageUrl}\n\nSee ${sentenceUrl}`;
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 let harness: ConsoleE2eHarness;
@@ -63,7 +61,7 @@ test('renders bare video attachments through the media proxy without regressing 
   const body = page.locator('.console-comment-body-expanded');
   const video = body.locator('video');
   await expect(video).toHaveCount(1);
-  await expect(video).toHaveAttribute('src', new RegExp('^/api/media\\?'));
+  await expect(video).toHaveAttribute('src', /^\/api\/media\?/);
   await expect
     .poll(() =>
       video.evaluate((element: HTMLVideoElement) => element.readyState),
