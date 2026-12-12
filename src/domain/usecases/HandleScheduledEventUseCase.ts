@@ -483,15 +483,7 @@ export class HandleScheduledEventUseCase {
       if (!(e instanceof Error)) {
         throw e;
       }
-      if (isTransientApiError(e)) {
-        console.warn(
-          `[HandleScheduledEvent] Transient API error while running scheduled use cases, skipping incident report: ${e.message}`,
-        );
-        rotationOrder = null;
-        if (!(e instanceof AggregateError)) {
-          throw e;
-        }
-      } else {
+      if (!isTransientApiError(e)) {
         const errorBody = `${e.message}
 \`\`\`
 ${e.stack}
@@ -523,8 +515,8 @@ ${JSON.stringify(e)}
             ['error'],
           );
         }
-        throw e;
       }
+      throw e;
     }
 
     return {
