@@ -99,6 +99,7 @@ export type ConsoleItemDetailProps = {
   commentComposer: ReactNode;
   operationBar: ReactNode;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   onAddInlineComment?: ConsoleAddInlineComment;
   onTitleRename?: ((newTitle: string) => Promise<void>) | null;
@@ -151,6 +152,7 @@ export const ConsoleItemDetail = ({
   commentComposer,
   operationBar,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   onAddInlineComment,
   onTitleRename,
@@ -456,6 +458,7 @@ export const ConsoleItemDetail = ({
             <ConsoleMarkdownContent
               body={body}
               buildImageProxyUrl={buildImageProxyUrl}
+              itemUrl={itemUrl}
               renderReferenceLink={renderReferenceLink}
               repoContext={repoContext}
               onCheckboxToggle={onBodyCheckboxToggle}
@@ -483,6 +486,7 @@ export const ConsoleItemDetail = ({
             error={commentsError}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}
+            itemUrl={item.url}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             persistenceKey={item.url}

@@ -59,6 +59,7 @@ type ConsoleCommentBodyExpandedProps = {
   currentNameWithOwner: string;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   onCommentCheckboxToggle?: (
@@ -73,6 +74,7 @@ const ConsoleCommentBodyExpanded = ({
   currentNameWithOwner,
   now,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   repoContext,
   onCommentCheckboxToggle,
@@ -103,6 +105,7 @@ const ConsoleCommentBodyExpanded = ({
       <ConsoleMarkdownContent
         body={comment.body}
         buildImageProxyUrl={buildImageProxyUrl}
+        itemUrl={itemUrl}
         renderReferenceLink={renderReferenceLink}
         repoContext={repoContext}
         onCheckboxToggle={onCheckboxToggle}
@@ -118,6 +121,7 @@ export type ConsoleCommentListProps = {
   error: string | null;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   persistenceKey?: string | null;
@@ -146,6 +150,7 @@ export const ConsoleCommentList = ({
   error,
   now,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   repoContext,
   persistenceKey = null,
@@ -319,6 +324,7 @@ export const ConsoleCommentList = ({
             currentNameWithOwner={currentNameWithOwner}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}
+            itemUrl={itemUrl}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
