@@ -5406,16 +5406,16 @@ describe('HandleScheduledEventUseCase', () => {
         {
           name: 'only transient slow-sweep failure',
           secondFailure: null,
-          expectedRejected: false,
+          expectedIncidentIssue: false,
         },
         {
           name: 'mixed slow-sweep failures',
           secondFailure: new Error('Validation Failed'),
-          expectedRejected: true,
+          expectedIncidentIssue: true,
         },
       ])(
         'classifies $name at the run() error boundary',
-        async ({ secondFailure, expectedRejected }) => {
+        async ({ secondFailure, expectedIncidentIssue }) => {
           const transientError = new Error(
             'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
           );
@@ -5429,16 +5429,24 @@ describe('HandleScheduledEventUseCase', () => {
           }
           mockIssueRepository.searchIssue.mockResolvedValue([]);
 
-          const result = await useCase
+          const rejection = await useCase
             .run(isolationInput)
             .catch((error: unknown) => error);
 
-          if (expectedRejected) {
-            expect(result).toBeInstanceOf(Error);
+          if (!(rejection instanceof AggregateError)) {
+            throw new Error('Expected run() to reject with an AggregateError');
+          }
+          expect(rejection.errors).toContain(transientError);
+          if (secondFailure) {
+            expect(rejection.errors).toContain(secondFailure);
+          }
+          if (expectedIncidentIssue) {
             expect(mockIssueRepository.createNewIssue).toHaveBeenCalled();
           } else {
-            expect(result).not.toBeInstanceOf(Error);
             expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+            expect(
+              mockIssueRepository.createCommentByUrl,
+            ).not.toHaveBeenCalled();
           }
         },
       );
