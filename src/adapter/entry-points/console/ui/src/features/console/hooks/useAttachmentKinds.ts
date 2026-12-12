@@ -6,10 +6,12 @@ import {
 
 const attachmentKindCache = new Map<string, AttachmentKind>();
 const pendingAttachmentKinds = new Set<string>();
+const attachmentKindAttempts = new Map<string, number>();
 
 export const resetAttachmentKindCacheForTests = (): void => {
   attachmentKindCache.clear();
   pendingAttachmentKinds.clear();
+  attachmentKindAttempts.clear();
 };
 
 const isAttachmentKind = (value: unknown): value is AttachmentKind =>
@@ -19,18 +21,33 @@ export const useAttachmentKinds = (
   urls: readonly string[],
   itemUrl: string | undefined,
 ): ReadonlyMap<string, AttachmentKind> => {
-  const [, rerender] = useReducer((version: number) => version + 1, 0);
+  const [retryVersion, rerender] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
   const transientFailureKinds = useRef(new Map<string, AttachmentKind>());
+  const urlsKey = urls.join('\n');
+  const effectKey = JSON.stringify([itemUrl, urlsKey, retryVersion]);
   useEffect(() => {
-    if (itemUrl === undefined) return;
-    const uncachedUrls = urls.filter((url) => {
-      const key = `${itemUrl}\n${url}`;
+    const [effectItemUrl, effectUrlsKey] = JSON.parse(effectKey) as [
+      string | null,
+      string,
+      number,
+    ];
+    if (effectItemUrl === null) return;
+    const effectUrls = effectUrlsKey === '' ? [] : effectUrlsKey.split('\n');
+    const uncachedUrls = effectUrls.filter((url) => {
+      const key = `${effectItemUrl}\n${url}`;
       return !attachmentKindCache.has(key) && !pendingAttachmentKinds.has(key);
     });
     uncachedUrls.forEach((url) => {
-      const key = `${itemUrl}\n${url}`;
+      const key = `${effectItemUrl}\n${url}`;
+      attachmentKindAttempts.set(
+        key,
+        (attachmentKindAttempts.get(key) ?? 0) + 1,
+      );
       pendingAttachmentKinds.add(key);
-      void fetch(buildAttachmentKindUrl(url, itemUrl))
+      void fetch(buildAttachmentKindUrl(url, effectItemUrl))
         .then(async (response) => {
           if (!response.ok)
             throw new Error(
@@ -54,12 +71,17 @@ export const useAttachmentKinds = (
           rerender();
         })
         .catch(() => {
-          transientFailureKinds.current.set(key, 'other');
+          if ((attachmentKindAttempts.get(key) ?? 0) >= 2) {
+            attachmentKindCache.set(key, 'other');
+            transientFailureKinds.current.delete(key);
+          } else {
+            transientFailureKinds.current.set(key, 'other');
+          }
           pendingAttachmentKinds.delete(key);
           rerender();
         });
     });
-  }, [itemUrl, urls]);
+  }, [effectKey]);
   const result = new Map<string, AttachmentKind>();
   if (itemUrl === undefined) return result;
   urls.forEach((url) => {

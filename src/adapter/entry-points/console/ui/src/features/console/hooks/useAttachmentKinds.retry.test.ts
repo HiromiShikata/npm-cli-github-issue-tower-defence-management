@@ -31,4 +31,14 @@ describe('useAttachmentKinds retry behavior', () => {
     hook.rerender();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('bounds retries when the URL array identity changes on every render', async () => {
+    const fetcher = jest.fn().mockRejectedValue(new Error('offline'));
+    global.fetch = fetcher as unknown as typeof fetch;
+    const urls = [videoUrl];
+    const { result } = renderHook(() => useAttachmentKinds([...urls], itemUrl));
+
+    await waitFor(() => expect(result.current.get(videoUrl)).toBe('other'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });
