@@ -48,9 +48,9 @@ const attachmentKindFromLocation = (location: string): AttachmentKind => {
   const parsedLocation = new URL(location);
   const contentType = parsedLocation.searchParams.get('response-content-type');
   if (contentType !== null) return attachmentKindFromContentType(contentType);
-  const extension = parsedLocation.pathname
-    .slice(parsedLocation.pathname.lastIndexOf('.'))
-    .toLowerCase();
+  const lastDotIndex = parsedLocation.pathname.lastIndexOf('.');
+  if (lastDotIndex === -1) return 'other';
+  const extension = parsedLocation.pathname.slice(lastDotIndex).toLowerCase();
   if (videoExtensions.has(extension)) return 'video';
   if (imageExtensions.has(extension)) return 'image';
   return 'other';

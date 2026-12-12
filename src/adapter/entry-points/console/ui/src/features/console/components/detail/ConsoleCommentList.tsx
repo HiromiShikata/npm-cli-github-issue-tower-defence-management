@@ -121,6 +121,7 @@ export type ConsoleCommentListProps = {
   error: string | null;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   persistenceKey?: string | null;
@@ -149,6 +150,7 @@ export const ConsoleCommentList = ({
   error,
   now,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   repoContext,
   persistenceKey = null,

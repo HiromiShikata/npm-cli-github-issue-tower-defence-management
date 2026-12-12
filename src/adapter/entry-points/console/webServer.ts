@@ -5,7 +5,8 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
-import { Readable } from 'stream';
+import { Readable, Writable } from 'stream';
+import { pipeline } from 'stream/promises';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -683,10 +684,18 @@ const defaultAttachmentMediaFetcher: AttachmentMediaFetcher = async (
         : Readable.from(
             (async function* () {
               const reader = body.getReader();
-              while (true) {
-                const chunk = await reader.read();
-                if (chunk.done) return;
-                yield chunk.value;
+              let completed = false;
+              try {
+                while (true) {
+                  const chunk = await reader.read();
+                  if (chunk.done) {
+                    completed = true;
+                    return;
+                  }
+                  yield chunk.value;
+                }
+              } finally {
+                if (!completed) await reader.cancel();
               }
             })(),
           ),
@@ -774,7 +783,6 @@ const handleAttachmentKind = async (
   searchParams: URLSearchParams,
 ): Promise<void> => {
   const itemUrl = searchParams.get('itemUrl') ?? '';
-  const token = resolveGithubTokenForItem(options, itemUrl);
   if (
     options.resolveGithubToken === null ||
     options.resolveGithubToken === undefined
@@ -788,6 +796,7 @@ const handleAttachmentKind = async (
     });
     return;
   }
+  const token = resolveGithubTokenForItem(options, itemUrl);
   if (token === null || token.length === 0) {
     sendJson(response, 502, { error: 'github token is not configured' });
     return;
@@ -811,7 +820,6 @@ const handleAttachmentMedia = async (
   searchParams: URLSearchParams,
 ): Promise<void> => {
   const itemUrl = searchParams.get('itemUrl') ?? '';
-  const token = resolveGithubTokenForItem(options, itemUrl);
   if (
     options.resolveGithubToken === null ||
     options.resolveGithubToken === undefined
@@ -825,6 +833,7 @@ const handleAttachmentMedia = async (
     });
     return;
   }
+  const token = resolveGithubTokenForItem(options, itemUrl);
   if (token === null || token.length === 0) {
     sendJson(response, 502, { error: 'github token is not configured' });
     return;
@@ -867,7 +876,7 @@ const handleAttachmentMedia = async (
       value,
     ]),
   );
-  response.writeHead(result.status, {
+  const responseHeaders = {
     'Content-Type': result.contentType,
     'Accept-Ranges': 'bytes',
     ...(upstreamHeaders['content-length'] === undefined
@@ -879,12 +888,46 @@ const handleAttachmentMedia = async (
     'Cache-Control': 'private, max-age=300',
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'X-Content-Type-Options': 'nosniff',
-  });
+  };
   if (result.body === null) {
+    response.writeHead(result.status, responseHeaders);
     response.end();
     return;
   }
-  result.body.pipe(response);
+  let responseHeadersWritten = false;
+  const destination = new Writable({
+    write(chunk, encoding, callback) {
+      if (!responseHeadersWritten) {
+        response.writeHead(result.status, responseHeaders);
+        responseHeadersWritten = true;
+      }
+      response.write(chunk, encoding, callback);
+    },
+    final(callback) {
+      if (!responseHeadersWritten) {
+        response.writeHead(result.status, responseHeaders);
+        responseHeadersWritten = true;
+      }
+      response.end(callback);
+    },
+  });
+  const abortUpstream = (): void => {
+    if (!response.writableEnded) destination.destroy();
+  };
+  response.once('close', abortUpstream);
+  try {
+    await pipeline(result.body, destination);
+  } catch (error) {
+    if (!responseHeadersWritten && !response.headersSent) {
+      sendJson(response, 502, {
+        error: `proxy error: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } else if (!response.destroyed) {
+      response.destroy();
+    }
+  } finally {
+    response.off('close', abortUpstream);
+  }
 };
 
 const REVALIDATE_EVERY_TIME_CACHE_CONTROL = 'private, no-cache';

@@ -24,6 +24,9 @@ const CROSS_REPOSITORY_REFERENCE_PATTERN = /^([\w.-]+)\/([\w.-]+)#(\d+)\b/;
 const REFERENCE_START_PATTERN = /[\w.-]+\/[\w.-]+#\d|#\d/g;
 const REFERENCE_PRECEDING_CHARACTER_PATTERN = /[\w/:@-]/;
 
+const escapeRegularExpression = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 let activeRepoContext: ConsoleRepoContext | null = null;
 
 const issuesUrl = (owner: string, repo: string, numberText: string): string =>
@@ -160,6 +163,8 @@ export const renderMarkdownToSafeHtml = (
         : (() => {
             const template = document.createElement('template');
             template.innerHTML = sanitizedHtml;
+            const mediaUrlByMarker = new Map<string, string>();
+            let markerIndex = 0;
             template.content
               .querySelectorAll<HTMLAnchorElement>('a[href]')
               .forEach((anchor) => {
@@ -170,30 +175,51 @@ export const renderMarkdownToSafeHtml = (
                   anchor.textContent !== href ||
                   paragraph?.tagName !== 'P' ||
                   paragraph.children.length !== 1 ||
-                  paragraph.textContent !== href ||
+                  paragraph.textContent?.trim() !== href ||
                   attachmentMedia.kinds.get(href) !== 'video'
                 )
                   return;
-                const video = document.createElement('video');
-                video.setAttribute('controls', '');
-                video.setAttribute('preload', 'metadata');
-                video.setAttribute(
-                  'src',
+                const marker = `console-attachment-video-${markerIndex++}`;
+                const placeholder = document.createElement('span');
+                placeholder.setAttribute(
+                  'data-console-attachment-video',
+                  marker,
+                );
+                mediaUrlByMarker.set(
+                  marker,
                   buildAttachmentMediaUrl(href, attachmentMedia.itemUrl),
                 );
-                anchor.replaceWith(video);
+                anchor.replaceWith(placeholder);
               });
-            return template.innerHTML
-              .replaceAll(' controls=""', ' controls')
-              .replaceAll('&amp;', '&');
+            let serializedHtml = template.innerHTML;
+            mediaUrlByMarker.forEach((mediaUrl, mediaMarker) => {
+              const placeholder = `<span data-console-attachment-video="${mediaMarker}"></span>`;
+              serializedHtml = serializedHtml.replace(
+                placeholder,
+                `<video data-console-attachment-video="${mediaMarker}" controls preload="metadata" src="${mediaUrl}"></video>`,
+              );
+            });
+            return serializedHtml;
           })();
-    const renderedHtml = withCheckboxIndexes(
+    let renderedHtml = withCheckboxIndexes(
       withLinksOpeningInNewTab(replaceBlockedMediaWithLinks(mediaHtml)),
       checkboxIndexOffset,
     );
-    return renderedHtml
-      .replaceAll('<video controls=""', '<video controls')
-      .replace(/(<video[^>]*\bsrc="[^"]*)&amp;([^" ]*)/g, '$1&$2');
+    if (attachmentMedia !== undefined) {
+      attachmentMedia.kinds.forEach((kind, href) => {
+        if (kind !== 'video') return;
+        const mediaUrl = buildAttachmentMediaUrl(href, attachmentMedia.itemUrl);
+        const markerPattern = new RegExp(
+          `<video[^>]*data-console-attachment-video="[^"]+"[^>]*src="${escapeRegularExpression(mediaUrl).replaceAll('&', '&amp;')}"[^>]*><\\/video>`,
+          'g',
+        );
+        renderedHtml = renderedHtml.replace(
+          markerPattern,
+          `<video controls preload="metadata" src="${mediaUrl}"></video>`,
+        );
+      });
+    }
+    return renderedHtml;
   } finally {
     activeRepoContext = null;
   }
