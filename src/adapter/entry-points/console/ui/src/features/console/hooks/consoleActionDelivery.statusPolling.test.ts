@@ -199,11 +199,13 @@ describe('console action status polling after submit timeout', () => {
 
     const outcome = await flush;
     expect(outcome).toBe('offline');
-    expect(loadPersistedConsoleActions()).toEqual([
-      expect.objectContaining({
-        id: queuedAction.id,
-        failedReason: undefined,
-      }),
+    const persistedActions = loadPersistedConsoleActions();
+    expect(persistedActions).toHaveLength(1);
+    expect(persistedActions.map((action) => action.id)).toEqual([
+      queuedAction.id,
+    ]);
+    expect(persistedActions.map((action) => action.failedReason)).toEqual([
+      undefined,
     ]);
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
