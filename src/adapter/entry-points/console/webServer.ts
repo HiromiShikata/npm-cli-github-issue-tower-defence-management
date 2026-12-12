@@ -76,6 +76,7 @@ import {
   type ImageByteCache,
   type ImageFetcher,
   isAllowedImageUrl,
+  parseAllowedImageUrl,
 } from './consoleImageProxy';
 import {
   ATTACHMENT_KIND_REQUEST_PATH,
@@ -672,7 +673,15 @@ const defaultAttachmentMediaFetcher: AttachmentMediaFetcher = async (
   url,
   headers,
 ) => {
-  const upstreamResponse = await fetch(url, { headers, redirect: 'follow' });
+  const validated = parseAllowedImageUrl(url);
+  if (validated === null) {
+    throw new Error('url not in allowed domain');
+  }
+  const safeUrl = `https://${validated.host}${validated.pathname}${validated.search}`;
+  const upstreamResponse = await fetch(safeUrl, {
+    headers,
+    redirect: 'follow',
+  });
   const body = upstreamResponse.body;
   return {
     status: upstreamResponse.status,

@@ -1,4 +1,4 @@
-import { isAllowedImageUrl } from './consoleImageProxy';
+import { isAllowedImageUrl, parseAllowedImageUrl } from './consoleImageProxy';
 
 export type AttachmentKind = 'image' | 'video' | 'other';
 
@@ -24,7 +24,12 @@ export type AttachmentProbe = (
 }>;
 
 const defaultAttachmentProbe: AttachmentProbe = async (url, headers) => {
-  const response = await fetch(url, { headers, redirect: 'manual' });
+  const validated = parseAllowedImageUrl(url);
+  if (validated === null) {
+    throw new Error('url not in allowed domain');
+  }
+  const safeUrl = `https://${validated.host}${validated.pathname}${validated.search}`;
+  const response = await fetch(safeUrl, { headers, redirect: 'manual' });
   const result = {
     status: response.status,
     location: response.headers.get('location'),
