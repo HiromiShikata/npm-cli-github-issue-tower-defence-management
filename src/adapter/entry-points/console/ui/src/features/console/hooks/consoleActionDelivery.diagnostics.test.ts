@@ -59,7 +59,9 @@ const waitUntil = async (predicate: () => boolean): Promise<void> => {
   }
 };
 
-const makeAction = (id: string): ConsoleOfflineQueuedAction =>
+const makeAction = (
+  id: string,
+): ConsoleOfflineQueuedAction & { itemTitle: string | null } =>
   ({
     id,
     actionId: id,
@@ -69,12 +71,13 @@ const makeAction = (id: string): ConsoleOfflineQueuedAction =>
     itemUrl: 'https://github.com/o/r/issues/720',
     projectItemId: 'PVTI_1',
     itemNumber: 720,
+    itemTitle: null,
     repo: 'o/r',
     nameWithOwner: 'o/r',
     isPr: false,
     apiPath: '/api/comment',
     requestBody: {},
-  }) as ConsoleOfflineQueuedAction;
+  }) as ConsoleOfflineQueuedAction & { itemTitle: string | null };
 
 describe('console action queue diagnostics on the IndexedDB queue', () => {
   test('records a durable write once it commits, with its source and counts', async () => {

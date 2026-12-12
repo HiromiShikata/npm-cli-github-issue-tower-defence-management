@@ -23,6 +23,7 @@ const itemFields = {
   itemUrl: ITEM_URL,
   projectItemId: ITEM_KEY,
   itemNumber: 866,
+  itemTitle: null,
   repo: 'o/r',
   nameWithOwner: 'o/r',
   isPr: false,

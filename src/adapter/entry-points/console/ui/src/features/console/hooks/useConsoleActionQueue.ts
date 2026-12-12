@@ -68,6 +68,7 @@ export type ConsoleOfflinePayload = {
   itemUrl: string;
   projectItemId: string;
   itemNumber: number;
+  itemTitle: string | null;
   repo: string;
   nameWithOwner: string;
   isPr: boolean;
@@ -87,7 +88,9 @@ export type ConsoleOfflineQueuedAction = {
   rateLimited?: boolean;
   retryNotBeforeEpochMs?: number;
   saveFailedMessage?: string;
-} & ConsoleOfflinePayload;
+} & Omit<ConsoleOfflinePayload, 'itemTitle'> & {
+    itemTitle?: string | null;
+  };
 
 export type ConsoleUncommittedOutcome =
   | { status: 'undone' }
@@ -109,7 +112,7 @@ export type ConsoleQueuedAction = {
   revertAdvance?: () => void;
   optimistic?: () => void;
   revertOptimistic?: () => void;
-  offline?: ConsoleOfflinePayload[];
+  offline?: (ConsoleOfflinePayload | ConsoleOfflineQueuedAction)[];
   composerDraft?: { projectItemId: string; body: string };
   staysOnCurrentProject?: boolean;
 };
@@ -537,7 +540,7 @@ export const useConsoleActionQueue = (
           );
         });
       };
-      const offlinePayloads = action.offline ?? [];
+      const offlinePayloads = (action.offline ?? []) as ConsoleOfflinePayload[];
       const actionHoldOffline = (): void => {
         diagnoseOfflinePayloadsHeld(offlinePayloads);
         releasePersistedConsoleActions(
@@ -795,8 +798,10 @@ export const useConsoleActionQueue = (
         };
         return descriptor;
       });
-      const entryAction =
-        persisted.length > 0 ? { ...action, offline: persisted } : action;
+      const entryAction: ConsoleQueuedAction =
+        persisted.length > 0
+          ? { ...action, offline: persisted as ConsoleOfflinePayload[] }
+          : action;
       holdPersistedConsoleActions(persisted.map((submit) => submit.id));
       const persistence = Promise.all(
         persisted.map((submit) =>

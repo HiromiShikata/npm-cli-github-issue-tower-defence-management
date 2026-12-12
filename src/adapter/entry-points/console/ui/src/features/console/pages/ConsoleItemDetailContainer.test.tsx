@@ -283,6 +283,7 @@ describe('ConsoleItemDetailContainer', () => {
 
       const payloads = onQueueAction.mock.calls[0]?.[0].offline;
       expect(payloads).toHaveLength(expectedPayloadCount);
+      expect(payloads?.[0]?.itemTitle).toBe(issueItem.title);
       expect(payloads?.[0]?.requestBody).toEqual(
         expect.objectContaining({
           openedToActionMs: pressedAtMs - openedAtMs,
@@ -322,6 +323,9 @@ describe('ConsoleItemDetailContainer', () => {
     );
     clearConsoleItemOpenTimesForTest();
     fireEvent.click(view.getByText('+1h'));
+    expect(onQueueAction.mock.calls[0]?.[0].offline[0]?.itemTitle).toBe(
+      issueItem.title,
+    );
     expect(onQueueAction.mock.calls[0]?.[0].offline[0].requestBody).not.toEqual(
       expect.objectContaining({
         openedToActionMs: expect.anything(),
@@ -3958,6 +3962,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     repo: item.repo,
     nameWithOwner: item.nameWithOwner,
     isPr: item.isPr,
+    itemTitle: item.title,
   });
 
   const commentOfflinePayloadFor = (

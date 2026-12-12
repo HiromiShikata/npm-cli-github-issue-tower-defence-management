@@ -17834,4 +17834,21 @@ describe('ConsolePage offline bar data time', () => {
     await goOfflineByFailedComment(view, server);
     expect(await offlineBarText(view)).toContain('data --:--');
   });
+
+  it('shows the queued issue title in the expanded offline bar row', async () => {
+    const server: ServerState = {
+      isDown: false,
+      generatedAt: new Date(2026, 10, 29, 8, 15).toISOString(),
+    };
+    installServer(server);
+    const view = render(<ConsolePage />);
+
+    await goOfflineByFailedComment(view, server);
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: /queued/ })).toBeInTheDocument();
+    });
+    fireEvent.click(view.getByRole('button', { name: /queued/ }));
+
+    expect(await offlineBarText(view)).toContain(pullRequestTitle);
+  });
 });
