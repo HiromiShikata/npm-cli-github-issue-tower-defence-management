@@ -20,6 +20,7 @@ import {
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import {
+  type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from './useConsoleActionQueue';
@@ -67,6 +68,7 @@ const attachmentEntry = (
   itemUrl: 'https://github.com/acme-labs/portal',
   projectItemId: '',
   itemNumber: 0,
+  itemTitle: null,
   repo: 'portal',
   nameWithOwner: 'acme-labs/portal',
   isPr: false,
@@ -445,7 +447,8 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
       id: _ignored,
       failedReason: _unused,
       ...payload
-    } = attachmentEntry();
+    } = attachmentEntry() as ConsoleOfflineQueuedAction;
+    const offlinePayload = payload as ConsoleOfflinePayload;
 
     act(() => {
       result.current.enqueue({
@@ -454,7 +457,7 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
         commit: () =>
           Promise.reject(transientFailure(true, RETRY_NOT_BEFORE_EPOCH_MS)),
         advance: () => undefined,
-        offline: [payload],
+        offline: [offlinePayload],
       });
     });
     await advanceByMs(ACTION_TOAST_DELAY_MS + 1000);
@@ -489,7 +492,8 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
       id: _ignored,
       failedReason: _unused,
       ...payload
-    } = attachmentEntry();
+    } = attachmentEntry() as ConsoleOfflineQueuedAction;
+    const offlinePayload = payload as ConsoleOfflinePayload;
 
     act(() => {
       result.current.enqueue({
@@ -497,7 +501,7 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
         color: 'blue',
         commit: () => Promise.reject(transientFailure(false, null)),
         advance: () => undefined,
-        offline: [payload],
+        offline: [offlinePayload],
       });
     });
     await advanceByMs(ACTION_TOAST_DELAY_MS + 1000);

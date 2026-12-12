@@ -7,6 +7,7 @@ import {
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import {
+  type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from './useConsoleActionQueue';
@@ -28,6 +29,7 @@ const failedCreateTask = (
   itemUrl: '',
   projectItemId: '',
   itemNumber: 0,
+  itemTitle: null,
   repo: 'o/r',
   nameWithOwner: 'o/r',
   isPr: false,
@@ -314,6 +316,7 @@ describe('useConsoleActionQueue automatic re-send of failed submits', () => {
       failedReason: _unused,
       ...payload
     } = failedCreateTask();
+    const offlinePayload = payload as ConsoleOfflinePayload;
 
     act(() => {
       result.current.enqueue({
@@ -323,8 +326,11 @@ describe('useConsoleActionQueue automatic re-send of failed submits', () => {
         advance: () => undefined,
         offline: [
           {
-            ...payload,
-            requestBody: { ...payload.requestBody, actionId: ACTION_ID },
+            ...offlinePayload,
+            requestBody: {
+              ...offlinePayload.requestBody,
+              actionId: ACTION_ID,
+            },
           },
         ],
       });

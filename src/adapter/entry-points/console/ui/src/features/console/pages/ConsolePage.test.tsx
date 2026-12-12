@@ -17765,9 +17765,11 @@ describe('ConsolePage offline bar data time', () => {
     server: ServerState,
   ): Promise<void> => {
     await waitFor(() => {
-      expect(view.getByText(pullRequestTitle)).toBeInTheDocument();
+      expect(
+        view.getByText(server.itemTitle ?? pullRequestTitle),
+      ).toBeInTheDocument();
     });
-    fireEvent.click(view.getByText(pullRequestTitle));
+    fireEvent.click(view.getByText(server.itemTitle ?? pullRequestTitle));
     const commentBox = await view.findByPlaceholderText('Leave a comment…');
     server.isDown = true;
     fireEvent.change(commentBox, { target: { value: 'held while offline' } });
@@ -17851,6 +17853,9 @@ describe('ConsolePage offline bar data time', () => {
     const view = render(<ConsolePage />);
 
     await goOfflineByFailedComment(view, server);
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: /queued/ })).toBeInTheDocument();
+    });
     fireEvent.click(view.getByRole('button', { name: /queued/ }));
 
     expect(await offlineBarText(view)).toContain(
