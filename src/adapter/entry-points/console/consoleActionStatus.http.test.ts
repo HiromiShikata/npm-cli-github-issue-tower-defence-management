@@ -87,19 +87,22 @@ describe('console action status endpoint', () => {
     const server = await startWebServer(serverOptions(dataDir, issueRepository));
     let releaseWrite: () => void = () => undefined;
     const writePending = new Promise<void>((resolve) => { releaseWrite = resolve; });
-    let markWriteStarted: () => void = () => undefined;
-    const writeStarted = new Promise<void>((resolve) => { markWriteStarted = resolve; });
-    issueRepository.closeIssueByUrl.mockImplementation(async () => {
-      markWriteStarted();
-      return writePending;
-    });
+    issueRepository.closeIssueByUrl.mockImplementation(async () => writePending);
     const triage = request(server, '/api/triage', { pjcode: 'acme', action: 'close', actionId, issueUrl: 'https://github.com/acme/repo/issues/1', projectItemId: 'item-1' });
     try {
-      await writeStarted;
-      const status = await Promise.race([
-        request(server, '/api/actionstatus', { actionId }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('status request waited for triage')), 1000)),
-      ]);
+      let status: Awaited<ReturnType<typeof request>> | undefined;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const result = await Promise.race([
+          request(server, '/api/actionstatus', { actionId }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('status request waited for triage')), 1000)),
+        ]);
+        if (result.body.state === 'in_progress') {
+          status = result;
+          break;
+        }
+        if (attempt < 199) await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      if (status === undefined) throw new Error('triage never registered as in progress');
       expect(status).toEqual({ statusCode: 200, body: { ok: true, state: 'in_progress' } });
       const writesBeforeStatus = issueRepository.closeIssueByUrl.mock.calls.length;
       releaseWrite();
