@@ -7,11 +7,22 @@ import {
 const attachmentKindCache = new Map<string, AttachmentKind>();
 const pendingAttachmentKinds = new Set<string>();
 const attachmentKindAttempts = new Map<string, number>();
+const attachmentKindFailureTimes = new Map<string, number>();
+const attachmentKindRetryTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
+const ATTACHMENT_KIND_RETRY_COOLDOWN_MS = 60_000;
 
 export const resetAttachmentKindCacheForTests = (): void => {
   attachmentKindCache.clear();
   pendingAttachmentKinds.clear();
   attachmentKindAttempts.clear();
+  attachmentKindFailureTimes.clear();
+  attachmentKindRetryTimers.forEach((timer) => {
+    clearTimeout(timer);
+  });
+  attachmentKindRetryTimers.clear();
 };
 
 const isAttachmentKind = (value: unknown): value is AttachmentKind =>
@@ -36,9 +47,29 @@ export const useAttachmentKinds = (
     ];
     if (effectItemUrl === null) return;
     const effectUrls = effectUrlsKey === '' ? [] : effectUrlsKey.split('\n');
+    const effectKeys = effectUrls.map((url) => `${effectItemUrl}\n${url}`);
+    const scheduleRetry = (key: string) => {
+      if (attachmentKindRetryTimers.has(key)) return;
+      const timer = setTimeout(() => {
+        attachmentKindRetryTimers.delete(key);
+        rerender();
+      }, ATTACHMENT_KIND_RETRY_COOLDOWN_MS);
+      attachmentKindRetryTimers.set(key, timer);
+    };
     const uncachedUrls = effectUrls.filter((url) => {
       const key = `${effectItemUrl}\n${url}`;
-      return !attachmentKindCache.has(key) && !pendingAttachmentKinds.has(key);
+      if (attachmentKindCache.has(key) || pendingAttachmentKinds.has(key)) {
+        return false;
+      }
+      const failureTime = attachmentKindFailureTimes.get(key);
+      if (failureTime !== undefined) {
+        if (Date.now() - failureTime < ATTACHMENT_KIND_RETRY_COOLDOWN_MS) {
+          scheduleRetry(key);
+          return false;
+        }
+        attachmentKindFailureTimes.delete(key);
+      }
+      return true;
     });
     uncachedUrls.forEach((url) => {
       const key = `${effectItemUrl}\n${url}`;
@@ -66,14 +97,15 @@ export const useAttachmentKinds = (
         })
         .then((kind) => {
           attachmentKindCache.set(key, kind);
+          attachmentKindFailureTimes.delete(key);
           transientFailureKinds.current.delete(key);
           pendingAttachmentKinds.delete(key);
           rerender();
         })
         .catch(() => {
           if ((attachmentKindAttempts.get(key) ?? 0) >= 2) {
-            attachmentKindCache.set(key, 'other');
-            transientFailureKinds.current.delete(key);
+            attachmentKindFailureTimes.set(key, Date.now());
+            transientFailureKinds.current.set(key, 'other');
           } else {
             transientFailureKinds.current.set(key, 'other');
           }
@@ -81,6 +113,15 @@ export const useAttachmentKinds = (
           rerender();
         });
     });
+    return () => {
+      effectKeys.forEach((key) => {
+        const timer = attachmentKindRetryTimers.get(key);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          attachmentKindRetryTimers.delete(key);
+        }
+      });
+    };
   }, [effectKey]);
   const result = new Map<string, AttachmentKind>();
   if (itemUrl === undefined) return result;

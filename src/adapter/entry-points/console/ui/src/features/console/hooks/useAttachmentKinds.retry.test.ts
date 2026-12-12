@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   resetAttachmentKindCacheForTests,
   useAttachmentKinds,
@@ -40,5 +40,41 @@ describe('useAttachmentKinds retry behavior', () => {
 
     await waitFor(() => expect(result.current.get(videoUrl)).toBe('other'));
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries after the cooldown when the second probe fails', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetcher = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValue({
+          ok: true,
+          json: async () => ({ kind: 'video' }),
+        });
+      global.fetch = fetcher as unknown as typeof fetch;
+      const hook = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+
+      await waitFor(() =>
+        expect(hook.result.current.get(videoUrl)).toBe('other'),
+      );
+      expect(fetcher).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        jest.advanceTimersByTime(59_999);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+      await waitFor(() =>
+        expect(hook.result.current.get(videoUrl)).toBe('video'),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
