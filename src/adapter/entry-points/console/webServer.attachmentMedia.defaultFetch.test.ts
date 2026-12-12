@@ -106,4 +106,37 @@ describe('attachment media web route default fetch', () => {
       server.close();
     }
   });
+
+  it('passes the sanitized URL and request headers to the default fetcher', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('video', {
+        status: 200,
+        headers: { 'content-type': 'video/mp4' },
+      }),
+    );
+    const server = createWebServer(baseOptions());
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const url =
+        'https://user:secret@github.com:443/user-attachments/assets/x?download=1#fragment';
+      const response = await request(
+        server,
+        `${ATTACHMENT_MEDIA_REQUEST_PATH}?url=${encodeURIComponent(url)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        { ...consoleTokenHeaders, range: 'bytes=0-1' },
+      );
+      expect(response.status).toBe(200);
+      expect(fetch).toHaveBeenCalledWith(
+        'https://github.com/user-attachments/assets/x?download=1',
+        {
+          headers: {
+            Authorization: 'token github-token',
+            Range: 'bytes=0-1',
+          },
+          redirect: 'follow',
+        },
+      );
+    } finally {
+      server.close();
+    }
+  });
 });
