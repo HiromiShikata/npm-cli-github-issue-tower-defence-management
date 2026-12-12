@@ -1,3 +1,10 @@
+## [2.251.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.4...v2.251.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** render GitHub attachment videos as a player ([#4018](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4018)) ([aaa1574](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aaa1574297dedc6a6666113ea7958bfa8042a701))
+
 ## [2.251.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.3...v2.251.4) (2026-12-12)
 
 
