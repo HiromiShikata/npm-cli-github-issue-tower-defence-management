@@ -17679,6 +17679,7 @@ describe('ConsolePage offline bar data time', () => {
   type ServerState = {
     isDown: boolean;
     generatedAt: string;
+    itemTitle?: string;
   };
 
   const installServer = (server: ServerState): jest.Mock => {
@@ -17688,12 +17689,17 @@ describe('ConsolePage offline bar data time', () => {
       }
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
+        const payload = listPayload(listMatch[1]);
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(listMatch[1]),
+            ...payload,
             generatedAt: server.generatedAt,
+            items: payload.items.map((item) => ({
+              ...item,
+              title: server.itemTitle ?? item.title,
+            })),
           }),
         };
       }
@@ -17833,5 +17839,22 @@ describe('ConsolePage offline bar data time', () => {
 
     await goOfflineByFailedComment(view, server);
     expect(await offlineBarText(view)).toContain('data --:--');
+  });
+
+  it('shows the queued issue title in the expanded offline bar row', async () => {
+    const server: ServerState = {
+      isDown: false,
+      generatedAt: new Date(2026, 10, 29, 8, 15).toISOString(),
+      itemTitle: 'Sample title for offline row',
+    };
+    installServer(server);
+    const view = render(<ConsolePage />);
+
+    await goOfflineByFailedComment(view, server);
+    fireEvent.click(view.getByRole('button', { name: /queued/ }));
+
+    expect(await offlineBarText(view)).toContain(
+      'Sample title for offline row',
+    );
   });
 });

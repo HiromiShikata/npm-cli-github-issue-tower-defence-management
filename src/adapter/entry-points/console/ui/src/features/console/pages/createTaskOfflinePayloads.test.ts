@@ -12,13 +12,19 @@ const params = {
 
 describe('createTaskOfflinePayloads', () => {
   it('builds one persistable create request keyed by the action id when there are no attachments', () => {
-    expect(
-      createTaskOfflinePayloads('acme', 'owner/repo', params, 'action-1'),
-    ).toEqual([
+    const payloads = createTaskOfflinePayloads(
+      'acme',
+      'owner/repo',
+      params,
+      'action-1',
+    );
+    expect(payloads.every((payload) => payload.itemTitle === null)).toBe(true);
+    expect(payloads).toEqual([
       {
         itemUrl: 'https://github.com/owner/repo',
         projectItemId: '',
         itemNumber: 0,
+        itemTitle: null,
         repo: 'owner/repo',
         nameWithOwner: 'owner/repo',
         isPr: false,
@@ -44,6 +50,7 @@ describe('createTaskOfflinePayloads', () => {
       { ...params, files: [file] },
       'action-2',
     );
+    expect(payload?.itemTitle).toBeNull();
     expect({
       apiPath: payload?.apiPath,
       attachmentCount: payload?.requestBody.attachmentCount,
@@ -62,6 +69,7 @@ describe('createTaskOfflinePayloads', () => {
       { ...params, storyName: null, body: null },
       'action-3',
     );
+    expect(payload?.itemTitle).toBeNull();
     expect(payload?.requestBody).toMatchObject({ storyName: '', body: null });
   });
 });

@@ -3,6 +3,7 @@ import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarProps,
   type ConsoleOfflineSubmitBarState,
+  formatConsoleOfflineSubmitLabel,
   formatLocalClock,
   resolveConsoleOfflineSubmitBarState,
 } from './ConsoleOfflineSubmitBar';
@@ -89,6 +90,41 @@ describe('formatLocalClock', () => {
       present: formatLocalClock(local.toISOString()),
       absent: formatLocalClock(null),
     }).toEqual({ present: '09:05', absent: '--:--' });
+  });
+});
+
+describe('formatConsoleOfflineSubmitLabel', () => {
+  it.each([
+    {
+      name: 'includes a present title with an em dash separator',
+      input: {
+        itemNumber: 35360,
+        itemTitle: 'Status task',
+        message: 'Status → Done',
+      },
+      expected: '#35360 Status task — Status → Done',
+    },
+    {
+      name: 'keeps the current format when the title is null',
+      input: { itemNumber: 35360, itemTitle: null, message: 'Status → Done' },
+      expected: '#35360 Status → Done',
+    },
+    {
+      name: 'keeps the current format when the title is empty',
+      input: { itemNumber: 35360, itemTitle: '', message: 'Status → Done' },
+      expected: '#35360 Status → Done',
+    },
+    {
+      name: 'does not duplicate the create-task title',
+      input: {
+        itemNumber: 0,
+        itemTitle: null,
+        message: 'Create task: New task',
+      },
+      expected: '#0 Create task: New task',
+    },
+  ])('returns the expected label when it $name', ({ input, expected }) => {
+    expect(formatConsoleOfflineSubmitLabel(input)).toBe(expected);
   });
 });
 
