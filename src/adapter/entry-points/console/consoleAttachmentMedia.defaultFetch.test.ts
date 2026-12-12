@@ -40,6 +40,22 @@ describe('fetchAttachmentKind default fetch', () => {
     expect(fetch).toHaveBeenCalledWith(sourceUrl, expect.anything());
   });
 
+  it('rejects a disallowed host without fetching', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+
+    await expect(
+      fetchAttachmentKind(
+        'https://example.com/user-attachments/assets/x',
+        'gh-token',
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      statusCode: 400,
+      error: 'url not in allowed domain',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     'https://evil.githubusercontent.com/x.png',
     'https://a.b.githubusercontent.com/x.png',
