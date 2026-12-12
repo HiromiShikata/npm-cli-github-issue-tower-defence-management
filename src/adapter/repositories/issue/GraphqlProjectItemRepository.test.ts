@@ -2759,6 +2759,34 @@ describe('GraphqlProjectItemRepository', () => {
       expect(caught).toBe(httpError);
       expect(request).toHaveBeenCalledTimes(RATE_LIMIT_MAX_RETRIES + 1);
     }, 30000);
+
+    it('logs the GraphQL RATE_LIMIT error message in the line that announces the backoff', async () => {
+      const logSpy = jest
+        .spyOn(console, 'log')
+        .mockImplementation(() => undefined);
+      try {
+        const request = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new GraphqlRateLimitError('API rate limit exceeded for test-message'),
+          )
+          .mockResolvedValueOnce('recovered');
+
+        const resultPromise = callWithRateLimitRetry(request);
+        await jest.runAllTimersAsync();
+
+        await expect(resultPromise).resolves.toBe('recovered');
+        const backoffLine = logSpy.mock.calls
+          .map((call) => String(call[0]))
+          .find((line) => line.includes('Backing off'));
+        expect(backoffLine).toContain(
+          'GraphQL RATE_LIMIT error (rate limit). Backing off',
+        );
+        expect(backoffLine).toContain('API rate limit exceeded for test-message');
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
   });
 
   describe('getProjectItemFields', () => {

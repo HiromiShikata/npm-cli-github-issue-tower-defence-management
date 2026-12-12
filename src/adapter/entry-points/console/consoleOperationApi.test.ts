@@ -25,6 +25,7 @@ type ProjectItemByIdLookup = {
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import * as projectConfig from '../cli/projectConfig';
 import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
@@ -15967,11 +15968,12 @@ describe('consoleOperationApi', () => {
       },
     );
 
-    it('does not use direct lookup when the first list contains the matching item', async () => {
-      issueRepository.getAllIssues.mockResolvedValueOnce({
-        issues: [projectItemFor(projectItemId, issueUrl, false)],
-        project,
-        cacheUsed: false,
+    it('finds the matching item by direct lookup before reading the board', async () => {
+      issueRepository.getProjectItemById.mockResolvedValue({
+        itemId: projectItemId,
+        projectId: project.id,
+        url: issueUrl,
+        isPr: false,
       });
 
       const response = await handleTriage(context, {
@@ -15983,8 +15985,101 @@ describe('consoleOperationApi', () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(issueRepository.getProjectItemById).not.toHaveBeenCalled();
+      expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
+      expect(issueRepository.getProjectItemById).toHaveBeenCalledWith(
+        projectItemId,
+      );
       expect(issueRepository.updateStory).toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        name: 'set_story',
+        body: {
+          action: 'set_story',
+          storyOptionId: 'story_opt_1',
+        },
+        write: () => issueRepository.updateStory,
+      },
+      {
+        name: 'set_status',
+        body: {
+          action: 'set_status',
+          statusName: 'Todo',
+        },
+        write: () => issueRepository.updateStatus,
+      },
+    ])(
+      'does not read the board for a $name when direct lookup finds the item in the project',
+      async ({ body, write }) => {
+        issueRepository.getProjectItemById.mockResolvedValue({
+          itemId: projectItemId,
+          projectId: project.id,
+          url: issueUrl,
+          isPr: false,
+        });
+
+        const response = await handleTriage(context, {
+          pjcode: 'acme',
+          ...body,
+          issueUrl,
+          projectItemId,
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
+        expect(write()).toHaveBeenCalled();
+      },
+    );
+
+    it('completes a triage set_status within 2000 ms when the board read never settles', async () => {
+      issueRepository.getAllIssues.mockReturnValue(
+        new Promise<never>(() => undefined),
+      );
+      issueRepository.getProjectItemById.mockResolvedValue({
+        itemId: projectItemId,
+        projectId: project.id,
+        url: issueUrl,
+        isPr: false,
+      });
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<'timed out'>((resolve) => {
+        timer = setTimeout(() => resolve('timed out'), 2000);
+      });
+      const outcome = await Promise.race([
+        handleTriage(context, {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl,
+          projectItemId,
+          statusName: 'Todo',
+        }),
+        timedOut,
+      ]).finally(() => clearTimeout(timer));
+
+      expect(outcome).not.toBe('timed out');
+      expect(outcome).toMatchObject({ statusCode: 200 });
+      expect(issueRepository.updateStatus).toHaveBeenCalled();
+    });
+
+    it('rethrows a GraphQL rate-limit error from direct lookup without reading the board or writing status', async () => {
+      const rateLimitError = new GraphqlRateLimitError(
+        'API rate limit exceeded for test-message',
+      );
+      issueRepository.getProjectItemById.mockRejectedValue(rateLimitError);
+
+      await expect(
+        handleTriage(context, {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl,
+          projectItemId,
+          statusName: 'Todo',
+        }),
+      ).rejects.toBe(rateLimitError);
+      expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
     });
 
     it.each([
