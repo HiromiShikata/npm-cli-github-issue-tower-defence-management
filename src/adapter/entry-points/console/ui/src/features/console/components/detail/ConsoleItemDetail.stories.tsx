@@ -479,6 +479,13 @@ export const IssueWithEveryReadFailedByOneCause: Story = {
   },
 };
 
+export const IssueWithFetchFailuresWhileOffline: Story = {
+  args: {
+    ...IssueWithEveryReadFailedByOneCause.args,
+    consoleOnline: false,
+  },
+};
+
 export const IssueWithSnapshotStatusNoOverlay: Story = {
   args: {
     item: consoleListItemsFixture[2],

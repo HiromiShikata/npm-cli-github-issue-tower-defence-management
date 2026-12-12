@@ -315,6 +315,7 @@ export type ConsoleItemDetailContainerProps = {
   onDeleteStory?: (() => Promise<void>) | null;
   storyNameForDeletion?: string | null;
   storyEntries?: ConsoleStoryEntry[];
+  consoleOnline?: boolean;
   commentFoldSettings?: CommentFoldSettings;
   onCreateIssueFromComment?: {
     onSubmitProject: (params: IssueCreateParams) => Promise<void>;
@@ -357,6 +358,7 @@ export const ConsoleItemDetailContainer = ({
   onDeleteStory,
   storyNameForDeletion,
   storyEntries,
+  consoleOnline = true,
   onCreateIssueFromComment,
   createTaskBridge,
   commentFoldSettings,
@@ -1243,6 +1245,7 @@ export const ConsoleItemDetailContainer = ({
         relatedPullRequests={detail.relatedPullRequests}
         relatedPullRequestsError={detail.relatedPullRequestsError}
         unconfirmedSections={detail.unconfirmedSections}
+        consoleOnline={consoleOnline}
         now={now}
         buildImageProxyUrl={resolveImageProxyUrl}
         renderReferenceLink={renderReferenceLink}

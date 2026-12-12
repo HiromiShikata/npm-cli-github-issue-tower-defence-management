@@ -94,6 +94,7 @@ export type ConsoleItemDetailProps = {
   pullRequestStatusError: string | null;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
+  consoleOnline?: boolean;
   now: number;
   commentComposer: ReactNode;
   operationBar: ReactNode;
@@ -145,6 +146,7 @@ export const ConsoleItemDetail = ({
   pullRequestStatusError,
   relatedPullRequests,
   relatedPullRequestsError,
+  consoleOnline = true,
   now,
   commentComposer,
   operationBar,
@@ -390,7 +392,9 @@ export const ConsoleItemDetail = ({
           </div>
         )}
 
-        <ConsoleFetchFailureAlert failures={fetchFailures} />
+        <ConsoleFetchFailureAlert
+          failures={consoleOnline ? fetchFailures : []}
+        />
 
         <div className="console-detail-subbar">
           <a
