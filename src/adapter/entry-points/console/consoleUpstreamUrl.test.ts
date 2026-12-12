@@ -41,4 +41,46 @@ describe('resolveAllowedUpstreamUrl', () => {
   ])('rejects a disallowed URL: %s', (url) => {
     expect(resolveAllowedUpstreamUrl(url)).toBeNull();
   });
+
+  it.each([
+    [
+      'https://github.com/user-attachments/assets/0a07a387-df2a-4fb7-8adb-c1b98bce6526',
+      'https://github.com/user-attachments/assets/0a07a387-df2a-4fb7-8adb-c1b98bce6526',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a%20b.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a%20b.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a b.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a%20b.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a%2Fb.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a%2Fb.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a@b+c.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a%40b%2Bc.png',
+    ],
+    [
+      'https://private-user-images.githubusercontent.com/1/2.png?jwt=a.b-c_d',
+      'https://private-user-images.githubusercontent.com/1/2.png?jwt=a.b-c_d',
+    ],
+    [
+      'https://user-images.githubusercontent.com/1/2.png?x=1&y=a%2Fb',
+      'https://user-images.githubusercontent.com/1/2.png?x=1&y=a%2Fb',
+    ],
+    ['https://raw.githubusercontent.com/o/r/main/%E0%A4%A.png', null],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a.png?',
+      'https://raw.githubusercontent.com/owner/repo/main/a.png',
+    ],
+  ])('normalizes the allowed URL path: %s', (url, expected) => {
+    expect(resolveAllowedUpstreamUrl(url)).toBe(expected);
+  });
 });
