@@ -707,8 +707,6 @@ const findProjectItemWithRefresh = async (
   project: Project,
   projectItemId: string,
 ): Promise<ProjectItemReference | undefined> => {
-  // The direct lookup runs first so that answering a Status change needs only
-  // the item and its field mutation, not a full board read.
   const directMatch = await issueRepository.getProjectItemById(projectItemId);
   if (directMatch) {
     return directMatch.projectId === project.id ? directMatch : undefined;
