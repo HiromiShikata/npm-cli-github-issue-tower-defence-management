@@ -1,3 +1,10 @@
+## [2.251.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.3...v2.251.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** resolve a triage status change without waiting for the board read ([#4017](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4017)) ([8de49d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8de49d9e1309ed62ae76057cd00be92b9ce8ba20))
+
 ## [2.251.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.2...v2.251.3) (2026-12-12)
 
 
