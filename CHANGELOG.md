@@ -1,3 +1,10 @@
+## [2.251.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.1...v2.251.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** report saved-copy answers to connectivity so offline shows at page load ([#4015](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4015)) ([f92db0f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f92db0f639ce17fbdf5ad53c712c969acffaff70))
+
 ## [2.251.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.0...v2.251.1) (2026-12-12)
 
 
