@@ -506,19 +506,23 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
   getProjectItemById = async (
     projectItemId: string,
   ): Promise<ProjectItemReference | null> => {
-    const response = await postGithubGraphqlJson<{
-      data?: {
-        node?: {
-          __typename?: string;
-          id?: string;
-          project?: { id: string } | null;
-          content?: { __typename: 'Issue' | 'PullRequest'; url: string } | null;
-        } | null;
-      };
-      errors?: GraphqlError[];
-    }>({
-      ghToken: this.ghToken,
-      query: `query GetProjectItemById($projectItemId: ID!) {
+    const response = await callWithRateLimitRetry(async () => {
+      const result = await postGithubGraphqlJson<{
+        data?: {
+          node?: {
+            __typename?: string;
+            id?: string;
+            project?: { id: string } | null;
+            content?: {
+              __typename: 'Issue' | 'PullRequest';
+              url: string;
+            } | null;
+          } | null;
+        };
+        errors?: GraphqlError[];
+      }>({
+        ghToken: this.ghToken,
+        query: `query GetProjectItemById($projectItemId: ID!) {
   node(id: $projectItemId) {
     __typename
     ... on ProjectV2Item {
@@ -532,9 +536,11 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
     }
   }
 }`,
-      variables: { projectItemId },
+        variables: { projectItemId },
+      });
+      throwIfGraphqlRateLimitError(result);
+      return result;
     });
-    throwIfGraphqlRateLimitError(response);
     if (response.errors !== undefined && response.errors.length > 0) {
       if (
         response.errors.length === 1 &&
