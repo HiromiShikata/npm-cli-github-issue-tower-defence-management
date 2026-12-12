@@ -37,6 +37,7 @@ export class SetWorkflowManagementIssueToStoryUseCase {
       return;
     }
     const errors: unknown[] = [];
+    const failureDescriptions: string[] = [];
     let eligibleIssuesProcessedCount = 0;
     for (const issue of input.issues) {
       if (!this.isEligibleIssue(issue, input.targetDates)) {
@@ -74,11 +75,9 @@ export class SetWorkflowManagementIssueToStoryUseCase {
           }
           liveIssue = staleness.liveIssue;
         } catch (error) {
-          errors.push(
-            new Error(
-              `Failed to re-read the live Story value before writing the workflow-management Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error },
-            ),
+          errors.push(error);
+          failureDescriptions.push(
+            `Failed to re-read the live Story value before writing the workflow-management Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
           );
           continue;
         }
@@ -102,11 +101,9 @@ export class SetWorkflowManagementIssueToStoryUseCase {
               `Skipping stale project item while setting workflow-management Story: ${issue.url} (itemId=${error.itemId})`,
             );
           } else {
-            errors.push(
-              new Error(
-                `Failed to write the workflow-management Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-                { cause: error },
-              ),
+            errors.push(error);
+            failureDescriptions.push(
+              `Failed to write the workflow-management Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
             );
           }
           continue;
@@ -172,11 +169,9 @@ export class SetWorkflowManagementIssueToStoryUseCase {
         }
         liveIssue = staleness.liveIssue;
       } catch (error) {
-        errors.push(
-          new Error(
-            `Failed to re-read the live Story value before writing the matched-story-label Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error },
-          ),
+        errors.push(error);
+        failureDescriptions.push(
+          `Failed to re-read the live Story value before writing the matched-story-label Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
         );
         continue;
       }
@@ -194,11 +189,9 @@ export class SetWorkflowManagementIssueToStoryUseCase {
             `Skipping stale project item while setting matched-story-label Story: ${issue.url} (itemId=${error.itemId})`,
           );
         } else {
-          errors.push(
-            new Error(
-              `Failed to write the matched-story-label Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error },
-            ),
+          errors.push(error);
+          failureDescriptions.push(
+            `Failed to write the matched-story-label Story. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
         continue;
@@ -208,11 +201,7 @@ export class SetWorkflowManagementIssueToStoryUseCase {
     if (errors.length > 0) {
       throw new AggregateError(
         errors,
-        `Failed to write the workflow-management or matched-story-label Story for ${errors.length} issue(s): ${errors
-          .map((error) =>
-            error instanceof Error ? error.message : String(error),
-          )
-          .join('; ')}`,
+        `Failed to write the workflow-management or matched-story-label Story for ${errors.length} issue(s): ${failureDescriptions.join('; ')}`,
       );
     }
   };

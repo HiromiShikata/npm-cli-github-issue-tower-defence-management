@@ -58,7 +58,10 @@ import {
   Sleep,
 } from '../services/commentCreateWithDedupRetry';
 import { PREPARATION_STATUS_NAME } from '../entities/WorkflowStatus';
-import { isTransientApiError } from './isTransientApiError';
+import {
+  createErrorAggregate,
+  isTransientApiError,
+} from './isTransientApiError';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -120,6 +123,11 @@ const isTransientSpreadsheetApiError = (error: Error): boolean => {
     /socket hang up/i.test(error.message) ||
     TRANSIENT_NETWORK_ERROR_CODE_PATTERN.test(error.message)
   );
+};
+
+type OperationFailure = {
+  description: string;
+  error: unknown;
 };
 
 export class HandleScheduledEventUseCase {
@@ -269,9 +277,9 @@ export class HandleScheduledEventUseCase {
     const pullRequestProjectItems = fetchedIssues.filter(
       (issue) => issue.isPr === true,
     );
-    const pullRequestRemovalFailures: string[] = [];
+    const pullRequestRemovalFailures: OperationFailure[] = [];
     for (const pullRequestProjectItem of pullRequestProjectItems) {
-      await this.runOperationIsolated(
+      await this.runOperationIsolatedWithErrors(
         `remove pull-request item ${pullRequestProjectItem.url} from project ${project.url}`,
         async () => {
           await this.issueRepository.removeIssueFromProject(
@@ -287,8 +295,9 @@ export class HandleScheduledEventUseCase {
       );
     }
     if (pullRequestRemovalFailures.length > 0) {
-      throw new Error(
-        `Failed ${pullRequestRemovalFailures.length} operation(s) removing pull-request items from project ${project.url}: ${pullRequestRemovalFailures.join('; ')}`,
+      throw createErrorAggregate(
+        pullRequestRemovalFailures.map(({ error }) => error),
+        `Failed ${pullRequestRemovalFailures.length} operation(s) removing pull-request items from project ${project.url}: ${pullRequestRemovalFailures.map(({ description }) => description).join('; ')}`,
       );
     }
     const issues =
@@ -474,7 +483,12 @@ export class HandleScheduledEventUseCase {
       if (!(e instanceof Error)) {
         throw e;
       }
-      if (!isTransientApiError(e)) {
+      if (isTransientApiError(e)) {
+        console.warn(
+          `[HandleScheduledEvent] Transient API error while running scheduled use cases, skipping incident report: ${e.message}`,
+        );
+        rotationOrder = null;
+      } else {
         const errorBody = `${e.message}
 \`\`\`
 ${e.stack}
@@ -506,8 +520,8 @@ ${JSON.stringify(e)}
             ['error'],
           );
         }
+        throw e;
       }
-      throw e;
     }
 
     return {
@@ -858,6 +872,30 @@ ${JSON.stringify(e)}
     operation: () => Promise<void>,
     failures: string[],
   ): Promise<void> => {
+    await this.runOperationIsolatedWithFailureHandler(
+      operationName,
+      operation,
+      (description) => failures.push(description),
+    );
+  };
+
+  private runOperationIsolatedWithErrors = async (
+    operationName: string,
+    operation: () => Promise<void>,
+    failures: OperationFailure[],
+  ): Promise<void> => {
+    await this.runOperationIsolatedWithFailureHandler(
+      operationName,
+      operation,
+      (description, error) => failures.push({ description, error }),
+    );
+  };
+
+  private runOperationIsolatedWithFailureHandler = async (
+    operationName: string,
+    operation: () => Promise<void>,
+    handleFailure: (description: string, error: unknown) => void,
+  ): Promise<void> => {
     try {
       await operation();
     } catch (error) {
@@ -866,7 +904,7 @@ ${JSON.stringify(e)}
         `[HandleScheduledEvent] Failed to ${operationName}: ${message}`,
         error,
       );
-      failures.push(`${operationName}: ${message}`);
+      handleFailure(`${operationName}: ${message}`, error);
     }
   };
 
@@ -879,12 +917,12 @@ ${JSON.stringify(e)}
     storyObjectMap: StoryObjectMap,
     now: Date,
   ): Promise<void> => {
-    const failures: string[] = [];
+    const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
       topLevel: input.allowedIssueAuthors,
       startPreparation: input.startPreparation?.allowedIssueAuthors,
     });
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `run action announcements for project ${project.url}`,
       () =>
         this.actionAnnouncementUseCase.run({
@@ -897,7 +935,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `clear past next action date/hour for project ${project.url}`,
       () =>
         this.clearPastNextActionUseCase.run({
@@ -908,7 +946,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `clear depended issue URL for project ${project.url}`,
       () =>
         this.clearDependedIssueURLUseCase.run({
@@ -920,7 +958,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `close stale task pull requests for project ${project.url}`,
       () =>
         this.staleTaskPullRequestCloseUseCase.run({
@@ -929,7 +967,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `create estimation issue for project ${project.url}`,
       () =>
         this.createEstimationIssueUseCase.run({
@@ -945,7 +983,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `change status by story color for project ${project.url}`,
       () =>
         this.changeStatusByStoryColorUseCase.run({
@@ -957,7 +995,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `restore depended issue URL for project ${project.url}`,
       () =>
         this.dependedIssueURLRestoreUseCase.run({
@@ -967,7 +1005,7 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
-    await this.runOperationIsolated(
+    await this.runOperationIsolatedWithErrors(
       `assign no-assignee issue to manager for project ${project.url}`,
       () =>
         this.assignNoAssigneeIssueToManagerUseCase.run({
@@ -987,8 +1025,9 @@ ${JSON.stringify(e)}
       failures,
     );
     if (failures.length > 0) {
-      throw new Error(
-        `Failed ${failures.length} operation(s) in runSlowSweepUseCases for project ${project.url}: ${failures.join('; ')}`,
+      throw createErrorAggregate(
+        failures.map(({ error }) => error),
+        `Failed ${failures.length} operation(s) in runSlowSweepUseCases for project ${project.url}: ${failures.map(({ description }) => description).join('; ')}`,
       );
     }
   };

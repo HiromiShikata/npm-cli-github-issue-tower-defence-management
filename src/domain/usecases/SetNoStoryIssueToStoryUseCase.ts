@@ -48,6 +48,7 @@ export class SetNoStoryIssueToStoryUseCase {
       return;
     }
     const errors: unknown[] = [];
+    const failureDescriptions: string[] = [];
     let eligibleIssuesProcessedCount = 0;
     for (const issue of input.issues) {
       if (!isTargetIssue(issue)) {
@@ -74,11 +75,9 @@ export class SetNoStoryIssueToStoryUseCase {
         }
         liveIssue = staleness.liveIssue;
       } catch (error) {
-        errors.push(
-          new Error(
-            `Failed to re-read the live Story value before writing NO STORY. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error },
-          ),
+        errors.push(error);
+        failureDescriptions.push(
+          `Failed to re-read the live Story value before writing NO STORY. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
         );
         continue;
       }
@@ -94,11 +93,9 @@ export class SetNoStoryIssueToStoryUseCase {
             `Skipping stale project item while setting NO STORY: ${issue.url} (itemId=${error.itemId})`,
           );
         } else {
-          errors.push(
-            new Error(
-              `Failed to write NO STORY. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error },
-            ),
+          errors.push(error);
+          failureDescriptions.push(
+            `Failed to write NO STORY. issueUrl: ${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
         continue;
@@ -108,11 +105,7 @@ export class SetNoStoryIssueToStoryUseCase {
     if (errors.length > 0) {
       throw new AggregateError(
         errors,
-        `Failed to write NO STORY for ${errors.length} issue(s): ${errors
-          .map((error) =>
-            error instanceof Error ? error.message : String(error),
-          )
-          .join('; ')}`,
+        `Failed to write NO STORY for ${errors.length} issue(s): ${failureDescriptions.join('; ')}`,
       );
     }
   };

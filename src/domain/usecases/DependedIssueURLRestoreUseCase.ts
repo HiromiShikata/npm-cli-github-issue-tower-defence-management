@@ -3,6 +3,7 @@ import {
   IssueComment,
   IssueRepository,
 } from './adapter-interfaces/IssueRepository';
+import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { ICEBOX_STATUS_NAME } from '../entities/WorkflowStatus';
 import {
@@ -76,6 +77,7 @@ export class DependedIssueURLRestoreUseCase {
       return;
     }
     const failedIssueDescriptions: string[] = [];
+    const failures: unknown[] = [];
     for (const issue of input.issues) {
       if (issue.isClosed) {
         continue;
@@ -95,13 +97,15 @@ export class DependedIssueURLRestoreUseCase {
           );
           continue;
         }
+        failures.push(error);
         failedIssueDescriptions.push(
           `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
     if (failedIssueDescriptions.length > 0) {
-      throw new Error(
+      throw createErrorAggregate(
+        failures,
         `Failed to restore depended issue URL for ${failedIssueDescriptions.length} issue(s): ${failedIssueDescriptions.join('; ')}`,
       );
     }
