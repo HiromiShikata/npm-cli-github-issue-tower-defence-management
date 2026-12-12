@@ -2706,11 +2706,11 @@ describe('ClearDependedIssueURLUseCase aggregate contract', () => {
       .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(AggregateError);
-    expect((rejection as AggregateError).errors).toEqual([
-      firstError,
-      secondError,
-    ]);
-    expect((rejection as Error).message).toBe(
+    if (!(rejection instanceof AggregateError)) {
+      throw new Error('Expected an AggregateError');
+    }
+    expect(rejection.errors).toEqual([firstError, secondError]);
+    expect(rejection.message).toBe(
       'Failed to clear depended issue URL for 2 issue(s): https://github.com/example-org/example-repo/issues/1: Something went wrong while executing your query on 2026-12-10T17:07:44Z; https://github.com/example-org/example-repo/issues/2: Validation Failed',
     );
   });

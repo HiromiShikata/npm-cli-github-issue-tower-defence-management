@@ -123,7 +123,10 @@ describe('SetNoStoryIssueToStoryUseCase', () => {
         expect(rejection.errors).toHaveLength(errors.length);
         rejection.errors.forEach((error, index) => {
           expect(error).toBeInstanceOf(Error);
-          expect((error as Error).cause).toBe(errors[index]);
+          if (!(error instanceof Error)) {
+            throw new Error('Expected an Error');
+          }
+          expect(error.cause).toBe(errors[index]);
         });
         expect(isTransientApiError(rejection)).toBe(expectedTransient);
       },

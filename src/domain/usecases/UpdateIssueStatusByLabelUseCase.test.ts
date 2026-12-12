@@ -110,10 +110,10 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         .catch((error: unknown) => error);
 
       expect(rejection).toBeInstanceOf(AggregateError);
-      expect((rejection as AggregateError).errors).toEqual([
-        firstError,
-        secondError,
-      ]);
+      if (!(rejection instanceof AggregateError)) {
+        throw new Error('Expected an AggregateError');
+      }
+      expect(rejection.errors).toEqual([firstError, secondError]);
     });
 
     it('updates the issue status in memory after the repository status update succeeds', async () => {
