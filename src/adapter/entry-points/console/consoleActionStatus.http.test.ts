@@ -62,7 +62,17 @@ describe('console action status endpoint', () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-action-status-'));
     issueRepository = mock<IssueRepository>();
     issueRepository.get.mockResolvedValue({ ...mock<Issue>(), url: 'https://github.com/acme/repo/issues/1', itemId: 'item-1' });
-    issueRepository.getAllIssues.mockResolvedValue({ issues: [], project: project(), cacheUsed: false });
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        {
+          ...mock<Issue>(),
+          url: 'https://github.com/acme/repo/issues/1',
+          itemId: 'item-1',
+        },
+      ],
+      project: project(),
+      cacheUsed: false,
+    });
   });
 
   afterEach(() => {
