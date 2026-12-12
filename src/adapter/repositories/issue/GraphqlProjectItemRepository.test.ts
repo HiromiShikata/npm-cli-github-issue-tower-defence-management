@@ -3792,6 +3792,114 @@ describe('GraphqlProjectItemRepository', () => {
         'lookup failed',
       );
     });
+
+    describe('rate limit retry', () => {
+      beforeEach(() => {
+        jest.useFakeTimers();
+        mockPost.mockReset();
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      const rateLimitResponse = () =>
+        mockJsonResponse({
+          errors: [{ type: 'RATE_LIMIT', message: 'quota exhausted' }],
+        });
+
+      const pullRequestItemResponse = () =>
+        mockJsonResponse({
+          data: {
+            node: {
+              __typename: 'ProjectV2Item',
+              id: 'PVTI_1',
+              project: { id: 'PVT_1' },
+              content: {
+                __typename: 'PullRequest',
+                url: 'https://github.com/o/r/pull/2',
+              },
+            },
+          },
+        });
+
+      it('backs off on a RATE_LIMIT error, logs the backoff, retries, and returns the item from the successful response', async () => {
+        const logSpy = jest
+          .spyOn(console, 'log')
+          .mockImplementation(() => undefined);
+        try {
+          const repository = new GraphqlProjectItemRepository(
+            new LocalStorageRepository(),
+            'dummy-token',
+          );
+          mockPost
+            .mockReturnValueOnce(rateLimitResponse())
+            .mockReturnValueOnce(pullRequestItemResponse());
+
+          const resultPromise = repository.getProjectItemById('PVTI_1');
+          await jest.advanceTimersByTimeAsync(
+            RATE_LIMIT_DEFAULT_BACKOFF_MS - 1,
+          );
+          expect(mockPost).toHaveBeenCalledTimes(1);
+          await jest.advanceTimersByTimeAsync(1);
+
+          await expect(resultPromise).resolves.toEqual({
+            itemId: 'PVTI_1',
+            projectId: 'PVT_1',
+            url: 'https://github.com/o/r/pull/2',
+            isPr: true,
+          });
+          expect(mockPost).toHaveBeenCalledTimes(2);
+          const backoffLine = logSpy.mock.calls
+            .map((call) => String(call[0]))
+            .find((line) => line.includes('Backing off'));
+          expect(backoffLine).toContain(
+            'GraphQL RATE_LIMIT error (rate limit). Backing off',
+          );
+        } finally {
+          logSpy.mockRestore();
+        }
+      });
+
+      it('rejects with GraphqlRateLimitError after RATE_LIMIT_MAX_RETRIES retries are exhausted', async () => {
+        const repository = new GraphqlProjectItemRepository(
+          new LocalStorageRepository(),
+          'dummy-token',
+        );
+        mockPost.mockImplementation(() => rateLimitResponse());
+
+        const resultPromise = repository
+          .getProjectItemById('PVTI_1')
+          .catch((error: unknown) => error);
+        await jest.runAllTimersAsync();
+        const error = await resultPromise;
+
+        expect(error).toBeInstanceOf(GraphqlRateLimitError);
+        expect(mockPost).toHaveBeenCalledTimes(RATE_LIMIT_MAX_RETRIES + 1);
+      });
+
+      it('rejects a non-rate-limit GraphQL error immediately without retrying', async () => {
+        const repository = new GraphqlProjectItemRepository(
+          new LocalStorageRepository(),
+          'dummy-token',
+        );
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            errors: [{ type: 'FORBIDDEN', message: 'access denied' }],
+          }),
+        );
+
+        const resultPromise = repository
+          .getProjectItemById('PVTI_1')
+          .catch((error: unknown) => error);
+        await jest.runAllTimersAsync();
+        const error = await resultPromise;
+
+        expect(error).not.toBeInstanceOf(GraphqlRateLimitError);
+        expect(extractErrorMessage(error)).toContain('access denied');
+        expect(mockPost).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('fetchItemId', () => {
