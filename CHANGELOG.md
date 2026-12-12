@@ -1,3 +1,10 @@
+## [2.251.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.2...v2.251.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** keep a submit the server is still processing from failing ([#4016](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4016)) ([16968ce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/16968ced49850f9e1ee205e02902ca8fccd0fb23))
+
 ## [2.251.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.1...v2.251.2) (2026-12-12)
 
 
