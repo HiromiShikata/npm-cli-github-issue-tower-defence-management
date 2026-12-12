@@ -488,6 +488,9 @@ export class HandleScheduledEventUseCase {
           `[HandleScheduledEvent] Transient API error while running scheduled use cases, skipping incident report: ${e.message}`,
         );
         rotationOrder = null;
+        if (!(e instanceof AggregateError)) {
+          throw e;
+        }
       } else {
         const errorBody = `${e.message}
 \`\`\`
