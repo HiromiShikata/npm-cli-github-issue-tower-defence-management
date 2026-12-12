@@ -603,7 +603,7 @@ export class ConsoleSubmitUnansweredError extends Error {
 export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
 export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
 
-export class ConsoleSubmitStillInProgressError extends Error {
+export class ConsoleSubmitStillInProgressError extends ConsoleNetworkError {
   constructor() {
     super(
       `Submit is still in progress on the server after ${SUBMIT_IN_PROGRESS_MAX_WAIT_MS} ms`,
