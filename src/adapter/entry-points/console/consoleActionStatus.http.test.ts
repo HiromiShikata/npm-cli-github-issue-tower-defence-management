@@ -87,10 +87,15 @@ describe('console action status endpoint', () => {
     const server = await startWebServer(serverOptions(dataDir, issueRepository));
     let releaseWrite: () => void = () => undefined;
     const writePending = new Promise<void>((resolve) => { releaseWrite = resolve; });
-    issueRepository.closeIssueByUrl.mockImplementation(async () => writePending);
+    let markWriteStarted: () => void = () => undefined;
+    const writeStarted = new Promise<void>((resolve) => { markWriteStarted = resolve; });
+    issueRepository.closeIssueByUrl.mockImplementation(async () => {
+      markWriteStarted();
+      return writePending;
+    });
     const triage = request(server, '/api/triage', { pjcode: 'acme', action: 'close', actionId, issueUrl: 'https://github.com/acme/repo/issues/1', projectItemId: 'item-1' });
     try {
-      await Promise.resolve();
+      await writeStarted;
       const status = await Promise.race([
         request(server, '/api/actionstatus', { actionId }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('status request waited for triage')), 1000)),
