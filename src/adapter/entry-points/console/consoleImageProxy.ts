@@ -1,8 +1,5 @@
 import { createHash } from 'crypto';
-
-const GITHUBUSERCONTENT_HOST_SUFFIX = '.githubusercontent.com';
-const LEGACY_GITHUB_ASSETS_PATH =
-  /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
+import { resolveAllowedUpstreamUrl } from './consoleUpstreamUrl';
 const RASTER_IMAGE_CONTENT_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -19,20 +16,6 @@ const isRasterImageContentType = (
     contentType.split(';', 1)[0].trim().toLowerCase(),
   );
 
-const isAllowedHost = (hostname: string): boolean => {
-  if (hostname === 'github.com') {
-    return true;
-  }
-  if (!hostname.endsWith(GITHUBUSERCONTENT_HOST_SUFFIX)) {
-    return false;
-  }
-  const subdomain = hostname.slice(
-    0,
-    hostname.length - GITHUBUSERCONTENT_HOST_SUFFIX.length,
-  );
-  return subdomain.length > 0 && /^[a-z0-9][a-z0-9.-]*$/.test(subdomain);
-};
-
 export const parseAllowedImageUrl = (url: string): URL | null => {
   let parsed: URL;
   try {
@@ -43,13 +26,7 @@ export const parseAllowedImageUrl = (url: string): URL | null => {
   if (parsed.protocol !== 'https:') {
     return null;
   }
-  if (parsed.hostname === 'github.com') {
-    return parsed.pathname.startsWith('/user-attachments/') ||
-      LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname)
-      ? parsed
-      : null;
-  }
-  return isAllowedHost(parsed.hostname) ? parsed : null;
+  return resolveAllowedUpstreamUrl(url) === null ? null : parsed;
 };
 
 export const isAllowedImageUrl = (url: string): boolean =>
@@ -65,8 +42,7 @@ export const isImmutableImageUrl = (url: string): boolean => {
   if (parsed.protocol !== 'https:') return false;
   return (
     (parsed.hostname === 'github.com' &&
-      (parsed.pathname.startsWith('/user-attachments/') ||
-        LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname))) ||
+      resolveAllowedUpstreamUrl(url) !== null) ||
     parsed.hostname === 'user-images.githubusercontent.com' ||
     parsed.hostname === 'private-user-images.githubusercontent.com'
   );
@@ -164,12 +140,11 @@ export type ImageFetcher = (
 }>;
 
 const defaultImageFetcher: ImageFetcher = async (url, headers) => {
-  const validated = parseAllowedImageUrl(url);
-  if (validated === null) {
+  const resolved = resolveAllowedUpstreamUrl(url);
+  if (resolved === null) {
     throw new Error('url not in allowed domain');
   }
-  const safeUrl = `https://${validated.host}${validated.pathname}${validated.search}`;
-  const response = await fetch(safeUrl, { headers, redirect: 'follow' });
+  const response = await fetch(resolved, { headers, redirect: 'follow' });
   const arrayBuffer = await response.arrayBuffer();
   return {
     status: response.status,
