@@ -12,6 +12,11 @@ const allowedHosts = [
   'release-assets.githubusercontent.com',
   'camo.githubusercontent.com',
   'media.githubusercontent.com',
+  'avatars0.githubusercontent.com',
+  'avatars1.githubusercontent.com',
+  'avatars2.githubusercontent.com',
+  'avatars3.githubusercontent.com',
+  'repository-images.githubusercontent.com',
 ];
 
 describe('resolveAllowedUpstreamUrl', () => {
@@ -34,6 +39,7 @@ describe('resolveAllowedUpstreamUrl', () => {
     'https://github.com/owner/repo/assets/abc/x',
     'http://github.com/user-attachments/assets/x',
     'https://evil.githubusercontent.com/x.png',
+    'https://avatars4.githubusercontent.com/x.png',
     'https://a.b.githubusercontent.com/x.png',
     'https://githubusercontent.com/x.png',
     'https://evil-githubusercontent.com/x.png',
