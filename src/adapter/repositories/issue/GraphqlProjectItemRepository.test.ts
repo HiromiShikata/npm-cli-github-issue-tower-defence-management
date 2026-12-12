@@ -2768,7 +2768,9 @@ describe('GraphqlProjectItemRepository', () => {
         const request = jest
           .fn()
           .mockRejectedValueOnce(
-            new GraphqlRateLimitError('API rate limit exceeded for test-message'),
+            new GraphqlRateLimitError(
+              'API rate limit exceeded for test-message',
+            ),
           )
           .mockResolvedValueOnce('recovered');
 
@@ -2782,7 +2784,9 @@ describe('GraphqlProjectItemRepository', () => {
         expect(backoffLine).toContain(
           'GraphQL RATE_LIMIT error (rate limit). Backing off',
         );
-        expect(backoffLine).toContain('API rate limit exceeded for test-message');
+        expect(backoffLine).toContain(
+          'API rate limit exceeded for test-message',
+        );
       } finally {
         logSpy.mockRestore();
       }
