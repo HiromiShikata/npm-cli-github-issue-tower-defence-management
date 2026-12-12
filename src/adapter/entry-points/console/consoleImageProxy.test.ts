@@ -12,6 +12,24 @@ const legacyGitHubAssetsUrl =
   'https://github.com/octo-org/octo-repo/assets/123456/0a07a387-df2a-4fb7-8adb-c1b98bce6526';
 
 describe('isAllowedImageUrl', () => {
+  it.each([
+    ['https://github.com/user-attachments/assets/x', true],
+    [legacyGitHubAssetsUrl, true],
+    ['https://user-images.githubusercontent.com/1/2.png', true],
+    ['https://private-user-images.githubusercontent.com/1/2.png', true],
+    ['https://raw.githubusercontent.com/o/r/main/a.png', true],
+    ['https://avatars.githubusercontent.com/u/1', true],
+    ['https://objects.githubusercontent.com/a/b', true],
+    ['https://release-assets.githubusercontent.com/a/b', true],
+    ['https://camo.githubusercontent.com/a/b', true],
+    ['https://media.githubusercontent.com/a/b', true],
+    ['https://github.com/other/path', false],
+    ['http://github.com/user-attachments/assets/x', false],
+    ['https://evil.githubusercontent.com/x.png', false],
+  ])('classifies allowed image URL %s as %s', (url, expected) => {
+    expect(isAllowedImageUrl(url)).toBe(expected);
+  });
+
   it('allows github user-attachments URLs', () => {
     expect(
       isAllowedImageUrl(
@@ -81,6 +99,33 @@ describe('fetchProxiedImage', () => {
       expect(result.contentType).toBe('image/png');
       expect(Array.from(result.body)).toEqual([0x89, 0x50, 0x4e, 0x47]);
     }
+  });
+
+  it('passes the sanitized URL and fetch options to the default fetcher', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(Buffer.from([1]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      }),
+    );
+
+    await expect(
+      fetchProxiedImage(
+        'https://user:secret@github.com:443/user-attachments/assets/x?download=1#fragment',
+        'gh-token-value',
+      ),
+    ).resolves.toEqual({
+      ok: true,
+      contentType: 'image/png',
+      body: Buffer.from([1]),
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      'https://github.com/user-attachments/assets/x?download=1',
+      {
+        headers: { Authorization: 'token gh-token-value' },
+        redirect: 'follow',
+      },
+    );
   });
 
   it('forwards a legacy github assets URL to the fetcher with the token', async () => {

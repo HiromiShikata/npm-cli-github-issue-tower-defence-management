@@ -55,4 +55,41 @@ describe('fetchAttachmentKind default fetch', () => {
     });
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    'https://evil.githubusercontent.com/x.png',
+    'https://a.b.githubusercontent.com/x.png',
+    'https://githubusercontent.com/x.png',
+    'http://github.com/user-attachments/assets/x',
+    'https://github.com/other/path',
+  ])('rejects a disallowed host without fetching: %s', async (url) => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+
+    await expect(fetchAttachmentKind(url, 'gh-token')).resolves.toEqual({
+      ok: false,
+      statusCode: 400,
+      error: 'url not in allowed domain',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'https://private-user-images.githubusercontent.com/1/2.png?jwt=abc#frag',
+  ])('fetches an allowed host with a sanitized URL: %s', async (url) => {
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+
+    await expect(fetchAttachmentKind(url, 'gh-token')).resolves.toEqual({
+      ok: true,
+      kind: 'other',
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      'https://private-user-images.githubusercontent.com/1/2.png?jwt=abc',
+      {
+        headers: { Authorization: 'token gh-token' },
+        redirect: 'manual',
+      },
+    );
+  });
 });

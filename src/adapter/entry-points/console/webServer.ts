@@ -84,6 +84,7 @@ import {
   fetchAttachmentKind,
   type AttachmentProbe,
 } from './consoleAttachmentMedia';
+import { resolveAllowedUpstreamUrl } from './consoleUpstreamUrl';
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
@@ -673,12 +674,11 @@ const defaultAttachmentMediaFetcher: AttachmentMediaFetcher = async (
   url,
   headers,
 ) => {
-  const validated = parseAllowedImageUrl(url);
-  if (validated === null) {
+  const resolved = resolveAllowedUpstreamUrl(url);
+  if (resolved === null) {
     throw new Error('url not in allowed domain');
   }
-  const safeUrl = `https://${validated.host}${validated.pathname}${validated.search}`;
-  const upstreamResponse = await fetch(safeUrl, {
+  const upstreamResponse = await fetch(resolved, {
     headers,
     redirect: 'follow',
   });
