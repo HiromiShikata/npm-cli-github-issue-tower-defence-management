@@ -103,6 +103,33 @@ describe('SetWorkflowManagementIssueToStoryUseCase', () => {
   });
 
   describe('run', () => {
+    it('keeps the original re-read failure in the AggregateError', async () => {
+      const originalError = new Error('Validation Failed');
+      mockIssueRepository.get.mockRejectedValue(originalError);
+      const issue = {
+        ...mock<Issue>(),
+        url: 'https://github.com/example-org/example-repo/issues/1',
+        labels: ['daily-routine'],
+        story: null,
+        state: 'OPEN' as const,
+        isPr: false,
+        nextActionDate: null,
+        nextActionHour: null,
+      };
+
+      const rejection = await useCase
+        .run({
+          targetDates: [targetDate],
+          project: basicProject,
+          issues: [issue],
+          cacheUsed: false,
+        })
+        .catch((error: unknown) => error);
+
+      expect(rejection).toBeInstanceOf(AggregateError);
+      expect((rejection as AggregateError).errors).toContain(originalError);
+    });
+
     it('should not throw when the target date list is empty', async () => {
       await expect(
         useCase.run({

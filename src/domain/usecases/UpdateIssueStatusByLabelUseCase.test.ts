@@ -84,6 +84,38 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
   });
 
   describe('run', () => {
+    it('rejects with an AggregateError containing original operation failures', async () => {
+      const firstError = new Error('Bad credentials');
+      const secondError = new Error('Validation Failed');
+      mockIssueRepository.updateStatus
+        .mockRejectedValueOnce(firstError)
+        .mockRejectedValueOnce(secondError);
+      const issues = [
+        {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/1',
+          labels: ['status:In Progress'],
+          status: 'ToDo',
+        },
+        {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/2',
+          labels: ['status:Icebox'],
+          status: 'ToDo',
+        },
+      ];
+
+      const rejection = await useCase
+        .run({ project: basicProject, issues })
+        .catch((error: unknown) => error);
+
+      expect(rejection).toBeInstanceOf(AggregateError);
+      expect((rejection as AggregateError).errors).toEqual([
+        firstError,
+        secondError,
+      ]);
+    });
+
     it('updates the issue status in memory after the repository status update succeeds', async () => {
       const issue = {
         ...mock<Issue>(),

@@ -5189,6 +5189,7 @@ describe('HandleScheduledEventUseCase', () => {
         if (!(caughtError instanceof Error)) {
           throw new Error('Expected run() to reject with an Error instance');
         }
+        expect(caughtError).toBeInstanceOf(AggregateError);
         expect(caughtError.message).toContain(firstError.message);
         expect(caughtError.message).toContain(secondError.message);
         for (const operationMock of allSlowSweepOperationMocks()) {
