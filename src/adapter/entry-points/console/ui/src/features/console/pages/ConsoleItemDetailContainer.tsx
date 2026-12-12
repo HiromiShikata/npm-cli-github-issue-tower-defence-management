@@ -17,6 +17,7 @@ import {
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
+import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
@@ -26,8 +27,6 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
-import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
-import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   AWAITING_WORKSPACE_COMMENT_BODY,
   buildIntmuxRequest,
@@ -40,6 +39,7 @@ import {
   reviewRequest,
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
+import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
   DELETE_ALL_COMMENTS_OPERATION_PATH,

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
 import {
   assignCrossReferencesToComments,

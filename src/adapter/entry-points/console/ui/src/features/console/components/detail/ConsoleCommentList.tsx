@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTimeComment';
-import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { ConsoleRepoContext } from '../../lib/markdown';
 import {
   assignCrossReferencesToComments,
