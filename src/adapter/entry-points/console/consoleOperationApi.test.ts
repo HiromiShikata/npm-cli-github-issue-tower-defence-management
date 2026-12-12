@@ -16237,8 +16237,7 @@ describe('consoleOperationApi', () => {
           loggedArgs.some(
             (arg) =>
               arg === lookupError ||
-              (typeof arg === 'string' &&
-                arg.includes(lookupError.message)),
+              (typeof arg === 'string' && arg.includes(lookupError.message)),
           ),
         ).toBe(true);
       } finally {
