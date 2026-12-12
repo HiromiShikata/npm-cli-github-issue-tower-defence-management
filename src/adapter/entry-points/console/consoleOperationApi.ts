@@ -31,6 +31,7 @@ import {
   type DuplicateSweeper,
 } from './consoleDuplicateSweep';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
   extractProjectOwner,
   extractRepositoryReference,
@@ -707,9 +708,21 @@ const findProjectItemWithRefresh = async (
   project: Project,
   projectItemId: string,
 ): Promise<ProjectItemReference | undefined> => {
-  const directMatch = await issueRepository.getProjectItemById(projectItemId);
-  if (directMatch) {
-    return directMatch.projectId === project.id ? directMatch : undefined;
+  let directLookupFailure: { error: unknown } | undefined;
+  try {
+    const directMatch = await issueRepository.getProjectItemById(projectItemId);
+    if (directMatch) {
+      return directMatch.projectId === project.id ? directMatch : undefined;
+    }
+  } catch (error) {
+    if (error instanceof GraphqlRateLimitError) {
+      throw error;
+    }
+    console.error(
+      '[findProjectItemWithRefresh] direct item lookup failed; reading the project board:',
+      error,
+    );
+    directLookupFailure = { error };
   }
   const firstResult = await issueRepository.getAllIssues(project.id);
   const firstMatch = firstResult.issues.find(
@@ -736,6 +749,9 @@ const findProjectItemWithRefresh = async (
       url: refreshedMatch.url,
       isPr: refreshedMatch.isPr,
     };
+  }
+  if (directLookupFailure !== undefined) {
+    throw directLookupFailure.error;
   }
   return undefined;
 };
