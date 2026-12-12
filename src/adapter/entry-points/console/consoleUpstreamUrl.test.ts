@@ -87,6 +87,13 @@ describe('resolveAllowedUpstreamUrl', () => {
       'https://user-images.githubusercontent.com/1/2.png?x=1&y=a%2Fb',
       'https://user-images.githubusercontent.com/1/2.png?x=1&y=a%2Fb',
     ],
+    [
+      'https://raw.githubusercontent.com/o/r/main/a.png?x=a%2Fb%20c',
+      'https://raw.githubusercontent.com/o/r/main/a.png?x=a%2Fb%20c',
+    ],
+    ['https://raw.githubusercontent.com/o/r/main/a.png?x=%zz', null],
+    ['https://raw.githubusercontent.com/o/r/main/a.png?x=%2', null],
+    ['https://raw.githubusercontent.com/o/r/main/a.png?x=%', null],
     ['https://raw.githubusercontent.com/o/r/main/%E0%A4%A.png', null],
     ['https://raw.githubusercontent.com/o/r/main/a%2.png', null],
     [

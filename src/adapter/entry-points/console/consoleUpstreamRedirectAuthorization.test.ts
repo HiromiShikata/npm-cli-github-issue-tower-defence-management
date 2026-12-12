@@ -3,8 +3,10 @@ import * as http from 'node:http';
 describe('fetch authorization on a cross-origin redirect', () => {
   it('observes the authorization header received by the redirected server', async () => {
     let receivedAuthorization: string | undefined;
+    let receivedRange: string | undefined;
     const serverB = http.createServer((request, response) => {
       receivedAuthorization = request.headers.authorization;
+      receivedRange = request.headers.range;
       response.writeHead(200);
       response.end('ok');
     });
@@ -41,6 +43,7 @@ describe('fetch authorization on a cross-origin redirect', () => {
         redirect: 'follow',
       });
       expect(receivedAuthorization).toBeUndefined();
+      expect(receivedRange).toBe('bytes=0-1');
     } finally {
       await Promise.all([
         new Promise<void>((resolve) => serverA.close(() => resolve())),
