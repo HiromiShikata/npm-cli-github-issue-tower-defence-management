@@ -37,6 +37,8 @@ describe('resolveAllowedUpstreamUrl', () => {
     'https://a.b.githubusercontent.com/x.png',
     'https://githubusercontent.com/x.png',
     'https://evil-githubusercontent.com/x.png',
+    'https://raw.githubusercontent.com:8443/o/r/main/a.png',
+    'https://github.com:8443/user-attachments/assets/x',
     'not a URL',
   ])('rejects a disallowed URL: %s', (url) => {
     expect(resolveAllowedUpstreamUrl(url)).toBeNull();
@@ -61,7 +63,15 @@ describe('resolveAllowedUpstreamUrl', () => {
     ],
     [
       'https://raw.githubusercontent.com/owner/repo/main/a@b+c.png',
-      'https://raw.githubusercontent.com/owner/repo/main/a%40b%2Bc.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a@b+c.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a$&+,;:=@b.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a$&+,;:=@b.png',
+    ],
+    [
+      'https://raw.githubusercontent.com/owner/repo/main/a%40b.png',
+      'https://raw.githubusercontent.com/owner/repo/main/a@b.png',
     ],
     [
       'https://private-user-images.githubusercontent.com/1/2.png?jwt=a.b-c_d',
@@ -72,6 +82,7 @@ describe('resolveAllowedUpstreamUrl', () => {
       'https://user-images.githubusercontent.com/1/2.png?x=1&y=a%2Fb',
     ],
     ['https://raw.githubusercontent.com/o/r/main/%E0%A4%A.png', null],
+    ['https://raw.githubusercontent.com/o/r/main/a%2.png', null],
     [
       'https://raw.githubusercontent.com/owner/repo/main/a.png',
       'https://raw.githubusercontent.com/owner/repo/main/a.png',
