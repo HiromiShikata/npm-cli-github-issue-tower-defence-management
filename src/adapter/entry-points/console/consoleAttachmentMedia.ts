@@ -72,8 +72,14 @@ export const fetchAttachmentKind = async (
   if (!isAllowedImageUrl(url)) {
     return { ok: false, statusCode: 400, error: 'url not in allowed domain' };
   }
+  const allowedUrl = parseAllowedImageUrl(url);
+  if (allowedUrl === null) {
+    return { ok: false, statusCode: 400, error: 'url not in allowed domain' };
+  }
   try {
-    const result = await probe(url, { Authorization: `token ${githubToken}` });
+    const result = await probe(allowedUrl.toString(), {
+      Authorization: `token ${githubToken}`,
+    });
     if (
       result.status >= 300 &&
       result.status < 400 &&

@@ -852,6 +852,11 @@ const handleAttachmentMedia = async (
     sendJson(response, 400, { error: 'url not in allowed domain' });
     return;
   }
+  const allowedUrl = parseAllowedImageUrl(url);
+  if (allowedUrl === null) {
+    sendJson(response, 400, { error: 'url not in allowed domain' });
+    return;
+  }
   const headers: Record<string, string> = { Authorization: `token ${token}` };
   const range = request.headers.range;
   if (typeof range === 'string') headers.Range = range;
@@ -859,7 +864,7 @@ const handleAttachmentMedia = async (
   try {
     result = await (
       options.attachmentMediaFetcher ?? defaultAttachmentMediaFetcher
-    )(url, headers);
+    )(allowedUrl.toString(), headers);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     sendJson(response, 502, { error: `proxy error: ${detail}` });
