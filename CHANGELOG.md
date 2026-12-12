@@ -1,3 +1,10 @@
+## [2.251.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.5...v2.251.6) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** select upstream host from fixed literals to remove request forgery data flow ([#4019](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4019)) ([a07112f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a07112fa378a9ab0b5baca97cda3bae79aad55b2))
+
 ## [2.251.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.4...v2.251.5) (2026-12-12)
 
 
