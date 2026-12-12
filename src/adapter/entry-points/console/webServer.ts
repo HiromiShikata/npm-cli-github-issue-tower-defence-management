@@ -5,6 +5,8 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+import { Readable, Writable } from 'stream';
+import { pipeline } from 'stream/promises';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -73,7 +75,15 @@ import {
   isImmutableImageUrl,
   type ImageByteCache,
   type ImageFetcher,
+  isAllowedImageUrl,
+  parseAllowedImageUrl,
 } from './consoleImageProxy';
+import {
+  ATTACHMENT_KIND_REQUEST_PATH,
+  ATTACHMENT_MEDIA_REQUEST_PATH,
+  fetchAttachmentKind,
+  type AttachmentProbe,
+} from './consoleAttachmentMedia';
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
@@ -442,6 +452,8 @@ export type WebServerOptions = {
   resolveGithubToken?: ConsoleGithubTokenResolver | null;
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver | null;
   imageFetcher?: ImageFetcher | null;
+  attachmentProbe?: AttachmentProbe;
+  attachmentMediaFetcher?: AttachmentMediaFetcher;
   imageByteCache?: ImageByteCache;
   issueRepository?: IssueRepository | null;
   liveSessionRepository?: LiveSessionRepository | null;
@@ -489,6 +501,16 @@ export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
+
+export type AttachmentMediaFetcher = (
+  url: string,
+  headers: Record<string, string>,
+) => Promise<{
+  status: number;
+  contentType: string | null;
+  headers: Record<string, string>;
+  body: NodeJS.ReadableStream | null;
+}>;
 
 const DASHBOARD_FILE_NAME = 'tdpm.txt';
 
@@ -647,34 +669,91 @@ const sendImage = (
   response.end(body);
 };
 
+const defaultAttachmentMediaFetcher: AttachmentMediaFetcher = async (
+  url,
+  headers,
+) => {
+  const validated = parseAllowedImageUrl(url);
+  if (validated === null) {
+    throw new Error('url not in allowed domain');
+  }
+  const safeUrl = `https://${validated.host}${validated.pathname}${validated.search}`;
+  const upstreamResponse = await fetch(safeUrl, {
+    headers,
+    redirect: 'follow',
+  });
+  const body = upstreamResponse.body;
+  return {
+    status: upstreamResponse.status,
+    contentType: upstreamResponse.headers.get('content-type'),
+    headers: Object.fromEntries(upstreamResponse.headers.entries()),
+    body:
+      body === null
+        ? null
+        : Readable.from(
+            (async function* () {
+              const reader = body.getReader();
+              let completed = false;
+              try {
+                while (true) {
+                  const chunk = await reader.read();
+                  if (chunk.done) {
+                    completed = true;
+                    return;
+                  }
+                  yield chunk.value;
+                }
+              } finally {
+                if (!completed) await reader.cancel();
+              }
+            })(),
+          ),
+  };
+};
+
+const resolveGithubTokenForItem = (
+  options: WebServerOptions,
+  itemUrl: string,
+): string | null => {
+  const resolveGithubToken = options.resolveGithubToken ?? null;
+  if (resolveGithubToken === null) return null;
+  const repositoryReference = extractRepositoryReference(itemUrl);
+  if (repositoryReference === null) return '';
+  const repositoryAwareTokenResolver =
+    options.resolveGithubTokenByRepository ?? null;
+  return repositoryAwareTokenResolver === null
+    ? resolveGithubToken(repositoryReference.owner)
+    : repositoryAwareTokenResolver(
+        repositoryReference.owner,
+        repositoryReference.repo,
+      );
+};
+
 const handleImageProxy = async (
   options: WebServerOptions,
   request: http.IncomingMessage,
   response: http.ServerResponse,
   searchParams: URLSearchParams,
 ): Promise<void> => {
-  const resolveGithubToken = options.resolveGithubToken ?? null;
-  if (resolveGithubToken === null) {
+  if (
+    options.resolveGithubToken === null ||
+    options.resolveGithubToken === undefined
+  ) {
     sendJson(response, 502, { error: 'github token is not configured' });
     return;
   }
   const itemUrl = searchParams.get('itemUrl') ?? '';
-  const repositoryReference = extractRepositoryReference(itemUrl);
-  if (repositoryReference === null) {
+  if (extractRepositoryReference(itemUrl) === null) {
     sendJson(response, 400, {
       error: 'missing or unreadable itemUrl parameter',
     });
     return;
   }
-  const repositoryAwareTokenResolver =
-    options.resolveGithubTokenByRepository ?? null;
-  const resolvedGithubToken =
-    repositoryAwareTokenResolver === null
-      ? resolveGithubToken(repositoryReference.owner)
-      : repositoryAwareTokenResolver(
-          repositoryReference.owner,
-          repositoryReference.repo,
-        );
+  const resolvedGithubToken = resolveGithubTokenForItem(options, itemUrl);
+  if (resolvedGithubToken === null) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
   if (resolvedGithubToken.length === 0) {
     sendJson(response, 502, { error: 'github token is not configured' });
     return;
@@ -705,6 +784,164 @@ const handleImageProxy = async (
     return;
   }
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
+};
+
+const handleAttachmentKind = async (
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const itemUrl = searchParams.get('itemUrl') ?? '';
+  if (
+    options.resolveGithubToken === null ||
+    options.resolveGithubToken === undefined
+  ) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  if (extractRepositoryReference(itemUrl) === null) {
+    sendJson(response, 400, {
+      error: 'missing or unreadable itemUrl parameter',
+    });
+    return;
+  }
+  const token = resolveGithubTokenForItem(options, itemUrl);
+  if (token === null || token.length === 0) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  const result = await fetchAttachmentKind(
+    searchParams.get('url') ?? '',
+    token,
+    options.attachmentProbe,
+  );
+  sendJson(
+    response,
+    result.ok ? 200 : result.statusCode,
+    result.ok ? { kind: result.kind } : { error: result.error },
+  );
+};
+
+const handleAttachmentMedia = async (
+  options: WebServerOptions,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const itemUrl = searchParams.get('itemUrl') ?? '';
+  if (
+    options.resolveGithubToken === null ||
+    options.resolveGithubToken === undefined
+  ) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  if (extractRepositoryReference(itemUrl) === null) {
+    sendJson(response, 400, {
+      error: 'missing or unreadable itemUrl parameter',
+    });
+    return;
+  }
+  const token = resolveGithubTokenForItem(options, itemUrl);
+  if (token === null || token.length === 0) {
+    sendJson(response, 502, { error: 'github token is not configured' });
+    return;
+  }
+  const url = searchParams.get('url') ?? '';
+  if (!isAllowedImageUrl(url)) {
+    sendJson(response, 400, { error: 'url not in allowed domain' });
+    return;
+  }
+  const allowedUrl = parseAllowedImageUrl(url);
+  if (allowedUrl === null) {
+    sendJson(response, 400, { error: 'url not in allowed domain' });
+    return;
+  }
+  const headers: Record<string, string> = { Authorization: `token ${token}` };
+  const range = request.headers.range;
+  if (typeof range === 'string') headers.Range = range;
+  let result: Awaited<ReturnType<AttachmentMediaFetcher>>;
+  try {
+    result = await (
+      options.attachmentMediaFetcher ?? defaultAttachmentMediaFetcher
+    )(allowedUrl.toString(), headers);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    sendJson(response, 502, { error: `proxy error: ${detail}` });
+    return;
+  }
+  if (result.status !== 200 && result.status !== 206) {
+    sendJson(response, 502, { error: `upstream ${result.status}` });
+    return;
+  }
+  if (
+    !result.contentType
+      ?.split(';', 1)[0]
+      .trim()
+      .toLowerCase()
+      .startsWith('video/')
+  ) {
+    sendJson(response, 415, { error: 'unsupported media content type' });
+    return;
+  }
+  const upstreamHeaders = Object.fromEntries(
+    Object.entries(result.headers).map(([name, value]) => [
+      name.toLowerCase(),
+      value,
+    ]),
+  );
+  const responseHeaders = {
+    'Content-Type': result.contentType,
+    'Accept-Ranges': 'bytes',
+    ...(upstreamHeaders['content-length'] === undefined
+      ? {}
+      : { 'Content-Length': upstreamHeaders['content-length'] }),
+    ...(upstreamHeaders['content-range'] === undefined
+      ? {}
+      : { 'Content-Range': upstreamHeaders['content-range'] }),
+    'Cache-Control': 'private, max-age=300',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (result.body === null) {
+    response.writeHead(result.status, responseHeaders);
+    response.end();
+    return;
+  }
+  let responseHeadersWritten = false;
+  const destination = new Writable({
+    write(chunk, encoding, callback) {
+      if (!responseHeadersWritten) {
+        response.writeHead(result.status, responseHeaders);
+        responseHeadersWritten = true;
+      }
+      response.write(chunk, encoding, callback);
+    },
+    final(callback) {
+      if (!responseHeadersWritten) {
+        response.writeHead(result.status, responseHeaders);
+        responseHeadersWritten = true;
+      }
+      response.end(callback);
+    },
+  });
+  const abortUpstream = (): void => {
+    if (!response.writableEnded) destination.destroy();
+  };
+  response.once('close', abortUpstream);
+  try {
+    await pipeline(result.body, destination);
+  } catch (error) {
+    if (!responseHeadersWritten && !response.headersSent) {
+      sendJson(response, 502, {
+        error: `proxy error: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } else if (!response.destroyed) {
+      response.destroy();
+    }
+  } finally {
+    response.off('close', abortUpstream);
+  }
 };
 
 const REVALIDATE_EVERY_TIME_CACHE_CONTROL = 'private, no-cache';
@@ -1690,6 +1927,14 @@ const handleTokenedRequest = async (
         await handleImageProxy(options, request, response, searchParams);
         return;
       }
+      if (requestPath === ATTACHMENT_KIND_REQUEST_PATH) {
+        await handleAttachmentKind(options, response, searchParams);
+        return;
+      }
+      if (requestPath === ATTACHMENT_MEDIA_REQUEST_PATH) {
+        await handleAttachmentMedia(options, request, response, searchParams);
+        return;
+      }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
         sendJson(response, 200, { ok: true });
         return;
@@ -1906,6 +2151,37 @@ export const handleWebRequest = async (
         : {}),
     });
     response.end(dashboardContent);
+    return;
+  }
+
+  if (
+    requestPath === ATTACHMENT_KIND_REQUEST_PATH ||
+    requestPath === ATTACHMENT_MEDIA_REQUEST_PATH
+  ) {
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      secure,
+      now: new Date(),
+      queryToken: requestUrl.searchParams.get('k'),
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      sendUnauthorized(response);
+      return;
+    }
+    if ((request.method ?? 'GET').toUpperCase() === 'GET') {
+      await handleTokenedRequest(
+        options,
+        request,
+        response,
+        requestPath,
+        requestUrl.searchParams,
+      );
+      return;
+    }
+    sendNotFound(response);
     return;
   }
 

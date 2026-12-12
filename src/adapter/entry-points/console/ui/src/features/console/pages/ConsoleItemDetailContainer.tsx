@@ -17,6 +17,7 @@ import {
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
+import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
 import {
   ConsoleActionPartiallySentError,
   type ConsoleOfflinePayload,
@@ -38,6 +39,7 @@ import {
   reviewRequest,
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
+import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
@@ -1099,6 +1101,16 @@ export const ConsoleItemDetailContainer = ({
       ? { ...comment, body: commentBodyOverrides[comment.id] }
       : comment,
   );
+  const attachmentUrls = [
+    ...collectBareAttachmentUrls(displayedBody),
+    ...displayedComments.flatMap((comment) =>
+      collectBareAttachmentUrls(comment.body),
+    ),
+  ];
+  const attachmentKinds = useAttachmentKinds(
+    [...new Set(attachmentUrls)],
+    item.url,
+  );
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
   const appliedReactivationTriggerOverlay =
@@ -1249,6 +1261,7 @@ export const ConsoleItemDetailContainer = ({
         consoleOnline={consoleOnline}
         now={now}
         buildImageProxyUrl={resolveImageProxyUrl}
+        itemUrl={item.url}
         renderReferenceLink={renderReferenceLink}
         onAddInlineComment={addInlineComment}
         onTitleRename={issueRename}
@@ -1259,6 +1272,7 @@ export const ConsoleItemDetailContainer = ({
         agentOptions={agentOptions}
         onCreateIssueFromComment={onCreateIssueFromComment}
         createTaskBridge={createTaskBridge}
+        attachmentKinds={attachmentKinds}
         commentComposer={
           <ConsoleCommentComposer
             key={commentDraftRevision}

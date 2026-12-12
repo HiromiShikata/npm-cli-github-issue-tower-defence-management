@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -31,18 +32,22 @@ export type ConsoleMarkdownViewProps = {
   body: string;
   mermaidFrameSource?: string;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 type ConsoleMarkdownHtmlBlockProps = {
   source: string;
   checkboxIndexOffset: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 const checkboxCountInSegment = (segment: ConsoleMarkdownSegment): number =>
@@ -207,18 +212,30 @@ const ConsoleMarkdownHtmlBlock = ({
   renderReferenceLink,
   repoContext,
   onCheckboxToggle,
+  itemUrl,
+  attachmentKinds,
 }: ConsoleMarkdownHtmlBlockProps) => {
   const html = useMemo(() => {
     const safeHtml = renderMarkdownToSafeHtml(
       source,
       repoContext,
       checkboxIndexOffset,
+      itemUrl === undefined || attachmentKinds === undefined
+        ? undefined
+        : { itemUrl, kinds: attachmentKinds },
     );
     if (buildImageProxyUrl === undefined) {
       return safeHtml;
     }
     return rewriteGitHubImageSources(safeHtml, buildImageProxyUrl);
-  }, [source, buildImageProxyUrl, repoContext, checkboxIndexOffset]);
+  }, [
+    source,
+    buildImageProxyUrl,
+    repoContext,
+    checkboxIndexOffset,
+    itemUrl,
+    attachmentKinds,
+  ]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [referenceMounts, setReferenceMounts] = useState<ReferenceMount[]>([]);
   const [codeBlockMounts, setCodeBlockMounts] = useState<CodeBlockMount[]>([]);
@@ -303,6 +320,8 @@ export const ConsoleMarkdownContent = ({
   renderReferenceLink,
   repoContext,
   onCheckboxToggle,
+  itemUrl,
+  attachmentKinds,
 }: ConsoleMarkdownViewProps) => {
   const segments = useMemo(() => splitMarkdownSegments(body), [body]);
   const checkboxIndexOffsets = useMemo(
@@ -332,6 +351,8 @@ export const ConsoleMarkdownContent = ({
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             onCheckboxToggle={onCheckboxToggle}
+            itemUrl={itemUrl}
+            attachmentKinds={attachmentKinds}
           />
         ),
       )}

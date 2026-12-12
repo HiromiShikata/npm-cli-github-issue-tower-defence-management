@@ -33,7 +33,7 @@ const isAllowedHost = (hostname: string): boolean => {
   return subdomain.length > 0 && /^[a-z0-9][a-z0-9.-]*$/.test(subdomain);
 };
 
-const parseAllowedImageUrl = (url: string): URL | null => {
+export const parseAllowedImageUrl = (url: string): URL | null => {
   let parsed: URL;
   try {
     parsed = new URL(url);

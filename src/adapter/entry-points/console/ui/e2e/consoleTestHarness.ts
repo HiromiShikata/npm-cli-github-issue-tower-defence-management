@@ -754,6 +754,7 @@ const createStubIssueRepository = (
   renameIssueCalls: ConsoleE2eRenameIssueCall[],
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
+  itemBody?: string,
   openedItemPriorityLoad?: {
     itemCount: number;
     commentDelayMs: number;
@@ -1004,6 +1005,7 @@ const createStubIssueRepository = (
       (_, index) =>
         `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
+    if (itemBody !== undefined) return itemBody;
     return [
       '## Console E2E fixture',
       '',
@@ -1196,6 +1198,7 @@ export type ConsoleE2eHarness = {
 };
 
 export const startConsoleE2eHarness = async (options?: {
+  itemBody?: string;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1477,6 +1480,7 @@ export const startConsoleE2eHarness = async (options?: {
         renameIssueCalls,
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
+        options?.itemBody,
         openedItemPriorityLoad,
       ),
       ...(options?.mergePullRequest !== undefined

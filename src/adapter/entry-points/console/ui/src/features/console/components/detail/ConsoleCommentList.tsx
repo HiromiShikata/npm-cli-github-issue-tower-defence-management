@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTimeComment';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { ConsoleRepoContext } from '../../lib/markdown';
 import {
@@ -59,12 +60,14 @@ type ConsoleCommentBodyExpandedProps = {
   currentNameWithOwner: string;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   onCommentCheckboxToggle?: (
     comment: ConsoleComment,
     checkboxIndex: number,
   ) => void;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 const ConsoleCommentBodyExpanded = ({
@@ -73,9 +76,11 @@ const ConsoleCommentBodyExpanded = ({
   currentNameWithOwner,
   now,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   repoContext,
   onCommentCheckboxToggle,
+  attachmentKinds,
 }: ConsoleCommentBodyExpandedProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -103,9 +108,11 @@ const ConsoleCommentBodyExpanded = ({
       <ConsoleMarkdownContent
         body={comment.body}
         buildImageProxyUrl={buildImageProxyUrl}
+        itemUrl={itemUrl}
         renderReferenceLink={renderReferenceLink}
         repoContext={repoContext}
         onCheckboxToggle={onCheckboxToggle}
+        attachmentKinds={attachmentKinds}
       />
     </div>
   );
@@ -118,6 +125,7 @@ export type ConsoleCommentListProps = {
   error: string | null;
   now: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   repoContext?: ConsoleRepoContext;
   persistenceKey?: string | null;
@@ -137,6 +145,7 @@ export type ConsoleCommentListProps = {
   oldestCount?: number;
   latestCount?: number;
   crossReferences?: ConsoleCrossReference[];
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 export const ConsoleCommentList = ({
@@ -146,6 +155,7 @@ export const ConsoleCommentList = ({
   error,
   now,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   repoContext,
   persistenceKey = null,
@@ -159,6 +169,7 @@ export const ConsoleCommentList = ({
   oldestCount = DEFAULT_COMMENT_FOLD_OLDEST_COUNT,
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
   crossReferences = [],
+  attachmentKinds,
 }: ConsoleCommentListProps) => {
   const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
     () => new Set(),
@@ -319,9 +330,11 @@ export const ConsoleCommentList = ({
             currentNameWithOwner={currentNameWithOwner}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}
+            itemUrl={itemUrl}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
+            attachmentKinds={attachmentKinds}
           />
         )}
       </article>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
 import {
@@ -99,6 +100,7 @@ export type ConsoleItemDetailProps = {
   commentComposer: ReactNode;
   operationBar: ReactNode;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
+  itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   onAddInlineComment?: ConsoleAddInlineComment;
   onTitleRename?: ((newTitle: string) => Promise<void>) | null;
@@ -115,6 +117,7 @@ export type ConsoleItemDetailProps = {
     onSubmitWorkflow: (params: IssueCreateParams) => Promise<void>;
   };
   createTaskBridge?: ConsoleCreateTaskBridge;
+  attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
 
 export const ConsoleItemDetail = ({
@@ -151,6 +154,7 @@ export const ConsoleItemDetail = ({
   commentComposer,
   operationBar,
   buildImageProxyUrl,
+  itemUrl,
   renderReferenceLink,
   onAddInlineComment,
   onTitleRename,
@@ -161,6 +165,7 @@ export const ConsoleItemDetail = ({
   agentOptions,
   onCreateIssueFromComment,
   createTaskBridge,
+  attachmentKinds,
 }: ConsoleItemDetailProps) => {
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
@@ -456,9 +461,11 @@ export const ConsoleItemDetail = ({
             <ConsoleMarkdownContent
               body={body}
               buildImageProxyUrl={buildImageProxyUrl}
+              itemUrl={itemUrl}
               renderReferenceLink={renderReferenceLink}
               repoContext={repoContext}
               onCheckboxToggle={onBodyCheckboxToggle}
+              attachmentKinds={attachmentKinds}
             />
           )}
         </ConsolePanel>
@@ -483,6 +490,7 @@ export const ConsoleItemDetail = ({
             error={commentsError}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}
+            itemUrl={item.url}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
             persistenceKey={item.url}
@@ -495,6 +503,7 @@ export const ConsoleItemDetail = ({
             onCommentCheckboxToggle={onCommentCheckboxToggle}
             oldestCount={commentFoldSettings?.oldestCount}
             latestCount={commentFoldSettings?.latestCount}
+            attachmentKinds={attachmentKinds}
           />
         </ConsolePanel>
 
