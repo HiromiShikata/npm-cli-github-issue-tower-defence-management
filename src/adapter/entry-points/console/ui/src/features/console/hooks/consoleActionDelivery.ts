@@ -845,9 +845,7 @@ const deliverUntilAnsweredOrOffline = async (
         await probeConsoleOnline();
       } catch (probeCause: unknown) {
         throw new ConsoleNetworkError(
-          probeCause instanceof Error
-            ? probeCause.message
-            : String(probeCause),
+          probeCause instanceof Error ? probeCause.message : String(probeCause),
         );
       }
     }

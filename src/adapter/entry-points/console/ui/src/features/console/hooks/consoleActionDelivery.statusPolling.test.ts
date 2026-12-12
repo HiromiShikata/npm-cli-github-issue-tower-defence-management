@@ -38,7 +38,11 @@ const action = (actionId: string): ConsoleOfflineQueuedAction => ({
 });
 
 const response = (body: unknown): Response =>
-  ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as Response;
+  ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify(body),
+  }) as Response;
 
 const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) {
@@ -99,13 +103,10 @@ describe('console action status polling after submit timeout', () => {
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
     const maxPollSteps =
-      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
-      2;
-    for (
-      let step = 0;
-      step < maxPollSteps && !settled;
-      step += 1
-    ) {
+      Math.ceil(
+        SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS,
+      ) + 2;
+    for (let step = 0; step < maxPollSteps && !settled; step += 1) {
       jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
       await settle();
     }
@@ -148,13 +149,10 @@ describe('console action status polling after submit timeout', () => {
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
     const maxPollSteps =
-      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
-      2;
-    for (
-      let step = 0;
-      step < maxPollSteps && !settled;
-      step += 1
-    ) {
+      Math.ceil(
+        SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS,
+      ) + 2;
+    for (let step = 0; step < maxPollSteps && !settled; step += 1) {
       jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
       await settle();
     }
@@ -190,8 +188,9 @@ describe('console action status polling after submit timeout', () => {
     jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
     await settle();
     const maxPollSteps =
-      Math.ceil(SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS) +
-      2;
+      Math.ceil(
+        SUBMIT_IN_PROGRESS_MAX_WAIT_MS / SUBMIT_STATUS_POLL_INTERVAL_MS,
+      ) + 2;
     for (let step = 0; step < maxPollSteps; step += 1) {
       jest.advanceTimersByTime(SUBMIT_STATUS_POLL_INTERVAL_MS);
       await settle();
@@ -209,6 +208,4 @@ describe('console action status polling after submit timeout', () => {
     ]);
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
-
-
 });
