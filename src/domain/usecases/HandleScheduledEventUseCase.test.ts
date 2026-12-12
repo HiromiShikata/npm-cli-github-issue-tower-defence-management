@@ -41,6 +41,7 @@ import { QualityCheckAdvanceUseCase } from './QualityCheckAdvanceUseCase';
 import { ReopenedDoneIssueRevertUseCase } from './ReopenedDoneIssueRevertUseCase';
 import { ClosedStoryIssueReopenUseCase } from './ClosedStoryIssueReopenUseCase';
 import { PREPARATION_STATUS_NAME } from '../entities/WorkflowStatus';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('HandleScheduledEventUseCase', () => {
   describe('createTargetDateTimes', () => {
@@ -426,6 +427,65 @@ describe('HandleScheduledEventUseCase', () => {
           mockIssueRepository.removeIssueFromProjectCache,
         ).toHaveBeenCalledWith('project-1', succeedingPrIssue);
       });
+
+      it.each([
+        {
+          name: 'transient failures only',
+          errors: [
+            new Error(
+              'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+            ),
+            new Error('request failed due to a network error'),
+          ],
+          expectedTransient: true,
+        },
+        {
+          name: 'mixed transient and non-transient failures',
+          errors: [
+            new Error(
+              'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+            ),
+            new Error('Validation Failed'),
+          ],
+          expectedTransient: false,
+        },
+      ])(
+        'aggregates original pull-request removal errors for $name',
+        async ({ errors, expectedTransient }) => {
+          const mockProject: Project = { ...mock<Project>(), id: 'project-1' };
+          const pullRequests = errors.map((_, index) => {
+            const issue = mock<Issue>();
+            issue.isPr = true;
+            issue.url = `https://github.com/example-org/example-repo/pull/${index + 1}`;
+            return issue;
+          });
+          mockIssueRepository.getAllIssues.mockResolvedValue({
+            issues: pullRequests,
+            project: mockProject,
+            cacheUsed: false,
+          });
+          mockIssueRepository.removeIssueFromProject.mockImplementation(
+            async (_project, issueUrl) => {
+              const index = pullRequests.findIndex(
+                (issue) => issue.url === issueUrl,
+              );
+              throw errors[index];
+            },
+          );
+
+          const rejection = await useCase
+            .run(removalSweepInput)
+            .catch((error: unknown) => error);
+
+          if (!(rejection instanceof AggregateError)) {
+            throw new Error('Expected an AggregateError');
+          }
+          expect(isTransientApiError(rejection)).toBe(expectedTransient);
+          expect(rejection.errors).toEqual(errors);
+          expect(rejection.message).toContain(errors[0].message);
+          expect(rejection.message).toContain(errors[1].message);
+        },
+      );
     });
 
     it('should pass defaultAgentName from startPreparation to agentDesignationLabelAdoptUseCase', async () => {
@@ -4640,6 +4700,84 @@ describe('HandleScheduledEventUseCase', () => {
         expect(warnSpy).toHaveBeenCalled();
         expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalled();
       });
+
+      it.each([
+        {
+          name: 'project required field creation',
+          reject: () =>
+            mockProjectRequiredFieldCreateUseCase.run.mockRejectedValueOnce(
+              new AggregateError([
+                new Error(
+                  'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+                ),
+                new Error('request failed due to a network error'),
+              ]),
+            ),
+          run: () => mockProjectRequiredFieldCreateUseCase.run,
+        },
+        {
+          name: 'project setup',
+          reject: () =>
+            mockSetupTowerDefenceProjectUseCase.run.mockRejectedValueOnce(
+              new AggregateError([
+                new Error(
+                  'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+                ),
+                new Error('request failed due to a network error'),
+              ]),
+            ),
+          run: () => mockSetupTowerDefenceProjectUseCase.run,
+        },
+      ])(
+        'continues after an all-transient AggregateError from $name',
+        async ({ reject, run }) => {
+          reject();
+          const result = await useCase.run(transientSetupInput);
+
+          expect(result).not.toBeNull();
+          expect(run()).toHaveBeenCalled();
+          expect(warnSpy).toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        {
+          name: 'project required field creation',
+          reject: () =>
+            mockProjectRequiredFieldCreateUseCase.run.mockRejectedValueOnce(
+              new AggregateError([
+                new Error(
+                  'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+                ),
+                new Error('Validation Failed'),
+              ]),
+            ),
+          run: () => mockProjectRequiredFieldCreateUseCase.run,
+        },
+        {
+          name: 'project setup',
+          reject: () =>
+            mockSetupTowerDefenceProjectUseCase.run.mockRejectedValueOnce(
+              new AggregateError([
+                new Error(
+                  'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+                ),
+                new Error('Validation Failed'),
+              ]),
+            ),
+          run: () => mockSetupTowerDefenceProjectUseCase.run,
+        },
+      ])(
+        'rethrows a mixed AggregateError from $name',
+        async ({ reject, run }) => {
+          reject();
+
+          await expect(useCase.run(transientSetupInput)).rejects.toBeInstanceOf(
+            AggregateError,
+          );
+          expect(run()).toHaveBeenCalled();
+        },
+      );
     });
 
     describe('empty targetDateTimes handling', () => {
@@ -5196,6 +5334,114 @@ describe('HandleScheduledEventUseCase', () => {
           expect(operationMock).toHaveBeenCalledTimes(1);
         }
       });
+
+      it.each([
+        {
+          name: 'only a nested transient clear failure',
+          clearError: new AggregateError([
+            new Error(
+              'Something went wrong while executing your query on 2026-12-10T17:07:44Z. Please include `ABCD:1234` when reporting this issue.',
+            ),
+          ]),
+          otherError: null,
+          expectedTransient: true,
+        },
+        {
+          name: 'a nested transient clear failure and a non-transient failure',
+          clearError: new AggregateError([
+            new Error(
+              'Something went wrong while executing your query on 2026-12-10T17:07:44Z. Please include `ABCD:1234` when reporting this issue.',
+            ),
+          ]),
+          otherError: new Error('Validation Failed'),
+          expectedTransient: false,
+        },
+        {
+          name: 'only a non-transient clear failure',
+          clearError: new AggregateError([new Error('Validation Failed')]),
+          otherError: null,
+          expectedTransient: false,
+        },
+      ])(
+        'preserves aggregate failures and classifies $name',
+        async ({ clearError, otherError, expectedTransient }) => {
+          mockClearDependedIssueURLUseCase.run.mockRejectedValueOnce(
+            clearError,
+          );
+          if (otherError) {
+            mockChangeStatusByStoryColorUseCase.run.mockRejectedValueOnce(
+              otherError,
+            );
+          }
+          mockIssueRepository.searchIssue.mockResolvedValue([]);
+
+          const rejection = await useCase
+            .runSlowSweepUseCases(
+              isolationInput,
+              {
+                ...mock<Project>(),
+                url: 'https://github.com/test-org/projects/1',
+              },
+              [],
+              false,
+              [],
+              new Map(),
+              new Date('2026-12-10T17:07:44Z'),
+            )
+            .catch((error: unknown) => error);
+
+          if (!(rejection instanceof AggregateError)) {
+            throw new Error('Expected an AggregateError');
+          }
+          expect(isTransientApiError(rejection)).toBe(expectedTransient);
+          expect(rejection.message).toContain(clearError.message);
+          expect(rejection.errors).toContain(clearError);
+          if (otherError) {
+            expect(rejection.errors).toContain(otherError);
+          }
+        },
+      );
+
+      it.each([
+        {
+          name: 'only transient slow-sweep failure',
+          secondFailure: null,
+          expectedRejected: false,
+        },
+        {
+          name: 'mixed slow-sweep failures',
+          secondFailure: new Error('Validation Failed'),
+          expectedRejected: true,
+        },
+      ])(
+        'classifies $name at the run() error boundary',
+        async ({ secondFailure, expectedRejected }) => {
+          const transientError = new Error(
+            'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+          );
+          mockActionAnnouncementUseCase.run.mockRejectedValueOnce(
+            transientError,
+          );
+          if (secondFailure) {
+            mockChangeStatusByStoryColorUseCase.run.mockRejectedValueOnce(
+              secondFailure,
+            );
+          }
+          mockIssueRepository.searchIssue.mockResolvedValue([]);
+
+          const result = await useCase
+            .run(isolationInput)
+            .catch((error: unknown) => error);
+
+          if (expectedRejected) {
+            expect(result).toBeInstanceOf(Error);
+            expect(mockIssueRepository.createNewIssue).toHaveBeenCalled();
+          } else {
+            expect(result).not.toBeInstanceOf(Error);
+            expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+          }
+        },
+      );
     });
 
     describe('setDependedIssueUrlForOpenTaskPRsUseCase runs every cycle (issue #3016)', () => {

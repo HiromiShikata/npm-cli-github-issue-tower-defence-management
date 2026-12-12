@@ -6,6 +6,7 @@ import { Issue } from '../entities/Issue';
 import { FieldOption, Project, StoryOption } from '../entities/Project';
 import { StoryObject, StoryObjectMap } from '../entities/StoryObjectMap';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('ChangeStatusByStoryColorUseCase', () => {
   const mockDateRepository = mock<DateRepository>();
@@ -916,5 +917,65 @@ describe('ChangeStatusByStoryColorUseCase', () => {
         'status1',
       );
     });
+
+    it.each([
+      {
+        name: 'transient-only failures',
+        errors: [
+          new Error('Something went wrong while executing your query on retry'),
+          new Error('request failed due to a network error'),
+        ],
+        expectedTransient: true,
+      },
+      {
+        name: 'mixed failures',
+        errors: [
+          new Error('Something went wrong while executing your query on retry'),
+          new Error('Validation Failed'),
+        ],
+        expectedTransient: false,
+      },
+    ])(
+      'aggregates original status failures for $name',
+      async ({ errors, expectedTransient }) => {
+        const firstIssue: Issue = {
+          ...basicIssue1,
+          url: 'https://github.com/example-org/example-repo/issues/1',
+          status: null,
+        };
+        const secondIssue: Issue = {
+          ...basicIssue2,
+          url: 'https://github.com/example-org/example-repo/issues/2',
+          status: null,
+        };
+        mockIssueRepository.get.mockImplementation(async (_url) => firstIssue);
+        mockIssueRepository.updateStatus
+          .mockRejectedValueOnce(errors[0])
+          .mockRejectedValueOnce(errors[1]);
+
+        const rejection = await useCase
+          .run({
+            project: basicProject,
+            org: 'example-org',
+            repo: 'example-repo',
+            storyObjectMap: new Map([
+              [
+                'story',
+                { ...basicStoryObject1, issues: [firstIssue, secondIssue] },
+              ],
+            ]),
+            manager,
+          })
+          .catch((error: unknown) => error);
+
+        if (!(rejection instanceof AggregateError)) {
+          throw new Error('Expected an AggregateError');
+        }
+        expect(rejection.errors).toEqual(errors);
+        expect(rejection.message).toContain(firstIssue.url);
+        expect(rejection.message).toContain(secondIssue.url);
+        expect(isTransientApiError(rejection)).toBe(expectedTransient);
+      },
+    );
   });
 });

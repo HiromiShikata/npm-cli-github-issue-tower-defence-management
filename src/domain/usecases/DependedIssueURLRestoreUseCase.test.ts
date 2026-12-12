@@ -16,6 +16,7 @@ import {
   SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
   SOME_DEPENDED_ICEBOX_REMOVED_COMMENT_HEAD,
 } from './dependencyNotificationCommentHeads';
+import { isTransientApiError } from './isTransientApiError';
 
 describe('DependedIssueURLRestoreUseCase', () => {
   const mockIssueRepository = mock<IssueRepository>();
@@ -812,4 +813,79 @@ describe('DependedIssueURLRestoreUseCase', () => {
       },
     );
   });
+
+  it.each([
+    {
+      name: 'transient-only failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('request failed due to a network error'),
+      ],
+      expectedTransient: true,
+    },
+    {
+      name: 'mixed failures',
+      errors: [
+        new Error('Something went wrong while executing your query on retry'),
+        new Error('Validation Failed'),
+      ],
+      expectedTransient: false,
+    },
+  ])(
+    'aggregates original restore failures for $name',
+    async ({ errors, expectedTransient }) => {
+      const project: Project = {
+        ...mock<Project>(),
+        dependedIssueUrlSeparatedByComma: {
+          name: 'Depended Issue URL Separated By Comma',
+          fieldId: 'field-id',
+        },
+      };
+      const firstDependingIssueUrl =
+        'https://github.com/example-org/example-repo/issues/20';
+      const secondDependingIssueUrl =
+        'https://github.com/example-org/example-repo/issues/21';
+      const dependedIssueUrl =
+        'https://github.com/example-org/example-repo/issues/10';
+      const issues = [
+        {
+          ...mock<Issue>(),
+          url: firstDependingIssueUrl,
+          dependedIssueUrls: [dependedIssueUrl],
+          isClosed: false,
+        },
+        {
+          ...mock<Issue>(),
+          url: secondDependingIssueUrl,
+          dependedIssueUrls: [dependedIssueUrl],
+          isClosed: false,
+        },
+      ];
+      mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        {
+          id: 1,
+          author: 'hs-bot-gh-app[bot]',
+          body: `${ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD}\n- ${dependedIssueUrl}`,
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ]);
+      mockIssueRepository.updateProjectTextField
+        .mockRejectedValueOnce(errors[0])
+        .mockRejectedValueOnce(errors[1]);
+
+      const rejection = await new DependedIssueURLRestoreUseCase(
+        mockIssueRepository,
+      )
+        .run({ project, issues })
+        .catch((error: unknown) => error);
+
+      if (!(rejection instanceof AggregateError)) {
+        throw new Error('Expected an AggregateError');
+      }
+      expect(rejection.errors).toEqual(errors);
+      expect(rejection.message).toContain(firstDependingIssueUrl);
+      expect(rejection.message).toContain(secondDependingIssueUrl);
+      expect(isTransientApiError(rejection)).toBe(expectedTransient);
+    },
+  );
 });
