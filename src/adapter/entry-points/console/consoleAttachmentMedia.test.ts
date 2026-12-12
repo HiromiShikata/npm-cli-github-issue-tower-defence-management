@@ -5,14 +5,8 @@ import {
 } from './consoleAttachmentMedia';
 
 const assetUrl = 'https://github.com/user-attachments/assets/asset-1';
-const kindFromContentType = attachmentKindFromContentType as unknown as (
-  contentType: string | null,
-) => string;
-const fetchKind = fetchAttachmentKind as unknown as (
-  url: string,
-  token: string,
-  probe: AttachmentProbe,
-) => Promise<unknown>;
+const kindFromContentType = attachmentKindFromContentType;
+const fetchKind = fetchAttachmentKind;
 
 describe('attachmentKindFromContentType', () => {
   it.each([
