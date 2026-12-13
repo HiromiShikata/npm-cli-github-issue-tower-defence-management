@@ -268,7 +268,8 @@ describe('serveInboundMessageIngest', () => {
   });
 
   it('starts with no token source, warns once, and leaves triage unavailable', async () => {
-    const previousTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const previousTokenPath =
+      process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     const warning = jest
       .spyOn(process.stderr, 'write')
@@ -305,7 +306,8 @@ describe('serveInboundMessageIngest', () => {
       warning.mockRestore();
       if (previousTokenPath === undefined)
         delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
-      else process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = previousTokenPath;
+      else
+        process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = previousTokenPath;
     }
   });
 });
