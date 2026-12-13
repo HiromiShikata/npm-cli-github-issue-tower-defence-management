@@ -75,6 +75,7 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
         );
       }
     } catch (error) {
+      if (isRecord(error) && error.code === 'ENOENT') continue;
       console.error(`Unable to read worker log file ${filePath}.`, error);
     }
   }
