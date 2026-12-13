@@ -206,8 +206,9 @@ const createHarness = ({
       fingerprintOfToken: jest.fn(
         (token: string) => FINGERPRINT_BY_TOKEN[token],
       ),
-      readPreviousDispatchRecord: jest.fn((sessionName: string) =>
-        previousRecordsBySessionName[sessionName] ?? previousRecord,
+      readPreviousDispatchRecord: jest.fn(
+        (sessionName: string) =>
+          previousRecordsBySessionName[sessionName] ?? previousRecord,
       ),
       writeSelectedTokenFingerprint,
     };
