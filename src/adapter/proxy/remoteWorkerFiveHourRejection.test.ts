@@ -201,6 +201,80 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
+  it('applies a rejection that lies beyond the first chunk', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'b_1_20261213_100000.log');
+    try {
+      const filler = Array.from(
+        { length: 1500 },
+        () => `${'x'.repeat(1000)}\n`,
+      ).join('');
+      fs.writeFileSync(
+        logPath,
+        `${logText(filler)}${rejectionLine(NOW + 100)}\n`,
+      );
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readSyncSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a rejection line that straddles a chunk boundary', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'b_1_20261213_100000.log');
+    try {
+      const header = logText('');
+      const rejection = `${rejectionLine(NOW + 200)}\n`;
+      const rejectionStart = 1024 * 1024 - 40;
+      const filler = `${'x'.repeat(
+        rejectionStart - Buffer.byteLength(header) - 1,
+      )}\n`;
+      expect(Buffer.byteLength(`${header}${filler}`)).toBe(rejectionStart);
+      fs.writeFileSync(logPath, `${header}${filler}${rejection}`);
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readSyncSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 200,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
   it('reuses the fingerprint found in an earlier scan for a rejection appended later', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
