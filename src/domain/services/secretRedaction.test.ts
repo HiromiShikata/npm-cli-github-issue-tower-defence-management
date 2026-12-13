@@ -377,3 +377,37 @@ describe('redactSecrets', () => {
     });
   });
 });
+
+describe('redactSecrets authorization values', () => {
+  const cases = [
+    {
+      description: 'case-insensitive Bearer credentials',
+      input: 'Authorization: bEaReR gho_TESTSYNTHETIC0123456789abcdef',
+      expected: `Authorization: ${REDACTED_SECRET_PLACEHOLDER}`,
+    },
+    {
+      description: 'token credentials containing a digit',
+      input: 'authorization: token ghs_TESTSYNTHETIC0123456789abcdef',
+      expected: `authorization: ${REDACTED_SECRET_PLACEHOLDER}`,
+    },
+    {
+      description: 'ordinary unauthorized status text',
+      input: 'Request failed with status code 401 Unauthorized',
+      expected: 'Request failed with status code 401 Unauthorized',
+    },
+    {
+      description: 'ordinary bad credentials text',
+      input: 'Bad credentials',
+      expected: 'Bad credentials',
+    },
+    {
+      description: 'ordinary expired token text',
+      input: 'token expired',
+      expected: 'token expired',
+    },
+  ];
+
+  test.each(cases)('$description', ({ input, expected }) => {
+    expect(redactSecrets(input)).toBe(expected);
+  });
+});

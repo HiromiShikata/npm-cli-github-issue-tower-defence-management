@@ -23,7 +23,7 @@ describe('sanitizeErrorForLogging', () => {
     };
 
     it('does not include the bearer token in the util.inspect output of the sanitized error', () => {
-      const token = 'ghp_superSecretToken123';
+      const token = 'ghp_' + 'superSecretToken123';
       const error = makeRequestCarryingError(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -35,7 +35,7 @@ describe('sanitizeErrorForLogging', () => {
     });
 
     it('does not include the bearer token in the util.inspect output when the Authorization header uses mixed case', () => {
-      const token = 'ghp_anotherSecret456';
+      const token = 'ghp_' + 'anotherSecret456';
       const request = new Request('https://api.github.com/graphql', {
         method: 'POST',
         headers: {
@@ -104,7 +104,7 @@ describe('sanitizeErrorForLogging', () => {
     };
 
     it('does not include the bearer token from options.headers in the util.inspect output', () => {
-      const token = 'ghp_restApiToken789';
+      const token = 'ghp_' + 'restApiToken789';
       const error = makeHTTPErrorLike(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -125,7 +125,7 @@ describe('sanitizeErrorForLogging', () => {
     });
 
     it('does not include the bearer token from request.headers in the util.inspect output', () => {
-      const token = 'ghp_restApiToken789';
+      const token = 'ghp_' + 'restApiToken789';
       const error = makeHTTPErrorLike(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -137,7 +137,7 @@ describe('sanitizeErrorForLogging', () => {
 
   describe('when the value carries a secret-shaped message or stack and no request property', () => {
     it('does not include the secret-shaped substring in the sanitized message', () => {
-      const secret = 'ghp_sanitizerRealisticToken665544CC';
+      const secret = 'ghp_' + 'sanitizerRealisticToken665544CC';
       const error = new Error(`auth failed, token=${secret}`);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -173,4 +173,118 @@ describe('sanitizeErrorForLogging', () => {
       expect(sanitizeErrorForLogging(input)).toBe(input);
     });
   });
+});
+
+describe('sanitizeErrorForLogging credential-bearing error shapes', () => {
+  const token = 'ghs_' + 'TESTSYNTHETIC0123456789abcdef';
+  const cases = [
+    {
+      description: 'a cause containing an HTTP error',
+      createError: () =>
+        Object.assign(new Error('outer failure'), {
+          cause: Object.assign(new Error('Request failed'), {
+            name: 'HTTPError',
+            request: {
+              url: 'https://api.github.com/graphql',
+              method: 'POST',
+              headers: { authorization: `Bearer ${token}` },
+            },
+            options: {
+              headers: { authorization: `Bearer ${token}` },
+              method: 'POST',
+            },
+            response: {
+              status: 401,
+              statusText: 'Unauthorized',
+              request: { headers: { authorization: `Bearer ${token}` } },
+            },
+          }),
+        }),
+    },
+    {
+      description: 'plain object options headers',
+      createError: () =>
+        Object.assign(new Error('Request failed'), {
+          name: 'HTTPError',
+          url: 'https://api.github.com/graphql',
+          method: 'POST',
+          status: 401,
+          statusText: 'Unauthorized',
+          options: {
+            headers: { authorization: `token ${token}` },
+            method: 'POST',
+          },
+        }),
+    },
+    {
+      description: 'response request headers',
+      createError: () =>
+        Object.assign(new Error('Request failed'), {
+          name: 'HTTPError',
+          url: 'https://api.github.com/graphql',
+          method: 'POST',
+          status: 401,
+          statusText: 'Unauthorized',
+          response: {
+            status: 401,
+            statusText: 'Unauthorized',
+            request: {
+              url: 'https://api.github.com/graphql',
+              method: 'POST',
+              headers: { authorization: `Bearer ${token}` },
+            },
+          },
+        }),
+    },
+    {
+      description: 'an AggregateError with a nested credential',
+      createError: () =>
+        Object.assign(
+          new AggregateError(
+            [
+              Object.assign(new Error('nested failure'), {
+                message: `Bearer ${token}`,
+              }),
+            ],
+            'aggregate failure',
+          ),
+          {
+            url: 'https://api.github.com/graphql',
+            method: 'POST',
+            status: 401,
+            statusText: 'Unauthorized',
+          },
+        ),
+    },
+    {
+      description: 'message and stack secret text',
+      createError: () => {
+        const error = new Error(`Request failed with Bearer ${token}`);
+        error.stack = `Error: Bearer ${token}`;
+        return Object.assign(error, {
+          url: 'https://api.github.com/graphql',
+          method: 'POST',
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+      },
+    },
+  ];
+
+  test.each(cases)(
+    'redacts $description while keeping diagnostics',
+    ({ createError }) => {
+      const error = createError();
+      const sanitized = sanitizeErrorForLogging(error);
+      const output = inspect(sanitized, { depth: null });
+
+      expect(output).not.toContain(token);
+      expect(output.toLowerCase()).not.toContain('authorization');
+      expect(output).not.toContain('Bearer');
+      expect(output).toContain('401');
+      expect(output).toContain('Unauthorized');
+      expect(output).toContain('https://api.github.com/graphql');
+      expect(output).toContain('POST');
+    },
+  );
 });

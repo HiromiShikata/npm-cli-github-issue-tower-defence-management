@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { format } from 'util';
+import { format, inspect } from 'util';
 import YAML from 'yaml';
 
 jest.mock('fs', () => {
@@ -559,6 +559,61 @@ describe('CLI', () => {
   });
 
   describe('schedule handler error guard', () => {
+    it('sanitizes a ky-shaped HTTPError logged by the CLI runner', async () => {
+      const token = 'ghs_' + 'TESTSYNTHETIC0123456789abcdef';
+      const request = new Request('https://api.github.com/graphql', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      });
+      const httpError = Object.assign(
+        new Error(
+          'Request failed with status code 401: POST https://api.github.com/graphql',
+        ),
+        {
+          name: 'HTTPError',
+          request,
+          response: new Response(null, {
+            status: 401,
+            statusText: 'Unauthorized',
+          }),
+          options: {
+            method: 'POST',
+            headers: request.headers,
+          },
+        },
+      );
+      mockScheduleHandle.mockRejectedValueOnce(httpError);
+      const processExitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        await runCliProgram(
+          ['node', 'test', 'schedule', '-t', 'schedule', '-c', configFilePath],
+          (error) => console.error(error),
+        );
+
+        const errorOutput = consoleErrorSpy.mock.calls
+          .flat()
+          .map((argument) => inspect(argument, { depth: null }))
+          .join('');
+        expect(errorOutput).not.toContain(token);
+        expect(errorOutput).not.toContain('authorization');
+        expect(errorOutput).toContain(
+          'Request failed with status code 401: POST',
+        );
+        expect(errorOutput).toContain('https://api.github.com/graphql');
+      } finally {
+        processExitSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('writes the error to stderr and exits 1 without calling the global fatal error handler when handler.handle rejects with a validation-style error', async () => {
       const validationErrorMessage =
         'Invalid input: required credential fields are missing. Got: {}';
@@ -593,7 +648,7 @@ describe('CLI', () => {
     });
 
     it('redacts a secret-shaped substring from the validation error message before writing it to stderr', async () => {
-      const secret = 'ghp_cliIndexRealisticToken443322DD';
+      const secret = 'ghp_' + 'cliIndexRealisticToken443322DD';
       mockScheduleHandle.mockRejectedValueOnce(
         new ScheduledEventHandlerInputValidationError(
           `Invalid input: required credential fields are missing or invalid: credentials.manager.slack.userToken (example secret that must not leak: ${secret})`,

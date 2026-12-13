@@ -2,6 +2,11 @@ import {
   mintReadOnlyTokensFromKeyPaths,
   mintTokenFromKeyPath,
 } from './githubAppTokenMinter';
+import { generateKeyPairSync } from 'crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { inspect } from 'util';
 
 describe('mintTokenFromKeyPath', () => {
   let errorSpy: jest.SpyInstance;
@@ -96,5 +101,42 @@ describe('mintReadOnlyTokensFromKeyPaths', () => {
     );
 
     expect(result).toEqual(['token-from-key1', 'token-from-key2']);
+  });
+});
+
+describe('mintTokenFromKeyPath GitHub error logging', () => {
+  it('does not print the bearer JWT or authorization header when GitHub returns HTTP 401', async () => {
+    const originalFetch = globalThis.fetch;
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const directory = mkdtempSync(join(tmpdir(), 'github-app-token-test-'));
+    const keyPath = join(directory, 'app-private-key.pem');
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    writeFileSync(
+      join(directory, 'app.json'),
+      JSON.stringify({ client_id: 'client-id-for-test' }),
+    );
+    let authorizationHeader: string | null = null;
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const request = input instanceof Request ? input : new Request(input);
+      authorizationHeader = request.headers.get('authorization');
+      return new Response('Unauthorized', { status: 401 });
+    });
+
+    try {
+      await mintTokenFromKeyPath(keyPath, 'test-account');
+      const output = inspect(errorSpy.mock.calls, { depth: null });
+
+      expect(authorizationHeader).toMatch(/^Bearer /);
+      if (authorizationHeader === null) {
+        throw new Error('Expected the mocked request to carry authorization');
+      }
+      expect(output).not.toContain(authorizationHeader);
+      expect(output.toLowerCase()).not.toContain('authorization');
+    } finally {
+      globalThis.fetch = originalFetch;
+      errorSpy.mockRestore();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

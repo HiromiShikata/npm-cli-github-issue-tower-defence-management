@@ -8,6 +8,11 @@ const PEM_PRIVATE_KEY_END_PATTERN = /-----END(?: [A-Z]+)? PRIVATE KEY-----/g;
 const FIXED_PREFIX_TOKEN_PATTERN =
   /(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|sk-ant-)[A-Za-z0-9_-]{20,}/g;
 
+const BEARER_CREDENTIAL_PATTERN =
+  /\bbearer\s+(?=[^\s,;]{16,}(?:$|[\s,;]))[^\s,;]+/gi;
+const TOKEN_CREDENTIAL_PATTERN =
+  /\btoken\s+(?=[^\s,;]{20,}(?:$|[\s,;]))(?=[^\s,;]*\d)[^\s,;]+/gi;
+
 const CREDENTIAL_KEY_NAME_PATTERN = /token|secret|password|apikey|privatekey/i;
 
 const JSON_STYLE_KEY_VALUE_PATTERN = /"([^"\n]*)"(\s*:\s*)"([^"\n]*)"/g;
@@ -52,6 +57,11 @@ const redactPemPrivateKeyBlocks = (text: string): string => {
 const redactFixedPrefixTokens = (text: string): string =>
   text.replace(FIXED_PREFIX_TOKEN_PATTERN, REDACTED_SECRET_PLACEHOLDER);
 
+const redactAuthorizationCredentials = (text: string): string =>
+  text
+    .replace(BEARER_CREDENTIAL_PATTERN, REDACTED_SECRET_PLACEHOLDER)
+    .replace(TOKEN_CREDENTIAL_PATTERN, REDACTED_SECRET_PLACEHOLDER);
+
 const redactJsonStyleKeyValues = (text: string): string =>
   text.replace(
     JSON_STYLE_KEY_VALUE_PATTERN,
@@ -79,7 +89,11 @@ const redactYamlStyleKeyValues = (text: string): string =>
 
 export const redactSecrets = (text: string): string => {
   const withoutPemBlocks = redactPemPrivateKeyBlocks(text);
-  const withoutFixedPrefixTokens = redactFixedPrefixTokens(withoutPemBlocks);
+  const withoutAuthorizationCredentials =
+    redactAuthorizationCredentials(withoutPemBlocks);
+  const withoutFixedPrefixTokens = redactFixedPrefixTokens(
+    withoutAuthorizationCredentials,
+  );
   const withoutJsonStyleSecrets = redactJsonStyleKeyValues(
     withoutFixedPrefixTokens,
   );
