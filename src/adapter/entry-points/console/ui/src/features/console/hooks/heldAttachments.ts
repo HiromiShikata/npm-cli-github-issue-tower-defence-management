@@ -103,10 +103,6 @@ export const uploadOrHoldAttachments = async (options: {
           const retryNotBeforeEpochMs =
             result.retryNotBeforeEpochMs ??
             Date.now() + failedSubmitAutoRetryDelayMs(0);
-          Object.defineProperty(file, 'heldAttachmentFileName', {
-            value: file.name,
-            enumerable: true,
-          });
           const heldResult = JSON.parse(
             await holdAttachmentFiles(
               [file],
