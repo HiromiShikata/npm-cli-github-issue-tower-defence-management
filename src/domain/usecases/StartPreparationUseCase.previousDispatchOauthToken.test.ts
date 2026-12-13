@@ -32,7 +32,7 @@ const NOW = new Date('2026-12-05T00:00:00.000Z');
 const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
 const SESSION_NAME = `${ISSUE_URL}/${AGENT_NAME}`;
 
-const createIssue = (): Issue => ({
+const createIssue = (overrides: Partial<Issue> = {}): Issue => ({
   nameWithOwner: 'user/repo',
   number: 1,
   title: 'Test Issue',
@@ -60,6 +60,7 @@ const createIssue = (): Issue => ({
   plainCrossRepoIssueReferenceUrls: [],
   agent: null,
   stateReason: null,
+  ...overrides,
 });
 
 const createProject = (): Project => ({
@@ -101,7 +102,7 @@ const rejectedUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
   fiveHourRejected: true,
 });
 
-const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
+const createStoryObjectMap = (issues: Issue[]): StoryObjectMap => {
   const map: StoryObjectMap = new Map();
   map.set('Default Story', {
     story: {
@@ -111,13 +112,15 @@ const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
       description: '',
     },
     storyIssue: null,
-    issues: [{ ...issue, story: 'Default Story' }],
+    issues: issues.map((issue) => ({ ...issue, story: 'Default Story' })),
   });
   return map;
 };
 
 const createHarness = ({
   previousRecord,
+  issues = [createIssue()],
+  previousRecordsBySessionName = {},
   inFlightCounts = {},
   reservationResults = [true],
   rejectedPreviousToken = false,
@@ -129,13 +132,22 @@ const createHarness = ({
     lastDispatchEndedAtEpochSeconds: number | null;
     diagnostic: string | null;
   };
+  previousRecordsBySessionName?: Record<
+    string,
+    {
+      tokenFingerprint: string | null;
+      lastDispatchEndedAtEpochSeconds: number | null;
+      diagnostic: string | null;
+    }
+  >;
+  issues?: Issue[];
   inFlightCounts?: Record<string, number>;
   reservationResults?: boolean[];
   rejectedPreviousToken?: boolean;
   usageOverrides?: Record<string, Partial<ClaudeTokenUsage>>;
   registeredTokens?: string[];
 }) => {
-  const issue = createIssue();
+  const issue = issues[0] ?? createIssue();
   const projectRepository: Mocked<
     Pick<ProjectRepository, 'getByUrl' | 'createField' | 'updateAgentList'>
   > = {
@@ -145,7 +157,7 @@ const createHarness = ({
   };
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
   issueRepository.getStoryObjectMap.mockResolvedValue(
-    createStoryObjectMap(issue),
+    createStoryObjectMap(issues),
   );
   issueRepository.getAllOpened.mockResolvedValue([]);
   issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
@@ -194,7 +206,9 @@ const createHarness = ({
       fingerprintOfToken: jest.fn(
         (token: string) => FINGERPRINT_BY_TOKEN[token],
       ),
-      readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
+      readPreviousDispatchRecord: jest.fn((sessionName: string) =>
+        previousRecordsBySessionName[sessionName] ?? previousRecord,
+      ),
       writeSelectedTokenFingerprint,
     };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
@@ -723,6 +737,62 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       expect.anything(),
       TOKEN_B,
       expect.anything(),
+    );
+  });
+
+  it('keeps a resumed token after an earlier issue exhausts Claude slots', async () => {
+    const normalConcurrentLimit = 6;
+    const keptConcurrentLimit = normalConcurrentLimit + 1;
+    const issueOneUrl = 'https://github.com/user/repo/issues/1';
+    const issueTwoUrl = 'https://github.com/user/repo/issues/2';
+    const issueTwoSessionName = `${issueTwoUrl}/${AGENT_NAME}`;
+    const issueOne = createIssue({
+      url: issueOneUrl,
+      number: 1,
+      createdAt: new Date('2020-01-01T00:00:00Z'),
+    });
+    const issueTwo = createIssue({
+      url: issueTwoUrl,
+      number: 2,
+      itemId: 'item-2',
+      createdAt: new Date('2020-01-01T00:01:00Z'),
+    });
+    const harness = createHarness({
+      issues: [issueOne, issueTwo],
+      previousRecord: {
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic: null,
+      },
+      previousRecordsBySessionName: {
+        [issueTwoSessionName]: {
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+          diagnostic: null,
+        },
+      },
+      inFlightCounts: {
+        [TOKEN_A]: normalConcurrentLimit - 1,
+        [TOKEN_B]: normalConcurrentLimit,
+      },
+      reservationResults: [false, true],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: TOKEN_B,
+        concurrentLimit: keptConcurrentLimit,
+      }),
+    );
+    expect(consoleLog).toHaveBeenCalledWith(
+      `Kept previous dispatch token for ${issueTwoSessionName} (${FINGERPRINT_BY_TOKEN[TOKEN_B]}).`,
+    );
+    expect(consoleLog).not.toHaveBeenCalledWith(
+      expect.stringContaining(
+        `Did not keep previous dispatch token for ${issueTwoSessionName}`,
+      ),
     );
   });
 });
