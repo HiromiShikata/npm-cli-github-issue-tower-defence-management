@@ -18,8 +18,19 @@ type WorkerLogScanIndexEntry = {
 
 const workerLogPattern = /^.+_\d+_\d{8}_\d{6}\.log$/;
 const workerLogScanChunkSize = 1024 * 1024;
-const pendingWorkerLogLines = new Map<string, Buffer>();
 const readSync = fs.readSync;
+
+const parseRateLimitEventLine = (
+  line: string,
+): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return isRecord(parsed) ? parsed : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+};
 
 const isWorkerLogScanIndexEntry = (
   value: unknown,
@@ -108,8 +119,7 @@ const scanWorkerLog = (
   fileSize: number,
 ): void => {
   let fileDescriptor: number | null = null;
-  let pending = pendingWorkerLogLines.get(filePath) ?? Buffer.alloc(0);
-  pendingWorkerLogLines.delete(filePath);
+  let pending = Buffer.alloc(0);
   const readBuffer = Buffer.alloc(workerLogScanChunkSize);
   let committedOffset = entry.offset;
   try {
@@ -139,20 +149,18 @@ const scanWorkerLog = (
           }
         }
         if (line.includes('rate_limit_event')) {
-          try {
-            const parsed: unknown = JSON.parse(line);
-            if (isRecord(parsed) && parsed.type === 'rate_limit_event') {
-              const info = parsed.rate_limit_info;
-              if (
-                isRecord(info) &&
-                info.rateLimitType === 'five_hour' &&
-                info.status === 'rejected' &&
-                typeof info.resetsAt === 'number'
-              ) {
-                entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
-              }
+          const parsed = parseRateLimitEventLine(line);
+          if (parsed !== null && parsed.type === 'rate_limit_event') {
+            const info = parsed.rate_limit_info;
+            if (
+              isRecord(info) &&
+              info.rateLimitType === 'five_hour' &&
+              info.status === 'rejected' &&
+              typeof info.resetsAt === 'number'
+            ) {
+              entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
             }
-          } catch {}
+          }
         }
         const lineLength = newlineIndex + 1;
         committedOffset += lineLength;
@@ -172,25 +180,20 @@ const scanWorkerLog = (
       Math.max(0, committedOffset - 4096),
       Math.min(4096, committedOffset),
     );
-    if (pending.length > 0) {
-      pendingWorkerLogLines.set(filePath, pending);
-    }
     if (pending.length > 0 && pending.includes('rate_limit_event')) {
       const line = pending.toString('utf8');
-      try {
-        const parsed: unknown = JSON.parse(line);
-        if (isRecord(parsed) && parsed.type === 'rate_limit_event') {
-          const info = parsed.rate_limit_info;
-          if (
-            isRecord(info) &&
-            info.rateLimitType === 'five_hour' &&
-            info.status === 'rejected' &&
-            typeof info.resetsAt === 'number'
-          ) {
-            entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
-          }
+      const parsed = parseRateLimitEventLine(line);
+      if (parsed !== null && parsed.type === 'rate_limit_event') {
+        const info = parsed.rate_limit_info;
+        if (
+          isRecord(info) &&
+          info.rateLimitType === 'five_hour' &&
+          info.status === 'rejected' &&
+          typeof info.resetsAt === 'number'
+        ) {
+          entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
         }
-      } catch {}
+      }
     }
   } finally {
     if (fileDescriptor !== null) fs.closeSync(fileDescriptor);
@@ -204,22 +207,16 @@ export const parseFiveHourRejectionFromWorkerLog = (
   if (fingerprintMatch === null) return null;
   let resetsAt = 0;
   for (const line of logText.split('\n')) {
-    try {
-      const parsed: unknown = JSON.parse(line);
-      if (!isRecord(parsed)) continue;
-      const event = parsed;
-      const info = event.rate_limit_info;
-      if (event.type !== 'rate_limit_event' || !isRecord(info)) continue;
-      const rateLimitInfo = info;
-      if (
-        rateLimitInfo.rateLimitType === 'five_hour' &&
-        rateLimitInfo.status === 'rejected' &&
-        typeof rateLimitInfo.resetsAt === 'number'
-      ) {
-        resetsAt = Math.max(resetsAt, rateLimitInfo.resetsAt);
-      }
-    } catch {
-      continue;
+    const parsed = parseRateLimitEventLine(line);
+    if (parsed === null) continue;
+    const info = parsed.rate_limit_info;
+    if (parsed.type !== 'rate_limit_event' || !isRecord(info)) continue;
+    if (
+      info.rateLimitType === 'five_hour' &&
+      info.status === 'rejected' &&
+      typeof info.resetsAt === 'number'
+    ) {
+      resetsAt = Math.max(resetsAt, info.resetsAt);
     }
   }
   return resetsAt > 0
@@ -300,7 +297,6 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       }
       if (!contentMatches) entry = resetWorkerLogScanEntry(stat.ino);
     }
-    if (entry.offset === 0) pendingWorkerLogLines.delete(filePath);
     try {
       scanWorkerLog(filePath, entry, stat.size);
     } catch (error) {
