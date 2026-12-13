@@ -220,9 +220,9 @@ describe('HandleScheduledEventUseCase', () => {
         ['LastExecutionDateTime'],
         ['2024-01-01T00:00:00Z'],
       ]);
-      mockStartPreparationUseCase.run.mockImplementation(async () =>
-        Object.assign({ rotationOrder: null }, { launchedWorkerCount: 0 }),
-      );
+      mockStartPreparationUseCase.run.mockResolvedValue({
+        rotationOrder: null,
+      });
       mockNonPreparationWorkerScopeStopUseCase.run.mockResolvedValue({
         stoppedScopeUnitNames: [],
       });
