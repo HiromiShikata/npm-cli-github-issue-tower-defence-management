@@ -427,8 +427,6 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
-      // Resolve in-flight image uploads before the comment is persisted, so a
-      // held or replayed comment never carries an upload placeholder.
       const body = await resolvePendingUploadPlaceholders(
         item.projectItemId,
         rawBody,
