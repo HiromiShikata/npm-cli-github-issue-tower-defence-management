@@ -822,6 +822,7 @@ export class HandleScheduledEventUseCaseHandler {
     if (
       consoleDataOutputDir !== null &&
       result !== null &&
+      result.launchedWorkerCount !== undefined &&
       result.launchedWorkerCount > 0
     ) {
       clearWorkerHostCredentialAlert(consoleDataOutputDir);
