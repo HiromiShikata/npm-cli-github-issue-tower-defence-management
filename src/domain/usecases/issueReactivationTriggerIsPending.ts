@@ -1,4 +1,4 @@
-import { Issue } from '../entities/Issue';
+import type { Issue } from '../entities/Issue';
 
 export const issueReactivationTriggerStartOfTomorrow = (
   evaluatedAt: Date,

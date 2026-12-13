@@ -3455,6 +3455,7 @@ export const ConsolePage = () => {
               onSetNextActionDate: handleSetTaskNextActionDate,
               onSetNextActionHour: handleSetTaskNextActionHour,
             }}
+            now={now}
           />
         </div>
       ) : selectedItem === null || pjcode === null ? (

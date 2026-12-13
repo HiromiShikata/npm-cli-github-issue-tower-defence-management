@@ -1,4 +1,4 @@
-import { Member } from './Member';
+import type { Member } from './Member';
 export type Label = string;
 export type Issue = {
   nameWithOwner: string;

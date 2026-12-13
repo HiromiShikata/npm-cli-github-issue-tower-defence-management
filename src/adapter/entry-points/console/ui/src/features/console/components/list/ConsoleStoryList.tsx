@@ -9,6 +9,7 @@ import {
 } from '../../logic/consoleStoryRowFields';
 import { resolveEffectiveConsoleStoryStatusSelection } from '../../logic/consoleStoryStatusSelection';
 import { parseDependedIssueUrlsInput } from '../../logic/consoleStoryTaskPatch';
+import { isConsoleStoryTaskReactivationPending } from '../../logic/consoleStoryTaskReactivationPending';
 import type {
   ConsoleColor,
   ConsoleFieldOption,
@@ -71,6 +72,7 @@ type StoryTaskListProps = {
   hiddenRowFields: ConsoleStoryRowField[];
   onOpenItem: (item: ConsoleListItem) => void;
   actions: ConsoleStoryTaskActions;
+  now: number;
 };
 
 type StoryTaskRowProps = Omit<StoryTaskListProps, 'items'> & {
@@ -123,18 +125,19 @@ const StoryTaskRow = ({
   hiddenRowFields,
   onOpenItem,
   actions,
+  now,
 }: StoryTaskRowProps) => {
-  const [pending, setPending] = useState(false);
+  const [changePending, setChangePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
 
   const runChange = (change: () => Promise<void>) => {
-    setPending(true);
+    setChangePending(true);
     setError(null);
     change().then(
-      () => setPending(false),
+      () => setChangePending(false),
       (caught: unknown) => {
-        setPending(false);
+        setChangePending(false);
         setError(toErrorMessage(caught));
         setRevision((current) => current + 1);
       },
@@ -179,7 +182,7 @@ const StoryTaskRow = ({
         onSetStory={(option) =>
           runChange(() => actions.onSetStory(item, option))
         }
-        disabled={pending}
+        disabled={changePending}
       />
     ),
     status: (
@@ -196,7 +199,7 @@ const StoryTaskRow = ({
           onSelect={(option) =>
             runChange(() => actions.onSetStatus(item, option))
           }
-          disabled={pending}
+          disabled={changePending}
         />
       </div>
     ),
@@ -208,7 +211,7 @@ const StoryTaskRow = ({
         aria-label="Set depended issue URL"
         placeholder="Depended issue URL"
         defaultValue={dependedIssueUrlsText}
-        disabled={pending}
+        disabled={changePending}
         onBlur={(event) => commitDependedIssueUrls(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();
@@ -223,7 +226,7 @@ const StoryTaskRow = ({
           className="console-story-task-date-input"
           aria-label="Set next action date"
           defaultValue={storedDateValue}
-          disabled={pending}
+          disabled={changePending}
           onBlur={(event) => commitNextActionDate(event.currentTarget)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
@@ -234,7 +237,7 @@ const StoryTaskRow = ({
             type="button"
             className="console-story-task-date-clear"
             aria-label="Clear next action date"
-            disabled={pending}
+            disabled={changePending}
             onClick={() =>
               runChange(() => actions.onSetNextActionDate(item, ''))
             }
@@ -249,7 +252,7 @@ const StoryTaskRow = ({
         className="console-story-task-hour-select"
         aria-label="Set next action hour"
         value={item.nextActionHour === null ? '' : String(item.nextActionHour)}
-        disabled={pending}
+        disabled={changePending}
         onChange={(event) => {
           const next = event.target.value;
           const current =
@@ -282,14 +285,18 @@ const StoryTaskRow = ({
           onSetAgent={(option) =>
             runChange(() => actions.onSetAgent(item, option))
           }
-          disabled={pending}
+          disabled={changePending}
         />
       </div>
     ),
   };
 
+  const pending = isConsoleStoryTaskReactivationPending(item, new Date(now));
+
   return (
-    <li className="console-story-task-row">
+    <li
+      className={`console-story-task-row${pending ? ' console-story-task-row--reactivation-pending' : ''}`}
+    >
       <button
         type="button"
         className="console-story-task-title"
@@ -322,6 +329,7 @@ const StoryTaskList = ({
   hiddenRowFields,
   onOpenItem,
   actions,
+  now,
 }: StoryTaskListProps) => (
   <ul className="console-story-task-list">
     {items.map((item) => (
@@ -335,6 +343,7 @@ const StoryTaskList = ({
         hiddenRowFields={hiddenRowFields}
         onOpenItem={onOpenItem}
         actions={actions}
+        now={now}
       />
     ))}
   </ul>
@@ -382,6 +391,7 @@ export type ConsoleStoryListProps = {
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
+  now?: number;
 };
 
 type StoryDeleteState = {
@@ -424,6 +434,7 @@ export const ConsoleStoryList = ({
   onToggleRowField,
   taskActions,
   storyWriteInFlight = false,
+  now = Date.now(),
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
     null,
@@ -859,6 +870,7 @@ export const ConsoleStoryList = ({
                     hiddenRowFields={hiddenRowFields}
                     onOpenItem={onOpenItem}
                     actions={taskActions}
+                    now={now}
                   />
                 )}
                 {reorderError !== null && (

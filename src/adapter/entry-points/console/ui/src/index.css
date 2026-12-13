@@ -3945,6 +3945,19 @@ body {
   border-bottom: none;
 }
 
+.console-story-task-row--reactivation-pending {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(139, 148, 158, 0.11) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.console-story-task-row--reactivation-pending .console-story-task-title {
+  color: #8b949e;
+  font-style: italic;
+}
+
 .console-story-task-error {
   margin: 0;
 }
