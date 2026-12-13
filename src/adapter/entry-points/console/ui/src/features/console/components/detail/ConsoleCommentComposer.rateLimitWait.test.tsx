@@ -239,12 +239,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await Promise.resolve();
     });
 
-    expect(view.getByRole('textbox')).toHaveValue(
-      expect.stringContaining(uploadedMarkdown),
-    );
-    expect(view.getByRole('textbox')).not.toHaveValue(
-      expect.stringContaining('![uploading a.png]()'),
-    );
+    const value = (view.getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(value).toContain(uploadedMarkdown);
+    expect(value).not.toContain('![uploading a.png]()');
     jest.useRealTimers();
   });
 
