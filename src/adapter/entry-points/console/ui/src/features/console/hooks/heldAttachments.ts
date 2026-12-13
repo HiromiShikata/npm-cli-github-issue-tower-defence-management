@@ -15,7 +15,19 @@ import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
 
-export class HeldUploadWaitingError extends ConsoleNetworkError {}
+export class HeldUploadWaitingError extends ConsoleNetworkError {
+  rateLimited?: true;
+  retryNotBeforeEpochMs?: number;
+
+  constructor(message: string, retryNotBeforeEpochMs?: number) {
+    super(message);
+    this.name = 'HeldUploadWaitingError';
+    if (retryNotBeforeEpochMs !== undefined) {
+      this.rateLimited = true;
+      this.retryNotBeforeEpochMs = retryNotBeforeEpochMs;
+    }
+  }
+}
 
 export type HeldAttachmentResult = {
   fileName: string;
@@ -222,21 +234,22 @@ export const uploadHeldAttachmentsInText = async (options: {
       typeof retryNotBeforeEpochMs === 'number' &&
       retryNotBeforeEpochMs > Date.now()
     ) {
-      throw new ConsoleAttachmentTransientFailureError(
-        `Held attachment ${heldId} is rate limited.`,
-        {
-          rateLimited: true,
-          retryNotBeforeEpochMs,
-        },
+      throw new HeldUploadWaitingError(
+        `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+        retryNotBeforeEpochMs,
       );
     }
     const [file] = await options.store.loadAttachments(heldId, 1);
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }
-    let uploadedAttachment: string;
     try {
-      uploadedAttachment = await options.uploadFile(file);
+      const uploadedAttachment = await options.uploadFile(file);
+      const markdown = attachmentMarkdownFromResult(uploadedAttachment);
+      text = text.replace(
+        heldAttachmentMarkdownPattern(heldId),
+        () => markdown,
+      );
     } catch (error: unknown) {
       if (
         error instanceof ConsoleAttachmentTransientFailureError &&
@@ -249,12 +262,11 @@ export const uploadHeldAttachmentsInText = async (options: {
         saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
         throw new HeldUploadWaitingError(
           `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+          retryNotBeforeEpochMs,
         );
       }
       throw error;
     }
-    const markdown = attachmentMarkdownFromResult(uploadedAttachment);
-    text = text.replace(heldAttachmentMarkdownPattern(heldId), () => markdown);
   }
   return { text, heldIds };
 };

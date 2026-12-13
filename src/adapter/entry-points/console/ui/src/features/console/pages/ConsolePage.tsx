@@ -74,7 +74,10 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
-import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import {
+  AttachmentFilesMissingError,
+  attachmentBlobStore,
+} from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleAttachmentPermanentFailureError,
@@ -3582,6 +3585,9 @@ export const ConsolePage = () => {
               try {
                 [file] = await attachmentBlobStore.loadAttachments(heldId, 1);
               } catch (error: unknown) {
+                if (!(error instanceof AttachmentFilesMissingError)) {
+                  return heldRetryFailureJson('held upload', error);
+                }
                 return JSON.stringify([
                   {
                     fileName: 'held upload',
@@ -3603,6 +3609,21 @@ export const ConsolePage = () => {
                 const firstResult = Array.isArray(parsed)
                   ? parsed[0]
                   : undefined;
+                if (
+                  typeof firstResult === 'object' &&
+                  firstResult !== null &&
+                  'status' in firstResult &&
+                  firstResult.status === 'failed' &&
+                  'rateLimited' in firstResult &&
+                  firstResult.rateLimited === true &&
+                  'retryNotBeforeEpochMs' in firstResult &&
+                  typeof firstResult.retryNotBeforeEpochMs === 'number'
+                ) {
+                  saveHeldAttachmentRetryTime(
+                    heldId,
+                    firstResult.retryNotBeforeEpochMs,
+                  );
+                }
                 if (
                   typeof firstResult === 'object' &&
                   firstResult !== null &&
