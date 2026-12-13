@@ -3530,6 +3530,7 @@ export const ConsolePage = () => {
             onCommentError={(message, reason) =>
               actionQueue.showError(message, reason)
             }
+            onRestoreCommentDraft={restoreCommentDraft}
             onDeleteStory={
               selectedItemStoryEntry !== null
                 ? async () => {

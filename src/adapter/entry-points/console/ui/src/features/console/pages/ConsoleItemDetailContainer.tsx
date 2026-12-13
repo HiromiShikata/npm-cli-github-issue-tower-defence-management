@@ -321,6 +321,7 @@ export type ConsoleItemDetailContainerProps = {
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
   onCommentError?: ConsoleCommentErrorHandler;
+  onRestoreCommentDraft?: (itemKey: string, body: string) => void;
   onDeleteStory?: (() => Promise<void>) | null;
   storyNameForDeletion?: string | null;
   storyEntries?: ConsoleStoryEntry[];
@@ -364,6 +365,7 @@ export const ConsoleItemDetailContainer = ({
   commentDraftRevision,
   onQueueAction,
   onCommentError,
+  onRestoreCommentDraft,
   onDeleteStory,
   storyNameForDeletion,
   storyEntries,
@@ -429,10 +431,24 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
-      const body = await claimPendingUploads(
-        item.projectItemId,
-        rawBody,
-      ).resolve();
+      const restoreUnsentComment = (cause: unknown): void => {
+        if (!rawBody.includes('![uploading ')) {
+          return;
+        }
+        onRestoreCommentDraft?.(item.projectItemId, rawBody);
+        notifyCommentError(
+          onCommentError,
+          'Comment not posted; the typed text was restored to the draft',
+          cause,
+        );
+      };
+      const body = await (async () =>
+        claimPendingUploads(item.projectItemId, rawBody).resolve())().catch(
+        (cause: unknown) => {
+          restoreUnsentComment(cause);
+          throw cause;
+        },
+      );
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
@@ -475,6 +491,7 @@ export const ConsoleItemDetailContainer = ({
         if (isNetworkError(cause)) {
           return commentHoldOffline(descriptor);
         }
+        restoreUnsentComment(cause);
         markPersistedSubmitFailed(
           actionId,
           cause instanceof Error ? cause.message : String(cause),
@@ -482,7 +499,7 @@ export const ConsoleItemDetailContainer = ({
         throw cause;
       }
     },
-    [item, onSubmitNetworkFailure, operations, pjcode],
+    [item, onCommentError, onRestoreCommentDraft, onSubmitNetworkFailure, operations, pjcode],
   );
   const handlers: ConsoleOperationHandlers = {
     onReview: (action) => {
