@@ -182,6 +182,50 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     });
   });
 
+  it('queues a comment whose held image is rate limited at submit instead of failing it', async () => {
+    const heldItem = { ...item, projectItemId: 'held-rate-limited-item' };
+    const operations = buildOperations();
+    operations.addComment = jest.fn().mockRejectedValue(
+      new ConsoleAttachmentTransientFailureError('HTTP 429', {
+        rateLimited: true,
+        retryNotBeforeEpochMs: Date.now() + 600_000,
+      }),
+    ) as typeof operations.addComment;
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={heldItem}
+        caches={buildCaches()}
+        operations={operations}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+      target: {
+        value:
+          'Keep this held text\n\n![held upload a.png](held-attachment:h-1)',
+      },
+    });
+    fireEvent.click(view.getByText('Comment'));
+
+    await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+    expect(onCommentError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Comment not posted'),
+      expect.anything(),
+    );
+  });
+
   it('does not queue a permanently failed upload and restores the typed draft', async () => {
     const uploadFailure = new ConsoleAttachmentPermanentFailureError(
       'file type is not accepted',

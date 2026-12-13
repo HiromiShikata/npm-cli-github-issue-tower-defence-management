@@ -365,6 +365,75 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(value).not.toContain('![uploading a.png]()');
   });
 
+  it('keeps a held upload result that arrives after a submit when the submit is then refused', async () => {
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const heldMarkdown = '![held upload a.png](held-attachment:h-1)';
+    let resolveUpload: (result: string) => void = () => undefined;
+    const pendingUpload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    let rejectSubmit: (error: Error) => void = () => undefined;
+    const pendingSubmit = new Promise<ConsoleComment>((_, reject) => {
+      rejectSubmit = reject;
+    });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockReturnValue(pendingUpload);
+    const onSubmit = jest
+      .fn<Promise<ConsoleComment>, [string]>()
+      .mockReturnValue(pendingSubmit);
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByRole('textbox'), {
+      target: {
+        value: 'Comment with held image\n\n![uploading a.png]()',
+      },
+    });
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    resolveUpload(
+      JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'held',
+          markdown: heldMarkdown,
+          retryNotBeforeEpochMs: Date.now() + 10 * 60 * 1000,
+        },
+      ]),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    rejectSubmit(new Error('held image waits'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const value = (view.getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(value).toContain(heldMarkdown);
+    expect(value).not.toContain('![uploading a.png]()');
+  });
+
   it('resets the upload status when a submit is made during an upload', async () => {
     jest.useFakeTimers();
     const file = new File(['image'], 'a.png', { type: 'image/png' });
