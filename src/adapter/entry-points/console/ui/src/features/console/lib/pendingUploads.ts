@@ -59,9 +59,6 @@ const releasePendingUpload = (
   }
 };
 
-// Registers every file of one upload request. Returns the release function the
-// caller runs once the request settles: any upload still registered then has
-// no placeholder left to claim, so it must not linger for a later send.
 export const registerPendingUploadBatch = (
   scope: string,
   fileNames: string[],
@@ -88,9 +85,6 @@ export type ClaimedPendingUploads = {
   resolve: () => Promise<string>;
 };
 
-// Claims the uploads a body's placeholders refer to. The claim is taken
-// synchronously when the comment is sent, so a later release cannot strip it.
-// The k-th placeholder of a file name claims the k-th upload registered for it.
 export const claimPendingUploads = (
   scope: string,
   body: string,
@@ -141,8 +135,6 @@ type UploadResultItem = {
   error?: string;
 };
 
-// Reads one file's markdown out of an upload response. A single file's response
-// is the markdown itself; several files come back as a JSON array in file order.
 export const markdownFromUploadResult = (
   rawResult: string,
   fileIndex: number,
