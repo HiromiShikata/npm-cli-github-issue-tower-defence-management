@@ -219,7 +219,16 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     });
     fireEvent.click(view.getByText('Comment'));
 
-    await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+      const events: Array<{ type?: string }> =
+        raw === null ? [] : JSON.parse(raw);
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'submit_held_offline' }),
+        ]),
+      );
+    });
     expect(onCommentError).not.toHaveBeenCalledWith(
       expect.stringContaining('Comment not posted'),
       expect.anything(),
