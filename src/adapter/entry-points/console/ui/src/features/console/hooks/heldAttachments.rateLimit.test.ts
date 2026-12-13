@@ -181,6 +181,40 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     );
   });
 
+  it('stores the reported retry time and refuses to upload again before it when the upload answers with a rate-limited result', async () => {
+    const retryTime = Date.now() + 10 * 60 * 1000;
+    const store = heldStore();
+    store.loadAttachments.mockResolvedValue([
+      new File(['image'], 'a.png', { type: 'image/png' }),
+    ]);
+    const uploadFile = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'failed',
+          rateLimited: true,
+          retryNotBeforeEpochMs: retryTime,
+          error: 'HTTP 429',
+        },
+      ]),
+    );
+    const options = {
+      text: '![held upload a.png](held-attachment:h-10)',
+      store,
+      uploadFile,
+    };
+
+    await expect(uploadHeldAttachmentsInText(options)).rejects.toBeInstanceOf(
+      HeldUploadWaitingError,
+    );
+    expect(loadHeldAttachmentRetryTime('h-10')).toBe(retryTime);
+
+    await expect(uploadHeldAttachmentsInText(options)).rejects.toBeInstanceOf(
+      HeldUploadWaitingError,
+    );
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+  });
+
   it('turns a rate-limited held upload into a held-waiting network error', async () => {
     const retryNotBeforeEpochMs = Date.now() + 10 * 60 * 1000;
     const store = heldStore();
