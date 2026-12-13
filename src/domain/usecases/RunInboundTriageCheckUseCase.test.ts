@@ -162,8 +162,11 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(triage.runTriage).toHaveBeenCalledTimes(1);
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
+    const leftoverRecordCountMatcher: unknown = expect.any(Number);
     expect(result).toEqual(
-      expect.objectContaining({ leftoverRecordCount: expect.any(Number) }),
+      expect.objectContaining({
+        leftoverRecordCount: leftoverRecordCountMatcher,
+      }),
     );
     const sentMessageIds =
       String(triage.runTriage.mock.calls[0][0].prompt).match(
