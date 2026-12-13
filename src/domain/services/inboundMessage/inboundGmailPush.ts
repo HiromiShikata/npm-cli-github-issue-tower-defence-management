@@ -17,9 +17,13 @@ export const parseGmailPushNotification = (
     typeof v.emailAddress !== 'string'
   )
     throw new Error('emailAddress is required');
-  if (!record(v) || typeof v.historyId !== 'string')
+  const historyId = v.historyId;
+  if (
+    !(typeof historyId === 'string' && historyId !== '') &&
+    !(typeof historyId === 'number' && Number.isSafeInteger(historyId))
+  )
     throw new Error('historyId is required');
-  return { emailAddress: v.emailAddress, historyId: v.historyId };
+  return { emailAddress: v.emailAddress, historyId: String(historyId) };
 };
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

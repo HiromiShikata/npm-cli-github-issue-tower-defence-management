@@ -64,4 +64,22 @@ describe('GmailInboundApi', () => {
     await api.addLabel('m1', 'l1');
     expect(client.users.messages.modify).toHaveBeenCalled();
   });
+
+  it('returns null for a message that no longer exists', async () => {
+    const client = {
+      users: {
+        history: { list: jest.fn() },
+        messages: {
+          get: jest
+            .fn()
+            .mockRejectedValue({ response: { status: 404 }, message: 'gone' }),
+          modify: jest.fn(),
+        },
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+    await expect(api.getMessage('m1')).resolves.toBeNull();
+  });
 });

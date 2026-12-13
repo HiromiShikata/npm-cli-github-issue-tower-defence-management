@@ -76,11 +76,17 @@ export class GmailInboundApi implements InboundGmailApi {
     return r.data.historyId;
   }
   async getMessage(id: string) {
-    const r = await this.client.users.messages.get({
-      userId: 'me',
-      id,
-      format: 'full',
-    });
+    let r;
+    try {
+      r = await this.client.users.messages.get({
+        userId: 'me',
+        id,
+        format: 'full',
+      });
+    } catch (e) {
+      if (isResponseError(e) && e.response?.status === 404) return null;
+      throw e;
+    }
     if (!isGmailMessageResource(r.data))
       throw new Error('invalid Gmail message response');
     return r.data;

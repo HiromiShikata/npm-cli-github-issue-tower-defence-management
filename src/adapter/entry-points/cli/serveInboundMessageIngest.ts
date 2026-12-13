@@ -91,6 +91,23 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
   };
   return { load: () => state, update: () => state };
 };
+const userOAuthClient = (
+  file: string,
+): InstanceType<typeof google.auth.OAuth2> => {
+  const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (
+    !record(value) ||
+    typeof value.client_id !== 'string' ||
+    typeof value.client_secret !== 'string' ||
+    typeof value.refresh_token !== 'string'
+  )
+    throw new Error(
+      `user OAuth credential file must contain client_id, client_secret and refresh_token: ${file}`,
+    );
+  const client = new google.auth.OAuth2(value.client_id, value.client_secret);
+  client.setCredentials({ refresh_token: value.refresh_token });
+  return client;
+};
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   processedStateFilePath,
@@ -98,17 +115,13 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
 }) => {
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
-    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+    scopes: ['https://mail.google.com/'],
     clientOptions: { subject: config.gmail.mailboxAddress },
   });
-  const gmailWatchAuth = new google.auth.GoogleAuth({
-    keyFile: config.gmail.userOAuthCredentialsFilePath,
-    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
-  });
-  const chatAuth = new google.auth.GoogleAuth({
-    keyFile: config.chat.userOAuthCredentialsFilePath,
-    scopes: ['https://www.googleapis.com/auth/chat.messages.readonly'],
-  });
+  const gmailWatchAuth = userOAuthClient(
+    config.gmail.userOAuthCredentialsFilePath,
+  );
+  const chatAuth = userOAuthClient(config.chat.userOAuthCredentialsFilePath);
   const pubsubAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://www.googleapis.com/auth/pubsub'],

@@ -12,6 +12,11 @@ describe('parseGmailPushNotification', () => {
       expected: { emailAddress: 'user@example.com', historyId: '123' },
     },
     {
+      name: 'numeric history id as sent by Gmail',
+      value: { emailAddress: 'user@example.com', historyId: 123 },
+      expected: { emailAddress: 'user@example.com', historyId: '123' },
+    },
+    {
       name: 'invalid base64',
       encoded: 'not-base64-json',
       error: 'invalid Gmail push notification',

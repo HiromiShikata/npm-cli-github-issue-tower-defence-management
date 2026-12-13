@@ -114,10 +114,10 @@ export class ServeInboundMessagesUseCase {
         `dryRun Gmail history from ${start} lists ${ids.length} message(s)`,
       );
     const messages: InboundMessage[] = [];
-    for (const id of ids)
-      messages.push(
-        gmailMessageToInboundMessage(await this.d.gmailApi.getMessage(id)),
-      );
+    for (const id of ids) {
+      const raw = await this.d.gmailApi.getMessage(id);
+      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+    }
     return {
       units: [
         {

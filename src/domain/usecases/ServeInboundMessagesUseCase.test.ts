@@ -259,6 +259,21 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(logs.join('\n')).toContain('dryRun');
   });
 
+  it('skips a listed message that was deleted before it could be fetched', async () => {
+    const { deps, acked, processMessages } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(null),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '5' }),
+    ]);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(acked).toEqual(['ack-1']);
+  });
+
   it('never sends an empty ack id for idle pulls or sweeps', async () => {
     const { deps, acked } = dependencies({
       gmailApi: {
