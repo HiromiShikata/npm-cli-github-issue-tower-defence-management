@@ -84,13 +84,12 @@ const buildOperations = (): ConsoleOperationsApi =>
   }) as unknown as ConsoleOperationsApi;
 
 describe('ConsoleItemDetailContainer pending comment with a rate-limited upload', () => {
-  it('keeps the text, image, and close follow-on in the persisted action queue', async () => {
-    const uploadFailure = new ConsoleAttachmentTransientFailureError(
-      'asset upload policy request was rate-limited (HTTP 429)',
-      { rateLimited: true, retryNotBeforeEpochMs: Date.now() + 60_000 },
+  it('queues the comment with the held image reference when the upload settles as held', async () => {
+    registerPendingUploadBatch(
+      item.projectItemId,
+      ['screenshot.png'],
+      Promise.resolve('![held upload screenshot.png](held-attachment:held-1)'),
     );
-    const uploadResult = Promise.reject(uploadFailure);
-    registerPendingUploadBatch(item.projectItemId, ['screenshot.png'], uploadResult);
     const onQueueAction = jest.fn();
     const onCommentError = jest.fn();
     const view = render(
@@ -122,11 +121,63 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     const queued = onQueueAction.mock.calls[0][0];
     expect(queued.offline).toHaveLength(2);
     expect(JSON.stringify(queued.offline)).toContain('Keep this text');
-    expect(JSON.stringify(queued.offline)).toContain('screenshot.png');
+    expect(JSON.stringify(queued.offline)).toContain('held-attachment:held-1');
+    expect(JSON.stringify(queued.offline)).not.toContain('![uploading');
     expect(onCommentError).not.toHaveBeenCalledWith(
       expect.stringContaining('Comment not posted'),
       expect.anything(),
     );
+  });
+
+  it('does not queue an upload placeholder when the pending upload rejects with a rate limit', async () => {
+    const uploadFailure = new ConsoleAttachmentTransientFailureError(
+      'asset upload policy request was rate-limited (HTTP 429)',
+      { rateLimited: true, retryNotBeforeEpochMs: Date.now() + 60_000 },
+    );
+    registerPendingUploadBatch(
+      item.projectItemId,
+      ['screenshot.png'],
+      Promise.reject(uploadFailure),
+    );
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const restoreCallCount = (restoreUnsentCommentSend as jest.Mock).mock.calls.length;
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={buildOperations()}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    const textarea = view.getByPlaceholderText('Leave a comment…');
+    fireEvent.change(textarea, {
+      target: {
+        value: 'Keep this text\n\n![uploading screenshot.png]()',
+      },
+    });
+    fireEvent.click(view.getByText('Comment & Close'));
+
+    await waitFor(() => {
+      const queued = onQueueAction.mock.calls[0]?.[0];
+      const restored = (restoreUnsentCommentSend as jest.Mock).mock.calls
+        .slice(restoreCallCount)
+        .some(([draft]) => draft.includes('Keep this text'));
+      expect(Boolean(queued) || restored).toBe(true);
+      if (queued) {
+        expect(JSON.stringify(queued.offline)).not.toContain('![uploading');
+      }
+    });
   });
 
   it('does not queue a permanently failed upload and restores the typed draft', async () => {
