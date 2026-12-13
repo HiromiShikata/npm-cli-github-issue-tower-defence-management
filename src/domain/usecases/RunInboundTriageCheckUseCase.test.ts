@@ -249,4 +249,232 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect.objectContaining({ lastCheckedAtIso: '2026-12-13T02:00:00.000Z' }),
     );
   });
+
+  describe('keeps records sharing a recordedAt timestamp together', () => {
+    const project: InboundIngestProjectConfig = {
+      projectCode: 'example',
+      taskRepository: 'example-org/example-tasks',
+      criteriaFilePath: 'criteria.md',
+      skipLabelIds: [],
+      newTaskLabelNames: [],
+    };
+    const makeRecord = (
+      messageId: string,
+      recordedAtIso: string,
+      body = 'body',
+    ): InboundTriageRecord => ({
+      recordedAtIso,
+      category: 'action',
+      issueUrl: null,
+      message: {
+        messageId,
+        channel: 'slack',
+        conversationId: `conversation-${messageId}`,
+        senderAddress: `slack:${messageId}`,
+        sentAtIso: '2026-12-13T00:00:00.000Z',
+        subject: 'subject',
+        body,
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    });
+    const initialState = (): OpusCheckState => ({
+      startedAtIso: '2026-12-13T00:00:00.000Z',
+      checksCompleted: 0,
+      lastCheckedAtIso: null,
+      nextDueAtIso: '2026-12-13T01:00:00.000Z',
+      stable: false,
+      lastFailureAtIso: null,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+    });
+
+    it('sends only complete timestamp groups when the prompt boundary splits a group', async () => {
+      const t1Records = ['t1-message-1', 't1-message-2', 't1-message-3'].map(
+        (messageId) => makeRecord(messageId, '2026-12-13T01:00:00.000Z'),
+      );
+      const t2Records = ['t2-message-1', 't2-message-2', 't2-message-3'].map(
+        (messageId) => makeRecord(messageId, '2026-12-13T01:30:00.000Z'),
+      );
+      const state = {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      };
+      const triage = {
+        runTriage: jest.fn(
+          async (_input: { model: string; prompt: string }) => ({
+            rawText: '[]',
+            inputTokens: 10,
+            outputTokens: 5,
+          }),
+        ),
+      };
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: state,
+        triageLogRepository: {
+          readAll: jest.fn(async () => [...t1Records, ...t2Records]),
+        },
+        triageRepository: triage,
+        taskRepository: {
+          commentOnTask: jest.fn(),
+          createTask: jest.fn(),
+          searchOpenTasksMentioning: jest.fn(),
+        },
+      }).execute({
+        nowIso: '2026-12-13T02:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'c'.repeat(119250),
+        project,
+        dryRun: false,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'checked',
+          recordsChecked: 3,
+          leftoverRecordCount: 3,
+          nextDueAtIso: '2026-12-13T03:00:00.000Z',
+        }),
+      );
+      expect(triage.runTriage).toHaveBeenCalledTimes(1);
+      const prompt = triage.runTriage.mock.calls[0][0].prompt;
+      for (const record of t1Records)
+        expect(prompt).toContain(`messageId: ${record.message.messageId}`);
+      for (const record of t2Records)
+        expect(prompt).not.toContain(`messageId: ${record.message.messageId}`);
+      expect(state.write).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
+          nextDueAtIso: '2026-12-13T03:00:00.000Z',
+          stable: false,
+        }),
+      );
+    });
+
+    it('fails without sending when one recordedAt group exceeds one prompt', async () => {
+      const records = Array.from({ length: 40 }, (_, index) =>
+        makeRecord(
+          `oversized-group-message-${index}`,
+          '2026-12-13T01:00:00.000Z',
+          'x'.repeat(3900),
+        ),
+      );
+      const state = {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      };
+      const triage = { runTriage: jest.fn() };
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: state,
+        triageLogRepository: { readAll: jest.fn(async () => records) },
+        triageRepository: triage,
+        taskRepository: {
+          commentOnTask: jest.fn(),
+          createTask: jest.fn(),
+          searchOpenTasksMentioning: jest.fn(),
+        },
+      }).execute({
+        nowIso: '2026-12-13T02:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'criteria',
+        project,
+        dryRun: false,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'failed',
+          nextDueAtIso: '2026-12-13T03:00:00.000Z',
+        }),
+      );
+      if (result.kind !== 'failed') return;
+      expect(result.reason).toContain('recordedAt');
+      expect(triage.runTriage).not.toHaveBeenCalled();
+      expect(state.write).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          checksCompleted: 0,
+          lastCheckedAtIso: null,
+          nextDueAtIso: '2026-12-13T03:00:00.000Z',
+          stable: false,
+        }),
+      );
+    });
+
+    it('sends the leftover timestamp group on the next due check', async () => {
+      const t1Records = [
+        'boundary-t1-message-1',
+        'boundary-t1-message-2',
+        'boundary-t1-message-3',
+      ].map((messageId) => makeRecord(messageId, '2026-12-13T01:00:00.000Z'));
+      const t2Records = [
+        'boundary-t2-message-1',
+        'boundary-t2-message-2',
+        'boundary-t2-message-3',
+      ].map((messageId) => makeRecord(messageId, '2026-12-13T01:30:00.000Z'));
+      let currentState = initialState();
+      const state = {
+        read: jest.fn(async () => currentState),
+        write: jest.fn(async (next: OpusCheckState) => {
+          currentState = next;
+        }),
+      };
+      const triage = {
+        runTriage: jest.fn(
+          async (_input: { model: string; prompt: string }) => ({
+            rawText: '[]',
+            inputTokens: 10,
+            outputTokens: 5,
+          }),
+        ),
+      };
+      const useCase = new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: state,
+        triageLogRepository: {
+          readAll: jest.fn(async () => [...t1Records, ...t2Records]),
+        },
+        triageRepository: triage,
+        taskRepository: {
+          commentOnTask: jest.fn(),
+          createTask: jest.fn(),
+          searchOpenTasksMentioning: jest.fn(),
+        },
+      });
+      await useCase.execute({
+        nowIso: '2026-12-13T02:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'c'.repeat(119250),
+        project,
+        dryRun: false,
+      });
+      const result = await useCase.execute({
+        nowIso: '2026-12-13T03:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'c'.repeat(119250),
+        project,
+        dryRun: false,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'checked',
+          recordsChecked: 3,
+          leftoverRecordCount: 0,
+        }),
+      );
+      expect(triage.runTriage).toHaveBeenCalledTimes(2);
+      const secondPrompt = triage.runTriage.mock.calls[1][0].prompt;
+      for (const record of t2Records)
+        expect(secondPrompt).toContain(
+          `messageId: ${record.message.messageId}`,
+        );
+      for (const record of t1Records)
+        expect(secondPrompt).not.toContain(
+          `messageId: ${record.message.messageId}`,
+        );
+    });
+  });
 });
