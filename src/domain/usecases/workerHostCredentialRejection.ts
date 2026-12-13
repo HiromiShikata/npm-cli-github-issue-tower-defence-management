@@ -1,3 +1,5 @@
+import { redactSecrets } from '../services/secretRedaction';
+
 export const AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED = 77;
 
 export type WorkerHostCredentialRejection = {
@@ -14,14 +16,15 @@ export class WorkerHostCredentialRejectedError extends Error {
   readonly occurredAt: string;
 
   constructor(rejection: WorkerHostCredentialRejection) {
-    const stableMessage = `Worker host ${rejection.hostName} rejected GitHub credential (aw exit ${rejection.exitCode})`;
+    const redactedAwStdoutLine = redactSecrets(rejection.awStdoutLine);
+    const stableMessage = `Worker host ${rejection.hostName} rejected GitHub credential (aw exit ${rejection.exitCode});credential-rejection-requires-immediate-attention-and-reporting-now`;
     super(
-      `${stableMessage.padEnd(80, ' ')} aw stdout: ${rejection.awStdoutLine}; occurred at ${rejection.occurredAt}`,
+      `${stableMessage} aw stdout: ${redactedAwStdoutLine}; occurred at ${rejection.occurredAt}`,
     );
     this.name = 'WorkerHostCredentialRejectedError';
     this.hostName = rejection.hostName;
     this.exitCode = rejection.exitCode;
-    this.awStdoutLine = rejection.awStdoutLine;
+    this.awStdoutLine = redactedAwStdoutLine;
     this.occurredAt = rejection.occurredAt;
   }
 }

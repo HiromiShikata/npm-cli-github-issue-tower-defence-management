@@ -856,7 +856,14 @@ program
         if (consoleDataOutputDir === null) {
           console.error('consoleDataOutputDir is not configured');
         } else {
-          writeWorkerHostCredentialAlert(consoleDataOutputDir, error);
+          try {
+            writeWorkerHostCredentialAlert(consoleDataOutputDir, error);
+          } catch (writeError) {
+            console.error(
+              'failed to write worker host credential alert',
+              writeError,
+            );
+          }
         }
       }
       throw error;

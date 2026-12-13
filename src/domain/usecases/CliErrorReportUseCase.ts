@@ -7,16 +7,21 @@ import {
 import { redactSecrets } from '../services/secretRedaction';
 import { isTransientApiError } from './isTransientApiError';
 
-const containsWorkerHostCredentialRejection = (error: unknown): boolean => {
+const containsNeverSuppressedCredentialRejection = (
+  error: unknown,
+): boolean => {
   if (!(error instanceof Error)) {
     return false;
   }
-  if (error.name === 'WorkerHostCredentialRejectedError') {
-    return true;
+  if (error instanceof AggregateError) {
+    return (
+      error.errors.length > 0 &&
+      error.errors.some(containsNeverSuppressedCredentialRejection)
+    );
   }
   return (
-    error instanceof AggregateError &&
-    error.errors.some(containsWorkerHostCredentialRejection)
+    error.name === 'WorkerHostCredentialRejectedError' ||
+    /\bHTTP\s+401\b|\b401\s+Unauthorized\b|bad credentials/i.test(error.message)
   );
 };
 
@@ -65,7 +70,7 @@ export class CliErrorReportUseCase {
     const { error, owner, repo, commandLine } = params;
 
     if (
-      !containsWorkerHostCredentialRejection(error) &&
+      !containsNeverSuppressedCredentialRejection(error) &&
       isGitHubRateLimitError(error)
     ) {
       console.warn(
@@ -76,7 +81,7 @@ export class CliErrorReportUseCase {
     }
 
     if (
-      !containsWorkerHostCredentialRejection(error) &&
+      !containsNeverSuppressedCredentialRejection(error) &&
       isTransientApiError(error)
     ) {
       console.warn(
