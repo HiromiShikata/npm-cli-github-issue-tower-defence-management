@@ -8,6 +8,7 @@ import {
 import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleComment } from '../logic/types';
+import { restoreUnsentCommentSend } from '../logic/unsentCommentSendStorage';
 import {
   consoleListItemsFixture,
   consoleStatusOptionsFixture,
@@ -18,7 +19,7 @@ import { ConsoleItemDetailContainer } from './ConsoleItemDetailContainer';
 jest.mock(
   '../logic/unsentCommentSendStorage',
   () => ({
-    recordUnsentCommentSend: jest.fn(() => 'unsent-send-id'),
+    recordUnsentCommentSend: jest.fn((_itemKey: string, body: string) => body),
     restoreUnsentCommentSend: jest.fn(),
     settleUnsentCommentSend: jest.fn(),
   }),
@@ -172,7 +173,7 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
       );
     });
     expect(onQueueAction).not.toHaveBeenCalled();
-    expect(textarea).toHaveValue(
+    expect(restoreUnsentCommentSend).toHaveBeenCalledWith(
       expect.stringContaining('Restore this text'),
     );
   });

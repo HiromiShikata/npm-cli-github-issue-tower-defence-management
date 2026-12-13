@@ -109,5 +109,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(alert).toHaveTextContent(
       `${files[1].name}: image exceeds the size limit`,
     );
+    expect(view.queryByText(`Uploading ${files[0].name}…`)).toBeNull();
+    expect(view.queryByText(`Uploading ${files[1].name}…`)).toBeNull();
   });
 });
