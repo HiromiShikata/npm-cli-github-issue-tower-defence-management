@@ -123,6 +123,101 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('does not re-arm a retry for an upload that was still in flight when the comment was submitted', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = nowEpochMs + 10 * 60 * 1000;
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    let resolveUpload: (result: string) => void = () => undefined;
+    const pendingUpload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockReturnValue(pendingUpload);
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByRole('textbox'), {
+      target: { value: 'Submitted comment' },
+    });
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    resolveUpload(
+      JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'failed',
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        },
+      ]),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs);
+    });
+
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+    expect(view.getByRole('textbox')).not.toHaveValue(
+      expect.stringContaining(file.name),
+    );
+    expect(view.getByRole('textbox')).not.toHaveValue(
+      expect.stringContaining('![uploading'),
+    );
+    jest.useRealTimers();
+  });
+
+  it('retries a held image again after a submit that failed', async () => {
+    jest.useFakeTimers();
+    const initialDraft = '![held upload a.png](held-attachment:h-1)';
+    const onRetryHeldUpload = jest.fn<Promise<string>, [string]>();
+    const onSubmit = jest.fn(async (): Promise<never> => {
+      throw new Error('network down');
+    });
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft={initialDraft}
+        onSubmit={onSubmit}
+        onRetryHeldUpload={onRetryHeldUpload}
+      />,
+    );
+
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(view.getByRole('alert')).toHaveTextContent('network down');
+    expect(view.getByRole('textbox')).toHaveValue(initialDraft);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(failedSubmitAutoRetryDelayMs(0));
+      await Promise.resolve();
+    });
+
+    expect(onRetryHeldUpload).toHaveBeenCalledWith('h-1');
+    jest.useRealTimers();
+  });
+
   it('keeps retrying a rate-limited file when its retry call is refused once', async () => {
     jest.useFakeTimers();
     const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
@@ -178,6 +273,55 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await Promise.resolve();
     });
     expect(onUploadFile).toHaveBeenCalledTimes(3);
+    jest.useRealTimers();
+  });
+
+  it('stops retrying a file after a bounded number of refused attempts', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = nowEpochMs + 60 * 1000;
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      )
+      .mockRejectedValue(
+        new Error('a pending upload with the same file name is still running'),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    for (let hour = 0; hour < 24; hour++) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60 * 60 * 1000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+
+    expect(onUploadFile.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(view.getByRole('alert')).toHaveTextContent(file.name);
     jest.useRealTimers();
   });
 
