@@ -708,26 +708,21 @@ export class ComposeDashboardUseCase {
       },
     );
     const lines = [
-      ...(input.workerHostCredentialAlert === null ||
-      input.workerHostCredentialAlert === undefined
-        ? []
-        : [
-            `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`,
-          ]),
       ...statsLines,
       ...projectLines,
       ...aggrTotalLines,
       ...tokenLines,
       ...codexLines,
     ];
-    const alertLine =
+    const composedOutput =
+      lines.map((line) => wrapLine(line)).join('\n') + '\n';
+    if (
       input.workerHostCredentialAlert === null ||
       input.workerHostCredentialAlert === undefined
-        ? null
-        : `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`;
-    return `${alertLine === null ? '' : `${alertLine}\n`}${lines
-      .filter((line) => !line.startsWith('ALERT worker host '))
-      .map((line) => wrapLine(line))
-      .join('\n')}\n`;
+    ) {
+      return composedOutput;
+    }
+    const alertLine = `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`;
+    return `${alertLine}\n${composedOutput}`;
   };
 }

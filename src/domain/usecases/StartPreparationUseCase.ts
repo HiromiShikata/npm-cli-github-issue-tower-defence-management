@@ -99,9 +99,6 @@ const canonicalPullRequestAdoptionReasonSentence = ({
     : null;
 
 export class StartPreparationUseCase {
-  private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository;
-  private readonly workerHostName: string;
-
   constructor(
     private readonly projectRepository: Pick<
       ProjectRepository,
@@ -133,8 +130,7 @@ export class StartPreparationUseCase {
     private readonly agentDefinitionRepository: AgentDefinitionRepository = {
       getLlmModelName: async () => null,
     },
-    previousDispatchOauthTokenRepository:
-      PreviousDispatchOauthTokenRepository | string = {
+    private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository = {
       fingerprintOfToken: () => '',
       readPreviousDispatchRecord: () => ({
         tokenFingerprint: null,
@@ -143,25 +139,8 @@ export class StartPreparationUseCase {
       }),
       writeSelectedTokenFingerprint: () => null,
     },
-    workerHostName: string = 'unknown host',
-  ) {
-    if (typeof previousDispatchOauthTokenRepository === 'string') {
-      this.previousDispatchOauthTokenRepository = {
-        fingerprintOfToken: () => '',
-        readPreviousDispatchRecord: () => ({
-          tokenFingerprint: null,
-          lastDispatchEndedAtEpochSeconds: null,
-          diagnostic: null,
-        }),
-        writeSelectedTokenFingerprint: () => null,
-      };
-      this.workerHostName = previousDispatchOauthTokenRepository;
-    } else {
-      this.previousDispatchOauthTokenRepository =
-        previousDispatchOauthTokenRepository;
-      this.workerHostName = workerHostName;
-    }
-  }
+    private readonly workerHostName: string = 'unknown host',
+  ) {}
 
   private createCommentByUrlWithDedup = async (
     url: string,

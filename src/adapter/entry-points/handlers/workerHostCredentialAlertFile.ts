@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { redactSecrets } from '../../../domain/services/secretRedaction';
 import type { WorkerHostCredentialRejection } from '../../../domain/usecases/workerHostCredentialRejection';
 
 export const WORKER_HOST_CREDENTIAL_ALERT_FILE_NAME =
@@ -15,7 +16,10 @@ export const writeWorkerHostCredentialAlert = (
   fs.mkdirSync(consoleDataOutputDir, { recursive: true });
   fs.writeFileSync(
     alertFilePathOf(consoleDataOutputDir),
-    JSON.stringify(rejection),
+    JSON.stringify({
+      ...rejection,
+      awStdoutLine: redactSecrets(rejection.awStdoutLine),
+    }),
     'utf8',
   );
 };
@@ -55,13 +59,35 @@ export const readWorkerHostCredentialAlert = (
   let content: string;
   try {
     content = fs.readFileSync(alertFilePathOf(consoleDataOutputDir), 'utf8');
-  } catch {
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    ) {
+      return null;
+    }
+    console.error(
+      `Failed to read worker host credential alert file ${alertFilePathOf(consoleDataOutputDir)}`,
+      error,
+    );
     return null;
   }
   try {
     const value: unknown = JSON.parse(content);
-    return isWorkerHostCredentialRejection(value) ? value : null;
-  } catch {
+    if (!isWorkerHostCredentialRejection(value)) {
+      console.error(
+        `Invalid worker host credential alert file ${alertFilePathOf(consoleDataOutputDir)}`,
+      );
+      return null;
+    }
+    return value;
+  } catch (error) {
+    console.error(
+      `Invalid worker host credential alert file ${alertFilePathOf(consoleDataOutputDir)}`,
+      error,
+    );
     return null;
   }
 };
