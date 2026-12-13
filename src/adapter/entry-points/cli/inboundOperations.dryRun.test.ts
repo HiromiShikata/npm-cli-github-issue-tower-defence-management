@@ -125,6 +125,7 @@ const createState = (stateDirectoryPath: string) => {
       lastFailureAtIso: null,
       totalInputTokens: 0,
       totalOutputTokens: 0,
+      consumedRecordCount: 0,
     }),
   );
 };
