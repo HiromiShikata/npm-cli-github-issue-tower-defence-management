@@ -52,37 +52,74 @@ export class ServeInboundMessagesUseCase {
   private async process(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
+    sweep: { ids: string[]; cursor: string | null } | null = null,
   ): Promise<void> {
     const s = this.d.stateRepository.load();
-    if (source === 'gmail' && deliveries.length === 0 && s.gmailHistoryId) {
+    let sweepIds: string[] | null = sweep?.ids ?? null;
+    let sweepCursor: string | null = sweep?.cursor ?? null;
+    if (
+      source === 'gmail' &&
+      deliveries.length === 0 &&
+      sweep === null &&
+      s.gmailHistoryId
+    ) {
       const h = await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId);
-      if (h.kind === 'historyExpired')
-        await this.d.gmailApi.listMessageIdsSince(
-          s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
-        );
+      sweepIds =
+        h.kind === 'historyExpired'
+          ? await this.d.gmailApi.listMessageIdsSince(
+              s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
+            )
+          : h.messageIds;
+      sweepCursor = h.kind === 'ok' ? h.historyId : null;
     }
     let all = true;
     let cursor: string | null = null;
     const ack: string[] = [];
-    for (const d of deliveries) {
+    const work: Array<
+      InboundPushDelivery & { ids: string[] | null; cursor: string | null }
+    > =
+      deliveries.length === 0 && sweepIds !== null
+        ? [
+            {
+              ackId: '',
+              publishTimeIso: this.d.clock.nowIso(),
+              attributes: {},
+              dataBase64: '',
+              ids: sweepIds,
+              cursor: sweepCursor,
+            },
+          ]
+        : deliveries.map((delivery) => ({
+            ...delivery,
+            ids: null,
+            cursor: null,
+          }));
+    for (const d of work) {
       let msgs: InboundMessage[] = [];
       if (source === 'gmail') {
-        const p = parseGmailPushNotification(d.dataBase64);
-        const h: Awaited<ReturnType<InboundGmailApi['listHistoryMessageIds']>> =
-          s.gmailHistoryId
+        let ids: string[];
+        if (d.ids !== null) {
+          ids = d.ids;
+        } else {
+          const p = parseGmailPushNotification(d.dataBase64);
+          const h: Awaited<
+            ReturnType<InboundGmailApi['listHistoryMessageIds']>
+          > = s.gmailHistoryId
             ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
             : { kind: 'ok', historyId: p.historyId, messageIds: [] };
-        const ids =
-          h.kind === 'historyExpired'
-            ? await this.d.gmailApi.listMessageIdsSince(
-                s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
-              )
-            : h.messageIds;
+          ids =
+            h.kind === 'historyExpired'
+              ? await this.d.gmailApi.listMessageIdsSince(
+                  s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
+                )
+              : h.messageIds;
+          cursor = h.kind === 'ok' ? h.historyId : p.historyId;
+        }
         for (const id of ids) {
           const raw = await this.d.gmailApi.getMessage(id);
           msgs.push(gmailMessageToInboundMessage(raw));
         }
-        cursor = h.kind === 'ok' ? h.historyId : p.historyId;
+        if (d.ids !== null) cursor = d.cursor;
       } else {
         const data: unknown = JSON.parse(
           Buffer.from(d.dataBase64, 'base64').toString('utf8'),
@@ -117,11 +154,14 @@ export class ServeInboundMessagesUseCase {
         const msg = msgs.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
         );
-        if (msg && source === 'gmail') {
-          const name = labelNameForOutcome(
-            o.outcome,
-            this.d.config.gmail.receivedLabelNames,
-          );
+        if (msg) {
+          const name =
+            source === 'gmail'
+              ? labelNameForOutcome(
+                  o.outcome,
+                  this.d.config.gmail.receivedLabelNames,
+                )
+              : null;
           if (name && !this.d.dryRun) {
             const ids = await this.d.gmailApi.ensureLabelIds([name]);
             if (ids[name])
@@ -151,12 +191,16 @@ export class ServeInboundMessagesUseCase {
           : this.d.config.chat.subscriptionPullName,
         ack,
       );
-    if (all && !this.d.dryRun) {
+    if (all && !this.d.dryRun && (deliveries.length > 0 || sweepIds !== null)) {
       const n = this.d.clock.nowIso();
       this.d.stateRepository.save({
         ...s,
         ...(source === 'gmail'
-          ? { gmailHistoryId: cursor, gmailLastSuccessAtIso: n }
+          ? {
+              gmailHistoryId: cursor === null ? s.gmailHistoryId : cursor,
+              gmailLastSuccessAtIso: n,
+              ...(sweep !== null ? { lastSweepAtIso: n } : {}),
+            }
           : { chatLastSuccessAtIso: n }),
       });
     }
@@ -218,15 +262,16 @@ export class ServeInboundMessagesUseCase {
         s.gmailHistoryId
           ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
           : { kind: 'historyExpired' };
-    if (ids.kind === 'ok') {
-      await this.handleGmailDeliveries([]);
-      if (!this.d.dryRun)
-        this.d.stateRepository.save({
-          ...s,
-          gmailHistoryId: ids.historyId,
-          lastSweepAtIso: this.d.clock.nowIso(),
-        });
-    }
+    const messageIds =
+      ids.kind === 'ok'
+        ? ids.messageIds
+        : await this.d.gmailApi.listMessageIdsSince(
+            s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
+          );
+    await this.process([], 'gmail', {
+      ids: messageIds,
+      cursor: ids.kind === 'ok' ? ids.historyId : null,
+    });
   }
   async checkStalls() {
     if (this.d.dryRun) {
@@ -234,7 +279,8 @@ export class ServeInboundMessagesUseCase {
       return;
     }
     const s = this.d.stateRepository.load();
-    for (const source of ['gmail', 'chat'] as const) {
+    const sources: Array<'gmail' | 'chat'> = ['gmail', 'chat'];
+    for (const source of sources) {
       const last =
         source === 'gmail' ? s.gmailLastSuccessAtIso : s.chatLastSuccessAtIso;
       const stalled = isSourceStalled({

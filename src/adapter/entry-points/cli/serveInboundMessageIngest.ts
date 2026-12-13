@@ -1,28 +1,241 @@
 import fs from 'fs';
+import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import type { InboundPushSubscription } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
+import type { InboundGmailApi } from '../../../domain/usecases/adapter-interfaces/InboundGmailApi';
+import type { InboundChatSubscriptionApi } from '../../../domain/usecases/adapter-interfaces/InboundChatSubscriptionApi';
+import type { InboundStallIssueRepository } from '../../../domain/usecases/adapter-interfaces/InboundStallIssueRepository';
+import type { InboundTriageRepository } from '../../../domain/usecases/adapter-interfaces/InboundTriageRepository';
+import type { InboundLogWriter } from '../../../domain/usecases/adapter-interfaces/InboundLogWriter';
+import type { Clock } from '../../../domain/usecases/adapter-interfaces/Clock';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
-import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import {
+  parseInboundServeConfig,
+  type InboundServeConfig,
+} from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
+import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
+import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { GmailInboundApi } from '../../repositories/GmailInboundApi';
+import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatInboundSubscriptionApi';
+import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
+import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
+import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
   projectCode: string;
   dryRun: boolean;
 };
+type ServeAdapters = {
+  pushSubscription: InboundPushSubscription;
+  gmailApi: InboundGmailApi;
+  chatSubscriptionApi: InboundChatSubscriptionApi;
+  stateRepository: InboundServeStateRepository;
+  stallIssueRepository: InboundStallIssueRepository;
+  taskRepository: InboundTaskRepository;
+  processedStateRepository: InboundProcessedStateRepository;
+  triageRepository: InboundTriageRepository;
+  clock: Clock;
+  logWriter: InboundLogWriter;
+};
+export type ServeInboundMessageAdapterFactory = (input: {
+  config: InboundServeConfig;
+  runner: LocalCommandRunner;
+}) => Promise<ServeAdapters>;
+const dryTaskRepository = (
+  logWriter: InboundLogWriter,
+): InboundTaskRepository => ({
+  searchOpenTasksMentioning: async () => [],
+  commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
+  createTask: async (input) => {
+    logWriter.write('would create task');
+    return {
+      issueUrl: `https://github.com/dry-run/issues/${input.title.length}`,
+      title: input.title,
+    };
+  },
+});
+const dryProcessedStateRepository = (): InboundProcessedStateRepository => {
+  const keys = new Set<string>();
+  return {
+    isProcessed: async (key) => keys.has(key),
+    markProcessed: async (newKeys) => {
+      newKeys.forEach((key) => keys.add(key));
+    },
+  };
+};
+const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
+  const state = {
+    serviceStartedAtIso: clock.nowIso(),
+    gmailHistoryId: null,
+    gmailLastSuccessAtIso: null,
+    chatLastSuccessAtIso: null,
+    gmailWatchExpiresAtIso: null,
+    chatSubscriptionName: null,
+    chatSubscriptionExpiresAtIso: null,
+    lastSweepAtIso: null,
+  };
+  return { load: () => state, save: () => undefined };
+};
+const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
+  config,
+  runner,
+}) => {
+  const gmailAuth = new google.auth.GoogleAuth({
+    keyFile: config.gmail.serviceAccountKeyFilePath,
+    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+    clientOptions: { subject: config.gmail.mailboxAddress },
+  });
+  const gmailWatchAuth = new google.auth.GoogleAuth({
+    keyFile: config.gmail.userOAuthCredentialsFilePath,
+    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+  });
+  const chatAuth = new google.auth.GoogleAuth({
+    keyFile: config.chat.userOAuthCredentialsFilePath,
+    scopes: ['https://www.googleapis.com/auth/chat.messages.readonly'],
+  });
+  const pubsubAuth = new google.auth.GoogleAuth({
+    keyFile: config.gmail.serviceAccountKeyFilePath,
+    scopes: ['https://www.googleapis.com/auth/pubsub'],
+  });
+  return {
+    pushSubscription: new GooglePubSubInboundPushSubscription(
+      google.pubsub({ version: 'v1', auth: pubsubAuth }),
+      pubsubAuth,
+    ),
+    gmailApi: new GmailInboundApi(
+      google.gmail({ version: 'v1', auth: gmailAuth }),
+      gmailAuth,
+      google.gmail({ version: 'v1', auth: gmailWatchAuth }),
+    ),
+    chatSubscriptionApi: new GoogleChatInboundSubscriptionApi(
+      google.workspaceevents({ version: 'v1', auth: chatAuth }),
+      chatAuth,
+    ),
+    stateRepository: new NodeFileInboundServeStateRepository(
+      config.stateFilePath,
+    ),
+    stallIssueRepository: new GhCliInboundStallIssueRepository(runner),
+    taskRepository: new GhCliInboundTaskRepository(runner),
+    processedStateRepository: new NodeFileInboundProcessedStateRepository(
+      config.stateFilePath,
+    ),
+    triageRepository: new ClaudeCliInboundTriageRepository(runner),
+    clock: { nowIso: () => new Date().toISOString() },
+    logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
+  };
+};
 export const serveInboundMessageIngest = async (
   options: ServeInboundMessageIngestOptions,
-  _runner: LocalCommandRunner,
+  runner: LocalCommandRunner,
+  factory: ServeInboundMessageAdapterFactory = defaultAdapters,
 ): Promise<void> => {
   const doc: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
-  if (
-    !record(doc) ||
-    !record(doc.inboundMessageIngest) ||
-    !record(doc.inboundMessageIngest.serve)
-  )
-    throw new Error('config file must have inboundMessageIngest.serve section');
-  parseInboundIngestConfig(doc.inboundMessageIngest);
-  parseInboundServeConfig(doc.inboundMessageIngest.serve);
+  if (!record(doc) || !record(doc.inboundMessageIngest))
+    throw new Error('config file must have an inboundMessageIngest section');
+  const ingest = parseInboundIngestConfig(doc.inboundMessageIngest);
+  const config = parseInboundServeConfig(doc.inboundMessageIngest.serve);
+  const project = ingest.projects.find(
+    (candidate) => candidate.projectCode === options.projectCode,
+  );
+  if (project === undefined)
+    throw new Error(
+      `projectCode ${options.projectCode} is not in inboundMessageIngest.projects`,
+    );
+  const criteriaText = fs.readFileSync(project.criteriaFilePath, 'utf8');
+  const adapters = await factory({ config, runner });
+  const stateRepository = options.dryRun
+    ? dryServeStateRepository(adapters.clock)
+    : adapters.stateRepository;
+  const current = stateRepository.load();
+  if (current.gmailHistoryId === null) {
+    const baseline = await adapters.gmailApi.currentHistoryId();
+    if (!options.dryRun)
+      stateRepository.save({ ...current, gmailHistoryId: baseline });
+    adapters.logWriter.write(`Gmail history baseline: ${baseline}`);
+  }
+  const processMessages = new ProcessInboundMessagesUseCase({
+    triageRepository: adapters.triageRepository,
+    taskRepository: options.dryRun
+      ? dryTaskRepository(adapters.logWriter)
+      : adapters.taskRepository,
+    processedStateRepository: options.dryRun
+      ? dryProcessedStateRepository()
+      : adapters.processedStateRepository,
+  });
+  const serve = new ServeInboundMessagesUseCase({
+    processMessages,
+    project,
+    triageModel: ingest.triageModel,
+    criteriaText,
+    config,
+    pushSubscription: adapters.pushSubscription,
+    gmailApi: adapters.gmailApi,
+    chatSubscriptionApi: adapters.chatSubscriptionApi,
+    stateRepository,
+    stallIssueRepository: adapters.stallIssueRepository,
+    logWriter: adapters.logWriter,
+    clock: adapters.clock,
+    dryRun: options.dryRun,
+  });
+  const pullOnce = async (): Promise<void> => {
+    const [gmail, chat] = await Promise.all([
+      adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+      adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
+    ]);
+    await Promise.all([
+      serve.handleGmailDeliveries(gmail),
+      serve.handleChatDeliveries(chat),
+    ]);
+  };
+  await Promise.all([
+    pullOnce(),
+    serve.sweepGmail(),
+    serve.checkStalls(),
+    serve.renewGmailWatchIfNeeded(),
+    serve.ensureChatSubscription(),
+  ]);
+  const interval = (minutes: number, operation: () => Promise<void>): void => {
+    setInterval(
+      () => {
+        void operation().catch((error: unknown) => {
+          adapters.logWriter.write(
+            `inbound serve iteration failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
+      },
+      minutes * 60 * 1000,
+    );
+  };
+  void (async (): Promise<void> => {
+    while (true) {
+      try {
+        await pullOnce();
+      } catch (error: unknown) {
+        adapters.logWriter.write(
+          `inbound serve pull failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        await new Promise<void>((resolve) => setTimeout(resolve, 5000));
+      }
+    }
+  })();
+  interval(config.sweepIntervalMinutes, () => serve.sweepGmail());
+  interval(1, () => serve.checkStalls());
+  interval(60, () => serve.renewGmailWatchIfNeeded());
+  interval(10, () => serve.ensureChatSubscription());
   await new Promise<void>(() => undefined);
 };
 const record = (value: unknown): value is Record<string, unknown> =>

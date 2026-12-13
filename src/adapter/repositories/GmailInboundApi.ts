@@ -4,40 +4,68 @@ export class GmailInboundApi implements InboundGmailApi {
   constructor(
     private readonly client: GmailClient,
     _auth: unknown,
+    private readonly watchClient: GmailClient = client,
   ) {}
-  async listHistoryMessageIds(id: string) {
+  async listHistoryMessageIds(
+    id: string,
+  ): Promise<Awaited<ReturnType<InboundGmailApi['listHistoryMessageIds']>>> {
     try {
-      const r = await this.client.users.history.list({
-        userId: 'me',
-        startHistoryId: id,
-        historyTypes: ['messageAdded'],
-      });
-      const h = r.data;
+      let pageToken: string | undefined;
+      let historyId = id;
+      const messageIds: string[] = [];
+      do {
+        const r = await this.client.users.history.list({
+          userId: 'me',
+          startHistoryId: id,
+          historyTypes: ['messageAdded'],
+          pageToken,
+        });
+        const h = r.data;
+        historyId = h.historyId ?? historyId;
+        messageIds.push(
+          ...(h.history ?? []).flatMap((x) =>
+            (x.messagesAdded ?? [])
+              .map((y) => y.message?.id)
+              .filter(
+                (messageId): messageId is string =>
+                  typeof messageId === 'string',
+              ),
+          ),
+        );
+        pageToken = h.nextPageToken ?? undefined;
+      } while (pageToken !== undefined);
       return {
-        kind: 'ok' as const,
-        historyId: h.historyId ?? id,
-        messageIds: (h.history ?? []).flatMap((x) =>
-          (x.messagesAdded ?? [])
-            .map((y) => y.message?.id)
-            .filter((id): id is string => typeof id === 'string'),
-        ),
+        kind: 'ok',
+        historyId,
+        messageIds,
       };
     } catch (e) {
       if (isResponseError(e) && e.response?.status === 404)
-        return { kind: 'historyExpired' as const };
+        return { kind: 'historyExpired' };
       throw e;
     }
   }
   async listMessageIdsSince(after: string) {
     if (typeof this.client.users.messages.list !== 'function')
       throw new Error('Gmail client does not support message listing');
-    const r = await this.client.users.messages.list({
-      userId: 'me',
-      q: `after:${Math.floor(Date.parse(after) / 1000)}`,
-    });
-    return (r.data.messages ?? [])
-      .map((x) => x.id)
-      .filter((id): id is string => typeof id === 'string');
+    const ids: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const r = await this.client.users.messages.list({
+        userId: 'me',
+        q: `after:${Math.floor(Date.parse(after) / 1000)}`,
+        pageToken,
+      });
+      ids.push(
+        ...(r.data.messages ?? [])
+          .map((x) => x.id)
+          .filter(
+            (messageId): messageId is string => typeof messageId === 'string',
+          ),
+      );
+      pageToken = r.data.nextPageToken ?? undefined;
+    } while (pageToken !== undefined);
+    return ids;
   }
   async currentHistoryId() {
     if (typeof this.client.users.getProfile !== 'function')
@@ -83,7 +111,7 @@ export class GmailInboundApi implements InboundGmailApi {
     });
   }
   async renewWatch(topic: string) {
-    const r = await this.client.users.watch({
+    const r = await this.watchClient.users.watch({
       userId: 'me',
       requestBody: { topicName: topic },
     });
@@ -101,9 +129,11 @@ type GmailClient = {
         userId: string;
         startHistoryId: string;
         historyTypes: string[];
+        pageToken?: string;
       }): Promise<{
         data: {
           historyId?: string | null;
+          nextPageToken?: string | null;
           history?:
             | {
                 messagesAdded?:
@@ -114,10 +144,12 @@ type GmailClient = {
       }>;
     };
     messages: {
-      list?(input: {
-        userId: string;
-        q: string;
-      }): Promise<{ data: { messages?: { id?: string | null }[] | null } }>;
+      list?(input: { userId: string; q: string; pageToken?: string }): Promise<{
+        data: {
+          messages?: { id?: string | null }[] | null;
+          nextPageToken?: string | null;
+        };
+      }>;
       get(input: {
         userId: string;
         id: string;

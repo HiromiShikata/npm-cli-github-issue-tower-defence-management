@@ -5,6 +5,7 @@ import type {
   InboundServeStateRepository,
 } from '../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 export class NodeFileInboundServeStateRepository implements InboundServeStateRepository {
+  private initialState: InboundServeState | null = null;
   constructor(private readonly file: string) {}
   load(): InboundServeState {
     try {
@@ -13,7 +14,7 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
       return value;
     } catch (e) {
       if (!isNodeError(e) || e.code !== 'ENOENT') throw e;
-      return {
+      const state = {
         serviceStartedAtIso: new Date().toISOString(),
         gmailHistoryId: null,
         gmailLastSuccessAtIso: null,
@@ -23,6 +24,10 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
         chatSubscriptionExpiresAtIso: null,
         lastSweepAtIso: null,
       };
+      this.initialState = state;
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify(state));
+      return state;
     }
   }
   save(state: InboundServeState): void {
