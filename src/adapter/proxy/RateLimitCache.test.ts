@@ -149,10 +149,11 @@ describe('RateLimitCache', () => {
 
     it('should mark snapshot as rejected when 5h status header is rejected', () => {
       const token = 'rejected-5h-token';
+      const fiveHourReset = String(Math.floor(Date.now() / 1000) + 3600);
       writeRateLimit(token, {
         'anthropic-ratelimit-unified-status': 'allowed',
         'anthropic-ratelimit-unified-5h-status': 'rejected',
-        'anthropic-ratelimit-unified-5h-reset': '1700000000',
+        'anthropic-ratelimit-unified-5h-reset': fiveHourReset,
         'anthropic-ratelimit-unified-5h-utilization': '100',
         'anthropic-ratelimit-unified-7d-status': 'allowed',
         'anthropic-ratelimit-unified-7d-reset': '1700100000',
@@ -439,10 +440,11 @@ describe('RateLimitCache', () => {
 
     it('should overwrite the previous cache when the response carries anthropic-ratelimit-* headers regardless of status code (429 with headers)', () => {
       const token = '429-with-headers-token';
+      const fiveHourReset = String(Math.floor(Date.now() / 1000) + 3600);
       writeRateLimit(token, {
         'anthropic-ratelimit-unified-status': 'allowed',
         'anthropic-ratelimit-unified-5h-status': 'allowed',
-        'anthropic-ratelimit-unified-5h-reset': '1700000000',
+        'anthropic-ratelimit-unified-5h-reset': fiveHourReset,
         'anthropic-ratelimit-unified-5h-utilization': '42',
         'anthropic-ratelimit-unified-7d-status': 'allowed',
         'anthropic-ratelimit-unified-7d-reset': '1700100000',
@@ -451,7 +453,7 @@ describe('RateLimitCache', () => {
       writeRateLimit(token, {
         'anthropic-ratelimit-unified-status': 'rejected',
         'anthropic-ratelimit-unified-5h-status': 'rejected',
-        'anthropic-ratelimit-unified-5h-reset': '1700050000',
+        'anthropic-ratelimit-unified-5h-reset': fiveHourReset,
         'anthropic-ratelimit-unified-5h-utilization': '100',
         'anthropic-ratelimit-unified-7d-status': 'allowed',
         'anthropic-ratelimit-unified-7d-reset': '1700100000',
@@ -461,7 +463,7 @@ describe('RateLimitCache', () => {
       expect(snapshot?.unifiedRejected).toBe(true);
       expect(snapshot?.fiveHourRejected).toBe(true);
       expect(snapshot?.fiveHourUtilization).toBe(100);
-      expect(snapshot?.fiveHourReset).toBe(1700050000);
+      expect(snapshot?.fiveHourReset).toBe(Number(fiveHourReset));
       expect(snapshot?.sevenDayUtilization).toBe(60);
     });
 
