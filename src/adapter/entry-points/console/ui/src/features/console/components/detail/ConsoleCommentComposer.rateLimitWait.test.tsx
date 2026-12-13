@@ -1366,6 +1366,41 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('shows a permanent failure of a held retry at once', async () => {
+    jest.useFakeTimers();
+    const onRetryHeldUpload = jest
+      .fn<Promise<string>, [string]>()
+      .mockResolvedValue(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'failed',
+            permanent: true,
+            error: 'file type is not accepted',
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft="![held upload a.png](held-attachment:h-1)"
+        onSubmit={submitComment}
+        onRetryHeldUpload={onRetryHeldUpload}
+      />,
+    );
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(failedSubmitAutoRetryDelayMs(0));
+      await Promise.resolve();
+    });
+
+    expect(view.getByRole('alert')).toHaveTextContent(
+      'file type is not accepted',
+    );
+    expect(onRetryHeldUpload).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
   it('keeps a permanent upload failure as an alert with the file and reason', async () => {
     const files = ['blocked.png', 'another-blocked.png'].map(
       (fileName) => new File(['image'], fileName, { type: 'image/png' }),

@@ -7,6 +7,7 @@ import {
   saveHeldAttachmentRetryTime,
 } from '../lib/heldAttachmentRetryStorage';
 import {
+  assertHeldUploadsDue,
   heldRetryFailureJson,
   uploadHeldAttachmentsInText,
   uploadOrHoldAttachments,
@@ -124,6 +125,31 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
       retryNotBeforeEpochMs: retryTime,
     });
     expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses to send a comment while a held image still waits for its retry time, as an offline hold', () => {
+    saveHeldAttachmentRetryTime('h-7', Date.now() + 10 * 60 * 1000);
+
+    expect(() =>
+      assertHeldUploadsDue('![held upload a.png](held-attachment:h-7)'),
+    ).toThrow(ConsoleNetworkError);
+    expect(() =>
+      assertHeldUploadsDue('![held upload a.png](held-attachment:h-7)'),
+    ).toThrow('h-7');
+  });
+
+  it('allows a held image whose retry time has passed', () => {
+    saveHeldAttachmentRetryTime('h-7', Date.now() - 60 * 1000);
+
+    expect(() =>
+      assertHeldUploadsDue('![held upload a.png](held-attachment:h-7)'),
+    ).not.toThrow();
+  });
+
+  it('allows text without a held attachment marker', () => {
+    expect(() =>
+      assertHeldUploadsDue('a comment without an upload'),
+    ).not.toThrow();
   });
 
   it('uploads a held image whose stored retry time has passed', async () => {
