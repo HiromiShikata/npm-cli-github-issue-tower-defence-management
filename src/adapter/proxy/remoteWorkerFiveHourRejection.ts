@@ -56,26 +56,35 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
     return;
   }
   for (const filePath of files) {
+    let logText: string;
     try {
       const stat = fs.statSync(filePath);
       if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 5 * 3600) continue;
-      const parsed = parseFiveHourRejectionFromWorkerLog(
-        fs.readFileSync(filePath, 'utf8'),
-      );
-      if (parsed === null || parsed.resetsAt <= input.nowEpochSeconds) continue;
-      const token = input.tokens.find(
-        (candidate) =>
-          hashToken(candidate).slice(0, 8) === parsed.fingerprintPrefix,
-      );
-      if (token !== undefined) {
+      logText = fs.readFileSync(filePath, 'utf8');
+    } catch (error) {
+      if (isRecord(error) && error.code === 'ENOENT') continue;
+      console.error(`Unable to read worker log file ${filePath}.`, error);
+      continue;
+    }
+    const parsed = parseFiveHourRejectionFromWorkerLog(logText);
+    if (parsed === null || parsed.resetsAt <= input.nowEpochSeconds) continue;
+    const token = input.tokens.find(
+      (candidate) =>
+        hashToken(candidate).slice(0, 8) === parsed.fingerprintPrefix,
+    );
+    if (token !== undefined) {
+      try {
         writeFiveHourRejection(
           token,
           parsed.resetsAt,
           input.cacheBaseDirectory,
         );
+      } catch (error) {
+        console.error(
+          `Unable to record worker log rejection for ${filePath}.`,
+          error,
+        );
       }
-    } catch (error) {
-      console.error(`Unable to read worker log file ${filePath}.`, error);
     }
   }
 };

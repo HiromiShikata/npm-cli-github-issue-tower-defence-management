@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
@@ -29,6 +29,10 @@ const logText = (body: string, token = TOKEN): string =>
   `aw_resolve_oauth_token: using inherited CLAUDE_CODE_OAUTH_TOKEN (sha256_prefix=${hashToken(token).slice(0, 8)})\n${body}`;
 
 describe('remote worker five-hour rejection', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it.each([
     {
       description: 'returns the latest rejected five-hour reset',
@@ -141,6 +145,107 @@ describe('remote worker five-hour rejection', () => {
 
       expect(fs.readdirSync(cacheBaseDirectory)).toEqual([]);
     } finally {
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('skips a dangling worker log symlink without logging an error', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const symlinkPath = path.join(logsDirectory, 'x_20261213_100000.log');
+    const consoleErrorSpy = jest.spyOn(console, 'error');
+    try {
+      fs.symlinkSync(path.join(logsDirectory, 'missing.log'), symlinkPath);
+
+      expect(() =>
+        ingestFiveHourRejectionsFromWorkerLogs({
+          tokens: [TOKEN],
+          logsDirectory,
+          nowEpochSeconds: NOW,
+          cacheBaseDirectory,
+        }),
+      ).not.toThrow();
+      expect(
+        consoleErrorSpy.mock.calls.some((args) =>
+          args.some(
+            (argument) =>
+              typeof argument === 'string' && argument.includes(symlinkPath),
+          ),
+        ),
+      ).toBe(false);
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('still logs a non-missing worker log read failure', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'y_20261213_100000.log');
+    const consoleErrorSpy = jest.spyOn(console, 'error');
+    try {
+      fs.mkdirSync(logPath);
+      fs.utimesSync(logPath, NOW, NOW);
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy.mock.calls[0][0]).toEqual(
+        expect.stringContaining(logPath),
+      );
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('logs a cache write that fails with ENOENT instead of skipping it', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'z_20261213_100000.log');
+    const consoleErrorSpy = jest.spyOn(console, 'error');
+    try {
+      fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
+      fs.utimesSync(logPath, NOW, NOW);
+      const writeError = Object.assign(
+        new Error('ENOENT: cache file vanished'),
+        { code: 'ENOENT' },
+      );
+      jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+        throw writeError;
+      });
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(logPath),
+        writeError,
+      );
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
     }
   });
