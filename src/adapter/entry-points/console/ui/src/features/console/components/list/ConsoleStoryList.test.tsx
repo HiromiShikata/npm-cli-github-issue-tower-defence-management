@@ -1265,7 +1265,7 @@ describe('ConsoleStoryList', () => {
       await act(async () => {
         fireEvent.click(upButtons[1]);
       });
-      expect(onReorderStory).toHaveBeenCalledWith('564803ee', 'up');
+      expect(onReorderStory).toHaveBeenCalledWith('564803ee', 'up', '1491051e');
     });
 
     it('calls onReorderStory with storyOptionId and down when Move down is clicked', async () => {
@@ -1277,7 +1277,11 @@ describe('ConsoleStoryList', () => {
       await act(async () => {
         fireEvent.click(downButtons[0]);
       });
-      expect(onReorderStory).toHaveBeenCalledWith('1491051e', 'down');
+      expect(onReorderStory).toHaveBeenCalledWith(
+        '1491051e',
+        'down',
+        '564803ee',
+      );
     });
 
     it('disables Move up and Move down buttons while reorder is in progress', async () => {
@@ -2121,7 +2125,7 @@ describe('ConsoleStoryList', () => {
       expect(onClearStatuses).toHaveBeenCalledTimes(1);
     });
 
-    it('disables Move up and Move down for every visible story while a status selection is active, with a title explaining why', () => {
+    it('keeps edge-based Move rules and no title while a status selection is active', () => {
       const cases: {
         label: string;
         selectedStatuses: string[];
@@ -2152,22 +2156,33 @@ describe('ConsoleStoryList', () => {
           up: upButtons.length,
           down: downButtons.length,
         }).toEqual({ label, up: rows, down: rows });
-        for (const button of [...upButtons, ...downButtons]) {
+        upButtons.forEach((button, index) => {
           expect({
             label,
             disabled: button.hasAttribute('disabled'),
             title: button.getAttribute('title'),
           }).toEqual({
             label,
-            disabled: true,
-            title: 'Clear the status filter to reorder stories',
+            disabled: index === 0,
+            title: null,
           });
-        }
+        });
+        downButtons.forEach((button, index) => {
+          expect({
+            label,
+            disabled: button.hasAttribute('disabled'),
+            title: button.getAttribute('title'),
+          }).toEqual({
+            label,
+            disabled: index === downButtons.length - 1,
+            title: null,
+          });
+        });
         unmount();
       }
     });
 
-    it('does not call onReorderStory when a Move button is clicked while a status selection is active', async () => {
+    it('calls onReorderStory with the on-screen neighbour while a status selection is active', async () => {
       const onReorderStory = jest.fn().mockResolvedValue(undefined);
       const { getAllByRole } = render(
         <ConsoleStoryList
@@ -2179,7 +2194,7 @@ describe('ConsoleStoryList', () => {
       await act(async () => {
         fireEvent.click(getAllByRole('button', { name: 'Move up' })[1]);
       });
-      expect(onReorderStory).not.toHaveBeenCalled();
+      expect(onReorderStory).toHaveBeenCalledWith('beta', 'up', 'alpha');
     });
 
     it('keeps the edge-based Move rules and sets no title when no status is selected', () => {

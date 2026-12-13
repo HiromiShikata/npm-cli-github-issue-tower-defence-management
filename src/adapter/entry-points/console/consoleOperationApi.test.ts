@@ -10392,6 +10392,104 @@ describe('consoleOperationApi', () => {
       );
     });
 
+    it.each([
+      {
+        name: 'down after a target two positions below',
+        storyOptionId: 'opt_a',
+        direction: 'down' as const,
+        targetStoryOptionId: 'opt_c',
+        expectedOrder: ['opt_b', 'opt_c', 'opt_a', 'opt_d'],
+      },
+      {
+        name: 'up before a target two positions above',
+        storyOptionId: 'opt_d',
+        direction: 'up' as const,
+        targetStoryOptionId: 'opt_b',
+        expectedOrder: ['opt_a', 'opt_d', 'opt_b', 'opt_c'],
+      },
+    ])(
+      'places the story directly next to the visible target when moving $name',
+      async ({
+        storyOptionId,
+        direction,
+        targetStoryOptionId,
+        expectedOrder,
+      }) => {
+        const stories = [
+          {
+            id: 'opt_a',
+            name: 'Alpha',
+            color: 'BLUE' as const,
+            description: 'A',
+          },
+          {
+            id: 'opt_b',
+            name: 'Beta',
+            color: 'GREEN' as const,
+            description: 'B',
+          },
+          {
+            id: 'opt_c',
+            name: 'Gamma',
+            color: 'RED' as const,
+            description: 'C',
+          },
+          {
+            id: 'opt_d',
+            name: 'Delta',
+            color: 'PURPLE' as const,
+            description: 'D',
+          },
+        ];
+        const baseProject = {
+          ...projectWithOrderedStories(),
+          story: {
+            ...projectWithOrderedStories().story,
+            stories,
+          },
+        };
+        const updateStoryList = jest.fn().mockResolvedValue([]);
+        const getProject = jest.fn().mockResolvedValue(baseProject);
+        const response = await handleReorderStory(
+          contextWithProjectRepository(() => ({ updateStoryList, getProject })),
+          {
+            pjcode: 'acme',
+            storyOptionId,
+            direction,
+            targetStoryOptionId,
+          },
+        );
+
+        expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
+        expect(updateStoryList).toHaveBeenCalledWith(
+          expect.anything(),
+          expectedOrder.map((id) => stories.find((story) => story.id === id)),
+        );
+      },
+    );
+
+    it('returns 400 and does not write when the reorder target is unknown', async () => {
+      const updateStoryList = jest.fn().mockResolvedValue([]);
+      const response = await handleReorderStory(
+        contextWithProjectRepository(() => ({
+          updateStoryList,
+          getProject: jest.fn().mockResolvedValue(projectWithOrderedStories()),
+        })),
+        {
+          pjcode: 'acme',
+          storyOptionId: 'opt_b',
+          direction: 'down',
+          targetStoryOptionId: 'opt_unknown',
+        },
+      );
+
+      expect(response).toEqual({
+        statusCode: 400,
+        body: { error: 'target story option not found' },
+      });
+      expect(updateStoryList).not.toHaveBeenCalled();
+    });
+
     it('uses the freshly-fetched project fieldId, not the stale cached fieldId, when calling updateStoryList', async () => {
       const staleProject: Project = {
         ...projectWithOrderedStories(),

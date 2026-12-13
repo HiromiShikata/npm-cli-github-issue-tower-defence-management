@@ -357,6 +357,7 @@ export type ConsoleStoryListProps = {
   onReorderStory: (
     storyOptionId: string,
     direction: 'up' | 'down',
+    targetStoryOptionId?: string,
   ) => Promise<void>;
   onSortStoriesByColor: () => Promise<void>;
   onDeleteStory: (storyOptionId: string) => Promise<void>;
@@ -478,13 +479,14 @@ export const ConsoleStoryList = ({
   const handleReorder = async (
     storyOptionId: string,
     direction: 'up' | 'down',
+    targetStoryOptionId?: string,
   ): Promise<void> => {
     setRowReorderStates((prev) => ({
       ...prev,
       [storyOptionId]: { inProgress: true, error: null },
     }));
     try {
-      await onReorderStory(storyOptionId, direction);
+      await onReorderStory(storyOptionId, direction, targetStoryOptionId);
       setRowReorderStates((prev) => ({
         ...prev,
         [storyOptionId]: { inProgress: false, error: null },
@@ -554,10 +556,6 @@ export const ConsoleStoryList = ({
         selectedStatuses,
         statusOptionNames,
       );
-  const hasStatusSelection = effectiveStatusSelection.length > 0;
-  const reorderLockTitle = hasStatusSelection
-    ? 'Clear the status filter to reorder stories'
-    : undefined;
   const archiveVisibleStories = stories.filter(
     (entry) => !hideArchived || entry.color !== 'GRAY',
   );
@@ -751,14 +749,14 @@ export const ConsoleStoryList = ({
                     className="console-op-button"
                     aria-label="Move up"
                     disabled={
-                      isFirst ||
-                      reorderInProgress ||
-                      hasStatusSelection ||
-                      storyWriteInFlight
+                      isFirst || reorderInProgress || storyWriteInFlight
                     }
-                    title={reorderLockTitle}
                     onClick={() =>
-                      void handleReorder(entry.storyOptionId, 'up')
+                      void handleReorder(
+                        entry.storyOptionId,
+                        'up',
+                        visibleStories[index - 1]?.entry.storyOptionId,
+                      )
                     }
                   >
                     ↑
@@ -767,15 +765,13 @@ export const ConsoleStoryList = ({
                     type="button"
                     className="console-op-button"
                     aria-label="Move down"
-                    disabled={
-                      isLast ||
-                      reorderInProgress ||
-                      hasStatusSelection ||
-                      storyWriteInFlight
-                    }
-                    title={reorderLockTitle}
+                    disabled={isLast || reorderInProgress || storyWriteInFlight}
                     onClick={() =>
-                      void handleReorder(entry.storyOptionId, 'down')
+                      void handleReorder(
+                        entry.storyOptionId,
+                        'down',
+                        visibleStories[index + 1]?.entry.storyOptionId,
+                      )
                     }
                   >
                     ↓

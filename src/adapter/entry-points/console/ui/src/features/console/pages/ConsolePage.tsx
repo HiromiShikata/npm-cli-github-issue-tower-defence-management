@@ -2655,22 +2655,44 @@ export const ConsolePage = () => {
   );
 
   const handleReorderStory = useCallback(
-    async (storyOptionId: string, direction: 'up' | 'down'): Promise<void> => {
+    async (
+      storyOptionId: string,
+      direction: 'up' | 'down',
+      targetStoryOptionId?: string,
+    ): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
       const index = storyEntries.findIndex(
         (entry) => entry.storyOptionId === storyOptionId,
       );
-      const swapIndex = index + (direction === 'up' ? -1 : 1);
-      if (index >= 0 && swapIndex >= 0 && swapIndex < storyEntries.length) {
+      const targetIndex =
+        targetStoryOptionId === undefined
+          ? index + (direction === 'up' ? -1 : 1)
+          : storyEntries.findIndex(
+              (entry) => entry.storyOptionId === targetStoryOptionId,
+            );
+      if (
+        index >= 0 &&
+        targetIndex >= 0 &&
+        targetIndex < storyEntries.length &&
+        targetIndex !== index
+      ) {
         const swapped = [...storyEntries];
-        swapped[index] = storyEntries[swapIndex];
-        swapped[swapIndex] = storyEntries[index];
+        const [storyToMove] = swapped.splice(index, 1);
+        const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
+        const insertionIndex =
+          direction === 'up' ? adjustedTargetIndex : adjustedTargetIndex + 1;
+        swapped.splice(insertionIndex, 0, storyToMove);
         showStoryEntriesAtOnce(swapped);
       }
       await runStoryWrite(() =>
-        postConsoleReorderStory({ pjcode, storyOptionId, direction }),
+        postConsoleReorderStory({
+          pjcode,
+          storyOptionId,
+          direction,
+          targetStoryOptionId,
+        }),
       );
     },
     [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
