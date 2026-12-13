@@ -132,7 +132,6 @@ export const ConsoleCommentComposer = ({
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
   });
-  const hasUploadPlaceholder = draft.includes('![uploading ');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
@@ -159,16 +158,17 @@ export const ConsoleCommentComposer = ({
   };
 
   const submit = async (action: 'comment' | 'move'): Promise<void> => {
-    if (hasUploadPlaceholder) {
+    const body = draft.trim();
+    if (body.length === 0 || status.kind === 'posting') {
       return;
     }
-    const body = draft.trim();
-    if (
-      body.length === 0 ||
-      status.kind === 'posting' ||
-      uploadStatus.kind === 'uploading'
-    ) {
-      return;
+    // A body holding an in-flight upload placeholder is handed over now and
+    // resolves when its upload finishes. Release the composer at once, so the
+    // upload's own draft update cannot leave the posted text behind.
+    const awaitsUpload = body.includes('![uploading ');
+    if (awaitsUpload) {
+      draftRef.current = '';
+      setDraft('');
     }
     setStatus({ kind: 'posting' });
     pendingSubmittedBodyRef.current = body;
@@ -182,17 +182,28 @@ export const ConsoleCommentComposer = ({
       } else {
         await onSubmit(body);
       }
-      const draftUnchanged = draftRef.current.trim() === body;
-      if (draftUnchanged) {
-        draftRef.current = '';
-        setDraft('');
-      } else {
-        preserveLocalDraftRef.current = true;
+      if (!awaitsUpload) {
+        const draftUnchanged = draftRef.current.trim() === body;
+        if (draftUnchanged) {
+          draftRef.current = '';
+          setDraft('');
+        } else {
+          preserveLocalDraftRef.current = true;
+        }
       }
       pendingSubmittedBodyRef.current = null;
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
+      if (awaitsUpload) {
+        // Put the typed text back so a failed post loses nothing.
+        const restoredDraft =
+          draftRef.current.trim().length === 0
+            ? body
+            : `${body}\n\n${draftRef.current}`;
+        draftRef.current = restoredDraft;
+        setDraft(restoredDraft);
+      }
       setStatus({
         kind: 'error',
         message: error instanceof Error ? error.message : 'failed to post',
@@ -247,11 +258,19 @@ export const ConsoleCommentComposer = ({
       const failedUploads: { fileName: string; error: string }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        saveCursorPosition();
+        // A comment handed over while this upload ran has already taken its
+        // placeholder; the draft must not receive the markdown afterwards.
+        const isStillInDraft = draftRef.current.includes(
+          `![uploading ${file.name}]()`,
+        );
         if (
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
+          if (!isStillInDraft) {
+            return;
+          }
+          saveCursorPosition();
           const nextDraft = replacePlaceholderWithMarkdown(
             draftRef.current,
             file.name,
@@ -265,6 +284,10 @@ export const ConsoleCommentComposer = ({
         } else {
           const error = result?.error ?? 'failed to upload file';
           failedUploads.push({ fileName: file.name, error });
+          if (!isStillInDraft) {
+            return;
+          }
+          saveCursorPosition();
           const nextDraft = removePlaceholder(draftRef.current, file.name);
           draftRef.current = nextDraft;
           setDraft(nextDraft);
@@ -426,12 +449,7 @@ export const ConsoleCommentComposer = ({
             <button
               type="button"
               className="console-composer-submit"
-              disabled={
-                status.kind === 'posting' ||
-                isDraftEmpty ||
-                uploadStatus.kind === 'uploading' ||
-                hasUploadPlaceholder
-              }
+              disabled={status.kind === 'posting' || isDraftEmpty}
               onClick={() => {
                 void submit('comment');
               }}
@@ -452,12 +470,7 @@ export const ConsoleCommentComposer = ({
               <button
                 type="button"
                 className="console-composer-submit"
-                disabled={
-                  status.kind === 'posting' ||
-                  isDraftEmpty ||
-                  uploadStatus.kind === 'uploading' ||
-                  hasUploadPlaceholder
-                }
+                disabled={status.kind === 'posting' || isDraftEmpty}
                 onClick={() => {
                   void submit('move');
                 }}

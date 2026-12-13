@@ -19,6 +19,7 @@ import {
   postConsoleReviewComment,
   postConsoleSetDependedIssueUrl,
 } from '../lib/consoleApi';
+import { resolvePendingUploadPlaceholders } from '../lib/pendingUploads';
 import {
   type ConsoleActionRecord,
   consoleActionRecordBodyFields,
@@ -674,8 +675,12 @@ export const useConsoleOperations = (
       if (pjcode === null) {
         throw missingPjcodeError();
       }
+      const bodyWithUploads = await resolvePendingUploadPlaceholders(
+        item.projectItemId,
+        body,
+      );
       const attached = await uploadHeldAttachmentsInText({
-        text: body,
+        text: bodyWithUploads,
         store: attachmentBlobStore,
         uploadFile: uploadConsoleAttachmentFile(pjcode, item.url),
       });
@@ -811,8 +816,12 @@ export const useConsoleOperations = (
           false,
         );
       }
+      const bodyWithUploads = await resolvePendingUploadPlaceholders(
+        item.projectItemId,
+        body,
+      );
       const attached = await uploadHeldAttachmentsInText({
-        text: body,
+        text: bodyWithUploads,
         store: attachmentBlobStore,
         uploadFile: uploadConsoleAttachmentFile(pjcode, item.url),
       });

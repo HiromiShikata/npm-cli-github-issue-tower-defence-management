@@ -50,6 +50,7 @@ import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
+import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
@@ -1291,7 +1292,17 @@ export const ConsoleItemDetailContainer = ({
             }
             onUploadFile={
               onUploadFile ??
-              ((file) => operations.uploadAttachment(item, file))
+              ((files) => {
+                const upload = operations.uploadAttachment(item, files);
+                registerPendingUploadBatch(
+                  item.projectItemId,
+                  (Array.isArray(files) ? files : [files]).map(
+                    (file) => file.name,
+                  ),
+                  upload,
+                );
+                return upload;
+              })
             }
             onOpenChange={setIsCommentComposerOpen}
           />

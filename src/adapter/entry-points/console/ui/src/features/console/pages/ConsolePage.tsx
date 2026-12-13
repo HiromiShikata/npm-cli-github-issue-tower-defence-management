@@ -105,6 +105,10 @@ import {
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
+  registerPendingUploadBatch,
+  uploadingPlaceholderFor,
+} from '../lib/pendingUploads';
+import {
   actionAdvances,
   actionToastColor,
   formatActionToast,
@@ -1070,16 +1074,23 @@ export const ConsolePage = () => {
       }
       commentDrafts.current.set(item.projectItemId, draftWithPlaceholders);
       saveCommentDrafts(commentDrafts.current);
+      const uploadResult = uploadOrHoldAttachments({
+        files,
+        online: actionQueue.consoleOnline,
+        uploadFiles: (selected) => operations.uploadAttachment(item, selected),
+        store: attachmentBlobStore,
+        createId: generateActionId,
+      });
+      // A comment sent before the upload finishes resolves its placeholders
+      // through this registration, so the post completes in the background.
+      registerPendingUploadBatch(
+        item.projectItemId,
+        selectedFiles.map((file) => file.name),
+        uploadResult,
+      );
       let rawResult: string;
       try {
-        rawResult = await uploadOrHoldAttachments({
-          files,
-          online: actionQueue.consoleOnline,
-          uploadFiles: (selected) =>
-            operations.uploadAttachment(item, selected),
-          store: attachmentBlobStore,
-          createId: generateActionId,
-        });
+        rawResult = await uploadResult;
       } catch (error) {
         let draft = commentDrafts.current.get(item.projectItemId) ?? '';
         for (const file of selectedFiles) {
@@ -1110,6 +1121,11 @@ export const ConsolePage = () => {
                 result?.error ?? 'failed to upload file',
               );
             }
+            // The comment was already sent with its markdown resolved from the
+            // pending-upload registry: do not write the result into the next draft.
+            if (!draft.includes(uploadingPlaceholderFor(file.name))) {
+              return;
+            }
             draft =
               (result?.status === 'uploaded' || result?.status === 'held') &&
               typeof result.markdown === 'string'
@@ -1125,9 +1141,13 @@ export const ConsolePage = () => {
           persistCommentDrafts();
         }
       } catch {
-        if (selectedFiles.length === 1) {
+        const currentDraft = commentDrafts.current.get(item.projectItemId) ?? '';
+        if (
+          selectedFiles.length === 1 &&
+          currentDraft.includes(uploadingPlaceholderFor(selectedFiles[0].name))
+        ) {
           const draft = replacePlaceholderWithMarkdown(
-            commentDrafts.current.get(item.projectItemId) ?? '',
+            currentDraft,
             selectedFiles[0].name,
             rawResult,
           );

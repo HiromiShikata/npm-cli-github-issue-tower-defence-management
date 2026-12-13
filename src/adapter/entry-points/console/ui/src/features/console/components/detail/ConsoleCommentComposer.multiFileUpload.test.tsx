@@ -263,7 +263,7 @@ describe('ConsoleCommentComposer multi-file attachment acceptance', () => {
     expect(onDraftChange).toHaveBeenCalledTimes(draftChangeCallsAtUnmount);
   });
 
-  it('does not post a draft that still holds an upload placeholder after the composer remounts', () => {
+  it('hands a draft that still holds an upload placeholder to the send path, which refuses an unregistered placeholder', () => {
     const onDraftChange = jest.fn();
     const submitCommentMock = jest.fn(submitComment);
     const { getByText } = render(
@@ -276,9 +276,11 @@ describe('ConsoleCommentComposer multi-file attachment acceptance', () => {
     );
     const commentButton = getByText('Comment');
 
-    expect(commentButton).toBeDisabled();
+    expect(commentButton).toBeEnabled();
     fireEvent.click(commentButton);
-    expect(submitCommentMock).not.toHaveBeenCalled();
+    expect(submitCommentMock).toHaveBeenCalledWith(
+      expect.stringContaining('![uploading x.png]()'),
+    );
   });
 
   it('keeps an upload pending at 300000 ms and times out at 360000 ms with a retryable error', async () => {
