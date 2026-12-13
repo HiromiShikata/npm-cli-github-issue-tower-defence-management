@@ -1,3 +1,10 @@
+# [2.252.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.9...v2.252.0) (2026-12-13)
+
+
+### Features
+
+* **inbound-message:** add triage core and ingestInboundMessages command ([#4031](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4031)) ([02f7a89](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/02f7a89dbd4f005b8cc8d5ff6102353ff33bbf76))
+
 ## [2.251.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.8...v2.251.9) (2026-12-13)
 
 

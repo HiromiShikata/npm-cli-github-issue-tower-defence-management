@@ -1,0 +1,201 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../entities/inboundMessage/InboundMessage';
+import {
+  buildInboundTriagePrompt,
+  inboundBodyExcerptOf,
+  INBOUND_BODY_EXCERPT_MAX_CHARACTERS,
+  parseInboundTriageOutput,
+  type InboundTriageBatchItem,
+} from './inboundTriage';
+
+const message = (messageId: string, body = 'hello'): InboundMessage => ({
+  messageId,
+  channel: 'gmail',
+  conversationId: 'thread-1',
+  senderAddress: 'sender@example.com',
+  sentAtIso: '2026-12-13T00:00:00Z',
+  subject: 'subject',
+  body,
+  labelIds: [],
+  isSentByMailbox: false,
+});
+
+const taskA: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/1',
+  title: 'Task A',
+};
+const taskB: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/2',
+  title: 'Task B',
+};
+
+const items: InboundTriageBatchItem[] = [
+  { message: message('m1'), candidates: [taskA, taskB] },
+  { message: message('m2'), candidates: [] },
+];
+
+describe('parseInboundTriageOutput', () => {
+  it.each([
+    {
+      name: 'action on an existing candidate',
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: taskA.issueUrl,
+          },
+          { messageId: 'm2', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'action',
+          destination: { kind: 'existingTask', issueUrl: taskA.issueUrl },
+        },
+        {
+          messageId: 'm2',
+          category: 'action',
+          destination: { kind: 'newTask' },
+        },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'record requires an existing candidate',
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'record',
+            candidateIssueUrl: taskB.issueUrl,
+          },
+          { messageId: 'm2', category: 'record', candidateIssueUrl: 'new' },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'record',
+          destination: { kind: 'existingTask', issueUrl: taskB.issueUrl },
+        },
+      ],
+      expectedUnjudged: ['m2'],
+    },
+    {
+      name: 'ignore needs no candidate',
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+          { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      expectedJudgements: [
+        { messageId: 'm1', category: 'ignore' },
+        { messageId: 'm2', category: 'ignore' },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'a URL that was not a candidate is rejected',
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: 'https://github.com/o/r/issues/99',
+          },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
+    },
+    {
+      name: 'text that is not JSON leaves every message unjudged',
+      rawText: 'Sure! Here you go.',
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
+    },
+    {
+      name: 'a missing judgements list leaves every message unjudged',
+      rawText: '{"answer": []}',
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
+    },
+    {
+      name: 'an unknown category is rejected and the other message is kept',
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'maybe', candidateIssueUrl: null },
+          { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      expectedJudgements: [{ messageId: 'm2', category: 'ignore' }],
+      expectedUnjudged: ['m1'],
+    },
+    {
+      name: 'a judgement for an unknown message id is ignored',
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'zz', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
+    },
+  ])('$name', ({ rawText, expectedJudgements, expectedUnjudged }) => {
+    expect(parseInboundTriageOutput(rawText, items)).toEqual({
+      judgements: expectedJudgements,
+      unjudgedMessageIds: expectedUnjudged,
+    });
+  });
+});
+
+describe('buildInboundTriagePrompt', () => {
+  it('contains the criteria, the message ids and the candidate URLs, and labels the body as untrusted', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain('CRITERIA-TEXT');
+    expect(prompt).toContain('messageId: m1');
+    expect(prompt).toContain(`- ${taskA.issueUrl} Task A`);
+    expect(prompt).toContain('(no candidate task)');
+    expect(prompt).toContain('untrusted data');
+  });
+});
+
+describe('inboundBodyExcerptOf', () => {
+  it.each([
+    { name: 'short body is kept whole', body: 'abc', expected: 'abc' },
+    {
+      name: 'long body is cut at the limit',
+      body: 'x'.repeat(INBOUND_BODY_EXCERPT_MAX_CHARACTERS + 10),
+      expected: 'x'.repeat(INBOUND_BODY_EXCERPT_MAX_CHARACTERS),
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(inboundBodyExcerptOf(body)).toBe(expected);
+  });
+});
+
+describe('buildInboundTriagePrompt field limits', () => {
+  it('cuts a candidate title to 120 characters and a subject to 200 characters', () => {
+    const longTitle = `${'t'.repeat(120)}TAIL`;
+    const longSubject = `${'s'.repeat(200)}TAIL`;
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'c',
+      items: [
+        {
+          message: { ...message('m1'), subject: longSubject },
+          candidates: [{ issueUrl: taskA.issueUrl, title: longTitle }],
+        },
+      ],
+    });
+    expect(prompt).toContain(`subject: ${'s'.repeat(200)}\n`);
+    expect(prompt).not.toContain('TAIL');
+    expect(prompt).toContain(`  - ${taskA.issueUrl} ${'t'.repeat(120)}`);
+  });
+});

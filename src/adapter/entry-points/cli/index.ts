@@ -29,6 +29,7 @@ import { PullRequestProjectItemRemoveUseCase } from '../../../domain/usecases/Pu
 import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
 import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
+import { ingestInboundMessages } from './ingestInboundMessages';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
 import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from '../../../domain/services/iso8601UtcDateTimePattern';
@@ -461,6 +462,12 @@ interface ScheduleOptions {
   verbose: boolean;
   inTmuxProjectOrder?: string;
 }
+
+type IngestInboundMessagesCliOptions = {
+  configFilePath: string;
+  projectCode: string;
+  messagesFilePath: string;
+};
 
 export const program = new Command();
 
@@ -2300,6 +2307,38 @@ program
       }),
     ),
   );
+
+program
+  .command('ingestInboundMessages')
+  .description(
+    'Run the inbound message triage for one configured project on a JSON file of messages (see the inboundMessageIngest section of the config file) and print the per-message outcomes as JSON. Exits 1 when any message failed; failed and unjudged messages stay unprocessed and are retried by the next run.',
+  )
+  .requiredOption(
+    '--configFilePath <path>',
+    'YAML config file holding the inboundMessageIngest section',
+  )
+  .requiredOption(
+    '--projectCode <code>',
+    'projectCode of the inboundMessageIngest.projects entry to process the messages for',
+  )
+  .requiredOption(
+    '--messagesFilePath <path>',
+    'JSON file holding an array of inbound messages',
+  )
+  .action(async (options: IngestInboundMessagesCliOptions) => {
+    const result = await ingestInboundMessages(
+      {
+        configFilePath: options.configFilePath,
+        projectCode: options.projectCode,
+        messagesFilePath: options.messagesFilePath,
+      },
+      new NodeLocalCommandRunner(),
+    );
+    process.stdout.write(
+      `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
+    );
+    process.exitCode = result.failedCount > 0 ? 1 : 0;
+  });
 
 program
   .command('setIssueStoryIfUnset')

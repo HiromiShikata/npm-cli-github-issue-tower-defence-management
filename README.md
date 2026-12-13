@@ -996,6 +996,38 @@ enables timer mode, sets that project to `1`, and sets other configured
 non-exempt projects to `0`. Meetings and cleared selections disable timer mode
 and set the affected non-exempt project to `0`. Exempt projects are preserved.
 
+## Inbound Message Triage (ingestInboundMessages)
+
+`ingestInboundMessages` runs the triage for one configured project over a JSON file of inbound messages and prints each message's outcome as JSON. It exits with status 1 when any message failed. Messages that fail or are left unjudged are not marked processed, so the next run retries them.
+
+```sh
+github-issue-tower-defence-management ingestInboundMessages \
+  --configFilePath ./inbound-ingest.yaml \
+  --projectCode example \
+  --messagesFilePath ./messages.json
+```
+
+The messages file is a JSON array of objects with `messageId`, `channel` (`gmail`, `chat` or `slack`), `conversationId`, `senderAddress`, `sentAtIso` (UTC), `subject`, `body`, `labelIds` and `isSentByMailbox`.
+
+Config file schema (YAML, placeholder values only):
+
+```yaml
+inboundMessageIngest:
+  stateFilePath: /var/lib/example/inbound-state.json # processed message keys
+  triage:
+    model: claude-haiku-5-5 # run with `claude -p --tools "" --no-session-persistence`
+  projects:
+    - projectCode: example
+      taskRepository: example-owner/example-tasks # owner/repo that receives tasks
+      criteriaFilePath: /etc/example/inbound-criteria.md # read at run time
+      skipLabelIds: [Label_2] # messages carrying these labels are never triaged
+      newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
+```
+
+Per message, the command first skips messages that were sent by the mailbox or carry a skip label. It then records a message whose conversation id appears in exactly one open task without calling the model. Other messages go to one model call per run, with no tools and no session persistence. The model answers with `action`, `record` or `ignore` and the target task. Invalid or missing judgements leave the message unprocessed. Each model call carries at most 3 messages, at most 10 candidate tasks per message (titles cut to 120 characters), a message subject cut to 200 characters, a message body cut to 2000 characters, and a criteria file of at most 40000 bytes in UTF-8. The command refuses to send any prompt over 120000 bytes, which stays below the operating system's single-argument limit. Same-sender, same-conversation messages create one task per run even when they fall into different model calls.
+
+This command does not yet receive messages from Gmail, Google Chat or Slack, and it does not yet wake existing tasks or run the scheduled re-check of the triage criteria. Those are separate changes.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md)
