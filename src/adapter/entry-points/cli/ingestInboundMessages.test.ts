@@ -78,7 +78,7 @@ describe('ingestInboundMessages', () => {
         { configFilePath, projectCode: 'example', messagesFilePath },
         { runCommand: jest.fn(), spawnInteractive: () => undefined },
       ),
-    ).rejects.toThrow('criteria file is longer than 40000 characters');
+    ).rejects.toThrow('criteria file is longer than 40000 bytes in UTF-8');
   });
 
   it('rejects an unknown project code before reading any message', async () => {

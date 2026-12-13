@@ -275,19 +275,19 @@ describe('ProcessInboundMessagesUseCase', () => {
 });
 
 describe('ProcessInboundMessagesUseCase batching limits', () => {
-  it('splits many unmatched messages into batches of at most 5 per model call', async () => {
+  it('splits many unmatched messages into batches of at most 3 per model call', async () => {
     const fakes = fakesWith();
     const messages = Array.from({ length: 7 }, (_unused, index) =>
       message(`b${index}`),
     );
     const result = await run(fakes, messages);
-    expect(fakes.triage).toHaveBeenCalledTimes(2);
+    expect(fakes.triage).toHaveBeenCalledTimes(3);
     expect(
       result.outcomes.filter((o) => o.outcome === 'unjudged'),
     ).toHaveLength(7);
   });
 
-  it('shows the model at most 20 candidate tasks for one message', async () => {
+  it('shows the model at most 10 candidate tasks for one message', async () => {
     const senderTasks = Array.from({ length: 25 }, (_unused, index) => ({
       issueUrl: `https://github.com/o/r/issues/${index + 100}`,
       title: `Task ${index}`,
@@ -310,6 +310,54 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
     const candidateLines = prompts[0]
       .split('\n')
       .filter((line) => line.startsWith('  - https://'));
-    expect(candidateLines).toHaveLength(20);
+    expect(candidateLines).toHaveLength(10);
+  });
+
+  it('keeps one new task for a same-matter pair that straddles a batch boundary', async () => {
+    const triageCalls: string[] = [];
+    const fakes = fakesWith({
+      triage: jest.fn(async (input: { prompt: string }) => {
+        triageCalls.push(input.prompt);
+        const ids = [...input.prompt.matchAll(/messageId: (\S+)/g)].map(
+          (match) => match[1],
+        );
+        return {
+          rawText: JSON.stringify({
+            judgements: ids.map((messageId) => ({
+              messageId,
+              category: 'action',
+              candidateIssueUrl: 'new',
+            })),
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
+    });
+    const sameMatter = {
+      conversationId: 'same-matter',
+      senderAddress: 'same@example.com',
+    };
+    const messages = [
+      message('s0', sameMatter),
+      message('o1'),
+      message('o2'),
+      message('o3'),
+      message('o4'),
+      message('s5', sameMatter),
+    ];
+    const result = await run(fakes, messages);
+    expect(triageCalls).toHaveLength(2);
+    // s0 and the four other distinct matters each create one task; s5 joins s0's task.
+    expect(fakes.createTask).toHaveBeenCalledTimes(5);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      'https://github.com/o/r/issues/9',
+      expect.any(String),
+    );
+    expect(result.outcomes).toContainEqual({
+      messageKey: 'gmail:s5',
+      outcome: 'actionOnExistingTask',
+      issueUrl: 'https://github.com/o/r/issues/9',
+    });
   });
 });

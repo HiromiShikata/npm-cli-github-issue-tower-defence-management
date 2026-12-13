@@ -68,6 +68,7 @@ export class ProcessInboundMessagesUseCase {
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
+    const createdBySameMatter = new Map<string, CandidateTask>();
     const aiItems: InboundTriageBatchItem[] = [];
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
@@ -102,7 +103,13 @@ export class ProcessInboundMessagesUseCase {
       aiItems,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
     )) {
-      await this.triageAndAct(input, batch, outcomes, triageUsages);
+      await this.triageAndAct(
+        input,
+        batch,
+        outcomes,
+        triageUsages,
+        createdBySameMatter,
+      );
     }
     return { outcomes, triageUsages };
   }
@@ -153,6 +160,7 @@ export class ProcessInboundMessagesUseCase {
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
     triageUsages: InboundTriageUsage[],
+    createdBySameMatter: Map<string, CandidateTask>,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -196,7 +204,6 @@ export class ProcessInboundMessagesUseCase {
         });
       }
     }
-    const createdBySameMatter = new Map<string, CandidateTask>();
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
       if (message === undefined) continue;
