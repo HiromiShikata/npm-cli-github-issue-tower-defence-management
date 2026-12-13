@@ -81,6 +81,22 @@ export const registerPendingUploadBatch = (
   };
 };
 
+export const hasPendingUploadNamed = (
+  scope: string,
+  fileNames: string[],
+): boolean =>
+  new Set(fileNames).size !== fileNames.length ||
+  fileNames.some(
+    (fileName) =>
+      (pendingUploads.get(pendingUploadKey(scope, fileName)) ?? []).length > 0,
+  );
+
+export const removeUploadPlaceholders = (body: string): string =>
+  body
+    .replace(UPLOAD_PLACEHOLDER_PATTERN, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
 export type ClaimedPendingUploads = {
   resolve: () => Promise<string>;
 };
@@ -119,9 +135,6 @@ export const claimPendingUploads = (
     const index = nextIndexByName.get(fileName) ?? 0;
     nextIndexByName.set(fileName, index + 1);
     claimed.push({ fileName, entry: registered[index] });
-  }
-  for (const { fileName, entry } of claimed) {
-    releasePendingUpload(scope, fileName, entry);
   }
   return {
     resolve: async () => {

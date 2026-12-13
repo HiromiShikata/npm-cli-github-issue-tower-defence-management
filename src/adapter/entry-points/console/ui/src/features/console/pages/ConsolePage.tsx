@@ -105,6 +105,7 @@ import {
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
+  hasPendingUploadNamed,
   registerPendingUploadBatch,
   uploadingPlaceholderFor,
 } from '../lib/pendingUploads';
@@ -1056,6 +1057,15 @@ export const ConsolePage = () => {
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
+      const selectedFileNames = selectedFiles.map((file) => file.name);
+      if (hasPendingUploadNamed(item.projectItemId, selectedFileNames)) {
+        const message = `An image named ${selectedFileNames.join(', ')} is still uploading`;
+        actionQueue.showError(
+          message,
+          'Wait for it to finish, then attach the image again.',
+        );
+        throw new Error(message);
+      }
       let draftWithPlaceholders =
         commentDrafts.current.get(item.projectItemId) ?? '';
       for (const file of selectedFiles) {

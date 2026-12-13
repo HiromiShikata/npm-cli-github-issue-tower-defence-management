@@ -1,9 +1,11 @@
 import {
   assertNoUnfinishedUploadPlaceholder,
   claimPendingUploads,
+  hasPendingUploadNamed,
   markdownFromUploadResult,
   PendingUploadFailedError,
   registerPendingUploadBatch,
+  removeUploadPlaceholders,
   uploadingPlaceholderFor,
 } from './pendingUploads';
 
@@ -93,16 +95,49 @@ describe('claimPendingUploads', () => {
     );
   });
 
-  it('a claimed upload cannot be claimed a second time', () => {
-    registerPendingUploadBatch(
-      'scope-once',
+  it('a claim stays repeatable until its upload settles, then the placeholder has nothing to claim', async () => {
+    const upload = deferred<string>();
+    const release = registerPendingUploadBatch(
+      'scope-repeat',
       ['once.png'],
-      Promise.resolve(uploadedResult('![once](https://example.test/once.png)')),
+      upload.promise,
     );
-    claimPendingUploads('scope-once', uploadingPlaceholderFor('once.png'));
-    expect(() =>
-      claimPendingUploads('scope-once', uploadingPlaceholderFor('once.png')),
-    ).toThrow('the upload is no longer pending');
+    const body = uploadingPlaceholderFor('once.png');
+    const first = claimPendingUploads('scope-repeat', body).resolve();
+    upload.resolve(uploadedResult('![once](https://example.test/once.png)'));
+    await expect(first).resolves.toBe('![once](https://example.test/once.png)');
+    release();
+    expect(() => claimPendingUploads('scope-repeat', body)).toThrow(
+      'the upload is no longer pending',
+    );
+  });
+
+  it('reports a same-name upload as pending while any upload with that name is unsettled', () => {
+    const release = registerPendingUploadBatch(
+      'scope-pending-named',
+      ['dup.png'],
+      new Promise<string>(() => undefined),
+    );
+    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(true);
+    expect(hasPendingUploadNamed('scope-pending-named', ['other.png'])).toBe(false);
+    expect(hasPendingUploadNamed('scope-other-named', ['dup.png'])).toBe(false);
+    release();
+    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(false);
+  });
+
+  it('treats two files with the same name in one request as a conflict', () => {
+    expect(hasPendingUploadNamed('scope-batch-conflict', ['x.png', 'x.png'])).toBe(true);
+  });
+
+  it.each([
+    { name: 'removes a lone placeholder', body: uploadingPlaceholderFor('a.png'), expected: '' },
+    {
+      name: 'keeps the surrounding text and drops the placeholder line',
+      body: `The fix works:\n\n\n${uploadingPlaceholderFor('a.png')}\n`,
+      expected: 'The fix works:',
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(removeUploadPlaceholders(body)).toBe(expected);
   });
 
   it('maps two placeholders with the same file name to their uploads in order', async () => {

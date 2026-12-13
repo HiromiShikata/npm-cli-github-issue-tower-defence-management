@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
+import { removeUploadPlaceholders } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -193,10 +194,11 @@ export const ConsoleCommentComposer = ({
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
       if (awaitsUpload) {
+        const restoredText = removeUploadPlaceholders(body);
         const restoredDraft =
           draftRef.current.trim().length === 0
-            ? body
-            : `${body}\n\n${draftRef.current}`;
+            ? restoredText
+            : `${restoredText}\n\n${draftRef.current}`;
         draftRef.current = restoredDraft;
         setDraft(restoredDraft);
       }

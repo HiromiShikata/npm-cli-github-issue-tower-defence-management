@@ -52,6 +52,7 @@ import {
 } from '../lib/markdownCheckboxToggle';
 import {
   claimPendingUploads,
+  hasPendingUploadNamed,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
@@ -1311,6 +1312,14 @@ export const ConsoleItemDetailContainer = ({
             onUploadFile={
               onUploadFile ??
               ((files) => {
+                const fileNames = (Array.isArray(files) ? files : [files]).map(
+                  (file) => file.name,
+                );
+                if (hasPendingUploadNamed(item.projectItemId, fileNames)) {
+                  throw new Error(
+                    `An image named ${fileNames.join(', ')} is still uploading`,
+                  );
+                }
                 const upload = operations.uploadAttachment(item, files);
                 const releasePendingUploads = registerPendingUploadBatch(
                   item.projectItemId,
