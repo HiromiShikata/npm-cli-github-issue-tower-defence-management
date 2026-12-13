@@ -101,6 +101,23 @@ const run = (fakes: Fakes, messages: InboundMessage[]) =>
     messages,
   });
 
+const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {
+  const call: unknown = triage.mock.calls[callIndex];
+  if (!Array.isArray(call)) {
+    throw new Error(`Missing triage call at index ${callIndex}`);
+  }
+  const input: unknown = call[0];
+  if (
+    typeof input !== 'object' ||
+    input === null ||
+    !('prompt' in input) ||
+    typeof input.prompt !== 'string'
+  ) {
+    throw new Error(`Missing triage prompt at index ${callIndex}`);
+  }
+  return input.prompt;
+};
+
 describe('ProcessInboundMessagesUseCase', () => {
   it('never sends a skipped message to triage and marks it processed', async () => {
     const fakes = fakesWith();
@@ -208,8 +225,8 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     });
     const result = await run(fakes, [message('m1'), message('m2')]);
-    const firstPrompt = fakes.triage.mock.calls[0][0].prompt;
-    const retryPrompt = fakes.triage.mock.calls[1][0].prompt;
+    const firstPrompt = triagePromptAt(fakes.triage, 0);
+    const retryPrompt = triagePromptAt(fakes.triage, 1);
     expect(fakes.triage).toHaveBeenCalledTimes(2);
     expect(firstPrompt).not.toContain(
       'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',

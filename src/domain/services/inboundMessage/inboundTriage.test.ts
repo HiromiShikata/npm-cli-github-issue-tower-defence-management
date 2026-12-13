@@ -219,7 +219,7 @@ describe('buildInboundTriagePrompt', () => {
       criteriaText: 'CRITERIA-TEXT',
       items,
       strict: true,
-    } as Parameters<typeof buildInboundTriagePrompt>[0]);
+    });
     const defaultPrompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
       items,
