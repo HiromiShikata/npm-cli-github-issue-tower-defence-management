@@ -145,6 +145,73 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('retries only the rate-limited file of a multi-file selection', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    jest.setSystemTime(nowEpochMs);
+    const files = ['a.png', 'b.png'].map(
+      (fileName) => new File(['image'], fileName, { type: 'image/png' }),
+    );
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'uploaded',
+            markdown:
+              '![a.png](https://github.com/user-attachments/assets/1)',
+          },
+          {
+            fileName: 'b.png',
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+            error: 'HTTP 429',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(JSON.stringify([]));
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+    expect(view.getByRole('textbox')).toHaveValue(
+      '![a.png](https://github.com/user-attachments/assets/1)\n',
+    );
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onUploadFile).toHaveBeenCalledTimes(2);
+    const retryArgument = onUploadFile.mock.calls[1][0];
+    const retryFiles = Array.isArray(retryArgument)
+      ? retryArgument
+      : [retryArgument];
+    expect(retryFiles.map((file) => file.name)).toEqual(['b.png']);
+    expect(view.getByRole('textbox')).toHaveValue(
+      '![a.png](https://github.com/user-attachments/assets/1)\n',
+    );
+    jest.useRealTimers();
+  });
+
   it('keeps a permanent upload failure as an alert with the file and reason', async () => {
     const files = ['blocked.png', 'another-blocked.png'].map(
       (fileName) => new File(['image'], fileName, { type: 'image/png' }),
