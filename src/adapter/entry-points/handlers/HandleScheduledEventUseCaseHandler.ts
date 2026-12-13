@@ -812,9 +812,7 @@ export class HandleScheduledEventUseCaseHandler {
       throw error;
     }
     const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
-    if (consoleDataOutputDir === null) {
-      console.error('consoleDataOutputDir is not configured');
-    } else {
+    if (consoleDataOutputDir !== null) {
       clearWorkerHostCredentialAlert(consoleDataOutputDir);
     }
     if (result) {

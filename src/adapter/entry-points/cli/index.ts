@@ -861,9 +861,7 @@ program
       }
       throw error;
     }
-    if (consoleDataOutputDir === null) {
-      console.error('consoleDataOutputDir is not configured');
-    } else {
+    if (consoleDataOutputDir !== null) {
       clearWorkerHostCredentialAlert(consoleDataOutputDir);
     }
     if (preparationResult.rotationOrder !== null) {
