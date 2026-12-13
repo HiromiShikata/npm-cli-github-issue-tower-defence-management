@@ -548,7 +548,8 @@ describe('CliErrorReportUseCase', () => {
           new WorkerHostCredentialRejectedError({
             hostName: 'worker-a',
             exitCode: 77,
-            awStdoutLine: 'gh api rate_limit failed; Bad credentials (HTTP 401)',
+            awStdoutLine:
+              'gh api rate_limit failed; Bad credentials (HTTP 401)',
             occurredAt: '2026-12-13T00:00:00.000Z',
           }),
         ]),
@@ -565,15 +566,27 @@ describe('CliErrorReportUseCase', () => {
 
     it('comments on one existing report for a repeated worker host rejection', async () => {
       const firstError = new WorkerHostCredentialRejectedError({
-        hostName: 'worker-a', exitCode: 77, awStdoutLine: 'first', occurredAt: '2026-12-13T00:00:00.000Z',
+        hostName: 'worker-a',
+        exitCode: 77,
+        awStdoutLine: 'first',
+        occurredAt: '2026-12-13T00:00:00.000Z',
       });
       const secondError = new WorkerHostCredentialRejectedError({
-        hostName: 'worker-a', exitCode: 77, awStdoutLine: 'second', occurredAt: '2026-12-13T00:01:00.000Z',
+        hostName: 'worker-a',
+        exitCode: 77,
+        awStdoutLine: 'second',
+        occurredAt: '2026-12-13T00:01:00.000Z',
       });
       const firstTitle = `CLI error: ${firstError.name}: ${firstError.message.slice(0, 80)}`;
-      mockIssueRepository.searchIssue.mockResolvedValueOnce([]).mockResolvedValueOnce([
-        { url: 'https://github.com/test-owner/test-repo/issues/10', title: firstTitle, number: '10' },
-      ]);
+      mockIssueRepository.searchIssue
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            url: 'https://github.com/test-owner/test-repo/issues/10',
+            title: firstTitle,
+            number: '10',
+          },
+        ]);
       mockIssueRepository.createNewIssue.mockResolvedValue(1);
 
       await useCase.run({ error: firstError, owner, repo, commandLine });
@@ -581,7 +594,9 @@ describe('CliErrorReportUseCase', () => {
 
       expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
       expect(mockIssueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-      expect(mockIssueRepository.searchIssue.mock.calls[0][0].title).toBe(mockIssueRepository.searchIssue.mock.calls[1][0].title);
+      expect(mockIssueRepository.searchIssue.mock.calls[0][0].title).toBe(
+        mockIssueRepository.searchIssue.mock.calls[1][0].title,
+      );
     });
   });
 });

@@ -22,7 +22,10 @@ describe('worker host credential alert file', () => {
       writeWorkerHostCredentialAlert(directory, rejection);
       expect(readWorkerHostCredentialAlert(directory)).toEqual(rejection);
       expect(
-        readFileSync(join(directory, WORKER_HOST_CREDENTIAL_ALERT_FILE_NAME), 'utf8'),
+        readFileSync(
+          join(directory, WORKER_HOST_CREDENTIAL_ALERT_FILE_NAME),
+          'utf8',
+        ),
       ).toContain('worker-a');
       clearWorkerHostCredentialAlert(directory);
       expect(readWorkerHostCredentialAlert(directory)).toBeNull();
@@ -35,7 +38,10 @@ describe('worker host credential alert file', () => {
   it.each([
     { name: 'missing', content: null },
     { name: 'invalid JSON', content: '{invalid' },
-    { name: 'invalid object', content: JSON.stringify({ hostName: 'worker-a' }) },
+    {
+      name: 'invalid object',
+      content: JSON.stringify({ hostName: 'worker-a' }),
+    },
   ])('returns null for $name alert content', ({ content }) => {
     const directory = mkdtempSync(join(tmpdir(), 'worker-host-alert-'));
     try {

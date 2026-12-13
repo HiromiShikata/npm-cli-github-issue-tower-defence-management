@@ -134,7 +134,9 @@ describe('isTransientApiError', () => {
       name: 'all inner errors are transient',
       error: new AggregateError([
         new Error('HTTP 503'),
-        new Error('Something went wrong while executing your query on 2026-12-10T17:07:44Z'),
+        new Error(
+          'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
+        ),
       ]),
       expected: true,
     },

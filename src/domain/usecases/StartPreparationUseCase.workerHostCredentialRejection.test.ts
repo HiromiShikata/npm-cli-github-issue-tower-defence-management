@@ -1,29 +1,60 @@
-import { AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED, WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
-import { createHarness, parameters } from './StartPreparationUseCase.awExitCodeBehaviour.test';
+import {
+  AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
+  WorkerHostCredentialRejectedError,
+} from './workerHostCredentialRejection';
+import {
+  createHarness,
+  parameters,
+} from './StartPreparationUseCase.awExitCodeBehaviour.test';
 import { StartPreparationUseCase } from './StartPreparationUseCase';
 
 describe('StartPreparationUseCase worker host credential rejection', () => {
-  beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => undefined));
+  beforeEach(() =>
+    jest.spyOn(console, 'log').mockImplementation(() => undefined),
+  );
   afterEach(() => jest.restoreAllMocks());
 
   it.each([
-    { stdout: 'gh api rate_limit failed\nBad credentials (HTTP 401)', stderr: 'stderr detail', expected: 'gh api rate_limit failed' },
-    { stdout: '  \n', stderr: 'Bad credentials (HTTP 401)\nsecond line', expected: 'Bad credentials (HTTP 401)' },
+    {
+      stdout: 'gh api rate_limit failed\nBad credentials (HTTP 401)',
+      stderr: 'stderr detail',
+      expected: 'gh api rate_limit failed',
+    },
+    {
+      stdout: '  \n',
+      stderr: 'Bad credentials (HTTP 401)\nsecond line',
+      expected: 'Bad credentials (HTTP 401)',
+    },
     { stdout: '', stderr: '', expected: '' },
-  ])('throws a rejection with the first non-empty output line', async ({ stdout, stderr, expected }) => {
-    const harness = createHarness([AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED, 0]);
-    harness.localCommandRunner.runCommand.mockResolvedValueOnce({ stdout, stderr, exitCode: 77 });
+  ])(
+    'throws a rejection with the first non-empty output line',
+    async ({ stdout, stderr, expected }) => {
+      const harness = createHarness([
+        AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
+        0,
+      ]);
+      harness.localCommandRunner.runCommand.mockResolvedValueOnce({
+        stdout,
+        stderr,
+        exitCode: 77,
+      });
 
-    const run = harness.useCase.run(parameters);
-    await expect(run).rejects.toBeInstanceOf(WorkerHostCredentialRejectedError);
-    await expect(run).rejects.toMatchObject({
-      hostName: 'unknown host',
-      exitCode: 77,
-      awStdoutLine: expected,
-      occurredAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
-    });
-    expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(1);
-  });
+      const run = harness.useCase.run(parameters);
+      await expect(run).rejects.toBeInstanceOf(
+        WorkerHostCredentialRejectedError,
+      );
+      const occurredAtMatcher: unknown = expect.stringMatching(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      );
+      await expect(run).rejects.toMatchObject({
+        hostName: 'unknown host',
+        exitCode: 77,
+        awStdoutLine: expected,
+        occurredAt: occurredAtMatcher,
+      });
+      expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    },
+  );
 
   it('uses the worker host name passed as the last constructor argument and reverts the issue', async () => {
     const harness = createHarness([77, 0]);
@@ -45,6 +76,8 @@ describe('StartPreparationUseCase worker host credential rejection', () => {
       hostName: 'worker-a',
       exitCode: 77,
     });
-    expect(harness.issueRepository.updateStatus.mock.calls.map((call) => call[2])).toContain('1');
+    expect(
+      harness.issueRepository.updateStatus.mock.calls.map((call) => call[2]),
+    ).toContain('1');
   });
 });

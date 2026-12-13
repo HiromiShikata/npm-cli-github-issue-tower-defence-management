@@ -15,76 +15,155 @@ import { StartPreparationUseCase } from './StartPreparationUseCase';
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 
 const issue = (number: number): Issue => ({
-  nameWithOwner: 'user/repo', number, title: `Issue ${number}`, state: 'OPEN',
-  status: 'Awaiting Workspace', story: 'Default Story', nextActionDate: null,
-  nextActionHour: null, estimationMinutes: null, dependedIssueUrls: [],
-  completionDate50PercentConfidence: null, url: `https://github.com/user/repo/issues/${number}`,
-  assignees: ['manager'], labels: ['category:impl'], org: 'user', repo: 'repo', body: '',
-  itemId: `item-${number}`, isPr: false, isInProgress: false, isClosed: false,
-  createdAt: new Date('2020-01-01T00:00:00Z'), author: 'testuser',
-  closingIssueReferenceUrls: [], plainCrossRepoIssueReferenceUrls: [], agent: null,
+  nameWithOwner: 'user/repo',
+  number,
+  title: `Issue ${number}`,
+  state: 'OPEN',
+  status: 'Awaiting Workspace',
+  story: 'Default Story',
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: `https://github.com/user/repo/issues/${number}`,
+  assignees: ['manager'],
+  labels: ['category:impl'],
+  org: 'user',
+  repo: 'repo',
+  body: '',
+  itemId: `item-${number}`,
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2020-01-01T00:00:00Z'),
+  author: 'testuser',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
   stateReason: null,
 });
 
 const project = (): Project => ({
-  id: 'project', url: 'https://github.com/users/user/projects/1', databaseId: 1,
-  name: 'Test Project', status: { name: 'Status', fieldId: 'status', statuses: [
-    { id: '1', name: 'Awaiting Workspace', color: 'GRAY', description: '' },
-    { id: '2', name: 'Preparation', color: 'YELLOW', description: '' },
-  ] }, nextActionDate: null, nextActionHour: null, story: null,
-  remainingEstimationMinutes: null, dependedIssueUrlSeparatedByComma: null,
-  completionDate50PercentConfidence: null, agent: null,
+  id: 'project',
+  url: 'https://github.com/users/user/projects/1',
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'status',
+    statuses: [
+      { id: '1', name: 'Awaiting Workspace', color: 'GRAY', description: '' },
+      { id: '2', name: 'Preparation', color: 'YELLOW', description: '' },
+    ],
+  },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
 });
 
 const token: ClaudeTokenUsage = {
-  name: 'spawn-token', token: 'spawn-token', fiveHourUtilization: 0.1,
-  sevenDayUtilization: 0.1, blocked: false, rejected: false, fiveHourRejected: false,
-  blockedUntilEpoch: 0, modelWeeklyLimits: {},
+  name: 'spawn-token',
+  token: 'spawn-token',
+  fiveHourUtilization: 0.1,
+  sevenDayUtilization: 0.1,
+  blocked: false,
+  rejected: false,
+  fiveHourRejected: false,
+  blockedUntilEpoch: 0,
+  modelWeeklyLimits: {},
 };
 
 export const parameters = {
-  projectUrl: 'https://github.com/users/user/projects/1', defaultAgentName: 'agent1',
-  defaultLlmModelName: 'claude-opus', defaultLlmAgentName: null, configFilePath: 'config.yml',
-  maximumPreparingIssuesCount: 2, allowedIssueAuthors: ['testuser'], manager: 'manager',
-  codexHomeCandidates: null, labelsAsLlmAgentName: null, normalConcurrentLimit: 6,
+  projectUrl: 'https://github.com/users/user/projects/1',
+  defaultAgentName: 'agent1',
+  defaultLlmModelName: 'claude-opus',
+  defaultLlmAgentName: null,
+  configFilePath: 'config.yml',
+  maximumPreparingIssuesCount: 2,
+  allowedIssueAuthors: ['testuser'],
+  manager: 'manager',
+  codexHomeCandidates: null,
+  labelsAsLlmAgentName: null,
+  normalConcurrentLimit: 6,
 };
 
-export const createHarness = (exitCodes: number[], _workerHostName = 'unknown host') => {
+export const createHarness = (
+  exitCodes: number[],
+  _workerHostName = 'unknown host',
+) => {
   const issues = [issue(1), issue(2)];
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
-  const map: StoryObjectMap = new Map([['Default Story', {
-    story: { id: 'story', name: 'Default Story', color: 'BLUE', description: '' }, storyIssue: null, issues,
-  }]]);
+  const map: StoryObjectMap = new Map([
+    [
+      'Default Story',
+      {
+        story: {
+          id: 'story',
+          name: 'Default Story',
+          color: 'BLUE',
+          description: '',
+        },
+        storyIssue: null,
+        issues,
+      },
+    ],
+  ]);
   issueRepository.getStoryObjectMap.mockResolvedValue(map);
   issueRepository.getAllOpened.mockResolvedValue([]);
   issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
   issueRepository.getOpenPullRequest.mockResolvedValue(null);
   issueRepository.closePullRequest.mockResolvedValue(undefined);
   issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
-  issueRepository.createCommentByUrl.mockResolvedValue({ id: 1, author: '', body: '', createdAt: new Date(0) });
+  issueRepository.createCommentByUrl.mockResolvedValue({
+    id: 1,
+    author: '',
+    body: '',
+    createdAt: new Date(0),
+  });
   issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
   issueRepository.setIssueAgentField.mockResolvedValue('applied');
   issueRepository.removeLabel.mockResolvedValue(undefined);
   issueRepository.getIssueByUrl.mockResolvedValue(issues[0]);
-  issueRepository.get.mockImplementation(async (url) => issues.find((candidate) => candidate.url === url) ?? null);
+  issueRepository.get.mockImplementation(
+    async (url) => issues.find((candidate) => candidate.url === url) ?? null,
+  );
   issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   const localCommandRunner: Mocked<LocalCommandRunner> = {
     runCommand: jest.fn().mockImplementation(async () => ({
-      stdout: '', stderr: '', exitCode: exitCodes.shift() ?? 0,
-    })), spawnInteractive: jest.fn(),
+      stdout: '',
+      stderr: '',
+      exitCode: exitCodes.shift() ?? 0,
+    })),
+    spawnInteractive: jest.fn(),
   };
-  const projectRepository: Mocked<Pick<ProjectRepository, 'getByUrl' | 'createField' | 'updateAgentList'>> = {
-    getByUrl: jest.fn().mockResolvedValue(project()), createField: jest.fn().mockResolvedValue(undefined), updateAgentList: jest.fn().mockResolvedValue([]),
+  const projectRepository: Mocked<
+    Pick<ProjectRepository, 'getByUrl' | 'createField' | 'updateAgentList'>
+  > = {
+    getByUrl: jest.fn().mockResolvedValue(project()),
+    createField: jest.fn().mockResolvedValue(undefined),
+    updateAgentList: jest.fn().mockResolvedValue([]),
   };
   const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
-    ensureObservable: jest.fn().mockResolvedValue(undefined), getAvailableTokenUsages: jest.fn().mockResolvedValue([token]),
-    getTokenInFlightCounts: jest.fn().mockResolvedValue({ 'spawn-token': 0 }), proxyBaseUrl: jest.fn().mockReturnValue('http://proxy'),
+    ensureObservable: jest.fn().mockResolvedValue(undefined),
+    getAvailableTokenUsages: jest.fn().mockResolvedValue([token]),
+    getTokenInFlightCounts: jest.fn().mockResolvedValue({ 'spawn-token': 0 }),
+    proxyBaseUrl: jest.fn().mockReturnValue('http://proxy'),
     reserveTokenLaunchSlot: jest.fn().mockResolvedValue(true),
   };
-  const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = { listSpawns: jest.fn().mockReturnValue([]), listRunningIssueUrls: jest.fn().mockReturnValue([]) };
-  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> = { getRemainingRequestCount: jest.fn().mockResolvedValue(null) };
-  const issueLatestSessionBranchRepository: IssueLatestSessionBranchRepository = { findBranchNameByIssue: jest.fn().mockResolvedValue(null) };
+  const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
+    listSpawns: jest.fn().mockReturnValue([]),
+    listRunningIssueUrls: jest.fn().mockReturnValue([]),
+  };
+  const gitHubGraphqlRateLimitRepository: Mocked<GitHubGraphqlRateLimitRepository> =
+    { getRemainingRequestCount: jest.fn().mockResolvedValue(null) };
+  const issueLatestSessionBranchRepository: IssueLatestSessionBranchRepository =
+    { findBranchNameByIssue: jest.fn().mockResolvedValue(null) };
   return {
     issueRepository,
     localCommandRunner,
@@ -93,12 +172,22 @@ export const createHarness = (exitCodes: number[], _workerHostName = 'unknown ho
     takeOwnershipSpawnRepository,
     gitHubGraphqlRateLimitRepository,
     issueLatestSessionBranchRepository,
-    useCase: new StartPreparationUseCase(projectRepository, issueRepository, localCommandRunner, claudeTokenUsageRepository, takeOwnershipSpawnRepository, gitHubGraphqlRateLimitRepository, issueLatestSessionBranchRepository),
+    useCase: new StartPreparationUseCase(
+      projectRepository,
+      issueRepository,
+      localCommandRunner,
+      claudeTokenUsageRepository,
+      takeOwnershipSpawnRepository,
+      gitHubGraphqlRateLimitRepository,
+      issueLatestSessionBranchRepository,
+    ),
   };
 };
 
 describe('StartPreparationUseCase unchanged aw exit behaviour', () => {
-  beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => undefined));
+  beforeEach(() =>
+    jest.spyOn(console, 'log').mockImplementation(() => undefined),
+  );
   afterEach(() => jest.restoreAllMocks());
 
   it.each([
@@ -109,10 +198,17 @@ describe('StartPreparationUseCase unchanged aw exit behaviour', () => {
     { exitCode: 75, expectedStatuses: ['2', '1', '2'], expectedSpawnCount: 2 },
     { exitCode: 143, expectedStatuses: ['2', '1', '2'], expectedSpawnCount: 2 },
     { exitCode: 255, expectedStatuses: ['2', '1', '2'], expectedSpawnCount: 2 },
-  ])('keeps exit $exitCode behaviour', async ({ exitCode, expectedStatuses, expectedSpawnCount }) => {
-    const harness = createHarness([exitCode, 0]);
-    await harness.useCase.run(parameters);
-    expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(expectedSpawnCount);
-    expect(harness.issueRepository.updateStatus.mock.calls.map((call) => call[2])).toEqual(expectedStatuses);
-  });
+  ])(
+    'keeps exit $exitCode behaviour',
+    async ({ exitCode, expectedStatuses, expectedSpawnCount }) => {
+      const harness = createHarness([exitCode, 0]);
+      await harness.useCase.run(parameters);
+      expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(
+        expectedSpawnCount,
+      );
+      expect(
+        harness.issueRepository.updateStatus.mock.calls.map((call) => call[2]),
+      ).toEqual(expectedStatuses);
+    },
+  );
 });
