@@ -345,9 +345,9 @@ describe('ProxyClaudeTokenUsageRepository', () => {
         sevenDayUtilization: 0,
         sevenDayReset: futureReset,
         blocked: false,
-        rejected: true,
+        rejected: false,
         unifiedRejected: false,
-        fiveHourRejected: true,
+        fiveHourRejected: false,
         sevenDayRejected: false,
         modelWeeklyLimits: {},
       });
