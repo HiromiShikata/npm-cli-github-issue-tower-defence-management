@@ -1,7 +1,10 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import type { ConsoleOperationsApi } from '../hooks/useConsoleOperations';
-import { ConsoleAttachmentTransientFailureError } from '../lib/consoleApi';
+import {
+  ConsoleAttachmentPermanentFailureError,
+  ConsoleAttachmentTransientFailureError,
+} from '../lib/consoleApi';
 import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleComment } from '../logic/types';
@@ -122,6 +125,55 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     expect(onCommentError).not.toHaveBeenCalledWith(
       expect.stringContaining('Comment not posted'),
       expect.anything(),
+    );
+  });
+
+  it('does not queue a permanently failed upload and restores the typed draft', async () => {
+    const uploadFailure = new ConsoleAttachmentPermanentFailureError(
+      'file type is not accepted',
+    );
+    registerPendingUploadBatch(
+      item.projectItemId,
+      ['permanent-failure.png'],
+      Promise.reject(uploadFailure),
+    );
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={buildOperations()}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    const textarea = view.getByPlaceholderText('Leave a comment…');
+    fireEvent.change(textarea, {
+      target: {
+        value: 'Restore this text\n\n![uploading permanent-failure.png]()',
+      },
+    });
+    fireEvent.click(view.getByText('Comment & Close'));
+
+    await waitFor(() => {
+      expect(onCommentError).toHaveBeenCalledWith(
+        expect.stringContaining('Comment not posted'),
+        expect.anything(),
+      );
+    });
+    expect(onQueueAction).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue(
+      expect.stringContaining('Restore this text'),
     );
   });
 });

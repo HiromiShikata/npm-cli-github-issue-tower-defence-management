@@ -1,0 +1,113 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import type { ConsoleComment } from '../../logic/types';
+import { ConsoleCommentComposer } from './ConsoleCommentComposer';
+
+const submitComment = async (body: string): Promise<ConsoleComment> => ({
+  id: 1,
+  author: 'HiromiShikata',
+  body,
+  createdAt: '2026-06-19T11:58:00.000Z',
+});
+
+describe('ConsoleCommentComposer rate-limited upload', () => {
+  it('waits until the retry time before retrying a rate-limited upload', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'waiting.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            error: 'rate limited',
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'uploaded',
+            markdown: '![waiting.png](https://example.test/waiting)',
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(view.queryByText(/^Upload failed/)).toBeNull();
+    expect(view.getByText(/16:40/)).toBeTruthy();
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs - 1);
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
+  it('keeps a permanent upload failure as an alert with the file and reason', async () => {
+    const files = ['blocked.png', 'another-blocked.png'].map(
+      (fileName) => new File(['image'], fileName, { type: 'image/png' }),
+    );
+    const onUploadFile = jest.fn(async (): Promise<string> =>
+      JSON.stringify([
+        {
+          fileName: files[0].name,
+          status: 'failed',
+          permanent: true,
+          error: 'unsupported image type',
+        },
+        {
+          fileName: files[1].name,
+          status: 'failed',
+          permanent: true,
+          error: 'image exceeds the size limit',
+        },
+      ]),
+    );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files },
+    });
+
+    const alert = await view.findByRole('alert');
+    expect(alert).toHaveTextContent('Upload failed');
+    expect(alert).toHaveTextContent(`${files[0].name}: unsupported image type`);
+    expect(alert).toHaveTextContent(
+      `${files[1].name}: image exceeds the size limit`,
+    );
+  });
+});
