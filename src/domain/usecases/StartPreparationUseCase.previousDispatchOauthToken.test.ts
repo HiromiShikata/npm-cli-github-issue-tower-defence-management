@@ -96,6 +96,11 @@ const createUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
   modelWeeklyLimits: { seven_day: { rejected: false, resetsAt } },
 });
 
+const rejectedUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
+  ...createUsage(token, resetsAt),
+  fiveHourRejected: true,
+});
+
 const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
   const map: StoryObjectMap = new Map();
   map.set('Default Story', {
@@ -115,6 +120,7 @@ const createHarness = ({
   previousRecord,
   inFlightCounts = {},
   reservationResults = [true],
+  rejectedPreviousToken = false,
 }: {
   previousRecord: {
     tokenFingerprint: string | null;
@@ -123,6 +129,7 @@ const createHarness = ({
   };
   inFlightCounts?: Record<string, number>;
   reservationResults?: boolean[];
+  rejectedPreviousToken?: boolean;
 }) => {
   const issue = createIssue();
   const projectRepository: Mocked<
@@ -169,7 +176,9 @@ const createHarness = ({
       .fn()
       .mockResolvedValue([
         createUsage(TOKEN_A, NOW_EPOCH_SECONDS + 100),
-        createUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200),
+        rejectedPreviousToken
+          ? rejectedUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200)
+          : createUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200),
       ]),
     getTokenInFlightCounts: jest.fn().mockResolvedValue(inFlightCounts),
     proxyBaseUrl: jest.fn().mockReturnValue(PROXY_BASE_URL),
@@ -305,6 +314,23 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     ).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_B },
     });
+  });
+
+  it('does not keep a previous token whose five-hour window was rejected', async () => {
+    const harness = createHarness({
+      rejectedPreviousToken: true,
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
   });
 
   it('falls back when the previous token has no remaining slot', async () => {

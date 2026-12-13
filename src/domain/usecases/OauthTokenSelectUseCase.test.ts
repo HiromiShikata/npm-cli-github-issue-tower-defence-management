@@ -39,6 +39,13 @@ const candidate = (
   blockedUntilEpoch: 0,
 });
 
+const candidateWithFiveHourRejection = (
+  name: string,
+): OauthTokenCandidate =>
+  Object.assign(candidate(name, snapshot({}), false, false, false), {
+    fiveHourRejected: true,
+  });
+
 describe('OauthTokenSelectUseCase', () => {
   const useCase = new OauthTokenSelectUseCase();
 
@@ -273,6 +280,22 @@ describe('OauthTokenSelectUseCase', () => {
     );
 
     expect(result.selected).toBeNull();
+  });
+
+  it('excludes a token whose five-hour window was rejected until its reset', () => {
+    const result = useCase.run([candidateWithFiveHourRejection('rejected')], NOW);
+
+    expect(result.selected).toBeNull();
+    expect(result.metrics[0]?.eligible).toBe(false);
+    expect(result.metrics[0]?.exclusionReason).toBe(
+      '5h window rejected until its reset',
+    );
+  });
+
+  it('leaves a team-plan-style token with no five-hour header selectable', () => {
+    const result = useCase.run([candidate('no-five-hour-header', null)], NOW);
+
+    expect(result.selected?.name).toBe('no-five-hour-header');
   });
 
   it('returns null selection for an empty candidate list', () => {
