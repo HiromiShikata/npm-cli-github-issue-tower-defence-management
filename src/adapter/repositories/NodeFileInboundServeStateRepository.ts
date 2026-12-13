@@ -8,11 +8,11 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
   constructor(private readonly file: string) {}
   load(): InboundServeState {
     try {
-      return JSON.parse(
-        fs.readFileSync(this.file, 'utf8'),
-      ) as InboundServeState;
+      const value: unknown = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (!isInboundServeState(value)) throw new Error('invalid serve state');
+      return value;
     } catch (e) {
-      if ((e as { code?: string }).code !== 'ENOENT') throw e;
+      if (!isNodeError(e) || e.code !== 'ENOENT') throw e;
       return {
         serviceStartedAtIso: new Date().toISOString(),
         gmailHistoryId: null,
@@ -32,3 +32,10 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
     fs.renameSync(temp, this.file);
   }
 }
+const isNodeError = (error: unknown): error is { code?: string } =>
+  typeof error === 'object' && error !== null && 'code' in error;
+const isInboundServeState = (value: unknown): value is InboundServeState =>
+  typeof value === 'object' &&
+  value !== null &&
+  'serviceStartedAtIso' in value &&
+  'gmailHistoryId' in value;

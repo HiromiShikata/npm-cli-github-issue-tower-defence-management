@@ -1,10 +1,7 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
-import {
-  parseGmailPushNotification,
-  addedMessageIdsFromHistory,
-} from '../services/inboundMessage/inboundGmailPush';
+import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
 import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
 import { chatMessageEventToInboundMessage } from '../services/inboundMessage/inboundChatEvent';
 import { labelNameForOutcome } from '../services/inboundMessage/inboundOutcomeLabel';
@@ -15,7 +12,10 @@ import {
   shouldOpenStallIssue,
 } from '../services/inboundMessage/inboundStallDetection';
 import { inboundServeLogLine } from '../services/inboundMessage/inboundServeLogLine';
-import type { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import type {
+  ProcessInboundMessagesResult,
+  ProcessInboundMessagesUseCase,
+} from './ProcessInboundMessagesUseCase';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundGmailApi } from './adapter-interfaces/InboundGmailApi';
@@ -27,7 +27,11 @@ import type { Clock } from './adapter-interfaces/Clock';
 export class ServeInboundMessagesUseCase {
   constructor(
     private readonly d: {
-      processMessages: ProcessInboundMessagesUseCase;
+      processMessages: {
+        execute: (
+          input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+        ) => Promise<ProcessInboundMessagesResult>;
+      };
       project: InboundIngestProjectConfig;
       triageModel: string;
       criteriaText: string;
@@ -64,9 +68,10 @@ export class ServeInboundMessagesUseCase {
       let msgs: InboundMessage[] = [];
       if (source === 'gmail') {
         const p = parseGmailPushNotification(d.dataBase64);
-        const h = s.gmailHistoryId
-          ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
-          : { kind: 'ok' as const, historyId: p.historyId, messageIds: [] };
+        const h: Awaited<ReturnType<InboundGmailApi['listHistoryMessageIds']>> =
+          s.gmailHistoryId
+            ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
+            : { kind: 'ok', historyId: p.historyId, messageIds: [] };
         const ids =
           h.kind === 'historyExpired'
             ? await this.d.gmailApi.listMessageIdsSince(
@@ -74,18 +79,12 @@ export class ServeInboundMessagesUseCase {
               )
             : h.messageIds;
         for (const id of ids) {
-          const raw = (await this.d.gmailApi.getMessage(
-            id,
-          )) as unknown as Record<string, unknown>;
-          msgs.push(
-            typeof raw.messageId === 'string' && typeof raw.channel === 'string'
-              ? (raw as unknown as InboundMessage)
-              : gmailMessageToInboundMessage(raw as never),
-          );
+          const raw = await this.d.gmailApi.getMessage(id);
+          msgs.push(gmailMessageToInboundMessage(raw));
         }
         cursor = h.kind === 'ok' ? h.historyId : p.historyId;
       } else {
-        const data = JSON.parse(
+        const data: unknown = JSON.parse(
           Buffer.from(d.dataBase64, 'base64').toString('utf8'),
         );
         const m = chatMessageEventToInboundMessage(
@@ -215,9 +214,10 @@ export class ServeInboundMessagesUseCase {
   }
   async sweepGmail() {
     const s = this.d.stateRepository.load(),
-      ids = s.gmailHistoryId
-        ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
-        : { kind: 'historyExpired' as const };
+      ids: Awaited<ReturnType<InboundGmailApi['listHistoryMessageIds']>> =
+        s.gmailHistoryId
+          ? await this.d.gmailApi.listHistoryMessageIds(s.gmailHistoryId)
+          : { kind: 'historyExpired' };
     if (ids.kind === 'ok') {
       await this.handleGmailDeliveries([]);
       if (!this.d.dryRun)

@@ -1,13 +1,10 @@
-import { google } from 'googleapis';
+import type { GmailMessageResource } from '../../domain/services/inboundMessage/inboundGmailMessage';
 import type { InboundGmailApi } from '../../domain/usecases/adapter-interfaces/InboundGmailApi';
 export class GmailInboundApi implements InboundGmailApi {
   constructor(
-    private readonly client: any,
-    private readonly auth: any,
-  ) {
-    void google;
-    void auth;
-  }
+    private readonly client: GmailClient,
+    _auth: unknown,
+  ) {}
   async listHistoryMessageIds(id: string) {
     try {
       const r = await this.client.users.history.list({
@@ -18,26 +15,36 @@ export class GmailInboundApi implements InboundGmailApi {
       const h = r.data;
       return {
         kind: 'ok' as const,
-        historyId: h.historyId,
-        messageIds: (h.history ?? []).flatMap((x: any) =>
-          (x.messagesAdded ?? []).map((y: any) => y.message.id),
+        historyId: h.historyId ?? id,
+        messageIds: (h.history ?? []).flatMap((x) =>
+          (x.messagesAdded ?? [])
+            .map((y) => y.message?.id)
+            .filter((id): id is string => typeof id === 'string'),
         ),
       };
     } catch (e) {
-      if ((e as any).response?.status === 404)
+      if (isResponseError(e) && e.response?.status === 404)
         return { kind: 'historyExpired' as const };
       throw e;
     }
   }
   async listMessageIdsSince(after: string) {
+    if (typeof this.client.users.messages.list !== 'function')
+      throw new Error('Gmail client does not support message listing');
     const r = await this.client.users.messages.list({
       userId: 'me',
       q: `after:${Math.floor(Date.parse(after) / 1000)}`,
     });
-    return (r.data.messages ?? []).map((x: any) => x.id);
+    return (r.data.messages ?? [])
+      .map((x) => x.id)
+      .filter((id): id is string => typeof id === 'string');
   }
   async currentHistoryId() {
+    if (typeof this.client.users.getProfile !== 'function')
+      throw new Error('Gmail client does not support getProfile');
     const r = await this.client.users.getProfile({ userId: 'me' });
+    if (typeof r.data.historyId !== 'string')
+      throw new Error('Gmail profile did not include historyId');
     return r.data.historyId;
   }
   async getMessage(id: string) {
@@ -46,19 +53,23 @@ export class GmailInboundApi implements InboundGmailApi {
       id,
       format: 'full',
     });
+    if (!isGmailMessageResource(r.data))
+      throw new Error('invalid Gmail message response');
     return r.data;
   }
   async ensureLabelIds(names: string[]) {
     const r = await this.client.users.labels.list({ userId: 'me' });
     const out: Record<string, string> = {};
     for (const n of names) {
-      const x = (r.data.labels ?? []).find((l: any) => l.name === n);
-      if (x) out[n] = x.id;
+      const x = (r.data.labels ?? []).find((l) => l.name === n);
+      if (x?.id) out[n] = x.id;
       else {
         const c = await this.client.users.labels.create({
           userId: 'me',
           requestBody: { name: n },
         });
+        if (typeof c.data.id !== 'string')
+          throw new Error('Gmail label response did not include an id');
         out[n] = c.data.id;
       }
     }
@@ -79,3 +90,73 @@ export class GmailInboundApi implements InboundGmailApi {
     return { expiresAtIso: new Date(Number(r.data.expiration)).toISOString() };
   }
 }
+const isResponseError = (
+  error: unknown,
+): error is { response?: { status?: number } } =>
+  typeof error === 'object' && error !== null && 'response' in error;
+type GmailClient = {
+  users: {
+    history: {
+      list(input: {
+        userId: string;
+        startHistoryId: string;
+        historyTypes: string[];
+      }): Promise<{
+        data: {
+          historyId?: string | null;
+          history?:
+            | {
+                messagesAdded?:
+                  { message?: { id?: string | null } | null }[] | null;
+              }[]
+            | null;
+        };
+      }>;
+    };
+    messages: {
+      list?(input: {
+        userId: string;
+        q: string;
+      }): Promise<{ data: { messages?: { id?: string | null }[] | null } }>;
+      get(input: {
+        userId: string;
+        id: string;
+        format: string;
+      }): Promise<{ data: unknown }>;
+      modify(input: {
+        userId: string;
+        id: string;
+        requestBody: { addLabelIds: string[] };
+      }): Promise<unknown>;
+    };
+    getProfile?(input: {
+      userId: string;
+    }): Promise<{ data: { historyId?: string | null } }>;
+    labels: {
+      list(input: { userId: string }): Promise<{
+        data: {
+          labels?: { name?: string | null; id?: string | null }[] | null;
+        };
+      }>;
+      create(input: {
+        userId: string;
+        requestBody: { name: string };
+      }): Promise<{ data: { id?: string | null } }>;
+    };
+    watch(input: {
+      userId: string;
+      requestBody: { topicName: string };
+    }): Promise<{ data: { expiration?: string | null } }>;
+  };
+};
+const isGmailMessageResource = (
+  value: unknown,
+): value is GmailMessageResource =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'threadId' in value &&
+  typeof value.threadId === 'string' &&
+  'internalDate' in value &&
+  typeof value.internalDate === 'string';

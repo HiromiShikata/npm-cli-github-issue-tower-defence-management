@@ -1,6 +1,6 @@
-import type { InboundOutcomeBody } from '../../usecases/ProcessInboundMessagesUseCase';
+import type { InboundOutcome } from '../../entities/inboundMessage/InboundOutcome';
 export const labelNameForOutcome = (
-  outcome: InboundOutcomeBody['outcome'],
+  outcome: InboundOutcome,
   names: { recorded: string; newTask: string; noAction: string },
 ): string | null =>
   outcome === 'recorded' ||

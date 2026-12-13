@@ -9,21 +9,24 @@ export const chatMessageEventToInboundMessage = (
     i.data === null
   )
     return null;
-  const m = (i.data as { message?: Record<string, unknown> }).message;
+  if (!record(i.data)) return null;
+  const data = i.data;
+  const m = record(data.message) ? data.message : null;
   if (
     !m ||
     typeof m.name !== 'string' ||
     typeof m.sender !== 'object' ||
     m.sender === null ||
-    typeof (m.sender as { name?: unknown }).name !== 'string' ||
+    !record(m.sender) ||
+    typeof m.sender.name !== 'string' ||
     typeof m.createTime !== 'string' ||
     typeof m.text !== 'string'
   )
     return null;
-  const sender = (m.sender as { name: string }).name;
+  const sender = m.sender.name;
   const thread =
-    typeof (m.thread as { name?: unknown })?.name === 'string'
-      ? (m.thread as { name: string }).name
+    record(m.thread) && typeof m.thread.name === 'string'
+      ? m.thread.name
       : m.name;
   return {
     messageId: m.name,
@@ -37,3 +40,5 @@ export const chatMessageEventToInboundMessage = (
     isSentByMailbox: sender === mailboxUserName,
   };
 };
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);

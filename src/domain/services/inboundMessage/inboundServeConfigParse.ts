@@ -25,14 +25,14 @@ export type InboundServeConfig = {
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (r: Record<string, unknown>, k: string, p: string): string => {
-  if (typeof r[k] !== 'string' || (r[k] as string).trim() === '')
+  if (typeof r[k] !== 'string' || r[k].trim() === '')
     throw new Error(`${p}.${k} must be a non-empty string`);
-  return r[k] as string;
+  return r[k];
 };
 const pos = (r: Record<string, unknown>, k: string, p: string): number => {
   if (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] <= 0)
     throw new Error(`${p}.${k} must be a positive integer`);
-  return r[k] as number;
+  return r[k];
 };
 export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
   if (!record(raw))

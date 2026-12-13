@@ -10,8 +10,12 @@ export class GhCliInboundStallIssueRepository implements InboundStallIssueReposi
       `q=repo:${repo} is:issue is:open in:title "${title}"`,
     ]);
     if (r.exitCode !== 0) throw new Error('gh search failed');
-    const x = JSON.parse(r.stdout) as { items?: { html_url?: string }[] };
-    return x.items?.[0]?.html_url ?? null;
+    const x: unknown = JSON.parse(r.stdout);
+    if (!record(x) || !Array.isArray(x.items)) return null;
+    const first: unknown = x.items[0];
+    return record(first) && typeof first.html_url === 'string'
+      ? first.html_url
+      : null;
   }
   async createStallIssue(i: {
     taskRepository: string;
@@ -32,3 +36,5 @@ export class GhCliInboundStallIssueRepository implements InboundStallIssueReposi
     return r.stdout.trim();
   }
 }
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);

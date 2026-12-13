@@ -13,13 +13,16 @@ export const parseGmailPushNotification = (
   if (
     typeof v !== 'object' ||
     v === null ||
-    typeof (v as Record<string, unknown>).emailAddress !== 'string'
+    !record(v) ||
+    typeof v.emailAddress !== 'string'
   )
     throw new Error('emailAddress is required');
-  if (typeof (v as Record<string, unknown>).historyId !== 'string')
+  if (!record(v) || typeof v.historyId !== 'string')
     throw new Error('historyId is required');
-  return v as { emailAddress: string; historyId: string };
+  return { emailAddress: v.emailAddress, historyId: v.historyId };
 };
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 export const addedMessageIdsFromHistory = (
   h: GmailHistoryRecord[],
 ): string[] => {
