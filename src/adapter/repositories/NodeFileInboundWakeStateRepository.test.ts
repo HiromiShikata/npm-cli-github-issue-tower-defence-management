@@ -3,6 +3,12 @@ import os from 'os';
 import path from 'path';
 import { NodeFileInboundWakeStateRepository } from './NodeFileInboundWakeStateRepository';
 describe('NodeFileInboundWakeStateRepository', () => {
+  const createTemporaryStateDirectory = async (prefix: string) =>
+    fs.promises.mkdtemp(path.join(os.tmpdir(), prefix));
+
+  const removeTemporaryStateDirectory = async (directoryPath: string) =>
+    fs.promises.rm(directoryPath, { recursive: true, force: true });
+
   it('round trips and concatenates pending entries', async () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-'));
     try {
@@ -54,4 +60,105 @@ describe('NodeFileInboundWakeStateRepository', () => {
       fs.rmSync(d, { recursive: true, force: true });
     }
   });
+
+  it('propagates an update error and releases the lock', async () => {
+    const directoryPath = await createTemporaryStateDirectory('wake-error-');
+    try {
+      const stateFilePath = path.join(directoryPath, 'state.json');
+      const lockPath = `${stateFilePath}.lock`;
+      const repository = new NodeFileInboundWakeStateRepository(stateFilePath);
+      await fs.promises.writeFile(
+        stateFilePath,
+        JSON.stringify({ pending: 'invalid' }),
+      );
+
+      await expect(
+        repository.appendPending([
+          {
+            issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+            recordedAtIso: '2026-12-13T00:00:00.000Z',
+          },
+        ]),
+      ).rejects.toThrow('inbound wake state has an unexpected shape');
+      expect(fs.existsSync(lockPath)).toBe(false);
+
+      await fs.promises.writeFile(
+        stateFilePath,
+        JSON.stringify({ pending: [] }),
+      );
+      await repository.appendPending([
+        {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+          recordedAtIso: '2026-12-13T00:00:00.000Z',
+        },
+      ]);
+
+      expect(fs.existsSync(lockPath)).toBe(false);
+      expect(await repository.readPending()).toHaveLength(1);
+    } finally {
+      await removeTemporaryStateDirectory(directoryPath);
+    }
+  });
+
+  it('removes a stale lock and stores the pending entry', async () => {
+    const directoryPath = await createTemporaryStateDirectory('wake-stale-');
+    try {
+      const stateFilePath = path.join(directoryPath, 'state.json');
+      const lockPath = `${stateFilePath}.lock`;
+      const repository = new NodeFileInboundWakeStateRepository(stateFilePath);
+      await fs.promises.mkdir(lockPath);
+      const staleTime = new Date(Date.now() - 31000);
+      await fs.promises.utimes(lockPath, staleTime, staleTime);
+
+      await repository.appendPending([
+        {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+          recordedAtIso: '2026-12-13T00:00:00.000Z',
+        },
+      ]);
+
+      expect(await repository.readPending()).toEqual([
+        {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+          recordedAtIso: '2026-12-13T00:00:00.000Z',
+        },
+      ]);
+      expect(fs.existsSync(lockPath)).toBe(false);
+    } finally {
+      await removeTemporaryStateDirectory(directoryPath);
+    }
+  });
+
+  it('rejects when a fresh lock remains held and preserves pending state', async () => {
+    const directoryPath =
+      await createTemporaryStateDirectory('wake-contention-');
+    try {
+      const stateFilePath = path.join(directoryPath, 'state.json');
+      const lockPath = `${stateFilePath}.lock`;
+      const repository = new NodeFileInboundWakeStateRepository(stateFilePath);
+      const existingEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/5',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      await fs.promises.writeFile(
+        stateFilePath,
+        JSON.stringify({ pending: [existingEntry] }),
+      );
+      await fs.promises.mkdir(lockPath);
+
+      await expect(
+        repository.appendPending([
+          {
+            issueUrl: 'https://github.com/example-org/example-tasks/issues/6',
+            recordedAtIso: '2026-12-13T00:00:00.000Z',
+          },
+        ]),
+      ).rejects.toThrow('could not acquire inbound wake state lock');
+
+      expect(await repository.readPending()).toEqual([existingEntry]);
+      expect(fs.existsSync(lockPath)).toBe(true);
+    } finally {
+      await removeTemporaryStateDirectory(directoryPath);
+    }
+  }, 15000);
 });
