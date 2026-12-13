@@ -1,0 +1,87 @@
+export type InboundServeConfig = {
+  stateFilePath: string;
+  sweepIntervalMinutes: number;
+  stallThresholdMinutes: number;
+  renewalMarginMinutes: number;
+  gmail: {
+    mailboxAddress: string;
+    topicName: string;
+    subscriptionName: string;
+    serviceAccountKeyFilePath: string;
+    userOAuthCredentialsFilePath: string;
+    receivedLabelNames: { recorded: string; newTask: string; noAction: string };
+  };
+  chat: {
+    mailboxUserName: string;
+    subscriptionName: string;
+    targetResource: string;
+    eventType: string;
+    notificationTopicName: string;
+    subscriptionPullName: string;
+    serviceAccountKeyFilePath: string;
+    userOAuthCredentialsFilePath: string;
+  };
+};
+const record = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (r: Record<string, unknown>, k: string, p: string): string => {
+  if (typeof r[k] !== 'string' || (r[k] as string).trim() === '')
+    throw new Error(`${p}.${k} must be a non-empty string`);
+  return r[k] as string;
+};
+const pos = (r: Record<string, unknown>, k: string, p: string): number => {
+  if (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] <= 0)
+    throw new Error(`${p}.${k} must be a positive integer`);
+  return r[k] as number;
+};
+export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
+  if (!record(raw))
+    throw new Error('inboundMessageIngest.serve must be an object');
+  const gmail = raw.gmail,
+    chat = raw.chat;
+  if (!record(gmail)) throw new Error('gmail must be an object');
+  if (!record(chat)) throw new Error('chat must be an object');
+  if (!record(gmail.receivedLabelNames))
+    throw new Error('receivedLabelNames must be an object');
+  const labels = gmail.receivedLabelNames;
+  return {
+    stateFilePath: str(raw, 'stateFilePath', 'serve'),
+    sweepIntervalMinutes: pos(raw, 'sweepIntervalMinutes', 'serve'),
+    stallThresholdMinutes: pos(raw, 'stallThresholdMinutes', 'serve'),
+    renewalMarginMinutes: pos(raw, 'renewalMarginMinutes', 'serve'),
+    gmail: {
+      mailboxAddress: str(gmail, 'mailboxAddress', 'gmail'),
+      topicName: str(gmail, 'topicName', 'gmail'),
+      subscriptionName: str(gmail, 'subscriptionName', 'gmail'),
+      serviceAccountKeyFilePath: str(
+        gmail,
+        'serviceAccountKeyFilePath',
+        'gmail',
+      ),
+      userOAuthCredentialsFilePath: str(
+        gmail,
+        'userOAuthCredentialsFilePath',
+        'gmail',
+      ),
+      receivedLabelNames: {
+        recorded: str(labels, 'recorded', 'receivedLabelNames'),
+        newTask: str(labels, 'newTask', 'receivedLabelNames'),
+        noAction: str(labels, 'noAction', 'receivedLabelNames'),
+      },
+    },
+    chat: {
+      mailboxUserName: str(chat, 'mailboxUserName', 'chat'),
+      subscriptionName: str(chat, 'subscriptionName', 'chat'),
+      targetResource: str(chat, 'targetResource', 'chat'),
+      eventType: str(chat, 'eventType', 'chat'),
+      notificationTopicName: str(chat, 'notificationTopicName', 'chat'),
+      subscriptionPullName: str(chat, 'subscriptionPullName', 'chat'),
+      serviceAccountKeyFilePath: str(chat, 'serviceAccountKeyFilePath', 'chat'),
+      userOAuthCredentialsFilePath: str(
+        chat,
+        'userOAuthCredentialsFilePath',
+        'chat',
+      ),
+    },
+  };
+};
