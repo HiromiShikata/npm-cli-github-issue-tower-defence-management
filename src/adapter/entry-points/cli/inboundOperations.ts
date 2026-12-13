@@ -141,7 +141,7 @@ export const persistInboundIngestRecords = async (options: {
   nowIso: string;
 }): Promise<void> => {
   const config = readInboundOperationsConfig(options.configFilePath);
-  const { ingest } = projectOf(config, options.projectCode);
+  projectOf(config, options.projectCode);
   const messages = parseInboundMessages(
     JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
   );
@@ -163,7 +163,6 @@ export const persistInboundIngestRecords = async (options: {
       recordedAtIso: options.nowIso,
     }),
   );
-  void ingest;
 };
 export const runIngestSlackInboundMessages = async (
   options: {
@@ -204,9 +203,15 @@ export const runIngestSlackInboundMessages = async (
   const result = await new ProcessInboundMessagesUseCase({
     triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
     taskRepository: tasks,
-    processedStateRepository: new ReadOnlyInboundProcessedStateRepository(
-      new NodeFileInboundProcessedStateRepository(config.ingest.stateFilePath),
-    ),
+    processedStateRepository: options.dryRun
+      ? new ReadOnlyInboundProcessedStateRepository(
+          new NodeFileInboundProcessedStateRepository(
+            config.ingest.stateFilePath,
+          ),
+        )
+      : new NodeFileInboundProcessedStateRepository(
+          config.ingest.stateFilePath,
+        ),
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,
