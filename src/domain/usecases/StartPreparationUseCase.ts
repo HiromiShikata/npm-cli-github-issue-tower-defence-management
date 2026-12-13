@@ -551,7 +551,10 @@ export class StartPreparationUseCase {
     maxConcurrentWorkers?: number | null;
     graphqlRateLimitFloor?: number | null;
     minimumIssueAgeMs?: number;
-  }): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
+  }): Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }> => {
     const normalConcurrentLimit =
       params.normalConcurrentLimit ?? NORMAL_CONCURRENT_LIMIT;
     const tokenUsages =
@@ -622,7 +625,7 @@ export class StartPreparationUseCase {
       console.error(
         `Preparation status option '${PREPARATION_STATUS_NAME}' not found in project.`,
       );
-      return { rotationOrder };
+      return { rotationOrder, launchedWorkerCount: 0 };
     }
     const iceboxStatusOption = project.status.statuses.find(
       (s) => s.name === ICEBOX_STATUS_NAME,
@@ -639,8 +642,8 @@ export class StartPreparationUseCase {
     const currentPreparationIssueCount = allOpenedIssues.filter(
       (issue) => issue.status === PREPARATION_STATUS_NAME,
     ).length;
-    let updatedCurrentPreparationIssueCount = currentPreparationIssueCount;
     let startedInThisRunCount = 0;
+    let spawnAttemptsInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
     const exclusionCounts = {
@@ -716,7 +719,7 @@ export class StartPreparationUseCase {
         console.warn(
           `GraphQL rate limit low (${graphqlRemaining} remaining, floor: ${graphqlRateLimitFloor}); skipping preparation cycle.`,
         );
-        return { rotationOrder };
+        return { rotationOrder, launchedWorkerCount: 0 };
       }
       if (graphqlRemaining === null) {
         console.warn(
@@ -782,7 +785,8 @@ export class StartPreparationUseCase {
     for (
       let i = 0;
       i < awaitingWorkspaceIssues.length &&
-      updatedCurrentPreparationIssueCount < effectiveMaxPreparingIssuesCount;
+      currentPreparationIssueCount + spawnAttemptsInThisRunCount <
+        effectiveMaxPreparingIssuesCount;
       i++
     ) {
       const issue = awaitingWorkspaceIssues[i];
@@ -1358,6 +1362,7 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
+      spawnAttemptsInThisRunCount++;
       const spawnResult = await this.localCommandRunner.runCommand(
         'aw',
         awArgs,
@@ -1391,7 +1396,6 @@ export class StartPreparationUseCase {
           (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
       }
       startedInThisRunCount++;
-      updatedCurrentPreparationIssueCount++;
     }
     console.log(
       `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
@@ -1399,6 +1403,6 @@ export class StartPreparationUseCase {
     if (workerHostCredentialRejection !== null) {
       throw workerHostCredentialRejection;
     }
-    return { rotationOrder };
+    return { rotationOrder, launchedWorkerCount: startedInThisRunCount };
   };
 }

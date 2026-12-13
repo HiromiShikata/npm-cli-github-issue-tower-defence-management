@@ -819,7 +819,11 @@ export class HandleScheduledEventUseCaseHandler {
       throw error;
     }
     const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
-    if (consoleDataOutputDir !== null) {
+    if (
+      consoleDataOutputDir !== null &&
+      result !== null &&
+      result.launchedWorkerCount > 0
+    ) {
       clearWorkerHostCredentialAlert(consoleDataOutputDir);
     }
     if (result) {

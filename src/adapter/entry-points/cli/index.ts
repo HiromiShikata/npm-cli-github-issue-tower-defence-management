@@ -868,7 +868,10 @@ program
       }
       throw error;
     }
-    if (consoleDataOutputDir !== null) {
+    if (
+      consoleDataOutputDir !== null &&
+      (preparationResult.launchedWorkerCount ?? 0) > 0
+    ) {
       clearWorkerHostCredentialAlert(consoleDataOutputDir);
     }
     if (preparationResult.rotationOrder !== null) {

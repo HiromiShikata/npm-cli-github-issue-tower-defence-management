@@ -225,6 +225,7 @@ export class HandleScheduledEventUseCase {
     targetDateTimes: Date[];
     storyIssues: StoryObjectMap;
     rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount: number;
     storyOptionWriteFailures: string[];
   } | null> => {
     if (input.disabled) {
@@ -467,6 +468,7 @@ export class HandleScheduledEventUseCase {
     }
 
     let rotationOrder: RotationOrderEntry[] | null;
+    let launchedWorkerCount: number;
     try {
       const useCaseResult = await this.runEachUseCases(
         input,
@@ -479,6 +481,7 @@ export class HandleScheduledEventUseCase {
         now,
       );
       rotationOrder = useCaseResult.rotationOrder;
+      launchedWorkerCount = useCaseResult.launchedWorkerCount ?? 0;
     } catch (e) {
       if (!(e instanceof Error)) {
         throw e;
@@ -526,6 +529,7 @@ ${JSON.stringify(e)}
       targetDateTimes,
       storyIssues,
       rotationOrder,
+      launchedWorkerCount,
       storyOptionWriteFailures,
     };
   };
@@ -608,7 +612,10 @@ ${JSON.stringify(e)}
     storyObjectMap: StoryObjectMap,
     runSlowSweep: boolean,
     now: Date,
-  ): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
+  ): Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }> => {
     const failures: string[] = [];
     await this.runOperationIsolated(
       `set depended issue URL for open task PRs for project ${project.url}`,
@@ -858,9 +865,12 @@ ${JSON.stringify(e)}
         agents: input.agents ?? null,
         llmModelNameByAgentName: input.llmModelNameByAgentName,
       });
-      return { rotationOrder: preparationResult.rotationOrder };
+      return {
+        rotationOrder: preparationResult.rotationOrder,
+        launchedWorkerCount: preparationResult.launchedWorkerCount ?? 0,
+      };
     }
-    return { rotationOrder: null };
+    return { rotationOrder: null, launchedWorkerCount: 0 };
   };
   private runOperationIsolated = async (
     operationName: string,
