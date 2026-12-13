@@ -216,6 +216,13 @@ export const ConsoleCommentComposer = ({
           if (retryHeldUpload === undefined) {
             return;
           }
+          const heldMarker = heldMarkers.find((match) => match[2] === heldId);
+          if (
+            heldMarker === undefined ||
+            !draftRef.current.includes(heldMarker[0])
+          ) {
+            return;
+          }
           void retryHeldUpload(heldId)
             .then((rawResult) => {
               let result: {
@@ -379,10 +386,8 @@ export const ConsoleCommentComposer = ({
       return;
     }
     let draftWithPlaceholders = draftRef.current;
-    for (const file of files) {
-      if (
-        heldAttachments.some((attachment) => attachment?.fileName === file.name)
-      ) {
+    for (const [index, file] of files.entries()) {
+      if (heldAttachments[index] !== undefined) {
         continue;
       }
       saveCursorPosition();
@@ -528,17 +533,6 @@ export const ConsoleCommentComposer = ({
         }
       });
       if (rateLimitedUploads.length > 0) {
-        const rateLimitedFileIndexes = files.flatMap((_, index) =>
-          rateLimitedUploads.some((upload) => upload.index === index)
-            ? [index]
-            : [],
-        );
-        const rateLimitedFiles = rateLimitedFileIndexes.map(
-          (index) => files[index] as File,
-        );
-        const retryHeldAttachments = rateLimitedFileIndexes.map(
-          (index) => nextHeldAttachments[index],
-        );
         const retryNotBeforeEpochMs = Math.max(
           ...rateLimitedUploads.map((upload) => upload.retryNotBeforeEpochMs),
         );
@@ -549,14 +543,26 @@ export const ConsoleCommentComposer = ({
             .join(', '),
           retryNotBeforeEpochMs,
         });
-        const retryTimer = globalThis.setTimeout(
-          () => {
-            uploadRetryTimersRef.current.delete(retryTimer);
-            void uploadFiles(rateLimitedFiles, retryHeldAttachments, true);
-          },
-          Math.max(0, retryNotBeforeEpochMs - Date.now()),
-        );
-        uploadRetryTimersRef.current.add(retryTimer);
+        const retryGroups = new Map<number, number[]>();
+        for (const upload of rateLimitedUploads) {
+          const indexes = retryGroups.get(upload.retryNotBeforeEpochMs) ?? [];
+          indexes.push(upload.index);
+          retryGroups.set(upload.retryNotBeforeEpochMs, indexes);
+        }
+        for (const [retryAtEpochMs, indexes] of retryGroups) {
+          const retryFiles = indexes.map((index) => files[index] as File);
+          const retryHeldAttachments = indexes.map(
+            (index) => nextHeldAttachments[index],
+          );
+          const retryTimer = globalThis.setTimeout(
+            () => {
+              uploadRetryTimersRef.current.delete(retryTimer);
+              void uploadFiles(retryFiles, retryHeldAttachments, true);
+            },
+            Math.max(0, retryAtEpochMs - Date.now()),
+          );
+          uploadRetryTimersRef.current.add(retryTimer);
+        }
       } else {
         setUploadStatus(
           failedUploads.length === 0

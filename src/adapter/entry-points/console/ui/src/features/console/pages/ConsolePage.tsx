@@ -3604,8 +3604,16 @@ export const ConsolePage = () => {
                   'status' in firstResult &&
                   firstResult.status === 'uploaded'
                 ) {
-                  clearHeldAttachmentRetryTime(heldId);
-                  await attachmentBlobStore.deleteAttachments(heldId);
+                  try {
+                    clearHeldAttachmentRetryTime(heldId);
+                  } catch (error: unknown) {
+                    console.error(error);
+                  }
+                  try {
+                    await attachmentBlobStore.deleteAttachments(heldId);
+                  } catch (error: unknown) {
+                    console.error(error);
+                  }
                 }
                 return rawResult;
               } catch (error: unknown) {

@@ -18,16 +18,21 @@ const loadRetryTimes = (): Record<string, number> => {
           typeof retryNotBeforeEpochMs === 'number',
       ),
     );
-  } catch {
+  } catch (error: unknown) {
+    console.error(error);
     return {};
   }
 };
 
 const saveRetryTimes = (retryTimes: Record<string, number>): void => {
-  window.localStorage.setItem(
-    HELD_ATTACHMENT_RETRY_TIMES_KEY,
-    JSON.stringify(retryTimes),
-  );
+  try {
+    window.localStorage.setItem(
+      HELD_ATTACHMENT_RETRY_TIMES_KEY,
+      JSON.stringify(retryTimes),
+    );
+  } catch (error: unknown) {
+    console.error(error);
+  }
 };
 
 export const saveHeldAttachmentRetryTime = (
