@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
@@ -206,6 +206,42 @@ describe('remote worker five-hour rejection', () => {
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy.mock.calls[0][0]).toEqual(
         expect.stringContaining(logPath),
+      );
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('logs a cache write that fails with ENOENT instead of skipping it', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'z_20261213_100000.log');
+    const consoleErrorSpy = jest.spyOn(console, 'error');
+    try {
+      fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
+      const writeError = Object.assign(
+        new Error('ENOENT: cache file vanished'),
+        { code: 'ENOENT' },
+      );
+      jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+        throw writeError;
+      });
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(logPath),
+        writeError,
       );
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
