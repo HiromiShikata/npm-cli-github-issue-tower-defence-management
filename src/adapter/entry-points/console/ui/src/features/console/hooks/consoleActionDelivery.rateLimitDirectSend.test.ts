@@ -206,7 +206,9 @@ describe('direct comment rate-limit persistence', () => {
     const view = renderDirectComment(operationsFor(addComment));
     const input = view.getByPlaceholderText('Leave a comment…');
     await act(async () => {
-      fireEvent.change(input, { target: { value: 'comment without retry time' } });
+      fireEvent.change(input, {
+        target: { value: 'comment without retry time' },
+      });
       fireEvent.click(view.getByText('Comment'));
     });
     await waitFor(() => expect(addComment).toHaveBeenCalledTimes(1));
@@ -220,9 +222,16 @@ describe('direct comment rate-limit persistence', () => {
     });
     expect(stored[0].retryNotBeforeEpochMs).toBeGreaterThan(Date.now());
 
-    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+    const fetchMock = jest.fn<
+      Promise<Response>,
+      [RequestInfo | URL, RequestInit?]
+    >(
       async () =>
-        ({ ok: true, status: 200, json: async () => ({ ok: true }) }) as Response,
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true }),
+        }) as Response,
     );
     const originalFetch = global.fetch;
     global.fetch = fetchMock;

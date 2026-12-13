@@ -86,7 +86,9 @@ export const uploadOrHoldAttachments = async (options: {
       } catch {
         return rawResult;
       }
-      const files = Array.isArray(options.files) ? options.files : [options.files];
+      const files = Array.isArray(options.files)
+        ? options.files
+        : [options.files];
       const heldResults = await Promise.all(
         results.map(async (result) => {
           if (
@@ -96,7 +98,9 @@ export const uploadOrHoldAttachments = async (options: {
           ) {
             return result;
           }
-          const file = files.find((candidate) => candidate.name === result.fileName);
+          const file = files.find(
+            (candidate) => candidate.name === result.fileName,
+          );
           if (file === undefined) {
             return result;
           }

@@ -45,7 +45,7 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(store.putAttachments).toHaveBeenCalledWith('held-image', [file]);
   });
 
-  it("holds a rate-limited file reported inside a successful upload result, keeping the uploaded files", async () => {
+  it('holds a rate-limited file reported inside a successful upload result, keeping the uploaded files', async () => {
     const files = ['a.png', 'b.png'].map(
       (fileName) => new File(['image'], fileName, { type: 'image/png' }),
     );
@@ -55,8 +55,7 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
         {
           fileName: 'a.png',
           status: 'uploaded',
-          markdown:
-            '![a.png](https://github.com/user-attachments/assets/1)',
+          markdown: '![a.png](https://github.com/user-attachments/assets/1)',
         },
         {
           fileName: 'b.png',

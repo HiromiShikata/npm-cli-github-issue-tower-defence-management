@@ -99,9 +99,11 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       <ConsoleCommentComposer
         initiallyOpen
         onSubmit={submitComment}
-        onUploadFile={onUploadFile as unknown as NonNullable<
-          ComponentProps<typeof ConsoleCommentComposer>['onUploadFile']
-        >}
+        onUploadFile={
+          onUploadFile as unknown as NonNullable<
+            ComponentProps<typeof ConsoleCommentComposer>['onUploadFile']
+          >
+        }
       />,
     );
 
@@ -178,7 +180,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(onUploadFile).toHaveBeenCalledWith(firstFile);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(secondRetryEpochMs - firstRetryEpochMs);
+      await jest.advanceTimersByTimeAsync(
+        secondRetryEpochMs - firstRetryEpochMs,
+      );
       await Promise.resolve();
     });
     expect(onUploadFile).toHaveBeenCalledWith(secondFile);
@@ -245,7 +249,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(onUploadFile).toHaveBeenCalledWith(firstFile);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(secondRetryEpochMs - firstRetryEpochMs);
+      await jest.advanceTimersByTimeAsync(
+        secondRetryEpochMs - firstRetryEpochMs,
+      );
       await Promise.resolve();
     });
     expect(onUploadFile).toHaveBeenCalledWith(secondFile);
