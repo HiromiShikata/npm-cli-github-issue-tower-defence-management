@@ -54,7 +54,7 @@ describe('evaluateGitHubActionsExpression hyphenated property names', () => {
     ["steps.live-issue-state.outputs.state != 'open'", false],
     [
       "github.event_name == 'issues' && steps.live-issue-state.outputs.state == 'open'",
-      false,
+      true,
     ],
   ])('evaluates %s as %s', (expression, expected) => {
     const contextWithEvent: Record<string, GitHubActionsContextValue> = {
