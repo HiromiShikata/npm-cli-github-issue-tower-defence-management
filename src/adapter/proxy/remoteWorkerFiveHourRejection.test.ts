@@ -112,7 +112,9 @@ describe('remote worker five-hour rejection', () => {
       path.join(os.tmpdir(), 'worker-cache-'),
     );
     try {
-      fs.writeFileSync(path.join(logsDirectory, 'worker.log'), text);
+      const logPath = path.join(logsDirectory, 'x_1_20261213_100000.log');
+      fs.writeFileSync(logPath, text);
+      fs.utimesSync(logPath, NOW, NOW);
       Reflect.apply(ingestFiveHourRejectionsFromWorkerLogs, null, [
         {
           tokens: [TOKEN],
@@ -123,6 +125,411 @@ describe('remote worker five-hour rejection', () => {
       ]);
 
       expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBe(expected);
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores files that are not worker logs', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    try {
+      const logPath = path.join(logsDirectory, 'reap-orphan-browsers.log');
+      fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      expect(
+        fs.existsSync(
+          path.join(cacheBaseDirectory, `${hashToken(TOKEN)}.json`),
+        ),
+      ).toBe(false);
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('reads only bytes appended since the previous scan', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    const appendedText = `${rejectionLine(NOW + 100)}\n`;
+    try {
+      fs.writeFileSync(logPath, logText(''));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      fs.appendFileSync(logPath, appendedText);
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const bytesRead = readSyncSpy.mock.results.reduce(
+        (total, result) =>
+          total + (result.type === 'return' ? result.value : 0),
+        0,
+      );
+      expect(bytesRead).toBe(Buffer.byteLength(appendedText));
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a rejection that lies beyond the first chunk', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'b_1_20261213_100000.log');
+    try {
+      const filler = Array.from(
+        { length: 1500 },
+        () => `${'x'.repeat(1000)}\n`,
+      ).join('');
+      fs.writeFileSync(
+        logPath,
+        `${logText(filler)}${rejectionLine(NOW + 100)}\n`,
+      );
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readSyncSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a rejection line that straddles a chunk boundary', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'b_1_20261213_100000.log');
+    try {
+      const header = logText('');
+      const rejection = `${rejectionLine(NOW + 200)}\n`;
+      const rejectionStart = 1024 * 1024 - 40;
+      const filler = `${'x'.repeat(
+        rejectionStart - Buffer.byteLength(header) - 1,
+      )}\n`;
+      expect(Buffer.byteLength(`${header}${filler}`)).toBe(rejectionStart);
+      fs.writeFileSync(logPath, `${header}${filler}${rejection}`);
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readSyncSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 200,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses the fingerprint found in an earlier scan for a rejection appended later', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    const appendedText = `${rejectionLine(NOW + 100)}\n`;
+    try {
+      fs.writeFileSync(logPath, logText(''));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      fs.appendFileSync(logPath, appendedText);
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const bytesRead = readSyncSpy.mock.results.reduce(
+        (total, result) =>
+          total + (result.type === 'return' ? result.value : 0),
+        0,
+      );
+      expect(bytesRead).toBe(Buffer.byteLength(appendedText));
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a partial last line until it is completed', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    const rejection = rejectionLine(NOW + 100);
+    const splitAt = Math.floor(rejection.length / 2);
+    try {
+      fs.writeFileSync(logPath, `${logText('')}${rejection.slice(0, splitAt)}`);
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      expect(
+        fs.existsSync(
+          path.join(cacheBaseDirectory, `${hashToken(TOKEN)}.json`),
+        ),
+      ).toBe(false);
+      fs.appendFileSync(logPath, `${rejection.slice(splitAt)}\n`);
+      fs.utimesSync(logPath, NOW, NOW);
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const bytesRead = readSyncSpy.mock.results.reduce(
+        (total, result) =>
+          total + (result.type === 'return' ? result.value : 0),
+        0,
+      );
+      expect(bytesRead).toBe(
+        Buffer.byteLength(rejection.slice(0, splitAt)) +
+          Buffer.byteLength(`${rejection.slice(splitAt)}\n`),
+      );
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('rescans from the start when the file is truncated', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    try {
+      fs.writeFileSync(
+        logPath,
+        `${logText(rejectionLine(NOW + 100))}${'x'.repeat(1000)}`,
+      );
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      fs.writeFileSync(logPath, logText(rejectionLine(NOW + 200)));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 200,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('rescans a worker log that was truncated and then grew past the stored offset', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 't_1_20261213_100000.log');
+    try {
+      const oldFiller = Array.from(
+        { length: 40 },
+        (_, index) => `old filler ${index} ${'x'.repeat(40)}\n`,
+      ).join('');
+      fs.writeFileSync(logPath, `${logText('')}${oldFiller}`);
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      const rewrittenHeader = logText('').replace(
+        'aw_resolve_oauth_token',
+        'rewritten_aw_resolve_oauth_token',
+      );
+      const newFiller = 'new filler '.repeat(400);
+      fs.writeFileSync(
+        logPath,
+        `${rewrittenHeader}${rejectionLine(NOW + 400)}\n${newFiller}`,
+      );
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 400,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('rescans from the start when the file is replaced by a new inode', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    const replacementPath = path.join(logsDirectory, 'replacement.log');
+    try {
+      fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      fs.writeFileSync(
+        replacementPath,
+        `${logText(rejectionLine(NOW + 300))}\n${'x'.repeat(100)}`,
+      );
+      fs.utimesSync(replacementPath, NOW, NOW);
+      fs.renameSync(replacementPath, logPath);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 300,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes index entries for files that are gone or older than five hours', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const firstLogPath = path.join(logsDirectory, 'a_r_1_20261213_100000.log');
+    const secondLogPath = path.join(logsDirectory, 'b_r_2_20261213_100000.log');
+    const indexPath = path.join(
+      cacheBaseDirectory,
+      'worker-log-scan-index.json',
+    );
+    try {
+      for (const logPath of [firstLogPath, secondLogPath]) {
+        fs.writeFileSync(logPath, logText(''));
+        fs.utimesSync(logPath, NOW, NOW);
+      }
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      fs.unlinkSync(firstLogPath);
+      fs.utimesSync(secondLogPath, NOW - 6 * 3600, NOW - 6 * 3600);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
+        firstLogPath,
+      );
+      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
+        secondLogPath,
+      );
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
@@ -156,7 +563,7 @@ describe('remote worker five-hour rejection', () => {
     const cacheBaseDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-cache-'),
     );
-    const symlinkPath = path.join(logsDirectory, 'x_20261213_100000.log');
+    const symlinkPath = path.join(logsDirectory, 'x_1_20261213_100000.log');
     const consoleErrorSpy = jest.spyOn(console, 'error');
     try {
       fs.symlinkSync(path.join(logsDirectory, 'missing.log'), symlinkPath);
@@ -190,7 +597,7 @@ describe('remote worker five-hour rejection', () => {
     const cacheBaseDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-cache-'),
     );
-    const logPath = path.join(logsDirectory, 'y_20261213_100000.log');
+    const logPath = path.join(logsDirectory, 'y_1_20261213_100000.log');
     const consoleErrorSpy = jest.spyOn(console, 'error');
     try {
       fs.mkdirSync(logPath);
@@ -220,7 +627,7 @@ describe('remote worker five-hour rejection', () => {
     const cacheBaseDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-cache-'),
     );
-    const logPath = path.join(logsDirectory, 'z_20261213_100000.log');
+    const logPath = path.join(logsDirectory, 'z_1_20261213_100000.log');
     const consoleErrorSpy = jest.spyOn(console, 'error');
     try {
       fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
@@ -258,7 +665,7 @@ describe('remote worker five-hour rejection', () => {
       path.join(os.tmpdir(), 'worker-cache-'),
     );
     try {
-      const logPath = path.join(logsDirectory, 'old.log');
+      const logPath = path.join(logsDirectory, 'old_1_20261213_100000.log');
       fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
       fs.utimesSync(logPath, NOW - 5 * 3600 - 1, NOW - 5 * 3600 - 1);
       Reflect.apply(ingestFiveHourRejectionsFromWorkerLogs, null, [
@@ -287,7 +694,7 @@ describe('remote worker five-hour rejection', () => {
     );
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
     try {
-      const logPath = path.join(logsDirectory, 'worker.log');
+      const logPath = path.join(logsDirectory, 'x_1_20261213_100000.log');
       fs.writeFileSync(logPath, logText(rejectionLine(resetsAt)));
       fs.utimesSync(logPath, NOW, NOW);
       ingestFiveHourRejectionsFromWorkerLogs({
