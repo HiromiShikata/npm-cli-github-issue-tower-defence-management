@@ -7,7 +7,12 @@ import {
 
 const STORAGE_KEY = 'console-unsent-comment-sends';
 
-type UnsentCommentSend = { id: string; itemKey: string; body: string };
+type UnsentCommentSend = {
+  id: string;
+  itemKey: string;
+  body: string;
+  ownerId: string;
+};
 
 const read = (): UnsentCommentSend[] => {
   const stored = localStorage.getItem(STORAGE_KEY);
@@ -20,7 +25,8 @@ const read = (): UnsentCommentSend[] => {
       entry !== null &&
       typeof entry.id === 'string' &&
       typeof entry.itemKey === 'string' &&
-      typeof entry.body === 'string',
+      typeof entry.body === 'string' &&
+      (typeof entry.ownerId === 'string' || entry.ownerId === undefined),
   );
 };
 
@@ -37,12 +43,27 @@ const newId = (): string =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+const ownerId = newId();
+const ownerLockName = `console-unsent-owner-${ownerId}`;
+let ownerLockRequested = false;
+
+const getLockManager = (): LockManager | null => navigator.locks ?? null;
+
+const holdOwnerLock = (): void => {
+  const lockManager = getLockManager();
+  if (lockManager === null) return;
+  if (ownerLockRequested) return;
+  ownerLockRequested = true;
+  void lockManager.request(ownerLockName, () => new Promise<never>(() => {}));
+};
+
 export const recordUnsentCommentSend = (
   itemKey: string,
   body: string,
 ): string => {
   const id = newId();
-  write([...read(), { id, itemKey, body }]);
+  write([...read(), { id, itemKey, body, ownerId }]);
+  holdOwnerLock();
   return id;
 };
 
@@ -66,11 +87,14 @@ export const restoreUnsentCommentSend = (id: string): string | null => {
   return entry.body;
 };
 
-export const recoverUnsentCommentSends = (): void => {
-  const entries = read();
-  if (entries.length === 0) return;
+const recoverEntries = (
+  entries: UnsentCommentSend[],
+  recoverableEntries: UnsentCommentSend[],
+): void => {
+  if (recoverableEntries.length === 0) return;
+  const recoverableIds = new Set(recoverableEntries.map((entry) => entry.id));
   const drafts = loadCommentDrafts({ discardInterruptedUploads: true });
-  for (const entry of entries) {
+  for (const entry of recoverableEntries) {
     const body = removeUploadPlaceholders(entry.body);
     if (body.length === 0) continue;
     drafts.set(
@@ -79,5 +103,39 @@ export const recoverUnsentCommentSends = (): void => {
     );
   }
   if (!saveCommentDrafts(drafts)) return;
-  write([]);
+  write(entries.filter((entry) => !recoverableIds.has(entry.id)));
+  window.dispatchEvent(new Event('console-comment-drafts-updated'));
+};
+
+export const recoverUnsentCommentSends = async (): Promise<void> => {
+  const entries = read();
+  if (entries.length === 0) return;
+  const lockManager = getLockManager();
+  if (lockManager === null) {
+    recoverEntries(
+      entries,
+      entries.filter((entry) => entry.ownerId !== ownerId),
+    );
+    return;
+  }
+  if (entries.some((entry) => entry.ownerId === ownerId)) {
+    holdOwnerLock();
+  }
+  const result = await lockManager.query();
+  const heldLocks = new Set(
+    (result.held ?? [])
+      .map((lock) => lock.name)
+      .filter(
+        (name): name is string =>
+          typeof name === 'string' && name.startsWith('console-unsent-owner-'),
+      ),
+  );
+  recoverEntries(
+    entries,
+    entries.filter(
+      (entry) =>
+        entry.ownerId !== ownerId &&
+        !heldLocks.has(`console-unsent-owner-${entry.ownerId}`),
+    ),
+  );
 };

@@ -998,14 +998,27 @@ export const ConsolePage = () => {
     [refreshSingleTab],
   );
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
-  const [initialCommentDrafts] = useState(() => {
-    recoverUnsentCommentSends();
-    const drafts = loadCommentDrafts({ discardInterruptedUploads: true });
-    saveCommentDrafts(drafts);
-    return drafts;
+  const [{ initialCommentDrafts, recovery }] = useState(() => {
+    const recovery = recoverUnsentCommentSends();
+    const initialCommentDrafts = loadCommentDrafts({
+      discardInterruptedUploads: true,
+    });
+    saveCommentDrafts(initialCommentDrafts);
+    return { initialCommentDrafts, recovery };
   });
   const commentDrafts = useRef(initialCommentDrafts);
   const [commentDraftRevision, setCommentDraftRevision] = useState(0);
+  useEffect(() => {
+    let mounted = true;
+    void Promise.resolve(recovery).then(() => {
+      if (!mounted) return;
+      commentDrafts.current = loadCommentDrafts();
+      setCommentDraftRevision((previous) => previous + 1);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [recovery]);
   const persistCommentDrafts = useCallback(() => {
     saveCommentDrafts(commentDrafts.current);
     window.dispatchEvent(new Event('console-comment-drafts-updated'));
