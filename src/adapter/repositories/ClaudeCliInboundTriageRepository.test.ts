@@ -1,4 +1,6 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
+import * as fs from 'fs';
 import {
   ClaudeCliInboundTriageRepository,
   parseClaudeCliJsonOutput,
@@ -10,7 +12,7 @@ const runnerReturning = (result: {
   exitCode: number;
 }) => {
   const runCommand = jest.fn(
-    async (_program: string, _args: string[]) => result,
+    async (_program: string, _args: string[], _options?: unknown) => result,
   );
   const runner: LocalCommandRunner = {
     runCommand,
@@ -18,6 +20,21 @@ const runnerReturning = (result: {
   };
   return { runner, runCommand };
 };
+
+const tokenProviderReturning = (token: string) => {
+  const selectToken = jest.fn(() => token);
+  const tokenProvider: InboundTriageOauthTokenProvider = { selectToken };
+  return { tokenProvider, selectToken };
+};
+
+const repositoryWithToken = (
+  runner: LocalCommandRunner,
+  token = 'TEST-OAUTH-TOKEN',
+) =>
+  new ClaudeCliInboundTriageRepository(
+    runner,
+    tokenProviderReturning(token).tokenProvider,
+  );
 
 describe('ClaudeCliInboundTriageRepository', () => {
   it('runs print mode with no tools and no session persistence', async () => {
@@ -35,12 +52,16 @@ describe('ClaudeCliInboundTriageRepository', () => {
       stderr: '',
       exitCode: 0,
     });
-    const repository = new ClaudeCliInboundTriageRepository(runner);
+    const { tokenProvider } = tokenProviderReturning('TEST-OAUTH-TOKEN');
+    const repository = new ClaudeCliInboundTriageRepository(
+      runner,
+      tokenProvider,
+    );
     const run = await repository.runTriage({
       model: 'claude-haiku-5-5',
       prompt: 'PROMPT',
     });
-    const [program, args] = runCommand.mock.calls[0];
+    const [program, args, options] = runCommand.mock.calls[0];
     expect(program).toBe('claude');
     expect(args).toEqual([
       '-p',
@@ -60,6 +81,13 @@ describe('ClaudeCliInboundTriageRepository', () => {
       '--strict-mcp-config',
     ]);
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
+    expect(options).toEqual({
+      timeout: 120000,
+      env: expect.objectContaining({
+        ...process.env,
+        CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN',
+      }),
+    });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
       inputTokens: 12,
@@ -74,11 +102,102 @@ describe('ClaudeCliInboundTriageRepository', () => {
       exitCode: 1,
     });
     await expect(
-      new ClaudeCliInboundTriageRepository(runner).runTriage({
-        model: 'm',
-        prompt: 'p',
-      }),
+      repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' }),
     ).rejects.toThrow('claude print mode exited with 1');
+  });
+
+  it('selects the provider token once and removes Anthropic API keys from the child env', async () => {
+    const originalApiKey = process.env.ANTHROPIC_API_KEY;
+    const originalAuthToken = process.env.ANTHROPIC_AUTH_TOKEN;
+    process.env.ANTHROPIC_API_KEY = 'api-key-secret';
+    process.env.ANTHROPIC_AUTH_TOKEN = 'auth-token-secret';
+    try {
+      const { runner, runCommand } = runnerReturning({
+        stdout: JSON.stringify({ result: '{"judgements":[]}' }),
+        stderr: '',
+        exitCode: 0,
+      });
+      const { tokenProvider, selectToken } =
+        tokenProviderReturning('TEST-OAUTH-TOKEN');
+      await new ClaudeCliInboundTriageRepository(
+        runner,
+        tokenProvider,
+      ).runTriage({ model: 'm', prompt: 'p' });
+      expect(selectToken).toHaveBeenCalledTimes(1);
+      const options = runCommand.mock.calls[0][2] as {
+        env?: Record<string, string>;
+      };
+      expect(options?.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+      expect(options?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
+      expect(options?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('TEST-OAUTH-TOKEN');
+    } finally {
+      if (originalApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = originalApiKey;
+      if (originalAuthToken === undefined)
+        delete process.env.ANTHROPIC_AUTH_TOKEN;
+      else process.env.ANTHROPIC_AUTH_TOKEN = originalAuthToken;
+    }
+  });
+
+  it('withholds the token from process errors, provider errors, and console output', async () => {
+    const token = 'TEST-OAUTH-TOKEN';
+    const consoleSpies = [
+      jest.spyOn(console, 'log').mockImplementation(() => undefined),
+      jest.spyOn(console, 'error').mockImplementation(() => undefined),
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined),
+    ];
+    try {
+      const { runner } = runnerReturning({
+        stdout: '',
+        stderr: `failed with ${token}`,
+        exitCode: 1,
+      });
+      const { tokenProvider } = tokenProviderReturning(token);
+      await expect(
+        new ClaudeCliInboundTriageRepository(runner, tokenProvider).runTriage({
+          model: 'm',
+          prompt: 'p',
+        }),
+      ).rejects.not.toThrow(token);
+      const throwingProvider: InboundTriageOauthTokenProvider = {
+        selectToken: () => {
+          throw new Error(`provider leaked ${token}`);
+        },
+      };
+      await expect(
+        new ClaudeCliInboundTriageRepository(
+          runner,
+          throwingProvider,
+        ).runTriage({ model: 'm', prompt: 'p' }),
+      ).rejects.not.toThrow(token);
+      for (const spy of consoleSpies)
+        expect(spy.mock.calls.flat().map(String).join(' ')).not.toContain(
+          token,
+        );
+    } finally {
+      for (const spy of consoleSpies) spy.mockRestore();
+    }
+  });
+
+  it('does not write the selected token to disk', async () => {
+    const writeFile = jest.spyOn(fs.promises, 'writeFile');
+    const writeFileSync = jest.spyOn(fs, 'writeFileSync');
+    const appendFileSync = jest.spyOn(fs, 'appendFileSync');
+    try {
+      const { runner } = runnerReturning({
+        stdout: JSON.stringify({ result: '{"judgements":[]}' }),
+        stderr: '',
+        exitCode: 0,
+      });
+      await repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' });
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(writeFileSync).not.toHaveBeenCalled();
+      expect(appendFileSync).not.toHaveBeenCalled();
+    } finally {
+      writeFile.mockRestore();
+      writeFileSync.mockRestore();
+      appendFileSync.mockRestore();
+    }
   });
 });
 
@@ -115,7 +234,7 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
       },
       spawnInteractive: () => undefined,
     };
-    const attempt = new ClaudeCliInboundTriageRepository(runner).runTriage({
+    const attempt = repositoryWithToken(runner).runTriage({
       model: 'm',
       prompt: 'PROMPT-SECRET-TEXT',
     });
@@ -138,14 +257,13 @@ describe('ClaudeCliInboundTriageRepository prompt size guard', () => {
       spawnInteractive: () => undefined,
     };
     await expect(
-      new ClaudeCliInboundTriageRepository(runner).runTriage({
+      repositoryWithToken(runner).runTriage({
         model: 'm',
         prompt: 'あ'.repeat(40001),
       }),
     ).rejects.toThrow('triage prompt exceeds the single-argument size limit');
     expect(runCommand).not.toHaveBeenCalled();
   });
-
   it('starts the process for a prompt of exactly 120000 ASCII bytes', async () => {
     const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
       stdout: okOutput,
@@ -156,7 +274,7 @@ describe('ClaudeCliInboundTriageRepository prompt size guard', () => {
       runCommand,
       spawnInteractive: () => undefined,
     };
-    await new ClaudeCliInboundTriageRepository(runner).runTriage({
+    await repositoryWithToken(runner).runTriage({
       model: 'm',
       prompt: 'a'.repeat(120000),
     });

@@ -1,0 +1,57 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { OauthTokenSelectForTriage } from './OauthTokenSelectForTriage';
+
+describe('OauthTokenSelectForTriage', () => {
+  let temporaryDirectory: string;
+  beforeEach(() => {
+    temporaryDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'triage-token-'),
+    );
+  });
+  afterEach(() => {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  });
+
+  it('returns a token selected from the token list', () => {
+    const tokenA = 'TEST-TOKEN-A';
+    const tokenB = 'TEST-TOKEN-B';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([
+        { name: 'test-a', token: tokenA },
+        { name: 'test-b', token: tokenB },
+      ]),
+    );
+    const selectedToken = new OauthTokenSelectForTriage(
+      tokenListPath,
+      () => 1_800_000_000,
+    ).selectToken();
+    expect([tokenA, tokenB]).toContain(selectedToken);
+  });
+
+  it.each([
+    { name: 'missing file', contents: null },
+    { name: 'empty list', contents: '[]' },
+  ])('$name throws without leaking token values', ({ contents }) => {
+    const tokenA = 'TEST-TOKEN-A';
+    const tokenB = 'TEST-TOKEN-B';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    if (contents !== null) fs.writeFileSync(tokenListPath, contents);
+    let error: unknown;
+    try {
+      new OauthTokenSelectForTriage(
+        tokenListPath,
+        () => 1_800_000_000,
+      ).selectToken();
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(Error);
+    const message = error instanceof Error ? error.message : String(error);
+    expect(message).not.toContain(tokenA);
+    expect(message).not.toContain(tokenB);
+  });
+});
