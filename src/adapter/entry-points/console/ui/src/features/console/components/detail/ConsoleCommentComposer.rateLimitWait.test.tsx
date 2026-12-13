@@ -303,6 +303,68 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('keeps an upload result that arrives after a submit when the submit is then refused', async () => {
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const uploadedMarkdown =
+      '![a.png](https://github.com/user-attachments/assets/1)';
+    let resolveUpload: (result: string) => void = () => undefined;
+    const pendingUpload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    let rejectSubmit: (error: Error) => void = () => undefined;
+    const pendingSubmit = new Promise<ConsoleComment>((_, reject) => {
+      rejectSubmit = reject;
+    });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockReturnValue(pendingUpload);
+    const onSubmit = jest
+      .fn<Promise<ConsoleComment>, [string]>()
+      .mockReturnValue(pendingSubmit);
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByRole('textbox'), {
+      target: { value: 'Comment with image\n\n![uploading a.png]()' },
+    });
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    resolveUpload(
+      JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'uploaded',
+          markdown: uploadedMarkdown,
+        },
+      ]),
+    );
+    rejectSubmit(new Error('network down'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const value = (view.getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(value).toContain(uploadedMarkdown);
+    expect(value).not.toContain('![uploading a.png]()');
+  });
+
   it('resets the upload status when a submit is made during an upload', async () => {
     jest.useFakeTimers();
     const file = new File(['image'], 'a.png', { type: 'image/png' });

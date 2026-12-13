@@ -2,15 +2,21 @@ import {
   ConsoleAttachmentTransientFailureError,
   ConsoleNetworkError,
 } from '../lib/consoleApi';
-import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
-import { uploadOrHoldAttachments } from './heldAttachments';
+import {
+  loadHeldAttachmentRetryTime,
+  saveHeldAttachmentRetryTime,
+} from '../lib/heldAttachmentRetryStorage';
+import {
+  uploadHeldAttachmentsInText,
+  uploadOrHoldAttachments,
+} from './heldAttachments';
 
 const file = new File(['image'], 'screenshot.png', { type: 'image/png' });
 const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
 
 const heldStore = () => ({
   putAttachments: jest.fn(async () => undefined),
-  loadAttachments: jest.fn(async () => []),
+  loadAttachments: jest.fn(async () => [] as File[]),
   deleteAttachments: jest.fn(async () => undefined),
 });
 
@@ -18,10 +24,69 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(retryNotBeforeEpochMs - 1_000);
+    localStorage.clear();
   });
 
   afterEach(() => {
+    localStorage.clear();
     jest.useRealTimers();
+  });
+
+  it('does not upload a held image before its stored retry time when it is sent', async () => {
+    const retryTime = Date.now() + 10 * 60 * 1000;
+    const store = heldStore();
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    store.loadAttachments.mockResolvedValue([file]);
+    const uploadFile = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'uploaded',
+          markdown: '![a.png](https://github.com/user-attachments/assets/1)',
+        },
+      ]),
+    );
+    saveHeldAttachmentRetryTime('h-9', retryTime);
+
+    await expect(
+      uploadHeldAttachmentsInText({
+        text: '![held upload a.png](held-attachment:h-9)',
+        store,
+        uploadFile,
+      }),
+    ).rejects.toMatchObject({
+      rateLimited: true,
+      retryNotBeforeEpochMs: retryTime,
+    });
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('uploads a held image whose stored retry time has passed', async () => {
+    const retryTime = Date.now() - 60 * 1000;
+    const store = heldStore();
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    store.loadAttachments.mockResolvedValue([file]);
+    const uploadFile = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'uploaded',
+          markdown: '![a.png](https://github.com/user-attachments/assets/1)',
+        },
+      ]),
+    );
+    saveHeldAttachmentRetryTime('h-9', retryTime);
+
+    const result = await uploadHeldAttachmentsInText({
+      text: '![held upload a.png](held-attachment:h-9)',
+      store,
+      uploadFile,
+    });
+
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+    expect(result.text).toContain(
+      '![a.png](https://github.com/user-attachments/assets/1)',
+    );
   });
 
   it('keeps a network failure held for later delivery', async () => {
