@@ -330,7 +330,6 @@ export type ConsoleItemDetailContainerProps = {
   onUploadFile?: (
     files: File | File[],
     options?: {
-      onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
       isRetry?: boolean;
     },
   ) => Promise<string>;

@@ -1080,7 +1080,6 @@ export const ConsolePage = () => {
       item: ConsoleListItem,
       files: File | File[],
       options?: {
-        onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
         isRetry?: boolean;
       },
     ): Promise<string> => {

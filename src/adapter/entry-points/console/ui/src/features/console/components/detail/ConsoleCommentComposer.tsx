@@ -28,7 +28,6 @@ export type ConsoleCommentComposerProps = {
   onUploadFile?: (
     files: File | File[],
     options?: {
-      onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
       isRetry?: boolean;
     },
   ) => Promise<string>;
@@ -471,18 +470,7 @@ export const ConsoleCommentComposer = ({
       const uploadPromise = isRetry
         ? onUploadFile(files.length === 1 ? files[0] : files, { isRetry: true })
         : files.length === 1
-          ? onUploadFile(files[0], {
-              onRetryScheduled: (retryNotBeforeEpochMs) => {
-                if (draftGenerationRef.current !== uploadGeneration) {
-                  return;
-                }
-                setUploadStatus({
-                  kind: 'waiting',
-                  fileName: files.map((file) => file.name).join(', '),
-                  retryNotBeforeEpochMs,
-                });
-              },
-            })
+          ? onUploadFile(files[0])
           : onUploadFile(files);
       const rawResult = await Promise.race([
         uploadPromise,
