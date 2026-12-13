@@ -97,6 +97,48 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(uploadFiles).toHaveBeenCalledTimes(2);
   });
 
+  it('holds the files with the reported retry time when the retried upload is rate limited again', async () => {
+    const store = heldStore();
+    const uploadFiles = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockRejectedValueOnce(
+        new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        }),
+      );
+
+    const resultPromise = uploadOrHoldAttachments({
+      files: file,
+      online: true,
+      uploadFiles,
+      store,
+      createId: () => 'held-image',
+    });
+    await Promise.resolve();
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(1_001);
+    const result = await resultPromise;
+
+    expect(JSON.parse(result)).toEqual([
+      {
+        fileName: 'screenshot.png',
+        status: 'held',
+        markdown: '![held upload screenshot.png](held-attachment:held-image)',
+        retryNotBeforeEpochMs,
+      },
+    ]);
+    expect(store.putAttachments).toHaveBeenCalledWith('held-image', [file]);
+    expect(uploadFiles).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a permanent upload failure as an error', async () => {
     const failure = new Error('policy rejected');
 
