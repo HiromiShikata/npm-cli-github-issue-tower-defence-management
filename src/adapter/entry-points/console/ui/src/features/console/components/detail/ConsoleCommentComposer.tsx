@@ -67,6 +67,22 @@ export const replacePlaceholderWithMarkdown = (
   );
 };
 
+const replaceAttachmentMarkdown = (
+  draft: string,
+  currentMarkdown: string,
+  markdown: string,
+): string => {
+  const index = draft.indexOf(currentMarkdown);
+  if (index === -1) {
+    return appendAttachmentMarkdown(draft, markdown);
+  }
+  return (
+    draft.slice(0, index) +
+    markdown +
+    draft.slice(index + currentMarkdown.length)
+  );
+};
+
 export const removePlaceholder = (
   draft: string,
   fileName: string,
@@ -243,12 +259,20 @@ export const ConsoleCommentComposer = ({
     }
   };
 
-  const uploadFiles = async (files: File[]): Promise<void> => {
+  const uploadFiles = async (
+    files: File[],
+    heldAttachments: { fileName: string; markdown: string }[] = [],
+  ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
       return;
     }
     let draftWithPlaceholders = draftRef.current;
     for (const file of files) {
+      if (
+        heldAttachments.some((attachment) => attachment.fileName === file.name)
+      ) {
+        continue;
+      }
       saveCursorPosition();
       draftWithPlaceholders = insertUploadPlaceholder(
         draftWithPlaceholders,
@@ -294,11 +318,15 @@ export const ConsoleCommentComposer = ({
         fileName: string;
         retryNotBeforeEpochMs: number;
       }[] = [];
+      const nextHeldAttachments: { fileName: string; markdown: string }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        const isStillInDraft = draftRef.current.includes(
-          `![uploading ${file.name}]()`,
+        const heldAttachment = heldAttachments.find(
+          (attachment) => attachment.fileName === file.name,
         );
+        const currentMarkdown =
+          heldAttachment?.markdown ?? `![uploading ${file.name}]()`;
+        const isStillInDraft = draftRef.current.includes(currentMarkdown);
         if (
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
@@ -307,19 +335,37 @@ export const ConsoleCommentComposer = ({
             return;
           }
           saveCursorPosition();
-          const nextDraft = replacePlaceholderWithMarkdown(
+          const nextDraft = replaceAttachmentMarkdown(
             draftRef.current,
-            file.name,
+            currentMarkdown,
             result.markdown as string,
           );
-          draftRef.current = nextDraft;
-          setDraft(nextDraft);
+          const normalizedNextDraft =
+            result.status === 'held' ? nextDraft.replace(/^\n+/, '') : nextDraft;
+          draftRef.current = normalizedNextDraft;
+          setDraft(normalizedNextDraft);
           if (isMountedRef.current) {
-            onDraftChange?.(nextDraft);
+            onDraftChange?.(normalizedNextDraft);
+          }
+          if (
+            result.status === 'held' &&
+            typeof result.retryNotBeforeEpochMs === 'number'
+          ) {
+            nextHeldAttachments.push({
+              fileName: file.name,
+              markdown: result.markdown,
+            });
+            rateLimitedUploads.push({
+              fileName: file.name,
+              retryNotBeforeEpochMs: result.retryNotBeforeEpochMs,
+            });
           }
         } else {
           const error = result?.error ?? 'failed to upload file';
           if (result?.rateLimited === true) {
+            if (heldAttachment !== undefined) {
+              nextHeldAttachments.push(heldAttachment);
+            }
             rateLimitedUploads.push({
               fileName: file.name,
               retryNotBeforeEpochMs:
@@ -352,7 +398,7 @@ export const ConsoleCommentComposer = ({
         });
         uploadRetryTimerRef.current = globalThis.setTimeout(() => {
           uploadRetryTimerRef.current = null;
-          void uploadFiles(files);
+          void uploadFiles(files, nextHeldAttachments);
         }, Math.max(0, retryNotBeforeEpochMs - Date.now()));
       } else {
         setUploadStatus(
