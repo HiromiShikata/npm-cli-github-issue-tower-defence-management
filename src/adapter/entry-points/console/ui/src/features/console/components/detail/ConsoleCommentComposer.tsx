@@ -181,15 +181,16 @@ export const ConsoleCommentComposer = ({
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
     null,
   );
-  const uploadRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
+  const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
+    new Set(),
   );
 
   useEffect(
     () => () => {
-      if (uploadRetryTimerRef.current !== null) {
-        clearTimeout(uploadRetryTimerRef.current);
+      for (const timer of uploadRetryTimersRef.current) {
+        clearTimeout(timer);
       }
+      uploadRetryTimersRef.current.clear();
     },
     [],
   );
@@ -417,9 +418,6 @@ export const ConsoleCommentComposer = ({
         }
       });
       if (rateLimitedUploads.length > 0) {
-        if (uploadRetryTimerRef.current !== null) {
-          clearTimeout(uploadRetryTimerRef.current);
-        }
         const rateLimitedFiles = files.filter((file) =>
           rateLimitedUploads.some((upload) => upload.fileName === file.name),
         );
@@ -433,13 +431,14 @@ export const ConsoleCommentComposer = ({
             .join(', '),
           retryNotBeforeEpochMs,
         });
-        uploadRetryTimerRef.current = globalThis.setTimeout(
+        const retryTimer = globalThis.setTimeout(
           () => {
-            uploadRetryTimerRef.current = null;
+            uploadRetryTimersRef.current.delete(retryTimer);
             void uploadFiles(rateLimitedFiles, nextHeldAttachments, true);
           },
           Math.max(0, retryNotBeforeEpochMs - Date.now()),
         );
+        uploadRetryTimersRef.current.add(retryTimer);
       } else {
         setUploadStatus(
           failedUploads.length === 0

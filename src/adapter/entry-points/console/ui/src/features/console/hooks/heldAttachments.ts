@@ -71,7 +71,54 @@ export const uploadOrHoldAttachments = async (options: {
 }): Promise<string> => {
   if (options.online) {
     try {
-      return await options.uploadFiles(options.files);
+      const rawResult = await options.uploadFiles(options.files);
+      let results: {
+        fileName: string;
+        status: 'uploaded' | 'held' | 'failed';
+        rateLimited?: boolean;
+        permanent?: boolean;
+        retryNotBeforeEpochMs?: number;
+        [key: string]: unknown;
+      }[];
+      try {
+        const parsed: unknown = JSON.parse(rawResult);
+        results = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return rawResult;
+      }
+      const files = Array.isArray(options.files) ? options.files : [options.files];
+      const heldResults = await Promise.all(
+        results.map(async (result) => {
+          if (
+            result.status !== 'failed' ||
+            result.rateLimited !== true ||
+            result.permanent === true
+          ) {
+            return result;
+          }
+          const file = files.find((candidate) => candidate.name === result.fileName);
+          if (file === undefined) {
+            return result;
+          }
+          const retryNotBeforeEpochMs =
+            result.retryNotBeforeEpochMs ??
+            Date.now() + failedSubmitAutoRetryDelayMs(0);
+          Object.defineProperty(file, 'heldAttachmentFileName', {
+            value: file.name,
+            enumerable: true,
+          });
+          const heldResult = JSON.parse(
+            await holdAttachmentFiles(
+              [file],
+              options.store,
+              options.createId,
+              retryNotBeforeEpochMs,
+            ),
+          ) as HeldAttachmentResult[];
+          return heldResult[0] ?? result;
+        }),
+      );
+      return JSON.stringify(heldResults);
     } catch (cause: unknown) {
       if (!isNetworkError(cause)) {
         if (
