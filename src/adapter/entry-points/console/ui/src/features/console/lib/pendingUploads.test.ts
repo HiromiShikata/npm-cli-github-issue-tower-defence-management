@@ -137,7 +137,6 @@ describe('claimPendingUploads', () => {
     ).toBe(true);
   });
 
-
   it('maps two placeholders with the same file name to their uploads in order', async () => {
     const first = deferred<string>();
     const second = deferred<string>();
