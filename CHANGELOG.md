@@ -1,3 +1,10 @@
+## [2.251.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.6...v2.251.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **console:** move stories next to the visible neighbour under filters ([#4020](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4020)) ([213d805](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/213d805b03288fce7b6a7c1996e11200f528216e))
+
 ## [2.251.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.5...v2.251.6) (2026-12-12)
 
 
