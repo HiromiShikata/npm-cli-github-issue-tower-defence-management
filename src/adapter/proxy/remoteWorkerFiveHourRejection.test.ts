@@ -29,7 +29,10 @@ describe('remote worker five-hour rejection', () => {
     {
       description: 'returns the latest rejected five-hour reset',
       text: logText(rejectionLine(NOW + 100)),
-      expected: { fingerprintPrefix: hashToken(TOKEN).slice(0, 8), resetsAt: NOW + 100 },
+      expected: {
+        fingerprintPrefix: hashToken(TOKEN).slice(0, 8),
+        resetsAt: NOW + 100,
+      },
     },
     {
       description: 'ignores an allowed window with rejected overage',
@@ -63,12 +66,18 @@ describe('remote worker five-hour rejection', () => {
     {
       description: 'ignores malformed JSON lines',
       text: logText(`not-json\n${rejectionLine(NOW + 100)}`),
-      expected: { fingerprintPrefix: hashToken(TOKEN).slice(0, 8), resetsAt: NOW + 100 },
+      expected: {
+        fingerprintPrefix: hashToken(TOKEN).slice(0, 8),
+        resetsAt: NOW + 100,
+      },
     },
     {
       description: 'returns the maximum reset from multiple events',
       text: logText(`${rejectionLine(NOW + 100)}\n${rejectionLine(NOW + 300)}`),
-      expected: { fingerprintPrefix: hashToken(TOKEN).slice(0, 8), resetsAt: NOW + 300 },
+      expected: {
+        fingerprintPrefix: hashToken(TOKEN).slice(0, 8),
+        resetsAt: NOW + 300,
+      },
     },
   ])('parser $description', ({ text, expected }) => {
     expect(
@@ -88,12 +97,21 @@ describe('remote worker five-hour rejection', () => {
       expected: null,
     },
   ])('ingestion $description', ({ text, expected }) => {
-    const logsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-logs-'));
-    const cacheBaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-cache-'));
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
     try {
       fs.writeFileSync(path.join(logsDirectory, 'worker.log'), text);
       Reflect.apply(ingestFiveHourRejectionsFromWorkerLogs, null, [
-        { tokens: [TOKEN], logsDirectory, nowEpochSeconds: NOW, cacheBaseDirectory },
+        {
+          tokens: [TOKEN],
+          logsDirectory,
+          nowEpochSeconds: NOW,
+          cacheBaseDirectory,
+        },
       ]);
 
       expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBe(expected);
@@ -104,7 +122,9 @@ describe('remote worker five-hour rejection', () => {
   });
 
   it('does nothing when the logs directory is missing', () => {
-    const cacheBaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-cache-'));
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
     try {
       Reflect.apply(ingestFiveHourRejectionsFromWorkerLogs, null, [
         {
@@ -122,14 +142,23 @@ describe('remote worker five-hour rejection', () => {
   });
 
   it('ignores a log older than five hours', () => {
-    const logsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-logs-'));
-    const cacheBaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-cache-'));
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
     try {
       const logPath = path.join(logsDirectory, 'old.log');
       fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
       fs.utimesSync(logPath, NOW - 5 * 3600 - 1, NOW - 5 * 3600 - 1);
       Reflect.apply(ingestFiveHourRejectionsFromWorkerLogs, null, [
-        { tokens: [TOKEN], logsDirectory, nowEpochSeconds: NOW, cacheBaseDirectory },
+        {
+          tokens: [TOKEN],
+          logsDirectory,
+          nowEpochSeconds: NOW,
+          cacheBaseDirectory,
+        },
       ]);
 
       expect(fs.readdirSync(cacheBaseDirectory)).toEqual([]);

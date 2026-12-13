@@ -1,9 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import {
-  hashToken,
-  writeFiveHourRejection,
-} from './RateLimitCache';
+import { hashToken, writeFiveHourRejection } from './RateLimitCache';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -52,7 +49,10 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       .map((fileName) => path.join(input.logsDirectory, fileName));
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') return;
-    console.error(`Unable to read worker log directory ${input.logsDirectory}.`, error);
+    console.error(
+      `Unable to read worker log directory ${input.logsDirectory}.`,
+      error,
+    );
     return;
   }
   for (const filePath of files) {
@@ -64,10 +64,15 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       );
       if (parsed === null || parsed.resetsAt <= input.nowEpochSeconds) continue;
       const token = input.tokens.find(
-        (candidate) => hashToken(candidate).slice(0, 8) === parsed.fingerprintPrefix,
+        (candidate) =>
+          hashToken(candidate).slice(0, 8) === parsed.fingerprintPrefix,
       );
       if (token !== undefined) {
-        writeFiveHourRejection(token, parsed.resetsAt, input.cacheBaseDirectory);
+        writeFiveHourRejection(
+          token,
+          parsed.resetsAt,
+          input.cacheBaseDirectory,
+        );
       }
     } catch (error) {
       console.error(`Unable to read worker log file ${filePath}.`, error);

@@ -39,9 +39,7 @@ const candidate = (
   blockedUntilEpoch: 0,
 });
 
-const candidateWithFiveHourRejection = (
-  name: string,
-): OauthTokenCandidate =>
+const candidateWithFiveHourRejection = (name: string): OauthTokenCandidate =>
   Object.assign(candidate(name, snapshot({}), false, false, false), {
     fiveHourRejected: true,
   });
@@ -283,7 +281,10 @@ describe('OauthTokenSelectUseCase', () => {
   });
 
   it('excludes a token whose five-hour window was rejected until its reset', () => {
-    const result = useCase.run([candidateWithFiveHourRejection('rejected')], NOW);
+    const result = useCase.run(
+      [candidateWithFiveHourRejection('rejected')],
+      NOW,
+    );
 
     expect(result.selected).toBeNull();
     expect(result.metrics[0]?.eligible).toBe(false);
