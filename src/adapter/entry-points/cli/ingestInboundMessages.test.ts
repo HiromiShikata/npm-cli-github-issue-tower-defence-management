@@ -90,9 +90,11 @@ describe('ingestInboundMessages', () => {
         isSentByMailbox: false,
       },
     ]);
+    const isProcessed = jest.fn(async () => false);
+    const markProcessed = jest.fn(async () => undefined);
     const processedStateRepository: InboundProcessedStateRepository = {
-      isProcessed: jest.fn(async () => false),
-      markProcessed: jest.fn(async () => undefined),
+      isProcessed,
+      markProcessed,
     };
 
     await expect(
@@ -106,12 +108,8 @@ describe('ingestInboundMessages', () => {
       triageUsages: [],
       failedCount: 0,
     });
-    expect(processedStateRepository.isProcessed).toHaveBeenCalledWith(
-      'gmail:m1',
-    );
-    expect(processedStateRepository.markProcessed).toHaveBeenCalledWith([
-      'gmail:m1',
-    ]);
+    expect(isProcessed).toHaveBeenCalledWith('gmail:m1');
+    expect(markProcessed).toHaveBeenCalledWith(['gmail:m1']);
     expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
   });
 
