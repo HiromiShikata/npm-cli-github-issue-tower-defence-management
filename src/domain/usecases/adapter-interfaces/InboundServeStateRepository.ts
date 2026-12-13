@@ -2,6 +2,7 @@ export type InboundServeState = {
   serviceStartedAtIso: string;
   gmailHistoryId: string | null;
   gmailLastSuccessAtIso: string | null;
+  gmailMessagesListedAtIso: string | null;
   chatLastSuccessAtIso: string | null;
   gmailWatchExpiresAtIso: string | null;
   chatSubscriptionName: string | null;
@@ -10,5 +11,7 @@ export type InboundServeState = {
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;
-  save(state: InboundServeState): void;
+  update(
+    change: (current: InboundServeState) => Partial<InboundServeState>,
+  ): InboundServeState;
 }

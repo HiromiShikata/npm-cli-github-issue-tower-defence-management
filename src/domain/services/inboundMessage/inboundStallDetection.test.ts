@@ -1,6 +1,7 @@
 import {
   isSourceStalled,
   shouldOpenStallIssue,
+  stallIssueBody,
   stallIssueTitle,
 } from './inboundStallDetection';
 
@@ -66,9 +67,15 @@ describe('stall issue decisions', () => {
     },
   );
 
-  it.each(['gmail', 'chat'] as const)('names the stalled source', (source) => {
-    expect(stallIssueTitle(source)).toBe(
-      `inbound-message ingest stalled: ${source}`,
+  it('uses one title and lists each stalled source with its error', () => {
+    expect(stallIssueTitle()).toBe('inbound-message ingest stalled');
+    expect(
+      stallIssueBody([
+        { source: 'gmail', lastError: 'boom' },
+        { source: 'chat', lastError: null },
+      ]),
+    ).toBe(
+      'Inbound message processing has not completed successfully.\n- gmail: boom\n- chat: no error recorded',
     );
   });
 });

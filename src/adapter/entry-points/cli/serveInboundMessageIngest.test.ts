@@ -1,16 +1,259 @@
-import { serveInboundMessageIngest } from './serveInboundMessageIngest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import YAML from 'yaml';
+import type { InboundPushDelivery } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
+import type { InboundServeState } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import {
+  serveInboundMessageIngest,
+  type ServeInboundMessageAdapterFactory,
+} from './serveInboundMessageIngest';
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
+afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+const writeConfig = (): string => {
+  const criteria = path.join(directory, 'criteria.md');
+  fs.writeFileSync(criteria, 'criteria');
+  const file = path.join(directory, 'config.yaml');
+  fs.writeFileSync(
+    file,
+    YAML.stringify({
+      inboundMessageIngest: {
+        stateFilePath: path.join(directory, 'processed.json'),
+        triage: { model: 'model' },
+        projects: [
+          {
+            projectCode: 'example',
+            taskRepository: 'example/tasks',
+            criteriaFilePath: criteria,
+            skipLabelIds: [],
+            newTaskLabelNames: [],
+          },
+        ],
+        serve: {
+          stateFilePath: path.join(directory, 'serve.json'),
+          sweepIntervalMinutes: 15,
+          stallThresholdMinutes: 15,
+          renewalMarginMinutes: 60,
+          gmail: {
+            mailboxAddress: 'user@example.com',
+            topicName: 'projects/example/topics/gmail',
+            subscriptionName: 'projects/example/subscriptions/gmail',
+            serviceAccountKeyFilePath: '/tmp/key',
+            userOAuthCredentialsFilePath: '/tmp/oauth',
+            receivedLabelNames: {
+              recorded: 'recorded',
+              newTask: 'new-task',
+              noAction: 'no-action',
+            },
+          },
+          chat: {
+            mailboxUserName: 'users/1',
+            subscriptionName: 'subscriptions/chat',
+            targetResource: '//chat.googleapis.com/spaces/-',
+            eventType: 'google.workspace.chat.message.v1.created',
+            notificationTopicName: 'projects/example/topics/chat',
+            subscriptionPullName: 'projects/example/subscriptions/chat',
+            serviceAccountKeyFilePath: '/tmp/key',
+            userOAuthCredentialsFilePath: '/tmp/oauth',
+          },
+        },
+      },
+    }),
+  );
+  return file;
+};
+
+const gmailMessage = {
+  id: 'm1',
+  threadId: 't1',
+  internalDate: String(Date.UTC(2026, 11, 13)),
+  labelIds: [],
+  payload: {
+    headers: [
+      { name: 'From', value: 'sender@example.com' },
+      { name: 'Subject', value: 'subject' },
+    ],
+    mimeType: 'text/plain',
+    body: { data: Buffer.from('body').toString('base64url') },
+  },
+};
+
+const notification = (historyId: string): InboundPushDelivery => ({
+  ackId: `ack-${historyId}`,
+  publishTimeIso: '2026-12-13T00:00:00Z',
+  attributes: {},
+  dataBase64: Buffer.from(
+    JSON.stringify({ emailAddress: 'user@example.com', historyId }),
+  ).toString('base64'),
+});
+
+const nextTurn = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
+
+const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
+  const logs: string[] = [];
+  const acked: Array<{ name: string; ids: string[] }> = [];
+  const labels: string[] = [];
+  const renewWatch = jest
+    .fn()
+    .mockResolvedValue({ expiresAtIso: '2099-01-01T00:00:00Z' });
+  let serveState: InboundServeState = {
+    serviceStartedAtIso: '2026-12-12T00:00:00Z',
+    gmailHistoryId: 'h0',
+    gmailLastSuccessAtIso: null,
+    gmailMessagesListedAtIso: null,
+    chatLastSuccessAtIso: null,
+    gmailWatchExpiresAtIso: null,
+    chatSubscriptionName: null,
+    chatSubscriptionExpiresAtIso: null,
+    lastSweepAtIso: null,
+  };
+  const processedKeys = new Set<string>();
+  const factory: ServeInboundMessageAdapterFactory = async (input) => {
+    expect(input.processedStateFilePath).toBe(
+      path.join(directory, 'processed.json'),
+    );
+    return {
+      pushSubscription: {
+        pull: async (name) => {
+          await nextTurn();
+          return pull(name);
+        },
+        acknowledge: async (name, ids) => {
+          if (ids.length === 0 || ids.includes(''))
+            throw new Error('empty ack id');
+          acked.push({ name, ids });
+        },
+      },
+      gmailApi: {
+        listHistoryMessageIds: async () => ({
+          kind: 'ok',
+          historyId: 'h2',
+          messageIds: ['m1'],
+        }),
+        listMessageIdsSince: async () => [],
+        currentHistoryId: async () => 'h1',
+        getMessage: async () => gmailMessage,
+        ensureLabelIds: async (names) =>
+          Object.fromEntries(names.map((n) => [n, `id-${n}`])),
+        addLabel: async (_id, labelId) => {
+          labels.push(labelId);
+        },
+        renewWatch,
+      },
+      chatSubscriptionApi: {
+        ensureSubscription: async () => ({
+          name: 'subscriptions/chat',
+          expireTimeIso: '2099-01-01T00:00:00Z',
+        }),
+      },
+      stateRepository: {
+        load: () => serveState,
+        update: (change) => {
+          serveState = { ...serveState, ...change(serveState) };
+          return serveState;
+        },
+      },
+      stallIssueRepository: {
+        findOpenStallIssueUrl: async () => null,
+        createStallIssue: async () =>
+          'https://github.com/example/tasks/issues/1',
+      },
+      taskRepository: {
+        searchOpenTasksMentioning: async () => [],
+        commentOnTask: async () => undefined,
+        createTask: async (task) => ({
+          issueUrl: 'https://github.com/example/tasks/issues/9',
+          title: task.title,
+        }),
+      },
+      processedStateRepository: {
+        isProcessed: async (key) => processedKeys.has(key),
+        markProcessed: async (keys) => {
+          keys.forEach((key) => processedKeys.add(key));
+        },
+      },
+      triageRepository: {
+        runTriage: async () => ({
+          rawText: JSON.stringify({
+            judgements: [{ messageId: 'm1', category: 'ignore' }],
+          }),
+          inputTokens: 3,
+          outputTokens: 1,
+        }),
+      },
+      clock: { nowIso: () => '2026-12-13T00:01:00Z' },
+      logWriter: { write: (line) => logs.push(line) },
+      sleep: nextTurn,
+    };
+  };
+  return { factory, logs, acked, labels, state: () => serveState };
+};
+
+const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
 
 describe('serveInboundMessageIngest', () => {
   it('rejects configuration without inboundMessageIngest.serve before starting loops', async () => {
     await expect(
       serveInboundMessageIngest(
         { configFilePath: '/missing', projectCode: 'example', dryRun: true },
-        { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+        runner,
       ),
     ).rejects.toThrow();
   });
 
-  it('exposes dryRun as a read-only execution option', () => {
-    expect(typeof serveInboundMessageIngest).toBe('function');
+  it('wires pull, triage, label, ack and state, then exits non-zero after repeated authentication failures', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) {
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [notification('h1')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      }
+      return [];
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.acked).toEqual([
+      { name: 'projects/example/subscriptions/gmail', ids: ['ack-h1'] },
+    ]);
+    expect(f.labels).toEqual(['id-no-action']);
+    expect(f.state().gmailHistoryId).toBe('h2');
+    expect(f.state().chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+    expect(f.logs.join('\n')).toContain('m1');
+  });
+
+  it('performs one read-only cycle in dry run without acking or writing state', async () => {
+    const f = fakes(async (name) =>
+      name.endsWith('/gmail') ? [notification('h1')] : [],
+    );
+    await serveInboundMessageIngest(
+      {
+        configFilePath: writeConfig(),
+        projectCode: 'example',
+        dryRun: true,
+      },
+      runner,
+      f.factory,
+    );
+    expect(f.acked).toEqual([]);
+    expect(f.labels).toEqual([]);
+    expect(f.state().gmailLastSuccessAtIso).toBeNull();
+    expect(f.logs.join('\n')).toContain(
+      'dryRun Gmail notification historyId=h1',
+    );
   });
 });

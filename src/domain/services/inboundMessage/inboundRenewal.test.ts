@@ -1,4 +1,7 @@
-import { needsRenewal } from './inboundRenewal';
+import {
+  GMAIL_WATCH_RENEWAL_MARGIN_MINUTES,
+  needsRenewal,
+} from './inboundRenewal';
 
 describe('needsRenewal', () => {
   it.each([
@@ -34,4 +37,25 @@ describe('needsRenewal', () => {
       );
     },
   );
+});
+
+describe('Gmail watch daily renewal margin', () => {
+  it('renews one day after the previous renewal of a seven-day watch', () => {
+    const nowIso = '2026-12-14T00:00:00Z';
+    const expiresAtIso = '2026-12-20T23:59:00Z';
+    expect(
+      needsRenewal({
+        expiresAtIso,
+        nowIso,
+        marginMinutes: GMAIL_WATCH_RENEWAL_MARGIN_MINUTES,
+      }),
+    ).toBe(false);
+    expect(
+      needsRenewal({
+        expiresAtIso: '2026-12-20T00:00:00Z',
+        nowIso,
+        marginMinutes: GMAIL_WATCH_RENEWAL_MARGIN_MINUTES,
+      }),
+    ).toBe(true);
+  });
 });

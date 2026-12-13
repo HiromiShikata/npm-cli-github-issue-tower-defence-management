@@ -51,9 +51,11 @@ export class GooglePubSubInboundPushSubscription implements InboundPushSubscript
     });
   }
   async acknowledge(name: string, ids: string[]): Promise<void> {
+    const ackIds = ids.filter((id) => id.length > 0);
+    if (ackIds.length === 0) return;
     await this.client.projects.subscriptions.acknowledge({
       subscription: name,
-      requestBody: { ackIds: ids },
+      requestBody: { ackIds },
     });
   }
 }

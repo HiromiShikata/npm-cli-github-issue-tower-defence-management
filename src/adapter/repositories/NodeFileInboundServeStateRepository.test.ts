@@ -1,13 +1,34 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { NodeFileInboundServeStateRepository } from './NodeFileInboundServeStateRepository';
 
 describe('NodeFileInboundServeStateRepository', () => {
-  it('loads the initial state and saves a JSON state through the repository contract', () => {
-    const repository = new NodeFileInboundServeStateRepository(
-      '/tmp/inbound-state.json',
-    );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inbound-state-'));
+  afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+  it('creates the initial state file and merges updates against the fresh state', () => {
+    const file = path.join(directory, 'nested', 'state.json');
+    const repository = new NodeFileInboundServeStateRepository(file);
     expect(typeof repository.load().serviceStartedAtIso).toBe('string');
-    const before = repository.load();
-    repository.save({ ...before, gmailHistoryId: 'h2' });
-    expect(repository.load().gmailHistoryId).toBe('h2');
+    repository.update(() => ({ gmailHistoryId: 'h2' }));
+    repository.update(() => ({ chatSubscriptionName: 'subscriptions/chat' }));
+    const loaded = repository.load();
+    expect(loaded.gmailHistoryId).toBe('h2');
+    expect(loaded.chatSubscriptionName).toBe('subscriptions/chat');
+  });
+
+  it('fills fields missing from a state file written by an earlier version', () => {
+    const file = path.join(directory, 'legacy.json');
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        serviceStartedAtIso: '2026-12-13T00:00:00Z',
+        gmailHistoryId: 'h1',
+      }),
+    );
+    const loaded = new NodeFileInboundServeStateRepository(file).load();
+    expect(loaded.gmailHistoryId).toBe('h1');
+    expect(loaded.gmailMessagesListedAtIso).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import type { GmailMessageResource } from '../services/inboundMessage/inboundGma
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
+import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 
 const config = {
@@ -69,10 +70,11 @@ const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
 });
 
 class FakeState {
-  state = {
+  state: InboundServeState = {
     serviceStartedAtIso: '2026-12-12T23:00:00Z',
     gmailHistoryId: 'h0',
     gmailLastSuccessAtIso: '2026-12-12T23:59:00Z',
+    gmailMessagesListedAtIso: '2026-12-12T23:59:00Z',
     chatLastSuccessAtIso: '2026-12-12T23:59:00Z',
     gmailWatchExpiresAtIso: null,
     chatSubscriptionName: null,
@@ -83,9 +85,10 @@ class FakeState {
   load() {
     return this.state;
   }
-  save(next: typeof this.state) {
-    this.state = next;
+  update(change: (current: typeof this.state) => Partial<typeof this.state>) {
+    this.state = { ...this.state, ...change(this.state) };
     this.writes += 1;
+    return this.state;
   }
 }
 
@@ -115,6 +118,8 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     pushSubscription: {
       pull: jest.fn(),
       acknowledge: jest.fn(async (_name: string, ids: string[]) => {
+        if (ids.length === 0 || ids.some((id) => id === ''))
+          throw new Error('ackIds must be non-empty');
         acked.push(...ids);
       }),
     },
@@ -213,7 +218,9 @@ describe('ServeInboundMessagesUseCase', () => {
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
-    await useCase.handleGmailDeliveries([]);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
     expect(deps.gmailApi.listMessageIdsSince).toHaveBeenCalledWith(
       '2026-12-12T23:59:00Z',
     );
@@ -252,17 +259,152 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(logs.join('\n')).toContain('dryRun');
   });
 
-  it('deduplicates an open stall issue and only creates when none is open', async () => {
+  it('never sends an empty ack id for idle pulls or sweeps', async () => {
+    const { deps, acked } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h2', messageIds: [] }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([]);
+    await useCase.handleChatDeliveries([]);
+    await useCase.sweepGmail();
+    expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    expect(acked).toEqual([]);
+  });
+
+  it('acks only the real ack ids of a notification batch', async () => {
+    const { deps, acked } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h3', messageIds: [] }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: 'h2' }), ackId: 'a1' },
+      { ...delivery({ emailAddress: 'u', historyId: 'h3' }), ackId: 'a2' },
+    ]);
+    expect(acked).toEqual(['a1', 'a2']);
+  });
+
+  it('records chat success when a pull returns no messages', async () => {
+    const { deps, state } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleChatDeliveries([]);
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+    expect(state.state.gmailHistoryId).toBe('h0');
+  });
+
+  it('shows pending notification history ids and a baseline from them in dry run', async () => {
+    const { deps, state, logs, acked } = dependencies({
+      dryRun: true,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '120' }),
+      delivery({ emailAddress: 'u', historyId: '100' }),
+    ]);
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledWith('99');
+    const output = logs.join('\n');
+    expect(output).toContain('historyId=120');
+    expect(output).toContain('historyId=100');
+    expect(output).toContain('lists 1 message(s)');
+    expect(acked).toEqual([]);
+    expect(state.writes).toBe(0);
+  });
+
+  it('seeds the cursor from the current mailbox when idle without a stored history id', async () => {
+    const { deps, state } = dependencies();
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.sweepGmail();
+    expect(state.state.gmailHistoryId).toBeNull();
+    await useCase.handleGmailDeliveries([]);
+    expect(state.state.gmailHistoryId).toBe('h1');
+  });
+
+  it('does not roll back the history id when an older cycle finishes last', async () => {
+    const { deps, state } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    let release: () => void = () => undefined;
+    deps.gmailApi.listHistoryMessageIds.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ kind: 'ok', historyId: '5', messageIds: [] });
+        }),
+    );
+    const slow = useCase.sweepGmail();
+    state.state = { ...state.state, gmailHistoryId: '9' };
+    release();
+    await slow;
+    expect(state.state.gmailHistoryId).toBe('9');
+  });
+
+  it('keeps other state fields when a renewal finishes after a processing save', async () => {
+    const { deps, state } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    let release: () => void = () => undefined;
+    deps.chatSubscriptionApi.ensureSubscription.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              name: 'subscriptions/new',
+              expireTimeIso: '2026-12-14T00:00:00Z',
+            });
+        }),
+    );
+    const renewal = useCase.ensureChatSubscription();
+    await useCase.handleChatDeliveries([]);
+    release();
+    await renewal;
+    expect(state.state.chatSubscriptionName).toBe('subscriptions/new');
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+  });
+
+  it('renews the Gmail watch about once a day', async () => {
+    const { deps, state } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    state.state.gmailWatchExpiresAtIso = '2026-12-19T00:30:00Z';
+    await useCase.renewGmailWatchIfNeeded();
+    expect(deps.gmailApi.renewWatch).not.toHaveBeenCalled();
+    state.state.gmailWatchExpiresAtIso = '2026-12-19T23:00:00Z';
+    await useCase.renewGmailWatchIfNeeded();
+    expect(deps.gmailApi.renewWatch).not.toHaveBeenCalled();
+    state.state.gmailWatchExpiresAtIso = '2026-12-18T23:00:00Z';
+    await useCase.renewGmailWatchIfNeeded();
+    expect(deps.gmailApi.renewWatch).toHaveBeenCalledTimes(1);
+    expect(state.state.gmailWatchExpiresAtIso).toBe('2026-12-14T00:00:00Z');
+  });
+
+  it('opens one stall issue listing every stalled source and its error, deduplicated while open', async () => {
     const { deps } = dependencies({
       clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T01:00:01Z') },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
+    useCase.noteFailure('gmail', new Error('invalid_grant'));
     await useCase.checkStalls();
-    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(2);
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
+    const bodies = deps.stallIssueRepository.createStallIssue.mock.calls.map(
+      (call: unknown[]) => JSON.stringify(call),
+    );
+    expect(bodies.join('')).toContain('- gmail: invalid_grant');
     deps.stallIssueRepository.findOpenStallIssueUrl.mockResolvedValue(
       'https://github.com/example/tasks/issues/2',
     );
     await useCase.checkStalls();
-    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(2);
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
   });
 });

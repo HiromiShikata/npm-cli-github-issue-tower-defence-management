@@ -17,6 +17,10 @@ import {
   parseInboundServeConfig,
   type InboundServeConfig,
 } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import {
+  isAuthFailure,
+  MAX_CONSECUTIVE_AUTH_FAILURES,
+} from '../../../domain/services/inboundMessage/inboundAuthFailure';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
@@ -44,9 +48,11 @@ type ServeAdapters = {
   triageRepository: InboundTriageRepository;
   clock: Clock;
   logWriter: InboundLogWriter;
+  sleep?: (milliseconds: number) => Promise<void>;
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
+  processedStateFilePath: string;
   runner: LocalCommandRunner;
 }) => Promise<ServeAdapters>;
 const dryTaskRepository = (
@@ -76,16 +82,18 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
     serviceStartedAtIso: clock.nowIso(),
     gmailHistoryId: null,
     gmailLastSuccessAtIso: null,
+    gmailMessagesListedAtIso: null,
     chatLastSuccessAtIso: null,
     gmailWatchExpiresAtIso: null,
     chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
   };
-  return { load: () => state, save: () => undefined };
+  return { load: () => state, update: () => state };
 };
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
+  processedStateFilePath,
   runner,
 }) => {
   const gmailAuth = new google.auth.GoogleAuth({
@@ -125,7 +133,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     stallIssueRepository: new GhCliInboundStallIssueRepository(runner),
     taskRepository: new GhCliInboundTaskRepository(runner),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
-      config.stateFilePath,
+      processedStateFilePath,
     ),
     triageRepository: new ClaudeCliInboundTriageRepository(runner),
     clock: { nowIso: () => new Date().toISOString() },
@@ -152,17 +160,14 @@ export const serveInboundMessageIngest = async (
       `projectCode ${options.projectCode} is not in inboundMessageIngest.projects`,
     );
   const criteriaText = fs.readFileSync(project.criteriaFilePath, 'utf8');
-  const adapters = await factory({ config, runner });
+  const adapters = await factory({
+    config,
+    processedStateFilePath: ingest.stateFilePath,
+    runner,
+  });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
-  const current = stateRepository.load();
-  if (current.gmailHistoryId === null) {
-    const baseline = await adapters.gmailApi.currentHistoryId();
-    if (!options.dryRun)
-      stateRepository.save({ ...current, gmailHistoryId: baseline });
-    adapters.logWriter.write(`Gmail history baseline: ${baseline}`);
-  }
   const processMessages = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
     taskRepository: options.dryRun
@@ -187,56 +192,127 @@ export const serveInboundMessageIngest = async (
     clock: adapters.clock,
     dryRun: options.dryRun,
   });
-  const pullOnce = async (): Promise<void> => {
-    const [gmail, chat] = await Promise.all([
-      adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
-      adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
-    ]);
+  const sleep =
+    adapters.sleep ??
+    ((milliseconds: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const pullGmail = async (): Promise<void> =>
+    serve.handleGmailDeliveries(
+      await adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+    );
+  const pullChat = async (): Promise<void> =>
+    serve.handleChatDeliveries(
+      await adapters.pushSubscription.pull(
+        config.chat.subscriptionPullName,
+        10,
+      ),
+    );
+  if (options.dryRun) {
     await Promise.all([
-      serve.handleGmailDeliveries(gmail),
-      serve.handleChatDeliveries(chat),
+      withTimeout(pullGmail(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
+      withTimeout(pullChat(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
     ]);
-  };
+    await serve.sweepGmail();
+    return;
+  }
   await Promise.all([
-    pullOnce(),
-    serve.sweepGmail(),
     serve.checkStalls(),
     serve.renewGmailWatchIfNeeded(),
     serve.ensureChatSubscription(),
   ]);
-  const interval = (minutes: number, operation: () => Promise<void>): void => {
-    setInterval(
-      () => {
-        void operation().catch((error: unknown) => {
-          adapters.logWriter.write(
-            `inbound serve iteration failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
+  let stopped = false;
+  const timers: NodeJS.Timeout[] = [];
+  let fail: (error: unknown) => void = () => undefined;
+  const fatal = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  const guarded = (
+    label: string,
+    source: 'gmail' | 'chat' | null,
+  ): ((operation: () => Promise<void>) => Promise<boolean>) => {
+    let authFailures = 0;
+    return async (operation) => {
+      try {
+        await operation();
+        authFailures = 0;
+        return true;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
+        if (source !== null) serve.noteFailure(source, error);
+        authFailures = isAuthFailure(error) ? authFailures + 1 : 0;
+        if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
+          fail(
+            new Error(
+              `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
+            ),
           );
-        });
-      },
-      minutes * 60 * 1000,
+        return false;
+      }
+    };
+  };
+  const pullLoop = async (
+    label: string,
+    source: 'gmail' | 'chat',
+    pull: () => Promise<void>,
+  ): Promise<void> => {
+    const run = guarded(label, source);
+    while (!stopped) {
+      if (!(await run(pull))) await sleep(PULL_RETRY_MILLISECONDS);
+    }
+  };
+  const interval = (
+    label: string,
+    minutes: number,
+    source: 'gmail' | 'chat' | null,
+    operation: () => Promise<void>,
+  ): void => {
+    const run = guarded(label, source);
+    timers.push(
+      setInterval(
+        () => {
+          void run(operation);
+        },
+        minutes * 60 * 1000,
+      ),
     );
   };
-  void (async (): Promise<void> => {
-    while (true) {
-      try {
-        await pullOnce();
-      } catch (error: unknown) {
-        adapters.logWriter.write(
-          `inbound serve pull failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        await new Promise<void>((resolve) => setTimeout(resolve, 5000));
-      }
-    }
-  })();
-  interval(config.sweepIntervalMinutes, () => serve.sweepGmail());
-  interval(1, () => serve.checkStalls());
-  interval(60, () => serve.renewGmailWatchIfNeeded());
-  interval(10, () => serve.ensureChatSubscription());
-  await new Promise<void>(() => undefined);
+  void pullLoop('Gmail pull', 'gmail', pullGmail);
+  void pullLoop('Chat pull', 'chat', pullChat);
+  interval('Gmail sweep', config.sweepIntervalMinutes, 'gmail', () =>
+    serve.sweepGmail(),
+  );
+  interval('stall check', 1, null, () => serve.checkStalls());
+  interval('Gmail watch renewal', 60, null, () =>
+    serve.renewGmailWatchIfNeeded(),
+  );
+  interval('Chat subscription renewal', 10, null, () =>
+    serve.ensureChatSubscription(),
+  );
+  try {
+    await fatal;
+  } finally {
+    stopped = true;
+    timers.forEach((timer) => clearInterval(timer));
+  }
+};
+const PULL_RETRY_MILLISECONDS = 5000;
+const DRY_RUN_PULL_TIMEOUT_MILLISECONDS = 20000;
+const withTimeout = async (
+  work: Promise<void>,
+  milliseconds: number,
+): Promise<void> => {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
