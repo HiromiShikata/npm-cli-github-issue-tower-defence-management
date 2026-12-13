@@ -49,6 +49,10 @@ import {
   windowFreeRatioOfUtilization,
 } from './OauthTokenSelectUseCase';
 import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
+import {
+  AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
+  WorkerHostCredentialRejectedError,
+} from './workerHostCredentialRejection';
 
 export const NORMAL_CONCURRENT_LIMIT = 30;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
@@ -56,6 +60,8 @@ const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
 const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
 const RUN_ON_MAIN_MACHINE_LABEL = 'run-on:main-machine';
+const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
+  /rate_limit failed|Bad credentials|HTTP 401/;
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 
@@ -135,6 +141,7 @@ export class StartPreparationUseCase {
       }),
       writeSelectedTokenFingerprint: () => null,
     },
+    private readonly workerHostName: string = 'unknown host',
   ) {}
 
   private createCommentByUrlWithDedup = async (
@@ -546,7 +553,10 @@ export class StartPreparationUseCase {
     maxConcurrentWorkers?: number | null;
     graphqlRateLimitFloor?: number | null;
     minimumIssueAgeMs?: number;
-  }): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
+  }): Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }> => {
     const normalConcurrentLimit =
       params.normalConcurrentLimit ?? NORMAL_CONCURRENT_LIMIT;
     const tokenUsages =
@@ -617,7 +627,7 @@ export class StartPreparationUseCase {
       console.error(
         `Preparation status option '${PREPARATION_STATUS_NAME}' not found in project.`,
       );
-      return { rotationOrder };
+      return { rotationOrder, launchedWorkerCount: 0 };
     }
     const iceboxStatusOption = project.status.statuses.find(
       (s) => s.name === ICEBOX_STATUS_NAME,
@@ -634,7 +644,6 @@ export class StartPreparationUseCase {
     const currentPreparationIssueCount = allOpenedIssues.filter(
       (issue) => issue.status === PREPARATION_STATUS_NAME,
     ).length;
-    let updatedCurrentPreparationIssueCount = currentPreparationIssueCount;
     let startedInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
@@ -711,7 +720,7 @@ export class StartPreparationUseCase {
         console.warn(
           `GraphQL rate limit low (${graphqlRemaining} remaining, floor: ${graphqlRateLimitFloor}); skipping preparation cycle.`,
         );
-        return { rotationOrder };
+        return { rotationOrder, launchedWorkerCount: 0 };
       }
       if (graphqlRemaining === null) {
         console.warn(
@@ -748,6 +757,8 @@ export class StartPreparationUseCase {
       issueUrlsWithOpenPrs,
     );
 
+    let workerHostCredentialRejection: WorkerHostCredentialRejectedError | null =
+      null;
     if (
       params.allowedIssueAuthors !== null &&
       params.allowedIssueAuthors.length > 0
@@ -775,7 +786,8 @@ export class StartPreparationUseCase {
     for (
       let i = 0;
       i < awaitingWorkspaceIssues.length &&
-      updatedCurrentPreparationIssueCount < effectiveMaxPreparingIssuesCount;
+      currentPreparationIssueCount + startedInThisRunCount <
+        effectiveMaxPreparingIssuesCount;
       i++
     ) {
       const issue = awaitingWorkspaceIssues[i];
@@ -1360,6 +1372,31 @@ export class StartPreparationUseCase {
         await revertToAwaitingWorkspace(
           `aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
         );
+        if (
+          spawnResult.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
+        ) {
+          const stdoutLines = spawnResult.stdout.split('\n');
+          const stderrLines = spawnResult.stderr.split('\n');
+          const outputLine =
+            stdoutLines.find((line) =>
+              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+            ) ??
+            stderrLines.find((line) =>
+              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+            ) ??
+            stdoutLines.find((line) => line.trim() !== '') ??
+            stderrLines.find((line) => line.trim() !== '') ??
+            '';
+          workerHostCredentialRejection = new WorkerHostCredentialRejectedError(
+            {
+              hostName: this.workerHostName,
+              exitCode: spawnResult.exitCode,
+              awStdoutLine: outputLine ?? '',
+              occurredAt: new Date().toISOString(),
+            },
+          );
+          break;
+        }
         continue;
       }
       if (selectedTokenName !== null) {
@@ -1367,11 +1404,13 @@ export class StartPreparationUseCase {
           (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
       }
       startedInThisRunCount++;
-      updatedCurrentPreparationIssueCount++;
     }
     console.log(
       `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
     );
-    return { rotationOrder };
+    if (workerHostCredentialRejection !== null) {
+      throw workerHostCredentialRejection;
+    }
+    return { rotationOrder, launchedWorkerCount: startedInThisRunCount };
   };
 }

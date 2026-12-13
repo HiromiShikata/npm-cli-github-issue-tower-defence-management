@@ -2,6 +2,7 @@ import YAML from 'yaml';
 import type { ProjectRepositoryScope } from '../../../domain/services/projectRepositoryScope';
 import fs from 'fs';
 import os from 'os';
+import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { writeSituationFile } from './situationFileWriter';
 import {
   formatConsoleGeneratedAt,
@@ -107,6 +108,10 @@ import {
   FAILED_PREPARATION_STATUS_NAME,
   PREPARATION_STATUS_NAME,
 } from '../../../domain/entities/WorkflowStatus';
+import {
+  clearWorkerHostCredentialAlert,
+  writeWorkerHostCredentialAlert,
+} from './workerHostCredentialAlertFile';
 
 export class ScheduledEventHandlerInputValidationError extends Error {
   constructor(message: string) {
@@ -605,6 +610,7 @@ export class HandleScheduledEventUseCaseHandler {
       new FileSystemPreviousDispatchOauthTokenRepository(
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
+      os.hostname(),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
       mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
@@ -784,14 +790,42 @@ export class HandleScheduledEventUseCaseHandler {
       }
     };
 
-    const result = await handleScheduledEventUseCase.run({
-      ...mergedInput,
-      projectScope: this.projectScopeOf(configFilePath),
-      afterIssuesFetched,
-      allowedDependencyRepoNameWithOwner,
-      llmModelNameByAgentName:
-        startPreparationFleetSettings.llmModelNameByAgentName,
-    });
+    let result;
+    try {
+      result = await handleScheduledEventUseCase.run({
+        ...mergedInput,
+        projectScope: this.projectScopeOf(configFilePath),
+        afterIssuesFetched,
+        allowedDependencyRepoNameWithOwner,
+        llmModelNameByAgentName:
+          startPreparationFleetSettings.llmModelNameByAgentName,
+      });
+    } catch (error) {
+      if (error instanceof WorkerHostCredentialRejectedError) {
+        const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
+        if (consoleDataOutputDir === null) {
+          console.error('consoleDataOutputDir is not configured');
+        } else {
+          try {
+            writeWorkerHostCredentialAlert(consoleDataOutputDir, error);
+          } catch (writeError) {
+            console.error(
+              'failed to write worker host credential alert',
+              writeError,
+            );
+          }
+        }
+      }
+      throw error;
+    }
+    const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
+    if (
+      consoleDataOutputDir !== null &&
+      result !== null &&
+      (result.launchedWorkerCount ?? 0) > 0
+    ) {
+      clearWorkerHostCredentialAlert(consoleDataOutputDir);
+    }
     if (result) {
       if (result.rotationOrder !== null) {
         writeRotationOrderFile(result.rotationOrder);

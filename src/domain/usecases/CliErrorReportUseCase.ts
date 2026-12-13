@@ -7,6 +7,24 @@ import {
 import { redactSecrets } from '../services/secretRedaction';
 import { isTransientApiError } from './isTransientApiError';
 
+const containsNeverSuppressedCredentialRejection = (
+  error: unknown,
+): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error instanceof AggregateError) {
+    return (
+      error.errors.length > 0 &&
+      error.errors.some(containsNeverSuppressedCredentialRejection)
+    );
+  }
+  return (
+    error.name === 'WorkerHostCredentialRejectedError' ||
+    /\bHTTP\s+401\b|\b401\s+Unauthorized\b|bad credentials/i.test(error.message)
+  );
+};
+
 type CliErrorReportRepository = Pick<
   IssueRepository,
   | 'searchIssue'
@@ -51,7 +69,10 @@ export class CliErrorReportUseCase {
   }): Promise<void> => {
     const { error, owner, repo, commandLine } = params;
 
-    if (isGitHubRateLimitError(error)) {
+    if (
+      !containsNeverSuppressedCredentialRejection(error) &&
+      isGitHubRateLimitError(error)
+    ) {
       console.warn(
         'CliErrorReportUseCase: suppressing rate-limit error to prevent write amplification:',
         error instanceof Error ? error.message : String(error),
@@ -59,7 +80,10 @@ export class CliErrorReportUseCase {
       return;
     }
 
-    if (isTransientApiError(error)) {
+    if (
+      !containsNeverSuppressedCredentialRejection(error) &&
+      isTransientApiError(error)
+    ) {
       console.warn(
         'CliErrorReportUseCase: suppressing known/transient API error:',
         error instanceof Error ? error.message : String(error),

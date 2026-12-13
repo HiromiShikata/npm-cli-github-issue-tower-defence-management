@@ -9,6 +9,7 @@ import {
   TokenStatus,
   TokenStatusColor,
 } from './GenerateTokenStatusUseCase';
+import type { WorkerHostCredentialRejection } from '../workerHostCredentialRejection';
 
 export const PROJECT_ROW_WIDTH_BUDGET = 43;
 
@@ -57,6 +58,7 @@ export type ComposeDashboardInput = {
   codexSevenDayWindows?: CodexSevenDayWindowStatus[] | null;
   codexRunningWorkerCount?: number | null;
   nowMs?: number;
+  workerHostCredentialAlert?: WorkerHostCredentialRejection | null;
 };
 
 export const dashboardComposeInputHasProjectData = (
@@ -712,6 +714,15 @@ export class ComposeDashboardUseCase {
       ...tokenLines,
       ...codexLines,
     ];
-    return lines.map((line) => wrapLine(line)).join('\n') + '\n';
+    const composedOutput =
+      lines.map((line) => wrapLine(line)).join('\n') + '\n';
+    if (
+      input.workerHostCredentialAlert === null ||
+      input.workerHostCredentialAlert === undefined
+    ) {
+      return composedOutput;
+    }
+    const alertLine = `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`;
+    return `${alertLine}\n${composedOutput}`;
   };
 }

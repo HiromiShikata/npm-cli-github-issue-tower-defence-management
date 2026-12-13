@@ -62,6 +62,7 @@ import {
   createErrorAggregate,
   isTransientApiError,
 } from './isTransientApiError';
+import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -225,6 +226,7 @@ export class HandleScheduledEventUseCase {
     targetDateTimes: Date[];
     storyIssues: StoryObjectMap;
     rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
     storyOptionWriteFailures: string[];
   } | null> => {
     if (input.disabled) {
@@ -467,6 +469,7 @@ export class HandleScheduledEventUseCase {
     }
 
     let rotationOrder: RotationOrderEntry[] | null;
+    let launchedWorkerCount: number | null = null;
     try {
       const useCaseResult = await this.runEachUseCases(
         input,
@@ -479,11 +482,16 @@ export class HandleScheduledEventUseCase {
         now,
       );
       rotationOrder = useCaseResult.rotationOrder;
+      launchedWorkerCount =
+        useCaseResult.launchedWorkerCount ?? launchedWorkerCount;
     } catch (e) {
       if (!(e instanceof Error)) {
         throw e;
       }
       if (!isTransientApiError(e)) {
+        if (e instanceof WorkerHostCredentialRejectedError) {
+          throw e;
+        }
         const errorBody = `${e.message}
 \`\`\`
 ${e.stack}
@@ -526,6 +534,7 @@ ${JSON.stringify(e)}
       targetDateTimes,
       storyIssues,
       rotationOrder,
+      ...(launchedWorkerCount === null ? {} : { launchedWorkerCount }),
       storyOptionWriteFailures,
     };
   };
@@ -608,7 +617,10 @@ ${JSON.stringify(e)}
     storyObjectMap: StoryObjectMap,
     runSlowSweep: boolean,
     now: Date,
-  ): Promise<{ rotationOrder: RotationOrderEntry[] | null }> => {
+  ): Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }> => {
     const failures: string[] = [];
     await this.runOperationIsolated(
       `set depended issue URL for open task PRs for project ${project.url}`,
@@ -858,7 +870,10 @@ ${JSON.stringify(e)}
         agents: input.agents ?? null,
         llmModelNameByAgentName: input.llmModelNameByAgentName,
       });
-      return { rotationOrder: preparationResult.rotationOrder };
+      return {
+        rotationOrder: preparationResult.rotationOrder,
+        launchedWorkerCount: preparationResult.launchedWorkerCount,
+      };
     }
     return { rotationOrder: null };
   };

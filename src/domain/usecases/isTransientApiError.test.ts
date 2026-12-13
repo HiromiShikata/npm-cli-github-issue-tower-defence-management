@@ -16,6 +16,8 @@ describe('isTransientApiError', () => {
       name: 'a GitHub bad credentials message',
       error: new Error('Bad credentials'),
     },
+    { name: 'an HTTP 503 error', error: new Error('HTTP 503') },
+    { name: 'an HTTP 429 error', error: new Error('HTTP 429') },
     {
       name: 'a GitHub GraphQL transient query failure message',
       error: new Error(

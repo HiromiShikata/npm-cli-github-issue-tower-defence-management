@@ -42,6 +42,7 @@ import { ReopenedDoneIssueRevertUseCase } from './ReopenedDoneIssueRevertUseCase
 import { ClosedStoryIssueReopenUseCase } from './ClosedStoryIssueReopenUseCase';
 import { PREPARATION_STATUS_NAME } from '../entities/WorkflowStatus';
 import { isTransientApiError } from './isTransientApiError';
+import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 
 describe('HandleScheduledEventUseCase', () => {
   describe('createTargetDateTimes', () => {
@@ -3235,6 +3236,25 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
+      it('returns the launched worker count from start preparation', async () => {
+        mockStartPreparationUseCase.run.mockImplementationOnce(async () =>
+          Object.assign({ rotationOrder: null }, { launchedWorkerCount: 2 }),
+        );
+
+        await expect(
+          useCase.runEachUseCases(
+            baseInput,
+            project,
+            issues,
+            false,
+            [],
+            storyObjectMap,
+            false,
+            now,
+          ),
+        ).resolves.toEqual(expect.objectContaining({ launchedWorkerCount: 2 }));
+      });
+
       it('invokes updateIssueStatusByLabelUseCase.run before issueNoStatusUpdateUseCase.run and startPreparationUseCase.run whether runSlowSweep is true or false', async () => {
         const runSlowSweepValues: boolean[] = [true, false];
         for (const runSlowSweep of runSlowSweepValues) {
@@ -4202,6 +4222,43 @@ describe('HandleScheduledEventUseCase', () => {
 
         expect(mockIssueRepository.searchIssue).not.toHaveBeenCalled();
         expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      });
+
+      it('should not create or comment a workflow incident for a worker host credential rejection', async () => {
+        const error = new WorkerHostCredentialRejectedError({
+          hostName: 'worker-a',
+          exitCode: 77,
+          awStdoutLine:
+            'gh api rate_limit failed (gh: Bad credentials (HTTP 401))',
+          occurredAt: '2024-01-01T00:00:00.000Z',
+        });
+        mockStartPreparationUseCase.run.mockRejectedValueOnce(error);
+
+        await expect(
+          useCase.run({
+            ...errorInput,
+            startPreparation: {
+              defaultAgentName: 'test-agent',
+              configFilePath: '/path/to/config.yml',
+              maximumPreparingIssuesCount: null,
+            },
+          }),
+        ).rejects.toBe(error);
+
+        expect(mockIssueRepository.searchIssue).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'Error in HandleScheduledEvent / workflow incident',
+          }),
+        );
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'Error in HandleScheduledEvent / workflow incident',
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        );
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       });
 

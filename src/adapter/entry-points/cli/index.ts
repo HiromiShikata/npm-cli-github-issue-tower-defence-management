@@ -29,6 +29,7 @@ import { PullRequestProjectItemRemoveUseCase } from '../../../domain/usecases/Pu
 import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
 import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
+import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
 import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from '../../../domain/services/iso8601UtcDateTimePattern';
 
@@ -54,6 +55,10 @@ import {
 } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
+import {
+  clearWorkerHostCredentialAlert,
+  writeWorkerHostCredentialAlert,
+} from '../handlers/workerHostCredentialAlertFile';
 import { NodeTmuxSessionRepository } from '../../repositories/NodeTmuxSessionRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
 import {
@@ -793,6 +798,7 @@ program
       new FileSystemPreviousDispatchOauthTokenRepository(
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
+      os.hostname(),
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;
@@ -826,22 +832,48 @@ program
       }
     }
 
-    const preparationResult = await useCase.run({
-      projectUrl,
-      defaultAgentName,
-      defaultLlmModelName: config.defaultLlmModelName ?? null,
-      defaultLlmAgentName: config.defaultLlmAgentName ?? null,
-      configFilePath: options.configFilePath,
-      maximumPreparingIssuesCount,
-      allowedIssueAuthors,
-      manager,
-      codexHomeCandidates,
-      labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-      agents: config.agents ?? null,
-      normalConcurrentLimit: preparationWorkerSettings.normalConcurrentLimit,
-      maxConcurrentWorkers: preparationWorkerSettings.maxConcurrentWorkers,
-      graphqlRateLimitFloor: preparationWorkerSettings.graphqlRateLimitFloor,
-    });
+    const consoleDataOutputDir = config.consoleDataOutputDir ?? null;
+    let preparationResult;
+    try {
+      preparationResult = await useCase.run({
+        projectUrl,
+        defaultAgentName,
+        defaultLlmModelName: config.defaultLlmModelName ?? null,
+        defaultLlmAgentName: config.defaultLlmAgentName ?? null,
+        configFilePath: options.configFilePath,
+        maximumPreparingIssuesCount,
+        allowedIssueAuthors,
+        manager,
+        codexHomeCandidates,
+        labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+        agents: config.agents ?? null,
+        normalConcurrentLimit: preparationWorkerSettings.normalConcurrentLimit,
+        maxConcurrentWorkers: preparationWorkerSettings.maxConcurrentWorkers,
+        graphqlRateLimitFloor: preparationWorkerSettings.graphqlRateLimitFloor,
+      });
+    } catch (error) {
+      if (error instanceof WorkerHostCredentialRejectedError) {
+        if (consoleDataOutputDir === null) {
+          console.error('consoleDataOutputDir is not configured');
+        } else {
+          try {
+            writeWorkerHostCredentialAlert(consoleDataOutputDir, error);
+          } catch (writeError) {
+            console.error(
+              'failed to write worker host credential alert',
+              writeError,
+            );
+          }
+        }
+      }
+      throw error;
+    }
+    if (
+      consoleDataOutputDir !== null &&
+      (preparationResult.launchedWorkerCount ?? 0) > 0
+    ) {
+      clearWorkerHostCredentialAlert(consoleDataOutputDir);
+    }
     if (preparationResult.rotationOrder !== null) {
       writeRotationOrderFile(preparationResult.rotationOrder);
     }
