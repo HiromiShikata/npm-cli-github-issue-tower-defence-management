@@ -1,3 +1,11 @@
+## [2.251.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.7...v2.251.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* **console:** let comments post while an image is still uploading ([#4025](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4025)) ([cfd885c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cfd885c2f01645c48433803be47bfc5595f503b0))
+* **worker-host:** stop spawning and report when aw reports a rejected GitHub credential ([#4027](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4027)) ([0a43aaf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0a43aafe4f2b5b35af7b58d7ffb55de2320cbce1))
+
 ## [2.251.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.6...v2.251.7) (2026-12-13)
 
 
