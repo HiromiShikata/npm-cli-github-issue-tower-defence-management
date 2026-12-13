@@ -89,8 +89,13 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
         retryNotBeforeEpochMs,
       },
     ]);
-    expect(store.putAttachments).toHaveBeenCalledWith('held-b', [files[1]]);
-    expect(store.putAttachments).not.toHaveBeenCalledWith('held-b', [files[0]]);
+    const storedNames = (
+      store.putAttachments.mock.calls as unknown as Array<[string, File[]]>
+    )
+      .filter(([id]) => id === 'held-b')
+      .flatMap(([, heldFiles]) => heldFiles.map((file) => file.name));
+    expect(storedNames).toEqual(['b.png']);
+    expect(storedNames).not.toContain('a.png');
     expect(uploadFiles).toHaveBeenCalledTimes(1);
   });
 
