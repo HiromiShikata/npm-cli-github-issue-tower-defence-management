@@ -103,6 +103,11 @@ import {
   savePendingCreateTask,
 } from '../lib/consoleVersionSkew';
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
+import {
+  clearHeldAttachmentRetryTime,
+  loadHeldAttachmentRetryTime,
+  saveHeldAttachmentRetryTime,
+} from '../lib/heldAttachmentRetryStorage';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
   hasPendingUploadNamed,
@@ -3553,6 +3558,21 @@ export const ConsolePage = () => {
               handleUploadFile(selectedItem, files, options)
             }
             onRetryHeldUpload={async (heldId) => {
+              const storedRetryNotBeforeEpochMs =
+                loadHeldAttachmentRetryTime(heldId);
+              if (
+                storedRetryNotBeforeEpochMs !== null &&
+                Date.now() < storedRetryNotBeforeEpochMs
+              ) {
+                return JSON.stringify([
+                  {
+                    fileName: 'held upload',
+                    status: 'failed',
+                    rateLimited: true,
+                    retryNotBeforeEpochMs: storedRetryNotBeforeEpochMs,
+                  },
+                ]);
+              }
               let file: File;
               try {
                 [file] = await attachmentBlobStore.loadAttachments(heldId, 1);
@@ -3584,11 +3604,18 @@ export const ConsolePage = () => {
                   'status' in firstResult &&
                   firstResult.status === 'uploaded'
                 ) {
+                  clearHeldAttachmentRetryTime(heldId);
                   await attachmentBlobStore.deleteAttachments(heldId);
                 }
                 return rawResult;
               } catch (error: unknown) {
                 if (error instanceof ConsoleAttachmentTransientFailureError) {
+                  if (error.retryNotBeforeEpochMs !== null) {
+                    saveHeldAttachmentRetryTime(
+                      heldId,
+                      error.retryNotBeforeEpochMs,
+                    );
+                  }
                   return JSON.stringify([
                     {
                       fileName: file.name,

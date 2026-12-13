@@ -6,6 +6,7 @@ import {
   isNetworkError,
   postConsoleAttachment,
 } from '../lib/consoleApi';
+import { saveHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
@@ -51,6 +52,9 @@ export const holdAttachmentFiles = async (
   for (const file of files) {
     const heldId = createId();
     await store.putAttachments(heldId, [file]);
+    if (retryNotBeforeEpochMs !== undefined) {
+      saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
+    }
     results.push({
       fileName: file.name,
       status: 'held',

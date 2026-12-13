@@ -186,13 +186,18 @@ export const ConsoleCommentComposer = ({
   const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
     new Set(),
   );
+  const onRetryHeldUploadRef = useRef(onRetryHeldUpload);
+  const onDraftChangeRef = useRef(onDraftChange);
+  const initialDraftForRetryRef = useRef(initialDraftValue);
+  onRetryHeldUploadRef.current = onRetryHeldUpload;
+  onDraftChangeRef.current = onDraftChange;
 
   useEffect(() => {
-    if (onRetryHeldUpload === undefined) {
+    if (onRetryHeldUploadRef.current === undefined) {
       return;
     }
     const heldMarkers = [
-      ...initialDraftValue.matchAll(
+      ...initialDraftForRetryRef.current.matchAll(
         /!\[held upload ([^\]]+)\]\(held-attachment:([^)]+)\)/g,
       ),
     ];
@@ -207,7 +212,11 @@ export const ConsoleCommentComposer = ({
       const retryTimer = globalThis.setTimeout(
         () => {
           uploadRetryTimersRef.current.delete(retryTimer);
-          void onRetryHeldUpload(heldId)
+          const retryHeldUpload = onRetryHeldUploadRef.current;
+          if (retryHeldUpload === undefined) {
+            return;
+          }
+          void retryHeldUpload(heldId)
             .then((rawResult) => {
               let result: {
                 fileName?: string;
@@ -240,7 +249,7 @@ export const ConsoleCommentComposer = ({
                 );
                 draftRef.current = nextDraft;
                 setDraft(nextDraft);
-                onDraftChange?.(nextDraft);
+                onDraftChangeRef.current?.(nextDraft);
                 return;
               }
               if (result.rateLimited === true) {
@@ -277,7 +286,7 @@ export const ConsoleCommentComposer = ({
     for (const heldId of heldIds) {
       scheduleRetry(heldId, Date.now() + failedSubmitAutoRetryDelayMs(0));
     }
-  }, [initialDraftValue, onDraftChange, onRetryHeldUpload]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -361,7 +370,9 @@ export const ConsoleCommentComposer = ({
 
   const uploadFiles = async (
     files: File[],
-    heldAttachments: { fileName: string; markdown: string }[] = [],
+    heldAttachments: (
+      { fileName: string; markdown: string } | undefined
+    )[] = [],
     isRetry = false,
   ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
@@ -370,7 +381,7 @@ export const ConsoleCommentComposer = ({
     let draftWithPlaceholders = draftRef.current;
     for (const file of files) {
       if (
-        heldAttachments.some((attachment) => attachment.fileName === file.name)
+        heldAttachments.some((attachment) => attachment?.fileName === file.name)
       ) {
         continue;
       }
@@ -429,15 +440,16 @@ export const ConsoleCommentComposer = ({
       }
       const failedUploads: { fileName: string; error: string }[] = [];
       const rateLimitedUploads: {
+        index: number;
         fileName: string;
         retryNotBeforeEpochMs: number;
       }[] = [];
-      const nextHeldAttachments: { fileName: string; markdown: string }[] = [];
+      const nextHeldAttachments: (
+        { fileName: string; markdown: string } | undefined
+      )[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        const heldAttachment = heldAttachments.find(
-          (attachment) => attachment.fileName === file.name,
-        );
+        const heldAttachment = heldAttachments[index];
         const currentMarkdown =
           heldAttachment?.markdown ?? `![uploading ${file.name}]()`;
         const isStillInDraft = draftRef.current.includes(currentMarkdown);
@@ -467,11 +479,12 @@ export const ConsoleCommentComposer = ({
             result.status === 'held' &&
             typeof result.retryNotBeforeEpochMs === 'number'
           ) {
-            nextHeldAttachments.push({
+            nextHeldAttachments[index] = {
               fileName: file.name,
               markdown: result.markdown,
-            });
+            };
             rateLimitedUploads.push({
+              index,
               fileName: file.name,
               retryNotBeforeEpochMs: result.retryNotBeforeEpochMs,
             });
@@ -480,9 +493,10 @@ export const ConsoleCommentComposer = ({
           const error = result?.error ?? 'failed to upload file';
           if (result?.rateLimited === true) {
             if (heldAttachment !== undefined) {
-              nextHeldAttachments.push(heldAttachment);
+              nextHeldAttachments[index] = heldAttachment;
             }
             rateLimitedUploads.push({
+              index,
               fileName: file.name,
               retryNotBeforeEpochMs:
                 result.retryNotBeforeEpochMs ??
@@ -514,8 +528,16 @@ export const ConsoleCommentComposer = ({
         }
       });
       if (rateLimitedUploads.length > 0) {
-        const rateLimitedFiles = files.filter((file) =>
-          rateLimitedUploads.some((upload) => upload.fileName === file.name),
+        const rateLimitedFileIndexes = files.flatMap((_, index) =>
+          rateLimitedUploads.some((upload) => upload.index === index)
+            ? [index]
+            : [],
+        );
+        const rateLimitedFiles = rateLimitedFileIndexes.map(
+          (index) => files[index] as File,
+        );
+        const retryHeldAttachments = rateLimitedFileIndexes.map(
+          (index) => nextHeldAttachments[index],
         );
         const retryNotBeforeEpochMs = Math.max(
           ...rateLimitedUploads.map((upload) => upload.retryNotBeforeEpochMs),
@@ -530,7 +552,7 @@ export const ConsoleCommentComposer = ({
         const retryTimer = globalThis.setTimeout(
           () => {
             uploadRetryTimersRef.current.delete(retryTimer);
-            void uploadFiles(rateLimitedFiles, nextHeldAttachments, true);
+            void uploadFiles(rateLimitedFiles, retryHeldAttachments, true);
           },
           Math.max(0, retryNotBeforeEpochMs - Date.now()),
         );
