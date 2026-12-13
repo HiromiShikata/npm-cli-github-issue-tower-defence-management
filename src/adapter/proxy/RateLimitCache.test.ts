@@ -166,6 +166,25 @@ describe('RateLimitCache', () => {
       expect(snapshot?.unifiedRejected).toBe(false);
     });
 
+    it('does not keep the window marked as rejected when a 5h rejection has an unknown reset', () => {
+      const token = 'unknown-reset-5h-header-token';
+      const nowSpy = jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(1_800_000_000 * 1000);
+      try {
+        writeRateLimit(token, {
+          'anthropic-ratelimit-unified-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-status': 'rejected',
+        });
+
+        const snapshot = readRateLimit(token);
+        expect(snapshot?.fiveHourRejected).toBe(false);
+        expect(snapshot?.fiveHourRejectedUntilEpoch).toBe(0);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
     it('does not keep a 5h rejection when the header reset is past and the cache was written before that reset', () => {
       const token = 'expired-5h-header-token';
       const reset = 1_700_000_000;

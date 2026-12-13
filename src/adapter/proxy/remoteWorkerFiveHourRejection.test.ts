@@ -167,4 +167,41 @@ describe('remote worker five-hour rejection', () => {
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
     }
   });
+
+  it('keeps a worker-log rejection until its reset and then expires it', () => {
+    const resetsAt = NOW + 100;
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+    try {
+      const logPath = path.join(logsDirectory, 'worker.log');
+      fs.writeFileSync(logPath, logText(rejectionLine(resetsAt)));
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejected: true,
+        fiveHourRejectedUntilEpoch: resetsAt,
+      });
+
+      nowSpy.mockReturnValue((resetsAt + 1) * 1000);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejected: false,
+        fiveHourRejectedUntilEpoch: resetsAt,
+      });
+    } finally {
+      nowSpy.mockRestore();
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
 });
