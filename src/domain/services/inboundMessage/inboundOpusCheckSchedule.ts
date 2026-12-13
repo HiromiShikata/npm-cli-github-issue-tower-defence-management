@@ -11,6 +11,7 @@ export type OpusCheckState = {
   totalInputTokens: number;
   totalOutputTokens: number;
   consumedRecordCount: number;
+  consecutiveFailedChecks?: number;
   pendingFollowUps?: Array<PendingFollowUp & { correctIssueUrl: string }>;
   pendingRuleFixTask?: { title: string; body: string } | null;
 };
@@ -26,6 +27,7 @@ export const initialOpusCheckState = (nowIso: string): OpusCheckState => ({
   totalInputTokens: 0,
   totalOutputTokens: 0,
   consumedRecordCount: 0,
+  consecutiveFailedChecks: 0,
   pendingFollowUps: [],
   pendingRuleFixTask: null,
 });
@@ -39,7 +41,7 @@ export const isOpusCheckDue = (
 export type OpusCheckOutcome =
   | { kind: 'zeroErrors' }
   | { kind: 'errors'; errorCount: number }
-  | { kind: 'failed'; reason: string };
+  | { kind: 'failed'; reason: string; unparseable?: boolean };
 export const opusCheckStateAfter = (input: {
   state: OpusCheckState;
   checkedAtIso: string;
@@ -57,13 +59,22 @@ export const opusCheckStateAfter = (input: {
         ? input.state.consumedRecordCount
         : input.state.consumedRecordCount + input.sentRecordCount,
   };
-  if (input.outcome.kind === 'failed')
+  if (input.outcome.kind === 'failed') {
+    const consecutiveFailedChecks = input.outcome.unparseable
+      ? (input.state.consecutiveFailedChecks ?? 0) + 1
+      : 0;
+    const shouldSkipBatch = consecutiveFailedChecks >= 3;
     return {
       ...state,
       checksCompleted: 0,
       nextDueAtIso: addHours(input.checkedAtIso, 1),
       lastFailureAtIso: input.checkedAtIso,
+      consecutiveFailedChecks: shouldSkipBatch ? 0 : consecutiveFailedChecks,
+      consumedRecordCount: shouldSkipBatch
+        ? input.state.consumedRecordCount + input.sentRecordCount
+        : input.state.consumedRecordCount,
     };
+  }
   if (input.outcome.kind === 'errors')
     return {
       ...state,
@@ -71,12 +82,14 @@ export const opusCheckStateAfter = (input: {
       stable: false,
       lastCheckedAtIso: input.checkedAtIso,
       nextDueAtIso: addHours(input.checkedAtIso, 1),
+      consecutiveFailedChecks: 0,
     };
   if (input.hasLeftover === true)
     return {
       ...state,
       lastCheckedAtIso: input.checkedAtIso,
       nextDueAtIso: addHours(input.checkedAtIso, 1),
+      consecutiveFailedChecks: 0,
     };
   const checksCompleted = input.state.checksCompleted + 1;
   return checksCompleted >= OPUS_CHECK_INTERVAL_HOURS.length
@@ -86,6 +99,7 @@ export const opusCheckStateAfter = (input: {
         stable: true,
         lastCheckedAtIso: input.checkedAtIso,
         nextDueAtIso: null,
+        consecutiveFailedChecks: 0,
       }
     : {
         ...state,
@@ -95,6 +109,7 @@ export const opusCheckStateAfter = (input: {
           input.checkedAtIso,
           OPUS_CHECK_INTERVAL_HOURS[checksCompleted],
         ),
+        consecutiveFailedChecks: 0,
       };
 };
 import type { PendingFollowUp } from '../../entities/inboundMessage/InboundPendingFollowUp';

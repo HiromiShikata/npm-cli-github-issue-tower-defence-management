@@ -60,6 +60,10 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   typeof value.consumedRecordCount === 'number' &&
   Number.isInteger(value.consumedRecordCount) &&
   value.consumedRecordCount >= 0 &&
+  (!('consecutiveFailedChecks' in value) ||
+    (typeof value.consecutiveFailedChecks === 'number' &&
+      Number.isInteger(value.consecutiveFailedChecks) &&
+      value.consecutiveFailedChecks >= 0)) &&
   'pendingFollowUps' in value &&
   Array.isArray(value.pendingFollowUps) &&
   value.pendingFollowUps.every(isPendingFollowUp) &&

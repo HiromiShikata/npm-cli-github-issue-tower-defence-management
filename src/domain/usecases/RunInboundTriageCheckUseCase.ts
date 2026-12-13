@@ -44,7 +44,13 @@ export type RunInboundTriageCheckResult =
       nextDueAtIso: string | null;
       dryRun: boolean;
     }
-  | { kind: 'failed'; reason: string; nextDueAtIso: string; dryRun: boolean };
+  | {
+      kind: 'failed';
+      reason: string;
+      nextDueAtIso: string;
+      dryRun: boolean;
+      skippedRecordCount?: number;
+    };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -89,6 +95,10 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   typeof value.consumedRecordCount === 'number' &&
   Number.isInteger(value.consumedRecordCount) &&
   value.consumedRecordCount >= 0 &&
+  (value.consecutiveFailedChecks === undefined ||
+    (typeof value.consecutiveFailedChecks === 'number' &&
+      Number.isInteger(value.consecutiveFailedChecks) &&
+      value.consecutiveFailedChecks >= 0)) &&
   (value.pendingFollowUps === undefined ||
     (Array.isArray(value.pendingFollowUps) &&
       value.pendingFollowUps.every(isPendingFollowUp))) &&
@@ -133,11 +143,17 @@ export class RunInboundTriageCheckUseCase {
     if (state.stable) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
+    const window = (
+      await this.dependencies.triageLogRepository.readAll()
+    ).slice(state.consumedRecordCount);
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
     const pendingFollowUps: PendingFollowUp[] = [...existingPendingFollowUps];
     let pendingRuleFixTask = state.pendingRuleFixTask ?? null;
+    const hadPendingRuleFixTask = pendingRuleFixTask !== null;
+    const preserveRetriedFollowUp =
+      hadPendingRuleFixTask && existingPendingFollowUps.length > 1;
     if (pendingRuleFixTask !== null) {
       try {
         if (!input.dryRun)
@@ -152,7 +168,14 @@ export class RunInboundTriageCheckUseCase {
         failedFollowUps.push({ messageId: '', reason: reasonOf(error) });
       }
     }
+    const pendingFollowUpsToRetry = hadPendingRuleFixTask
+      ? existingPendingFollowUps.slice(-1)
+      : existingPendingFollowUps;
     for (const pending of existingPendingFollowUps) {
+      if (!pendingFollowUpsToRetry.includes(pending)) {
+        pendingFollowUps.splice(pendingFollowUps.indexOf(pending), 1);
+        continue;
+      }
       try {
         if (pending.correctCategory !== 'ignore' && !input.dryRun) {
           if (pending.correctIssueUrl !== null)
@@ -168,7 +191,7 @@ export class RunInboundTriageCheckUseCase {
               labelNames: input.project.newTaskLabelNames,
             });
         }
-        if (!input.dryRun)
+        if (!input.dryRun && !preserveRetriedFollowUp)
           pendingFollowUps.splice(pendingFollowUps.indexOf(pending), 1);
       } catch (error) {
         failedFollowUps.push({
@@ -177,10 +200,8 @@ export class RunInboundTriageCheckUseCase {
         });
       }
     }
-    const window = (
-      await this.dependencies.triageLogRepository.readAll()
-    ).slice(state.consumedRecordCount);
-    let sentRecords: InboundTriageRecord[];
+    let sentRecords: InboundTriageRecord[] = [];
+    let outputReceived = false;
     let errors: InboundOpusError[];
     let inputTokens = 0;
     let outputTokens = 0;
@@ -190,7 +211,11 @@ export class RunInboundTriageCheckUseCase {
         criteriaText: input.criteriaText,
         records: window,
       });
-      sentRecords = batches[0] ?? [];
+      sentRecords =
+        state.consecutiveFailedChecks === undefined ||
+        state.consecutiveFailedChecks === 0
+          ? (batches[0] ?? [])
+          : (batches[0] ?? []).slice(0, 1);
       const run = await this.dependencies.triageRepository.runTriage({
         model: input.opusModel,
         prompt: buildInboundOpusCheckPrompt({
@@ -201,6 +226,7 @@ export class RunInboundTriageCheckUseCase {
       });
       inputTokens += run.inputTokens;
       outputTokens += run.outputTokens;
+      outputReceived = true;
       errors = parseInboundOpusCheckOutput(
         run.rawText,
         new Set(sentRecords.map((record) => record.message.messageId)),
@@ -209,18 +235,27 @@ export class RunInboundTriageCheckUseCase {
       const next = opusCheckStateAfter({
         state,
         checkedAtIso: input.nowIso,
-        outcome: { kind: 'failed', reason: reasonOf(error) },
+        outcome: {
+          kind: 'failed',
+          reason: reasonOf(error),
+          unparseable: outputReceived && sentRecords.length > 0,
+        },
         usage: { inputTokens, outputTokens },
-        sentRecordCount: 0,
+        sentRecordCount: sentRecords.length,
         hasLeftover: false,
       });
+      stateWithPendingFollowUps(next, pendingFollowUps);
+      next.pendingRuleFixTask = pendingRuleFixTask;
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(next);
+      const skippedRecordCount =
+        next.consumedRecordCount - state.consumedRecordCount;
       return {
         kind: 'failed',
         reason: reasonOf(error),
         nextDueAtIso: next.nextDueAtIso ?? input.nowIso,
         dryRun: input.dryRun,
+        ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
       };
     }
     const recordsByMessageId = new Map(
