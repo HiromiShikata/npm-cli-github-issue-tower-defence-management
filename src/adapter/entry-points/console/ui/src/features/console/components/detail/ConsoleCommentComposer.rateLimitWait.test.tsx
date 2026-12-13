@@ -274,7 +274,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await Promise.resolve();
     });
     fireEvent.change(view.getByRole('textbox'), {
-      target: { value: 'Comment while uploading' },
+      target: { value: 'Comment while uploading\n\n![uploading a.png]()' },
     });
     fireEvent.click(view.getByText('Comment'));
     await act(async () => {

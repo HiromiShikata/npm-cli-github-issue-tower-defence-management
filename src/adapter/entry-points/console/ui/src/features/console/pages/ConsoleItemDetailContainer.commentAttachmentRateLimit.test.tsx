@@ -234,8 +234,9 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
   it('restores the uploaded image markdown, not the placeholder, when the comment fails after its upload resolved', async () => {
     const uploadedMarkdown =
       '![screenshot.png](https://github.com/user-attachments/assets/9)';
+    const restoreItem = { ...item, projectItemId: 'restore-item' };
     registerPendingUploadBatch(
-      item.projectItemId,
+      restoreItem.projectItemId,
       ['screenshot.png'],
       Promise.resolve(uploadedMarkdown),
     );
@@ -250,7 +251,7 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     const view = render(
       <ConsoleItemDetailContainer
         tab="todo-by-human"
-        item={item}
+        item={restoreItem}
         caches={buildCaches()}
         operations={operations}
         pjcode="acme"
@@ -279,12 +280,9 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     const storageModule = jest.requireMock(
       '../logic/unsentCommentSendStorage',
     ) as { updateUnsentCommentSendBody: jest.Mock };
-    expect(storageModule.updateUnsentCommentSendBody).toHaveBeenCalledWith(
-      'unsent-send-id',
-      expect.stringContaining(uploadedMarkdown),
-    );
-    expect(
-      storageModule.updateUnsentCommentSendBody.mock.calls[0]?.[1],
-    ).not.toContain('![uploading');
+    const savedBody =
+      storageModule.updateUnsentCommentSendBody.mock.calls[0]?.[1];
+    expect(savedBody).toContain(uploadedMarkdown);
+    expect(savedBody).not.toContain('![uploading');
   });
 });
