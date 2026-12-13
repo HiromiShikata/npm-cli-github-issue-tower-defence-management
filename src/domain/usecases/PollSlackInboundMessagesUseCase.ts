@@ -13,33 +13,43 @@ export class PollSlackInboundMessagesUseCase {
       cursorRepository: InboundSlackCursorRepository;
     },
   ) {}
-  async execute(input: {
-    nowIso: string;
-    botUserId: string;
-  }): Promise<{ entries: SlackPolledEntry[]; cursorsBefore: SlackCursorMap }> {
+  async execute(input: { nowIso: string; botUserId: string }): Promise<{
+    entries: SlackPolledEntry[];
+    cursorsBefore: SlackCursorMap;
+    channelFailures: { channelId: string; reason: string }[];
+  }> {
     const cursorsBefore = await this.dependencies.cursorRepository.read();
     const entries: SlackPolledEntry[] = [];
+    const channelFailures: { channelId: string; reason: string }[] = [];
     const nowSeconds = Date.parse(input.nowIso) / 1000;
     for (const channelId of await this.dependencies.slackSource.listMemberChannelIds()) {
       const cursor = cursorsBefore[channelId];
       const oldestTs =
         cursor ?? String(nowSeconds - SLACK_INITIAL_LOOKBACK_SECONDS);
-      for (const raw of await this.dependencies.slackSource.readChannelHistorySince(
-        channelId,
-        oldestTs,
-      )) {
-        if (cursor !== undefined && Number(raw.ts) <= Number(cursor)) continue;
-        entries.push({
+      try {
+        for (const raw of await this.dependencies.slackSource.readChannelHistorySince(
           channelId,
-          ts: raw.ts,
-          message: slackInboundMessageOf({
+          oldestTs,
+        )) {
+          if (cursor !== undefined && Number(raw.ts) <= Number(cursor))
+            continue;
+          entries.push({
             channelId,
-            raw,
-            botUserId: input.botUserId,
-          }),
+            ts: raw.ts,
+            message: slackInboundMessageOf({
+              channelId,
+              raw,
+              botUserId: input.botUserId,
+            }),
+          });
+        }
+      } catch (error) {
+        channelFailures.push({
+          channelId,
+          reason: error instanceof Error ? error.message : String(error),
         });
       }
     }
-    return { entries, cursorsBefore };
+    return { entries, cursorsBefore, channelFailures };
   }
 }

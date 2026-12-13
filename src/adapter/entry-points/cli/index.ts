@@ -2505,11 +2505,11 @@ inboundOperationCommand('ingestSlackInboundMessages').action(
       },
     );
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    process.exitCode = result.outcomes.some(
-      (outcome) => outcome.outcome === 'failed',
-    )
-      ? 1
-      : 0;
+    process.exitCode =
+      result.channelFailures.length > 0 ||
+      result.outcomes.some((outcome) => outcome.outcome === 'failed')
+        ? 1
+        : 0;
   },
 );
 

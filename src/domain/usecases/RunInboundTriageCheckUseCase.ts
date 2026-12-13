@@ -71,18 +71,9 @@ export class RunInboundTriageCheckUseCase {
     if (state.stable) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
-    const records = (
+    const window = (
       await this.dependencies.triageLogRepository.readAll()
-    ).filter(
-      (record) =>
-        Date.parse(record.recordedAtIso) >
-          Date.parse(state?.lastCheckedAtIso ?? state.startedAtIso) &&
-        Date.parse(record.recordedAtIso) <= Date.parse(input.nowIso),
-    );
-    const orderedRecords = [...records].sort(
-      (left, right) =>
-        Date.parse(left.recordedAtIso) - Date.parse(right.recordedAtIso),
-    );
+    ).slice(state.consumedRecordCount);
     let sentRecords: InboundTriageRecord[] = [];
     let errors: InboundOpusError[] = [];
     let inputTokens = 0;
@@ -91,26 +82,11 @@ export class RunInboundTriageCheckUseCase {
       const batches = packInboundOpusCheckBatches({
         rulesText: input.rulesText,
         criteriaText: input.criteriaText,
-        records: orderedRecords,
+        records: window,
       });
       const batch = batches[0];
       if (batch !== undefined) {
         sentRecords = batch;
-        const firstLeftoverRecord = orderedRecords[batch.length];
-        if (firstLeftoverRecord !== undefined) {
-          const leftoverTs = firstLeftoverRecord.recordedAtIso;
-          while (
-            sentRecords.length > 0 &&
-            sentRecords[sentRecords.length - 1]?.recordedAtIso === leftoverTs
-          ) {
-            sentRecords.pop();
-          }
-          if (sentRecords.length === 0) {
-            throw new Error(
-              'A recordedAt group does not fit in one prompt; recordedAt cannot be split',
-            );
-          }
-        }
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
           prompt: buildInboundOpusCheckPrompt({
@@ -128,18 +104,6 @@ export class RunInboundTriageCheckUseCase {
             new Set(sentRecords.map((record) => record.message.messageId)),
           ),
         ];
-      } else if (orderedRecords.length === 0) {
-        const run = await this.dependencies.triageRepository.runTriage({
-          model: input.opusModel,
-          prompt: buildInboundOpusCheckPrompt({
-            rulesText: input.rulesText,
-            criteriaText: input.criteriaText,
-            records: [],
-          }),
-        });
-        inputTokens += run.inputTokens;
-        outputTokens += run.outputTokens;
-        errors = parseInboundOpusCheckOutput(run.rawText, new Set());
       }
     } catch (error) {
       const next = opusCheckStateAfter({
@@ -147,6 +111,8 @@ export class RunInboundTriageCheckUseCase {
         checkedAtIso: input.nowIso,
         outcome: { kind: 'failed', reason: reasonOf(error) },
         usage: { inputTokens, outputTokens },
+        sentRecordCount: 0,
+        hasLeftover: false,
       });
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(next);
@@ -213,8 +179,8 @@ export class RunInboundTriageCheckUseCase {
         failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
       }
     }
-    const leftoverRecordCount = orderedRecords.length - sentRecords.length;
-    let next = opusCheckStateAfter({
+    const leftoverRecordCount = window.length - sentRecords.length;
+    const next = opusCheckStateAfter({
       state,
       checkedAtIso: input.nowIso,
       outcome:
@@ -222,21 +188,9 @@ export class RunInboundTriageCheckUseCase {
           ? { kind: 'zeroErrors' }
           : { kind: 'errors', errorCount: errors.length },
       usage: { inputTokens, outputTokens },
+      sentRecordCount: sentRecords.length,
+      hasLeftover: leftoverRecordCount > 0,
     });
-    if (leftoverRecordCount > 0) {
-      next = {
-        ...next,
-        checksCompleted:
-          errors.length === 0 ? state.checksCompleted : next.checksCompleted,
-        stable: errors.length === 0 ? state.stable : false,
-        lastCheckedAtIso:
-          sentRecords[sentRecords.length - 1]?.recordedAtIso ??
-          state.lastCheckedAtIso,
-        nextDueAtIso: new Date(
-          Date.parse(input.nowIso) + 3600000,
-        ).toISOString(),
-      };
-    }
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {

@@ -27,7 +27,11 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   Number.isFinite(value.totalInputTokens) &&
   'totalOutputTokens' in value &&
   typeof value.totalOutputTokens === 'number' &&
-  Number.isFinite(value.totalOutputTokens);
+  Number.isFinite(value.totalOutputTokens) &&
+  'consumedRecordCount' in value &&
+  typeof value.consumedRecordCount === 'number' &&
+  Number.isInteger(value.consumedRecordCount) &&
+  value.consumedRecordCount >= 0;
 export class NodeFileInboundOpusCheckStateRepository implements InboundOpusCheckStateRepository {
   constructor(private readonly filePath: string) {}
   async read(): Promise<OpusCheckState | null> {

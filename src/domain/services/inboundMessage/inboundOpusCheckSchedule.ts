@@ -10,6 +10,7 @@ export type OpusCheckState = {
   lastFailureAtIso: string | null;
   totalInputTokens: number;
   totalOutputTokens: number;
+  consumedRecordCount: number;
 };
 const addHours = (iso: string, hours: number): string =>
   new Date(Date.parse(iso) + hours * 3600000).toISOString();
@@ -22,6 +23,7 @@ export const initialOpusCheckState = (nowIso: string): OpusCheckState => ({
   lastFailureAtIso: null,
   totalInputTokens: 0,
   totalOutputTokens: 0,
+  consumedRecordCount: 0,
 });
 export const isOpusCheckDue = (
   state: OpusCheckState,
@@ -39,11 +41,17 @@ export const opusCheckStateAfter = (input: {
   checkedAtIso: string;
   outcome: OpusCheckOutcome;
   usage: { inputTokens: number; outputTokens: number };
+  sentRecordCount: number;
+  hasLeftover?: boolean;
 }): OpusCheckState => {
   const state = {
     ...input.state,
     totalInputTokens: input.state.totalInputTokens + input.usage.inputTokens,
     totalOutputTokens: input.state.totalOutputTokens + input.usage.outputTokens,
+    consumedRecordCount:
+      input.outcome.kind === 'failed'
+        ? input.state.consumedRecordCount
+        : input.state.consumedRecordCount + input.sentRecordCount,
   };
   if (input.outcome.kind === 'failed')
     return {
@@ -57,6 +65,12 @@ export const opusCheckStateAfter = (input: {
       ...state,
       checksCompleted: 0,
       stable: false,
+      lastCheckedAtIso: input.checkedAtIso,
+      nextDueAtIso: addHours(input.checkedAtIso, 1),
+    };
+  if (input.hasLeftover === true)
+    return {
+      ...state,
       lastCheckedAtIso: input.checkedAtIso,
       nextDueAtIso: addHours(input.checkedAtIso, 1),
     };

@@ -182,6 +182,7 @@ export const runIngestSlackInboundMessages = async (
   outcomes: InboundMessageOutcome[];
   intendedActions: string[];
   triageUsages: InboundTriageUsage[];
+  channelFailures: { channelId: string; reason: string }[];
 }> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   const { ingest } = projectOf(config, options.projectCode);
@@ -264,5 +265,6 @@ export const runIngestSlackInboundMessages = async (
     outcomes: result.outcomes,
     intendedActions,
     triageUsages: result.triageUsages,
+    channelFailures: polled.channelFailures,
   };
 };
