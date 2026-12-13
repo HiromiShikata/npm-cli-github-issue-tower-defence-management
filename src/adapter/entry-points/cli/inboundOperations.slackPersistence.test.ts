@@ -120,7 +120,7 @@ const createCommandRunner = () => {
     }
     if (
       program === 'gh' &&
-      args.some((argument) => argument.includes('/comments'))
+      args.some((argument) => argument.endsWith('/comments'))
     ) {
       return { stdout: '{}', stderr: '', exitCode: 0 };
     }
@@ -166,7 +166,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     ).toHaveLength(1);
     expect(
       runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.includes('/comments')),
+        args.some((argument) => argument.endsWith('/comments')),
       ),
     ).toHaveLength(dryRun ? 0 : 1);
 
@@ -232,7 +232,9 @@ describe('runIngestSlackInboundMessages persistence', () => {
       runCommand.mock.calls.filter(([program]) => program === 'claude'),
     ).toHaveLength(1);
     expect(
-      runCommand.mock.calls.filter(([, args]) => args.includes('comments')),
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
     ).toHaveLength(1);
   });
 });
