@@ -3,6 +3,11 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
 
+const stringContainingMatcher = (value: string): unknown =>
+  expect.stringContaining(value);
+const objectContainingMatcher = (value: object): unknown =>
+  expect.objectContaining(value);
+
 describe('RunInboundTriageCheckUseCase', () => {
   const project: InboundIngestProjectConfig = {
     projectCode: 'example',
@@ -591,12 +596,15 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(first).toEqual(expect.objectContaining({ kind: 'checked' }));
     if (first.kind !== 'checked') return;
+    if (typeof first.ruleFixTaskTitle !== 'string')
+      throw new Error('expected a rule fix task title');
+    const expectedPendingRuleFixTask: { title: string; body: unknown } = {
+      title: first.ruleFixTaskTitle,
+      body: stringContainingMatcher('messageId: message'),
+    };
     expect(currentState).toEqual(
       expect.objectContaining({
-        pendingRuleFixTask: expect.objectContaining({
-          title: first.ruleFixTaskTitle,
-          body: expect.stringContaining('messageId: message'),
-        }),
+        pendingRuleFixTask: objectContainingMatcher(expectedPendingRuleFixTask),
       }),
     );
     const second = await useCase.execute({

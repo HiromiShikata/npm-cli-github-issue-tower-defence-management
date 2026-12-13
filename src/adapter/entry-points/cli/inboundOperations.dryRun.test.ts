@@ -126,6 +126,8 @@ const createState = (stateDirectoryPath: string) => {
       totalInputTokens: 0,
       totalOutputTokens: 0,
       consumedRecordCount: 0,
+      pendingFollowUps: [],
+      pendingRuleFixTask: null,
     }),
   );
 };
@@ -158,6 +160,9 @@ const createTriageLog = (stateDirectoryPath: string) => {
 
 type OpusCheckState = {
   lastCheckedAtIso: string | null;
+  consumedRecordCount: number;
+  pendingFollowUps: unknown[];
+  pendingRuleFixTask: { title: string; body: string } | null;
 };
 
 const isOpusCheckState = (value: unknown): value is OpusCheckState => {
@@ -167,9 +172,21 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState => {
   if (!('lastCheckedAtIso' in value)) {
     return false;
   }
+  if (!('consumedRecordCount' in value)) return false;
+  if (!('pendingFollowUps' in value)) return false;
+  if (!('pendingRuleFixTask' in value)) return false;
   return (
-    typeof value.lastCheckedAtIso === 'string' ||
-    value.lastCheckedAtIso === null
+    (typeof value.lastCheckedAtIso === 'string' ||
+      value.lastCheckedAtIso === null) &&
+    typeof value.consumedRecordCount === 'number' &&
+    Array.isArray(value.pendingFollowUps) &&
+    (value.pendingRuleFixTask === null ||
+      (typeof value.pendingRuleFixTask === 'object' &&
+        value.pendingRuleFixTask !== null &&
+        'title' in value.pendingRuleFixTask &&
+        'body' in value.pendingRuleFixTask &&
+        typeof value.pendingRuleFixTask.title === 'string' &&
+        typeof value.pendingRuleFixTask.body === 'string'))
   );
 };
 

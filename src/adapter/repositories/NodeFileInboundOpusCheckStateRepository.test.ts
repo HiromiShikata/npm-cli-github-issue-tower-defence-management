@@ -20,6 +20,8 @@ describe('NodeFileInboundOpusCheckStateRepository', () => {
         totalInputTokens: 0,
         totalOutputTokens: 0,
         consumedRecordCount: 0,
+        pendingFollowUps: [],
+        pendingRuleFixTask: null,
       };
       await r.write(state);
       expect(await r.read()).toEqual(state);
@@ -43,6 +45,8 @@ describe('NodeFileInboundOpusCheckStateRepository', () => {
           lastFailureAtIso: null,
           totalInputTokens: 0,
           totalOutputTokens: 0,
+          pendingFollowUps: [],
+          pendingRuleFixTask: null,
         }),
       );
       await expect(
