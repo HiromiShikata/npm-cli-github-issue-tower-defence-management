@@ -1,4 +1,8 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
+import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/NodeFileInboundWakeStateRepository';
 describe('WakeInboundRecordedIssuesUseCase', () => {
   it('defers Preparation and removes other skipped due entries', async () => {
     const issue = {
@@ -119,5 +123,67 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(issues.updateStatus).toHaveBeenCalledTimes(2);
     expect(issues.clearProjectField).toHaveBeenCalledTimes(4);
     expect(wakeState.writePending).toHaveBeenCalledWith([pending[0]]);
+  });
+
+  it('does not remove entries appended while waking issues', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-usecase-'));
+    try {
+      const repository = new NodeFileInboundWakeStateRepository(
+        path.join(d, 'wake.json'),
+      );
+      const processed = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      const appended = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      await repository.appendPending([processed]);
+      let appendDuringWake: Promise<void> | undefined;
+      const issueRepository = {
+        getAllIssues: jest.fn(async () => ({
+          issues: [
+            {
+              url: processed.issueUrl,
+              status: 'Icebox',
+              isClosed: false,
+              isPr: false,
+              nextActionHour: null,
+              nextActionDate: null,
+            },
+          ],
+        })),
+        updateStatus: jest.fn(async () => {
+          appendDuringWake = repository.appendPending([appended]);
+          await appendDuringWake;
+        }),
+        clearProjectField: jest.fn(async () => undefined),
+      };
+      const useCase = new WakeInboundRecordedIssuesUseCase({
+        wakeStateRepository: repository,
+        projectRepository: {
+          findProjectIdByUrl: jest.fn(async () => 'P1'),
+          getProject: jest.fn(async () => ({
+            id: 'P1',
+            status: {
+              statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+            },
+            nextActionHour: null,
+            nextActionDate: null,
+          })),
+        },
+        issueRepository,
+      });
+      await useCase.execute({
+        projectUrl: 'https://github.com/orgs/example/projects/1',
+        nowIso: '2026-12-13T16:00:00.000Z',
+        dryRun: false,
+      });
+      expect(await appendDuringWake).toBeUndefined();
+      expect(await repository.readPending()).toEqual([appended]);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
   });
 });

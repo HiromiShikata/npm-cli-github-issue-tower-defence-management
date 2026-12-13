@@ -439,6 +439,95 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
+  it('retries a failed follow-up after the final check without calling Opus', async () => {
+    const record = makeRecord('stable-retry', '2026-12-13T01:00:00.000Z');
+    const pendingFollowUp = {
+      message: record.message,
+      correctCategory: 'action' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      reason: 'correction required',
+    };
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      checksCompleted: 12,
+      nextDueAtIso: '2026-12-13T13:00:00.000Z',
+      pendingFollowUps: [pendingFollowUp],
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('comment unavailable'))
+        .mockResolvedValue(undefined),
+    };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository,
+    });
+
+    const finalCheck = await useCase.execute({
+      nowIso: '2026-12-13T13:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(finalCheck).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(currentState).toEqual(
+      expect.objectContaining({
+        stable: true,
+        nextDueAtIso: '2026-12-13T14:00:00.000Z',
+        pendingFollowUps: [pendingFollowUp],
+      }),
+    );
+
+    const beforeDue = await useCase.execute({
+      nowIso: '2026-12-13T13:59:59.999Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(beforeDue).toEqual(expect.objectContaining({ kind: 'notDue' }));
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+
+    const retry = await useCase.execute({
+      nowIso: '2026-12-13T14:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(retry).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(currentState).toEqual(
+      expect.objectContaining({
+        stable: true,
+        nextDueAtIso: null,
+        pendingFollowUps: [],
+      }),
+    );
+  });
+
   it('retries a pending comment before judging the next window and removes it after success', async () => {
     const firstRecord = makeRecord('first', '2026-12-13T01:00:00.000Z');
     const secondRecord = makeRecord('second', '2026-12-13T02:00:00.000Z');
