@@ -1,3 +1,10 @@
+# [2.255.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.254.1...v2.255.0) (2026-12-13)
+
+
+### Features
+
+* **inbound-message:** serve pushed and polled inbound messages ([#4039](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4039)) ([e7d8247](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e7d82476c9edffb2cd53f8c58c5d48684445136b))
+
 ## [2.254.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.254.0...v2.254.1) (2026-12-13)
 
 
