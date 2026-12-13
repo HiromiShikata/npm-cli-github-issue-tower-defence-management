@@ -8,7 +8,11 @@ import { isRecord } from '../../domain/usecases/isRecord';
 import { tokenEffectiveInFlightCountsOf } from '../../domain/usecases/tokenEffectiveInFlightCountsOf';
 import { tokenLaunchReservationIsStillPendingOf } from '../../domain/usecases/tokenLaunchReservationIsStillPendingOf';
 import { ensureProxyRunning } from '../proxy/ensureProxyRunning';
-import { PROXY_PORT, readRateLimit } from '../proxy/RateLimitCache';
+import {
+  isFiveHourRejectionActive,
+  PROXY_PORT,
+  readRateLimit,
+} from '../proxy/RateLimitCache';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../proxy/remoteWorkerFiveHourRejection';
 import { loadTokenEntries } from '../proxy/TokenListLoader';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
@@ -114,7 +118,10 @@ export class ProxyClaudeTokenUsageRepository implements ClaudeTokenUsageReposito
         const sevenDayUtilization = sevenDayExpired
           ? 0
           : snapshot.sevenDayUtilization;
-        const fiveHourRejectionActive = snapshot.fiveHourRejected;
+        const fiveHourRejectionActive = isFiveHourRejectionActive(
+          snapshot,
+          nowEpochSeconds,
+        );
         const sevenDayRejectionActive =
           snapshot.sevenDayRejected && !sevenDayExpired;
         const unifiedRejectionActive =

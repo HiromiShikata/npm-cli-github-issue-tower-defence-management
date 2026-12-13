@@ -12,7 +12,11 @@ import {
   type OauthTokenCandidate,
   SEVEN_DAY_SPEND_DEADLINE_HOURS,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import { FABLE_LIMIT_TYPE, readRateLimit } from '../../proxy/RateLimitCache';
+import {
+  FABLE_LIMIT_TYPE,
+  isFiveHourRejectionActive,
+  readRateLimit,
+} from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
@@ -103,7 +107,10 @@ export class LiveSessionOauthTokenSelectHandler {
                 },
           subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
           unifiedRejected: snapshot?.unifiedRejected ?? false,
-          fiveHourRejected: snapshot?.fiveHourRejected ?? false,
+          fiveHourRejected:
+            snapshot === null
+              ? false
+              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
           fableRejected,
           blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
           selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,

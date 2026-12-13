@@ -43,8 +43,6 @@ export const AUTH_FAILURE_COOLDOWN_SECONDS = 86400;
 
 const FIVE_HOUR_STATUS_HEADER = 'anthropic-ratelimit-unified-5h-status';
 
-const FIVE_HOUR_RESET_HEADER = 'anthropic-ratelimit-unified-5h-reset';
-
 const SEVEN_DAY_STATUS_HEADER = 'anthropic-ratelimit-unified-7d-status';
 
 const SEVEN_DAY_RESET_HEADER = 'anthropic-ratelimit-unified-7d-reset';
@@ -365,13 +363,11 @@ export const readRateLimit = (
       headers['anthropic-ratelimit-unified-overage-disabled-reason'];
     const unifiedRejected = status === 'rejected';
     const storedFiveHourRejectedUntil = parsed.fiveHourRejectedUntilEpoch;
-    const headerFiveHourReset = num(FIVE_HOUR_RESET_HEADER);
-    const fiveHourRejectedUntilEpoch = Math.max(
+    const fiveHourRejected = fiveHourStatus === 'rejected';
+    const fiveHourRejectedUntilEpoch =
       typeof storedFiveHourRejectedUntil === 'number'
         ? storedFiveHourRejectedUntil
-        : 0,
-      fiveHourStatus === 'rejected' ? headerFiveHourReset : 0,
-    );
+        : 0;
     const sevenDayRejected = sevenDayStatus === 'rejected';
     const storedTs = parsed.ts;
     const lastUpdatedEpoch = typeof storedTs === 'number' ? storedTs : 0;
@@ -402,12 +398,9 @@ export const readRateLimit = (
         status === 'blocked' ||
         fiveHourStatus === 'blocked' ||
         sevenDayStatus === 'blocked',
-      rejected:
-        unifiedRejected ||
-        fiveHourRejectedUntilEpoch > nowEpochSeconds ||
-        sevenDayRejected,
+      rejected: unifiedRejected || fiveHourRejected || sevenDayRejected,
       unifiedRejected,
-      fiveHourRejected: fiveHourRejectedUntilEpoch > nowEpochSeconds,
+      fiveHourRejected,
       fiveHourRejectedUntilEpoch,
       sevenDayRejected,
       unifiedStatus: status ?? null,
@@ -423,3 +416,16 @@ export const readRateLimit = (
     return null;
   }
 };
+
+export const isFiveHourRejectionActive = (
+  snapshot: {
+    fiveHourRejected: boolean;
+    fiveHourReset: number;
+    fiveHourRejectedUntilEpoch?: number;
+  },
+  nowEpochSeconds: number,
+): boolean =>
+  Math.max(
+    snapshot.fiveHourRejectedUntilEpoch ?? 0,
+    snapshot.fiveHourRejected ? snapshot.fiveHourReset : 0,
+  ) > nowEpochSeconds;

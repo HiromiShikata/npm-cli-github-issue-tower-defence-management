@@ -11,6 +11,7 @@ import {
 import {
   cacheDir,
   FABLE_LIMIT_TYPE,
+  isFiveHourRejectionActive,
   readRateLimit,
 } from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
@@ -119,7 +120,10 @@ export class OauthTokenSelectHandler {
                 },
           subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
           unifiedRejected: snapshot?.unifiedRejected ?? false,
-          fiveHourRejected: snapshot?.fiveHourRejected ?? false,
+          fiveHourRejected:
+            snapshot === null
+              ? false
+              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
           fableRejected,
           blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
           selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
