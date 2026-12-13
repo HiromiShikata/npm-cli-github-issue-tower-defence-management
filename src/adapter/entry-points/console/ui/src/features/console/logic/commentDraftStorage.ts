@@ -3,11 +3,7 @@ const STORAGE_KEY = 'console-comment-drafts';
 export const removeUploadPlaceholders = (draft: string): string =>
   draft.replace(
     /(?:^|\n{1,3})!\[uploading [^\n]+?\]\(\)\n{0,3}/g,
-    (
-      match: string,
-      offset: number,
-      source: string,
-    ) => {
+    (match: string, offset: number, source: string) => {
       const hasTextBefore = source.slice(0, offset).trim().length > 0;
       const hasTextAfter =
         source.slice(offset + match.length).trim().length > 0;
