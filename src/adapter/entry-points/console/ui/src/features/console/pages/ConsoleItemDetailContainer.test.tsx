@@ -1072,7 +1072,7 @@ describe('ConsoleItemDetailContainer', () => {
       fireEvent.change(getByPlaceholderText('Leave a comment…'), {
         target: { value: 'test comment body' },
       });
-      fireEvent.click(getByText('Comment & Awaiting Workspace'));
+      fireEvent.click(getByText('Comment & Close'));
 
       expect(onQueueAction).toHaveBeenCalledTimes(1);
       const input = onQueueAction.mock.calls[0][0];
@@ -3861,7 +3861,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     expect(onQueueAction).not.toHaveBeenCalled();
   });
 
-  it('does not persist an unresolved upload placeholder in a queued comment payload', async () => {
+  it.each(['Comment', 'Comment & Awaiting Workspace', 'Comment & Close'])(
+    'does not hand off %s while its upload is unresolved',
+    async (buttonLabel) => {
     let resolveUpload!: (result: string) => void;
     const upload = new Promise<string>((resolve) => {
       resolveUpload = resolve;
@@ -3871,28 +3873,42 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       ['screenshot.png'],
       upload,
     );
+    const operations = buildOperations();
     const onQueueAction = jest.fn();
     try {
       const { getByPlaceholderText, getByText } =
-        renderIssueDetailForCommentDelivery({ onQueueAction });
+        renderIssueDetailForCommentDelivery({ operations, onQueueAction });
       fireEvent.change(getByPlaceholderText('Leave a comment…'), {
         target: {
           value: 'Keep this text\n\n![uploading screenshot.png]()',
         },
       });
-      fireEvent.click(getByText('Comment & Awaiting Workspace'));
+      fireEvent.click(getByText(buttonLabel));
 
-      await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onQueueAction).not.toHaveBeenCalled();
+      expect(await readDurableSubmits()).toEqual([]);
+      expect(operations.addComment).not.toHaveBeenCalled();
       expect(
-        JSON.stringify(onQueueAction.mock.calls[0]?.[0].offline),
-      ).not.toContain('![uploading screenshot.png]()');
+        (document.querySelector('.console-composer-input') as HTMLTextAreaElement)
+          .value,
+      ).toBe('');
+      expect(
+        unsentCommentSendStorage.recordUnsentCommentSend,
+      ).toHaveBeenCalledWith(
+        issueItem.projectItemId,
+        'Keep this text\n\n![uploading screenshot.png]()',
+      );
     } finally {
       releasePendingUpload();
       resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
     }
-  });
+    },
+  );
 
-  it('marks a queued pending-upload comment and posts it once after the upload resolves', async () => {
+  it('hands a resolved pending-upload Comment & Close to the normal queue payload', async () => {
     let resolveUpload!: (result: string) => void;
     const upload = new Promise<string>((resolve) => {
       resolveUpload = resolve;
@@ -3912,23 +3928,52 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       });
       fireEvent.click(getByText('Comment & Awaiting Workspace'));
 
-      await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
-      const queuedAction = onQueueAction.mock.calls[0]?.[0] as {
-        commit: (sentStepCount: number) => Promise<void>;
-        offline?: Array<{ awaitsUpload?: boolean }>;
-      };
-      expect(queuedAction.offline?.[0]?.awaitsUpload).toBe(true);
-
       resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
       releasePendingUpload();
-      await queuedAction.commit(0);
+      await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+      const queuedAction = onQueueAction.mock.calls[0]?.[0] as {
+        offline: Array<{ requestBody: { body?: string } }>;
+      };
 
+      expect(queuedAction.offline[0]?.requestBody.body).toContain(
+        '![screenshot.png](https://example.com/screenshot.png)',
+      );
+      expect(queuedAction.offline[0]?.requestBody.body).not.toContain(
+        '![uploading screenshot.png]()',
+      );
+      expect(unsentCommentSendStorage.settleUnsentCommentSend).toHaveBeenCalled();
+    } finally {
+      releasePendingUpload();
+    }
+  });
+
+  it('restores a pending-upload Comment when resolving the upload fails before hand-off', async () => {
+    let rejectUpload!: (cause: Error) => void;
+    const upload = new Promise<string>((_resolve, reject) => {
+      rejectUpload = reject;
+    });
+    const releasePendingUpload = registerPendingUploadBatch(
+      issueItem.projectItemId,
+      ['screenshot.png'],
+      upload,
+    );
+    const operations = buildOperations();
+    try {
+      const { getByPlaceholderText, getByText, findByRole } =
+        renderIssueDetailForCommentDelivery({ operations });
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+      });
+      fireEvent.click(getByText('Comment'));
+      rejectUpload(new Error('upload failed'));
+
+      const alert = await findByRole('alert');
+      expect(alert.textContent).toContain('upload failed');
       expect(
-        operations.addCommentAndMoveToAwaitingWorkspace,
-      ).toHaveBeenCalledTimes(1);
-      expect(
-        unsentCommentSendStorage.settleUnsentCommentSend,
-      ).toHaveBeenCalledTimes(1);
+        unsentCommentSendStorage.restoreUnsentCommentSend,
+      ).toHaveBeenCalledWith('unsent-send-id');
+      expect(operations.addComment).not.toHaveBeenCalled();
+      expect(await readDurableSubmits()).toEqual([]);
     } finally {
       releasePendingUpload();
     }
