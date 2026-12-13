@@ -39,6 +39,7 @@ import type {
   ConsoleListItem,
 } from '../logic/types';
 import {
+  assertHeldUploadsDue,
   discardHeldAttachments,
   uploadConsoleAttachmentFile,
   uploadHeldAttachmentsInText,
@@ -674,6 +675,7 @@ export const useConsoleOperations = (
       if (pjcode === null) {
         throw missingPjcodeError();
       }
+      assertHeldUploadsDue(body);
       const attached = await uploadHeldAttachmentsInText({
         text: body,
         store: attachmentBlobStore,
@@ -811,6 +813,7 @@ export const useConsoleOperations = (
           false,
         );
       }
+      assertHeldUploadsDue(body);
       const attached = await uploadHeldAttachmentsInText({
         text: body,
         store: attachmentBlobStore,
@@ -844,14 +847,6 @@ export const useConsoleOperations = (
           ),
         })),
       );
-      if (encodedFiles.length === 1) {
-        return postConsoleAttachment({
-          pjcode,
-          url: item.url,
-          fileName: encodedFiles[0].fileName,
-          contentBase64: encodedFiles[0].contentBase64,
-        });
-      }
       return postConsoleAttachment({
         pjcode,
         url: item.url,

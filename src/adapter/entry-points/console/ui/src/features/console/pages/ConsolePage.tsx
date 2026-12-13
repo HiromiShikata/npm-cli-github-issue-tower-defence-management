@@ -32,7 +32,11 @@ import {
   subscribeConsoleActionDelivered,
   updatePersistedRequestBody,
 } from '../hooks/consoleActionDelivery';
-import { uploadOrHoldAttachments } from '../hooks/heldAttachments';
+import {
+  heldRetryFailureJson,
+  heldRetryTimeFor,
+  uploadOrHoldAttachments,
+} from '../hooks/heldAttachments';
 import {
   type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
@@ -71,7 +75,10 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
-import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import {
+  AttachmentFilesMissingError,
+  attachmentBlobStore,
+} from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleAttachmentPermanentFailureError,
@@ -103,6 +110,11 @@ import {
   savePendingCreateTask,
 } from '../lib/consoleVersionSkew';
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
+import {
+  clearHeldAttachmentRetryTime,
+  loadHeldAttachmentRetryTime,
+  saveHeldAttachmentRetryTime,
+} from '../lib/heldAttachmentRetryStorage';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
   hasPendingUploadNamed,
@@ -1071,10 +1083,19 @@ export const ConsolePage = () => {
     restoreCommentDraft,
   });
   const handleUploadFile = useCallback(
-    async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
+    async (
+      item: ConsoleListItem,
+      files: File | File[],
+      options?: {
+        isRetry?: boolean;
+      },
+    ): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
       const selectedFileNames = selectedFiles.map((file) => file.name);
-      if (hasPendingUploadNamed(item.projectItemId, selectedFileNames)) {
+      if (
+        !options?.isRetry &&
+        hasPendingUploadNamed(item.projectItemId, selectedFileNames)
+      ) {
         const message = `An image named ${selectedFileNames.join(', ')} is still uploading`;
         actionQueue.showError(
           message,
@@ -3542,7 +3563,102 @@ export const ConsolePage = () => {
             commentDraftRevision={commentDraftRevision}
             onCommentDraftRestored={commentDraftRestored}
             onCommentDraftChange={handleCommentDraftChange}
-            onUploadFile={(files) => handleUploadFile(selectedItem, files)}
+            onUploadFile={(files, options) =>
+              handleUploadFile(selectedItem, files, options)
+            }
+            onRetryHeldUpload={async (heldId) => {
+              const storedRetryNotBeforeEpochMs =
+                loadHeldAttachmentRetryTime(heldId);
+              if (
+                storedRetryNotBeforeEpochMs !== null &&
+                Date.now() < storedRetryNotBeforeEpochMs
+              ) {
+                return JSON.stringify([
+                  {
+                    fileName: 'held upload',
+                    status: 'failed',
+                    rateLimited: true,
+                    retryNotBeforeEpochMs: storedRetryNotBeforeEpochMs,
+                  },
+                ]);
+              }
+              let file: File;
+              try {
+                [file] = await attachmentBlobStore.loadAttachments(heldId, 1);
+              } catch (error: unknown) {
+                if (!(error instanceof AttachmentFilesMissingError)) {
+                  return heldRetryFailureJson('held upload', error);
+                }
+                return JSON.stringify([
+                  {
+                    fileName: 'held upload',
+                    status: 'failed',
+                    permanent: true,
+                    error:
+                      error instanceof Error
+                        ? error.message
+                        : 'held attachment is unavailable',
+                  },
+                ]);
+              }
+              try {
+                const rawResult = await operations.uploadAttachment(
+                  selectedItem,
+                  file,
+                );
+                const parsed: unknown = JSON.parse(rawResult);
+                const firstResult = Array.isArray(parsed)
+                  ? parsed[0]
+                  : undefined;
+                if (
+                  typeof firstResult === 'object' &&
+                  firstResult !== null &&
+                  'status' in firstResult &&
+                  firstResult.status === 'failed' &&
+                  'rateLimited' in firstResult &&
+                  firstResult.rateLimited === true
+                ) {
+                  saveHeldAttachmentRetryTime(
+                    heldId,
+                    heldRetryTimeFor(
+                      'retryNotBeforeEpochMs' in firstResult
+                        ? firstResult.retryNotBeforeEpochMs
+                        : undefined,
+                      Date.now(),
+                    ),
+                  );
+                }
+                if (
+                  typeof firstResult === 'object' &&
+                  firstResult !== null &&
+                  'status' in firstResult &&
+                  firstResult.status === 'uploaded'
+                ) {
+                  try {
+                    clearHeldAttachmentRetryTime(heldId);
+                  } catch (error: unknown) {
+                    console.error(error);
+                  }
+                  try {
+                    await attachmentBlobStore.deleteAttachments(heldId);
+                  } catch (error: unknown) {
+                    console.error(error);
+                  }
+                }
+                return rawResult;
+              } catch (error: unknown) {
+                if (error instanceof ConsoleAttachmentTransientFailureError) {
+                  if (error.retryNotBeforeEpochMs !== null) {
+                    saveHeldAttachmentRetryTime(
+                      heldId,
+                      error.retryNotBeforeEpochMs,
+                    );
+                  }
+                  return heldRetryFailureJson(file.name, error);
+                }
+                return heldRetryFailureJson(file.name, error);
+              }
+            }}
             onQueueAction={handleQueueAction}
             onPendingUploadActionStarted={(kind, overlayPatch) => {
               const actedKey = overlayKeyForItem(selectedItem);

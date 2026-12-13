@@ -1,7 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
+  ConsoleAttachmentPermanentFailureError,
+} from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
 import { PendingUploadRefusedError } from '../../lib/pendingUploads';
+import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -15,7 +25,13 @@ export type ConsoleCommentComposerProps = {
     body: string,
   ) => Promise<ConsoleCommentSubmitResult>;
   onOkAndAwaitingWorkspace?: () => void;
-  onUploadFile?: (files: File | File[]) => Promise<string>;
+  onUploadFile?: (
+    files: File | File[],
+    options?: {
+      isRetry?: boolean;
+    },
+  ) => Promise<string>;
+  onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
 };
@@ -26,6 +42,7 @@ type ComposerStatus =
 type UploadStatus =
   | { kind: 'idle' }
   | { kind: 'uploading'; fileName: string }
+  | { kind: 'waiting'; fileName: string; retryNotBeforeEpochMs: number }
   | { kind: 'error'; message: string };
 
 export const appendAttachmentMarkdown = (
@@ -65,6 +82,22 @@ export const replacePlaceholderWithMarkdown = (
   );
 };
 
+const replaceAttachmentMarkdown = (
+  draft: string,
+  currentMarkdown: string,
+  markdown: string,
+): string => {
+  const index = draft.indexOf(currentMarkdown);
+  if (index === -1) {
+    return draft;
+  }
+  return (
+    draft.slice(0, index) +
+    markdown +
+    draft.slice(index + currentMarkdown.length)
+  );
+};
+
 export const removePlaceholder = (
   draft: string,
   fileName: string,
@@ -97,6 +130,7 @@ export const ConsoleCommentComposer = ({
   onSubmitAndMoveToAwaitingWorkspace,
   onOkAndAwaitingWorkspace,
   onUploadFile,
+  onRetryHeldUpload,
   onOpenChange,
   clearDraftRevision,
 }: ConsoleCommentComposerProps) => {
@@ -108,8 +142,20 @@ export const ConsoleCommentComposer = ({
   const lastClearDraftRevisionRef = useRef(clearDraftRevision);
   const pendingSubmittedBodyRef = useRef<string | null>(null);
   const lastSubmittedBodyRef = useRef<string | null>(null);
+  const uploadedMarkdownStashRef = useRef(new Map<string, string>());
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
+  const draftGenerationRef = useRef(0);
+  const uploadRetryAttemptsRef = useRef(new Map<string, number>());
+  const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
+    new Set(),
+  );
+  const clearUploadRetryTimers = useCallback((): void => {
+    for (const timer of uploadRetryTimersRef.current) {
+      clearTimeout(timer);
+    }
+    uploadRetryTimersRef.current.clear();
+  }, []);
   draftRef.current = draft;
   useEffect(() => {
     if (
@@ -117,10 +163,13 @@ export const ConsoleCommentComposer = ({
       clearDraftRevision !== lastClearDraftRevisionRef.current
     ) {
       lastClearDraftRevisionRef.current = clearDraftRevision;
+      draftGenerationRef.current += 1;
+      clearUploadRetryTimers();
+      uploadedMarkdownStashRef.current.clear();
       draftRef.current = '';
       setDraft('');
     }
-  }, [clearDraftRevision]);
+  }, [clearDraftRevision, clearUploadRetryTimers]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -158,6 +207,172 @@ export const ConsoleCommentComposer = ({
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
     null,
   );
+  const onRetryHeldUploadRef = useRef(onRetryHeldUpload);
+  const onDraftChangeRef = useRef(onDraftChange);
+  onRetryHeldUploadRef.current = onRetryHeldUpload;
+  onDraftChangeRef.current = onDraftChange;
+
+  const armHeldUploadRetries = useCallback((): void => {
+    const retryGeneration = draftGenerationRef.current;
+    const heldMarkers = [
+      ...draftRef.current.matchAll(
+        /!\[held upload ([^\]]+)\]\(held-attachment:([^)]+)\)/g,
+      ),
+    ];
+    const heldIds = [
+      ...new Set(
+        heldMarkers.flatMap((match) =>
+          match[2] === undefined ? [] : [match[2]],
+        ),
+      ),
+    ];
+    const scheduleRetry = (
+      heldId: string,
+      retryAtEpochMs: number,
+      attempt: number,
+    ): void => {
+      if (!isMountedRef.current) {
+        return;
+      }
+      const retryTimer = globalThis.setTimeout(
+        () => {
+          uploadRetryTimersRef.current.delete(retryTimer);
+          if (draftGenerationRef.current !== retryGeneration) {
+            return;
+          }
+          const retryHeldUpload = onRetryHeldUploadRef.current;
+          if (retryHeldUpload === undefined) {
+            return;
+          }
+          const heldMarker = heldMarkers.find((match) => match[2] === heldId);
+          if (
+            heldMarker === undefined ||
+            !draftRef.current.includes(heldMarker[0])
+          ) {
+            return;
+          }
+          void Promise.resolve(retryHeldUpload(heldId))
+            .then((rawResult) => {
+              if (draftGenerationRef.current !== retryGeneration) {
+                return;
+              }
+              let result: {
+                fileName?: string;
+                status?: string;
+                markdown?: string;
+                error?: string;
+                permanent?: boolean;
+                rateLimited?: boolean;
+                retryNotBeforeEpochMs?: number;
+              } = {};
+              try {
+                const parsed: unknown = JSON.parse(rawResult);
+                if (Array.isArray(parsed) && parsed[0] !== null) {
+                  result = parsed[0] as typeof result;
+                }
+              } catch {
+                result = { error: 'failed to upload file' };
+              }
+              const marker = heldMarkers.find((match) => match[2] === heldId);
+              const currentMarkdown = marker?.[0];
+              if (
+                result.status === 'uploaded' &&
+                typeof result.markdown === 'string' &&
+                currentMarkdown !== undefined
+              ) {
+                const nextDraft = replaceAttachmentMarkdown(
+                  draftRef.current,
+                  currentMarkdown,
+                  result.markdown,
+                );
+                draftRef.current = nextDraft;
+                setDraft(nextDraft);
+                onDraftChangeRef.current?.(nextDraft);
+                return;
+              }
+              if (result.permanent === true) {
+                setStatus({
+                  kind: 'error',
+                  message: `${result.fileName ?? 'held upload'}: ${result.error ?? 'failed to upload file'}`,
+                });
+                return;
+              }
+              if (result.rateLimited === true) {
+                const nextRetryAt =
+                  result.retryNotBeforeEpochMs ??
+                  Date.now() + failedSubmitAutoRetryDelayMs(0);
+                setUploadStatus({
+                  kind: 'waiting',
+                  fileName: result.fileName ?? 'held upload',
+                  retryNotBeforeEpochMs: nextRetryAt,
+                });
+                scheduleRetry(heldId, nextRetryAt, attempt);
+                return;
+              }
+              const nextAttempt = attempt + 1;
+              uploadRetryAttemptsRef.current.set(heldId, nextAttempt);
+              if (nextAttempt < 5) {
+                scheduleRetry(
+                  heldId,
+                  Date.now() + failedSubmitAutoRetryDelayMs(nextAttempt - 1),
+                  nextAttempt,
+                );
+                return;
+              }
+              setUploadStatus({
+                kind: 'error',
+                message: `${result.fileName ?? 'held upload'}: ${result.error ?? 'failed to upload file'}`,
+              });
+            })
+            .catch((error: unknown) => {
+              if (draftGenerationRef.current !== retryGeneration) {
+                return;
+              }
+              const nextAttempt = attempt + 1;
+              uploadRetryAttemptsRef.current.set(heldId, nextAttempt);
+              if (nextAttempt < 5) {
+                scheduleRetry(
+                  heldId,
+                  Date.now() + failedSubmitAutoRetryDelayMs(nextAttempt - 1),
+                  nextAttempt,
+                );
+                return;
+              }
+              setUploadStatus({
+                kind: 'error',
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : 'failed to upload file',
+              });
+            });
+        },
+        Math.max(0, retryAtEpochMs - Date.now()),
+      );
+      uploadRetryTimersRef.current.add(retryTimer);
+    };
+    for (const heldId of heldIds) {
+      scheduleRetry(
+        heldId,
+        Date.now() + failedSubmitAutoRetryDelayMs(0),
+        uploadRetryAttemptsRef.current.get(heldId) ?? 0,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (onRetryHeldUploadRef.current === undefined) {
+      return;
+    }
+    armHeldUploadRetries();
+  }, [armHeldUploadRetries]);
+
+  useEffect(
+    () => () => {
+      clearUploadRetryTimers();
+    },
+    [clearUploadRetryTimers],
+  );
 
   useLayoutEffect(() => {
     if (cursorToRestoreRef.current !== null && textareaRef.current !== null) {
@@ -183,6 +398,10 @@ export const ConsoleCommentComposer = ({
     if (body.length === 0 || status.kind === 'posting') {
       return;
     }
+    draftGenerationRef.current += 1;
+    clearUploadRetryTimers();
+    uploadedMarkdownStashRef.current.clear();
+    setUploadStatus({ kind: 'idle' });
     const hasUnresolvedUpload = body.includes('![uploading ');
     if (hasUnresolvedUpload) {
       draftRef.current = '';
@@ -210,18 +429,29 @@ export const ConsoleCommentComposer = ({
         }
       }
       pendingSubmittedBodyRef.current = null;
+      uploadedMarkdownStashRef.current.clear();
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
       if (hasUnresolvedUpload) {
-        const restoredText = body;
-        const restoredDraft =
+        const restoredText =
           draftRef.current.trim().length === 0
-            ? restoredText
-            : `${restoredText}\n\n${draftRef.current}`;
+            ? body
+            : `${body}\n\n${draftRef.current}`;
+        const restoredDraft = restoredText.replace(
+          /!\[uploading ([^\]]+)\]\(\)/g,
+          (placeholder, fileName: string) =>
+            uploadedMarkdownStashRef.current.get(fileName) ?? placeholder,
+        );
+        for (const fileName of uploadedMarkdownStashRef.current.keys()) {
+          if (!restoredText.includes(`![uploading ${fileName}]()`)) {
+            uploadedMarkdownStashRef.current.delete(fileName);
+          }
+        }
         draftRef.current = restoredDraft;
         setDraft(restoredDraft);
       }
+      armHeldUploadRetries();
       setStatus({
         kind: 'error',
         message: error instanceof Error ? error.message : 'failed to post',
@@ -229,12 +459,22 @@ export const ConsoleCommentComposer = ({
     }
   };
 
-  const uploadFiles = async (files: File[]): Promise<void> => {
+  const uploadFiles = async (
+    files: File[],
+    heldAttachments: (
+      { fileName: string; markdown: string } | undefined
+    )[] = [],
+    isRetry = false,
+  ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
       return;
     }
+    const uploadGeneration = draftGenerationRef.current;
     let draftWithPlaceholders = draftRef.current;
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
+      if (heldAttachments[index] !== undefined) {
+        continue;
+      }
       saveCursorPosition();
       draftWithPlaceholders = insertUploadPlaceholder(
         draftWithPlaceholders,
@@ -248,8 +488,17 @@ export const ConsoleCommentComposer = ({
       fileName: files.map((file) => file.name).join(', '),
     });
     try {
+      if (draftGenerationRef.current !== uploadGeneration) {
+        setUploadStatus({ kind: 'idle' });
+        return;
+      }
+      const uploadPromise = isRetry
+        ? onUploadFile(files.length === 1 ? files[0] : files, { isRetry: true })
+        : files.length === 1
+          ? onUploadFile(files[0])
+          : onUploadFile(files);
       const rawResult = await Promise.race([
-        onUploadFile(files.length === 1 ? files[0] : files),
+        uploadPromise,
         new Promise<string>((_, reject) =>
           globalThis.setTimeout(
             () => reject(new Error('upload timed out')),
@@ -262,6 +511,8 @@ export const ConsoleCommentComposer = ({
         status: 'uploaded' | 'held' | 'failed';
         markdown?: string;
         error?: string;
+        rateLimited?: boolean;
+        retryNotBeforeEpochMs?: number;
       }[];
       try {
         const parsed: unknown = JSON.parse(rawResult);
@@ -274,31 +525,96 @@ export const ConsoleCommentComposer = ({
         }));
       }
       const failedUploads: { fileName: string; error: string }[] = [];
+      const rateLimitedUploads: {
+        index: number;
+        fileName: string;
+        retryNotBeforeEpochMs: number;
+      }[] = [];
+      const nextHeldAttachments: (
+        { fileName: string; markdown: string } | undefined
+      )[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        const isStillInDraft = draftRef.current.includes(
-          `![uploading ${file.name}]()`,
-        );
+        const heldAttachment = heldAttachments[index];
+        const currentMarkdown =
+          heldAttachment?.markdown ?? `![uploading ${file.name}]()`;
+        const isStillInDraft = draftRef.current.includes(currentMarkdown);
+        if (
+          draftGenerationRef.current !== uploadGeneration &&
+          !isStillInDraft &&
+          result?.status !== 'uploaded' &&
+          result?.status !== 'held'
+        ) {
+          return;
+        }
         if (
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
           if (!isStillInDraft) {
+            uploadedMarkdownStashRef.current.set(file.name, result.markdown);
             return;
           }
           saveCursorPosition();
-          const nextDraft = replacePlaceholderWithMarkdown(
-            draftRef.current,
-            file.name,
-            result.markdown as string,
-          );
-          draftRef.current = nextDraft;
-          setDraft(nextDraft);
+          const nextDraft =
+            draftGenerationRef.current !== uploadGeneration
+              ? draftRef.current.split(currentMarkdown).join(result.markdown)
+              : replaceAttachmentMarkdown(
+                  draftRef.current,
+                  currentMarkdown,
+                  result.markdown,
+                );
+          const normalizedNextDraft =
+            result.status === 'held'
+              ? nextDraft.replace(/^\n+/, '')
+              : nextDraft;
+          draftRef.current = normalizedNextDraft;
+          setDraft(normalizedNextDraft);
           if (isMountedRef.current) {
-            onDraftChange?.(nextDraft);
+            onDraftChange?.(normalizedNextDraft);
+          }
+          if (
+            result.status === 'held' &&
+            typeof result.retryNotBeforeEpochMs === 'number'
+          ) {
+            nextHeldAttachments[index] = {
+              fileName: file.name,
+              markdown: result.markdown,
+            };
+            rateLimitedUploads.push({
+              index,
+              fileName: file.name,
+              retryNotBeforeEpochMs: result.retryNotBeforeEpochMs,
+            });
           }
         } else {
           const error = result?.error ?? 'failed to upload file';
+          if (result?.rateLimited === true) {
+            if (!uploadRetryAttemptsRef.current.has(file.name)) {
+              uploadRetryAttemptsRef.current.set(file.name, 1);
+            }
+            if (heldAttachment !== undefined) {
+              nextHeldAttachments[index] = heldAttachment;
+            }
+            rateLimitedUploads.push({
+              index,
+              fileName: file.name,
+              retryNotBeforeEpochMs:
+                result.retryNotBeforeEpochMs ??
+                Date.now() + failedSubmitAutoRetryDelayMs(0),
+            });
+            if (isStillInDraft && heldAttachment === undefined) {
+              saveCursorPosition();
+              const nextDraft = removePlaceholder(draftRef.current, file.name);
+              const normalizedNextDraft = nextDraft.replace(/^\n+/, '');
+              draftRef.current = normalizedNextDraft;
+              setDraft(normalizedNextDraft);
+              if (isMountedRef.current) {
+                onDraftChange?.(normalizedNextDraft);
+              }
+            }
+            return;
+          }
           failedUploads.push({ fileName: file.name, error });
           if (!isStillInDraft) {
             return;
@@ -312,20 +628,87 @@ export const ConsoleCommentComposer = ({
           }
         }
       });
-      setUploadStatus(
-        failedUploads.length === 0
-          ? { kind: 'idle' }
-          : {
-              kind: 'error',
-              message:
-                failedUploads.length === 1
-                  ? failedUploads[0].error
-                  : failedUploads
-                      .map(({ fileName, error }) => `${fileName}: ${error}`)
-                      .join('; '),
-            },
-      );
+      if (rateLimitedUploads.length > 0) {
+        const retryNotBeforeEpochMs = Math.max(
+          ...rateLimitedUploads.map((upload) => upload.retryNotBeforeEpochMs),
+        );
+        setUploadStatus({
+          kind: 'waiting',
+          fileName: rateLimitedUploads
+            .map((upload) => upload.fileName)
+            .join(', '),
+          retryNotBeforeEpochMs,
+        });
+        const retryGroups = new Map<number, number[]>();
+        for (const upload of rateLimitedUploads) {
+          const indexes = retryGroups.get(upload.retryNotBeforeEpochMs) ?? [];
+          indexes.push(upload.index);
+          retryGroups.set(upload.retryNotBeforeEpochMs, indexes);
+        }
+        if (isMountedRef.current) {
+          for (const [retryAtEpochMs, indexes] of retryGroups) {
+            const retryFiles = indexes.map((index) => files[index] as File);
+            const retryHeldAttachments = indexes.map(
+              (index) => nextHeldAttachments[index],
+            );
+            const retryTimer = globalThis.setTimeout(
+              () => {
+                uploadRetryTimersRef.current.delete(retryTimer);
+                if (draftGenerationRef.current !== uploadGeneration) {
+                  return;
+                }
+                void uploadFiles(retryFiles, retryHeldAttachments, true);
+              },
+              Math.max(0, retryAtEpochMs - Date.now()),
+            );
+            uploadRetryTimersRef.current.add(retryTimer);
+          }
+        }
+      } else {
+        setUploadStatus(
+          failedUploads.length === 0
+            ? { kind: 'idle' }
+            : {
+                kind: 'error',
+                message:
+                  failedUploads.length === 1
+                    ? failedUploads[0].error
+                    : failedUploads
+                        .map(({ fileName, error }) => `${fileName}: ${error}`)
+                        .join('; '),
+              },
+        );
+      }
     } catch (error) {
+      if (draftGenerationRef.current !== uploadGeneration) {
+        setUploadStatus({ kind: 'idle' });
+        return;
+      }
+      let retryAttempts = 0;
+      if (!(error instanceof ConsoleAttachmentPermanentFailureError)) {
+        retryAttempts =
+          Math.max(
+            ...files.map(
+              (file) => uploadRetryAttemptsRef.current.get(file.name) ?? 0,
+            ),
+          ) + 1;
+        for (const file of files) {
+          uploadRetryAttemptsRef.current.set(file.name, retryAttempts);
+        }
+        if (retryAttempts < 5 && isMountedRef.current) {
+          const retryTimer = globalThis.setTimeout(
+            () => {
+              uploadRetryTimersRef.current.delete(retryTimer);
+              if (draftGenerationRef.current !== uploadGeneration) {
+                return;
+              }
+              void uploadFiles(files, heldAttachments, true);
+            },
+            failedSubmitAutoRetryDelayMs(Math.max(0, retryAttempts - 2)),
+          );
+          uploadRetryTimersRef.current.add(retryTimer);
+        }
+      }
       saveCursorPosition();
       const occurrence =
         error instanceof PendingUploadRefusedError ? 'last' : 'first';
@@ -337,7 +720,11 @@ export const ConsoleCommentComposer = ({
       setUploadStatus({
         kind: 'error',
         message:
-          error instanceof Error ? error.message : 'failed to upload file',
+          retryAttempts >= 5
+            ? `${files.map((file) => file.name).join(', ')}: ${error instanceof Error ? error.message : 'failed to upload file'}`
+            : error instanceof Error
+              ? error.message
+              : 'failed to upload file',
       });
     }
   };
@@ -442,6 +829,13 @@ export const ConsoleCommentComposer = ({
               {uploadStatus.kind === 'uploading' && (
                 <span className="console-composer-status">
                   Uploading {uploadStatus.fileName}…
+                </span>
+              )}
+              {uploadStatus.kind === 'waiting' && (
+                <span role="status" className="console-composer-status">
+                  Upload waiting for{' '}
+                  {new Date(uploadStatus.retryNotBeforeEpochMs).toISOString()}{' '}
+                  UTC: {uploadStatus.fileName}
                 </span>
               )}
               {uploadStatus.kind === 'error' && (

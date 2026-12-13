@@ -63,6 +63,7 @@ jest.mock(
     recordUnsentCommentSend: jest.fn(() => 'unsent-send-id'),
     restoreUnsentCommentSend: jest.fn(),
     settleUnsentCommentSend: jest.fn(),
+    updateUnsentCommentSendBody: jest.fn(),
   }),
   { virtual: true },
 );

@@ -101,6 +101,21 @@ export const recordUnsentCommentSend = (
   return id;
 };
 
+export const updateUnsentCommentSendBody = (id: string, body: string): void => {
+  try {
+    const entries = read();
+    const entry = entries.find((candidate) => candidate.id === id);
+    if (entry === undefined) return;
+    write(
+      entries.map((candidate) =>
+        candidate.id === id ? { ...candidate, body } : candidate,
+      ),
+    );
+  } catch (error) {
+    console.error('Failed to update unsent comment send body', error);
+  }
+};
+
 export const settleUnsentCommentSend = (id: string): void => {
   const entries = read();
   write(entries.filter((entry) => entry.id !== id));

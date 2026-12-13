@@ -14,6 +14,7 @@ import {
   diagnoseSubmitHeldOffline,
   hasPendingPersistedConsoleActionsAhead,
   markPersistedSubmitFailed,
+  markPersistedSubmitRateLimited,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
@@ -42,6 +43,7 @@ import {
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
+  ConsoleAttachmentTransientFailureError,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
 } from '../lib/consoleApi';
@@ -76,6 +78,7 @@ import {
   type ReactivationTriggerValue,
 } from '../logic/consoleReactivationTrigger';
 import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 import { resolveStoryColorEnum } from '../logic/grouping';
 import {
   AWAITING_WORKSPACE_NAME,
@@ -101,6 +104,7 @@ import {
   recordUnsentCommentSend,
   restoreUnsentCommentSend,
   settleUnsentCommentSend,
+  updateUnsentCommentSendBody,
 } from '../logic/unsentCommentSendStorage';
 import { ConsoleReferenceLinkContainer } from './ConsoleReferenceLinkContainer';
 
@@ -324,7 +328,13 @@ export type ConsoleItemDetailContainerProps = {
   now: number;
   initialCommentDraft?: string;
   onCommentDraftChange?: (draft: string) => void;
-  onUploadFile?: (files: File | File[]) => Promise<string>;
+  onUploadFile?: (
+    files: File | File[],
+    options?: {
+      isRetry?: boolean;
+    },
+  ) => Promise<string>;
+  onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onCommentDraftRestored?: (projectItemId: string) => void;
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
@@ -374,6 +384,7 @@ export const ConsoleItemDetailContainer = ({
   initialCommentDraft,
   onCommentDraftChange,
   onUploadFile,
+  onRetryHeldUpload,
   onCommentDraftRestored,
   commentDraftRevision,
   onQueueAction,
@@ -491,6 +502,9 @@ export const ConsoleItemDetailContainer = ({
             throw cause;
           })
         : rawBody;
+      if (unsentSendId !== null) {
+        updateUnsentCommentSendBody(unsentSendId, body);
+      }
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
@@ -536,7 +550,12 @@ export const ConsoleItemDetailContainer = ({
         setPostedComments((previous) => [...previous, comment]);
         return comment;
       } catch (cause) {
-        if (isNetworkError(cause)) {
+        if (
+          isNetworkError(cause) ||
+          (cause instanceof ConsoleAttachmentTransientFailureError &&
+            cause.rateLimited &&
+            body.includes('held-attachment:'))
+        ) {
           return commentHoldOffline(descriptor);
         }
         restoreUnsentComment(cause);
@@ -544,6 +563,16 @@ export const ConsoleItemDetailContainer = ({
           actionId,
           cause instanceof Error ? cause.message : String(cause),
         );
+        if (
+          cause instanceof ConsoleAttachmentTransientFailureError &&
+          cause.rateLimited
+        ) {
+          markPersistedSubmitRateLimited(
+            actionId,
+            cause.retryNotBeforeEpochMs ??
+              Date.now() + failedSubmitAutoRetryDelayMs(0),
+          );
+        }
         throw cause;
       }
     },
@@ -953,6 +982,9 @@ export const ConsoleItemDetailContainer = ({
                   );
                   throw cause;
                 });
+          if (unsentSendId !== null) {
+            updateUnsentCommentSendBody(unsentSendId, resolvedBody);
+          }
           onCommentDraftChange?.('');
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
@@ -1038,7 +1070,12 @@ export const ConsoleItemDetailContainer = ({
                     const unsentRequestFailure = isCommentPosted
                       ? cause.cause
                       : cause;
-                    if (isNetworkError(unsentRequestFailure)) {
+                    if (
+                      isNetworkError(unsentRequestFailure) ||
+                      (unsentRequestFailure instanceof
+                        ConsoleAttachmentTransientFailureError &&
+                        unsentRequestFailure.rateLimited)
+                    ) {
                       resolve('held_offline');
                       throw cause;
                     }
@@ -1545,6 +1582,7 @@ export const ConsoleItemDetailContainer = ({
                 return upload;
               })
             }
+            onRetryHeldUpload={onRetryHeldUpload}
             onOpenChange={setIsCommentComposerOpen}
             clearDraftRevision={clearDraftRevision}
           />

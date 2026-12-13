@@ -1,20 +1,50 @@
 import type { AttachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
+  ConsoleAttachmentTransientFailureError,
+  ConsoleNetworkError,
   encodeAttachmentContent,
   isNetworkError,
   postConsoleAttachment,
 } from '../lib/consoleApi';
+import {
+  loadHeldAttachmentRetryTime,
+  saveHeldAttachmentRetryTime,
+} from '../lib/heldAttachmentRetryStorage';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
+
+export class HeldUploadWaitingError extends ConsoleNetworkError {
+  rateLimited?: true;
+  retryNotBeforeEpochMs?: number;
+
+  constructor(message: string, retryNotBeforeEpochMs?: number) {
+    super(message);
+    this.name = 'HeldUploadWaitingError';
+    if (retryNotBeforeEpochMs !== undefined) {
+      this.rateLimited = true;
+      this.retryNotBeforeEpochMs = retryNotBeforeEpochMs;
+    }
+  }
+}
 
 export type HeldAttachmentResult = {
   fileName: string;
   status: 'held';
   markdown: string;
+  retryNotBeforeEpochMs?: number;
 };
 
 export const HELD_ATTACHMENT_LINK_PREFIX = 'held-attachment:';
+
+export const heldRetryTimeFor = (
+  reported: unknown,
+  nowEpochMs: number,
+): number =>
+  typeof reported === 'number' && Number.isFinite(reported)
+    ? reported
+    : nowEpochMs + failedSubmitAutoRetryDelayMs(0);
 
 const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;
 
@@ -30,6 +60,33 @@ export const heldAttachmentMarkdown = (
 ): string =>
   `![held upload ${fileName}](${HELD_ATTACHMENT_LINK_PREFIX}${heldId})`;
 
+export const heldRetryFailureJson = (
+  fileName: string,
+  cause: unknown,
+): string => {
+  const result: {
+    fileName: string;
+    status: 'failed';
+    error: string;
+    rateLimited?: true;
+    retryNotBeforeEpochMs?: number;
+  } = {
+    fileName,
+    status: 'failed',
+    error: cause instanceof Error ? cause.message : String(cause),
+  };
+  if (
+    cause instanceof ConsoleAttachmentTransientFailureError &&
+    cause.rateLimited
+  ) {
+    result.rateLimited = true;
+    if (typeof cause.retryNotBeforeEpochMs === 'number') {
+      result.retryNotBeforeEpochMs = cause.retryNotBeforeEpochMs;
+    }
+  }
+  return JSON.stringify([result]);
+};
+
 export const heldAttachmentIdsIn = (text: string): string[] => [
   ...new Set(
     [...text.matchAll(HELD_ATTACHMENT_ID_PATTERN)].flatMap((match) =>
@@ -38,19 +95,38 @@ export const heldAttachmentIdsIn = (text: string): string[] => [
   ),
 ];
 
+export const assertHeldUploadsDue = (text: string): void => {
+  for (const heldId of heldAttachmentIdsIn(text)) {
+    const retryNotBeforeEpochMs = loadHeldAttachmentRetryTime(heldId);
+    if (
+      typeof retryNotBeforeEpochMs === 'number' &&
+      retryNotBeforeEpochMs > Date.now()
+    ) {
+      throw new HeldUploadWaitingError(
+        `Held image ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+      );
+    }
+  }
+};
+
 export const holdAttachmentFiles = async (
   files: File[],
   store: HeldAttachmentStore,
   createId: () => string,
+  retryNotBeforeEpochMs?: number,
 ): Promise<string> => {
   const results: HeldAttachmentResult[] = [];
   for (const file of files) {
     const heldId = createId();
     await store.putAttachments(heldId, [file]);
+    if (retryNotBeforeEpochMs !== undefined) {
+      saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
+    }
     results.push({
       fileName: file.name,
       status: 'held',
       markdown: heldAttachmentMarkdown(file.name, heldId),
+      ...(retryNotBeforeEpochMs === undefined ? {} : { retryNotBeforeEpochMs }),
     });
   }
   return JSON.stringify(results);
@@ -65,9 +141,72 @@ export const uploadOrHoldAttachments = async (options: {
 }): Promise<string> => {
   if (options.online) {
     try {
-      return await options.uploadFiles(options.files);
+      const rawResult = await options.uploadFiles(options.files);
+      let results: {
+        fileName: string;
+        status: 'uploaded' | 'held' | 'failed';
+        rateLimited?: boolean;
+        permanent?: boolean;
+        retryNotBeforeEpochMs?: number;
+        [key: string]: unknown;
+      }[];
+      try {
+        const parsed: unknown = JSON.parse(rawResult);
+        results = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return rawResult;
+      }
+      const files = Array.isArray(options.files)
+        ? options.files
+        : [options.files];
+      const heldResults = await Promise.all(
+        results.map(async (result) => {
+          if (
+            result.status !== 'failed' ||
+            result.rateLimited !== true ||
+            result.permanent === true
+          ) {
+            return result;
+          }
+          const file =
+            results.length === files.length
+              ? files[results.indexOf(result)]
+              : files.find((candidate) => candidate.name === result.fileName);
+          if (file === undefined) {
+            return result;
+          }
+          const retryNotBeforeEpochMs = heldRetryTimeFor(
+            result.retryNotBeforeEpochMs,
+            Date.now(),
+          );
+          const heldResult = JSON.parse(
+            await holdAttachmentFiles(
+              [file],
+              options.store,
+              options.createId,
+              retryNotBeforeEpochMs,
+            ),
+          ) as HeldAttachmentResult[];
+          return heldResult[0] ?? result;
+        }),
+      );
+      return JSON.stringify(heldResults);
     } catch (cause: unknown) {
       if (!isNetworkError(cause)) {
+        if (
+          cause instanceof ConsoleAttachmentTransientFailureError &&
+          cause.rateLimited
+        ) {
+          const retryNotBeforeEpochMs =
+            cause.retryNotBeforeEpochMs ??
+            Date.now() + failedSubmitAutoRetryDelayMs(0);
+          return holdAttachmentFiles(
+            Array.isArray(options.files) ? options.files : [options.files],
+            options.store,
+            options.createId,
+            retryNotBeforeEpochMs,
+          );
+        }
         throw cause;
       }
     }
@@ -99,14 +238,44 @@ export const uploadHeldAttachmentsInText = async (options: {
   const heldIds = heldAttachmentIdsIn(options.text);
   let text = options.text;
   for (const heldId of heldIds) {
+    const retryNotBeforeEpochMs = loadHeldAttachmentRetryTime(heldId);
+    if (
+      typeof retryNotBeforeEpochMs === 'number' &&
+      retryNotBeforeEpochMs > Date.now()
+    ) {
+      throw new HeldUploadWaitingError(
+        `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+        retryNotBeforeEpochMs,
+      );
+    }
     const [file] = await options.store.loadAttachments(heldId, 1);
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }
-    const markdown = attachmentMarkdownFromResult(
-      await options.uploadFile(file),
-    );
-    text = text.replace(heldAttachmentMarkdownPattern(heldId), () => markdown);
+    try {
+      const uploadedAttachment = await options.uploadFile(file);
+      const markdown = attachmentMarkdownFromResult(uploadedAttachment);
+      text = text.replace(
+        heldAttachmentMarkdownPattern(heldId),
+        () => markdown,
+      );
+    } catch (error: unknown) {
+      if (
+        error instanceof ConsoleAttachmentTransientFailureError &&
+        error.rateLimited
+      ) {
+        const retryNotBeforeEpochMs = heldRetryTimeFor(
+          error.retryNotBeforeEpochMs,
+          Date.now(),
+        );
+        saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
+        throw new HeldUploadWaitingError(
+          `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+          retryNotBeforeEpochMs,
+        );
+      }
+      throw error;
+    }
   }
   return { text, heldIds };
 };
