@@ -1,4 +1,3 @@
-
 const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\]\n]+)\]\(\)/g;
 
 export class PendingUploadFailedError extends Error {
