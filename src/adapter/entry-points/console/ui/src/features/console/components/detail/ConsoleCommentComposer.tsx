@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
-import { removeUploadPlaceholders } from '../../lib/pendingUploads';
+import {
+  PendingUploadRefusedError,
+  removeUploadPlaceholders,
+} from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -64,9 +67,16 @@ export const replacePlaceholderWithMarkdown = (
   );
 };
 
-export const removePlaceholder = (draft: string, fileName: string): string => {
+export const removePlaceholder = (
+  draft: string,
+  fileName: string,
+  occurrence: 'first' | 'last' = 'first',
+): string => {
   const placeholder = `![uploading ${fileName}]()`;
-  const index = draft.indexOf(placeholder);
+  const index =
+    occurrence === 'last'
+      ? draft.lastIndexOf(placeholder)
+      : draft.indexOf(placeholder);
   if (index === -1) {
     return draft;
   }
@@ -307,8 +317,12 @@ export const ConsoleCommentComposer = ({
       );
     } catch (error) {
       saveCursorPosition();
+      const occurrence =
+        error instanceof PendingUploadRefusedError ? 'last' : 'first';
       for (const file of files) {
-        setDraft((previous) => removePlaceholder(previous, file.name));
+        setDraft((previous) =>
+          removePlaceholder(previous, file.name, occurrence),
+        );
       }
       setUploadStatus({
         kind: 'error',

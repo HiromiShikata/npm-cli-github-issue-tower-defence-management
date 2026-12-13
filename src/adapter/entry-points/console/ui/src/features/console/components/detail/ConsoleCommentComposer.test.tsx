@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 import {
   appendAttachmentMarkdown,
@@ -1275,5 +1276,57 @@ describe('appendAttachmentMarkdown', () => {
     expect(textarea.value).toContain('The fix works:');
     expect(textarea.value).not.toContain('![uploading shot.png]()');
     resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
+  });
+
+  it('removes the refused placeholder and keeps the in-flight upload intact when a second same-name attach is refused', async () => {
+    let resolveFirst!: (markdown: string) => void;
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.reject(
+          new PendingUploadRefusedError(
+            'shot.png',
+            'An image named shot.png is still uploading',
+          ),
+        ),
+      );
+    const { getByPlaceholderText, getByLabelText, findByText } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={stubSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+    const textarea = getByPlaceholderText(
+      'Leave a comment…',
+    ) as HTMLTextAreaElement;
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: {
+          files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+        },
+      });
+    };
+    attach();
+    await waitFor(() => {
+      expect(textarea.value).toContain('![uploading shot.png]()');
+    });
+    attach();
+    await findByText(/still uploading/);
+    expect(textarea.value.split('![uploading shot.png]()')).toHaveLength(2);
+    resolveFirst('![shot](https://github.com/user-attachments/assets/abc)');
+    await waitFor(() => {
+      expect(textarea.value).not.toContain('![uploading shot.png]()');
+    });
+    expect(textarea.value).toContain(
+      '![shot](https://github.com/user-attachments/assets/abc)',
+    );
+    expect(textarea.value.match(/!\[shot\]/g)).toHaveLength(1);
   });
 });

@@ -53,6 +53,7 @@ import {
 import {
   claimPendingUploads,
   hasPendingUploadNamed,
+  PendingUploadRefusedError,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
@@ -1316,7 +1317,8 @@ export const ConsoleItemDetailContainer = ({
                   (file) => file.name,
                 );
                 if (hasPendingUploadNamed(item.projectItemId, fileNames)) {
-                  throw new Error(
+                  throw new PendingUploadRefusedError(
+                    fileNames[0],
                     `An image named ${fileNames.join(', ')} is still uploading`,
                   );
                 }

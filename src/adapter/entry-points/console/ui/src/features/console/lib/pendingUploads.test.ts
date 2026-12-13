@@ -1,5 +1,6 @@
 import {
   assertNoUnfinishedUploadPlaceholder,
+  assertNoUnfinishedUploadPlaceholderInRequest,
   claimPendingUploads,
   hasPendingUploadNamed,
   markdownFromUploadResult,
@@ -346,5 +347,22 @@ describe('registerPendingUploadBatch', () => {
     ).resolves.toBe(
       '![one](https://example.test/1.png)\n![two](https://example.test/2.png)',
     );
+  });
+});
+
+describe('assertNoUnfinishedUploadPlaceholderInRequest', () => {
+  it('refuses a request whose any text field still holds a placeholder', () => {
+    expect(() =>
+      assertNoUnfinishedUploadPlaceholderInRequest({
+        pjcode: 'p',
+        body: uploadingPlaceholderFor('a.png'),
+      }),
+    ).toThrow('an image upload has not finished');
+    expect(() =>
+      assertNoUnfinishedUploadPlaceholderInRequest({
+        pjcode: 'p',
+        commentBody: 'Done',
+      }),
+    ).not.toThrow();
   });
 });

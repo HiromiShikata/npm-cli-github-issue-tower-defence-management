@@ -13,6 +13,16 @@ export class PendingUploadFailedError extends Error {
   }
 }
 
+export class PendingUploadRefusedError extends Error {
+  readonly fileName: string;
+
+  constructor(fileName: string, message: string) {
+    super(message);
+    this.name = 'PendingUploadRefusedError';
+    this.fileName = fileName;
+  }
+}
+
 export const uploadingPlaceholderFor = (fileName: string): string =>
   `![uploading ${fileName}]()`;
 
@@ -30,6 +40,16 @@ const pendingUploads = new Map<string, PendingUpload[]>();
 
 const pendingUploadKey = (scope: string, fileName: string): string =>
   JSON.stringify([scope, fileName]);
+
+export const assertNoUnfinishedUploadPlaceholderInRequest = (
+  requestBody: Record<string, unknown>,
+): void => {
+  for (const value of Object.values(requestBody)) {
+    if (typeof value === 'string') {
+      assertNoUnfinishedUploadPlaceholder(value);
+    }
+  }
+};
 
 const registerPendingUpload = (
   scope: string,

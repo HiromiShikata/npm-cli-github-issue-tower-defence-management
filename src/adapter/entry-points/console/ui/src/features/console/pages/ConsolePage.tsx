@@ -106,6 +106,7 @@ import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
   hasPendingUploadNamed,
+  PendingUploadRefusedError,
   registerPendingUploadBatch,
   uploadingPlaceholderFor,
 } from '../lib/pendingUploads';
@@ -1064,7 +1065,7 @@ export const ConsolePage = () => {
           message,
           'Wait for it to finish, then attach the image again.',
         );
-        throw new Error(message);
+        throw new PendingUploadRefusedError(selectedFileNames[0], message);
       }
       let draftWithPlaceholders =
         commentDrafts.current.get(item.projectItemId) ?? '';
