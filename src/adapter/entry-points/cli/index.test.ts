@@ -560,7 +560,7 @@ describe('CLI', () => {
 
   describe('schedule handler error guard', () => {
     it('sanitizes a ky-shaped HTTPError logged by the CLI runner', async () => {
-      const token = 'ghs' + 'TESTSYNTHETIC0123456789abcdef';
+      const token = 'ghs_' + 'TESTSYNTHETIC0123456789abcdef';
       const request = new Request('https://api.github.com/graphql', {
         method: 'POST',
         headers: {
@@ -648,7 +648,7 @@ describe('CLI', () => {
     });
 
     it('redacts a secret-shaped substring from the validation error message before writing it to stderr', async () => {
-      const secret = 'ghp' + 'cliIndexRealisticToken443322DD';
+      const secret = 'ghp_' + 'cliIndexRealisticToken443322DD';
       mockScheduleHandle.mockRejectedValueOnce(
         new ScheduledEventHandlerInputValidationError(
           `Invalid input: required credential fields are missing or invalid: credentials.manager.slack.userToken (example secret that must not leak: ${secret})`,

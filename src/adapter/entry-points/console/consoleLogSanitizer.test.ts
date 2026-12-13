@@ -7,7 +7,7 @@ const { installConsoleLogSanitizer } = jest.requireActual<{
 }>('./consoleLogSanitizer');
 
 describe('installConsoleLogSanitizer', () => {
-  const token = 'gho' + 'TESTSYNTHETIC0123456789abcdef';
+  const token = 'gho_' + 'TESTSYNTHETIC0123456789abcdef';
   type FakeConsole = Pick<Console, 'log' | 'info' | 'debug' | 'warn' | 'error'>;
   const makeFakeConsole = (): Record<
     keyof FakeConsole,

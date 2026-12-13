@@ -4,7 +4,7 @@ import { LocalStorageRepository } from '../LocalStorageRepository';
 
 describe('GraphqlProjectItemRepository GitHub error logging', () => {
   it('does not print a GitHub credential when fetchItemId receives HTTP 401', async () => {
-    const token = 'ghs' + 'TESTSYNTHETIC0123456789abcdef';
+    const token = 'ghs_' + 'TESTSYNTHETIC0123456789abcdef';
     const originalFetch = globalThis.fetch;
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     globalThis.fetch = jest.fn(

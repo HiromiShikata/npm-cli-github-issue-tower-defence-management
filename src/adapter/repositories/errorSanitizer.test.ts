@@ -23,7 +23,7 @@ describe('sanitizeErrorForLogging', () => {
     };
 
     it('does not include the bearer token in the util.inspect output of the sanitized error', () => {
-      const token = 'ghp' + 'superSecretToken123';
+      const token = 'ghp_' + 'superSecretToken123';
       const error = makeRequestCarryingError(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -35,7 +35,7 @@ describe('sanitizeErrorForLogging', () => {
     });
 
     it('does not include the bearer token in the util.inspect output when the Authorization header uses mixed case', () => {
-      const token = 'ghp' + 'anotherSecret456';
+      const token = 'ghp_' + 'anotherSecret456';
       const request = new Request('https://api.github.com/graphql', {
         method: 'POST',
         headers: {
@@ -104,7 +104,7 @@ describe('sanitizeErrorForLogging', () => {
     };
 
     it('does not include the bearer token from options.headers in the util.inspect output', () => {
-      const token = 'ghp' + 'restApiToken789';
+      const token = 'ghp_' + 'restApiToken789';
       const error = makeHTTPErrorLike(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -125,7 +125,7 @@ describe('sanitizeErrorForLogging', () => {
     });
 
     it('does not include the bearer token from request.headers in the util.inspect output', () => {
-      const token = 'ghp' + 'restApiToken789';
+      const token = 'ghp_' + 'restApiToken789';
       const error = makeHTTPErrorLike(token);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -137,7 +137,7 @@ describe('sanitizeErrorForLogging', () => {
 
   describe('when the value carries a secret-shaped message or stack and no request property', () => {
     it('does not include the secret-shaped substring in the sanitized message', () => {
-      const secret = 'ghp' + 'sanitizerRealisticToken665544CC';
+      const secret = 'ghp_' + 'sanitizerRealisticToken665544CC';
       const error = new Error(`auth failed, token=${secret}`);
 
       const sanitized = sanitizeErrorForLogging(error);
@@ -176,7 +176,7 @@ describe('sanitizeErrorForLogging', () => {
 });
 
 describe('sanitizeErrorForLogging credential-bearing error shapes', () => {
-  const token = 'ghs' + 'TESTSYNTHETIC0123456789abcdef';
+  const token = 'ghs_' + 'TESTSYNTHETIC0123456789abcdef';
   const cases = [
     {
       description: 'a cause containing an HTTP error',
