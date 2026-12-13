@@ -40,14 +40,33 @@ const setNavigatorLocks = (locks: unknown): (() => void) => {
   };
 };
 
-const rewriteOwnerId = (ownerId: string): void => {
+const rewriteOwnerId = (ownerId: string, aliveAt?: number): void => {
   const key = unsentStorageKey();
   const entries = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<
     Record<string, string>
   >;
   localStorage.setItem(
     key,
-    JSON.stringify(entries.map((entry) => ({ ...entry, ownerId }))),
+    JSON.stringify(
+      entries.map((entry) => ({
+        ...entry,
+        ownerId,
+        ...(aliveAt === undefined ? {} : { aliveAt }),
+      })),
+    ),
+  );
+};
+
+const rewriteRecord = (id: string, changes: Record<string, unknown>): void => {
+  const key = unsentStorageKey();
+  const entries = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<
+    Record<string, unknown>
+  >;
+  localStorage.setItem(
+    key,
+    JSON.stringify(
+      entries.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)),
+    ),
   );
 };
 
@@ -58,6 +77,7 @@ describe('unsent comment send storage', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.useRealTimers();
     Reflect.deleteProperty(navigator, 'locks');
   });
 
@@ -97,7 +117,7 @@ describe('unsent comment send storage', () => {
       'issue-1',
       'Keep this text\n\n![uploading screenshot.png]()',
     );
-    rewriteOwnerId('reloaded-page-owner');
+    rewriteOwnerId('reloaded-page-owner', Date.now() - 10_001);
 
     await recoverUnsentCommentSends();
 
@@ -114,7 +134,7 @@ describe('unsent comment send storage', () => {
     const body =
       ' Keep this text \n\n![uploading screenshot.png]()\n\nKeep this ending ';
     recordUnsentCommentSend('issue-1', body);
-    rewriteOwnerId('reloaded-page-owner');
+    rewriteOwnerId('reloaded-page-owner', Date.now() - 10_001);
 
     await recoverUnsentCommentSends();
 
@@ -277,7 +297,7 @@ describe('unsent comment send storage', () => {
     }
   });
 
-  it('recovers another page load when Web Locks are unavailable', async () => {
+  it('does not recover a fresh other-page record when Web Locks are unavailable', async () => {
     const id = recordUnsentCommentSend('issue-1', 'other page body');
     expect(
       JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]')[0],
@@ -288,8 +308,8 @@ describe('unsent comment send storage', () => {
     try {
       await recoverUnsentCommentSends();
 
-      expect(loadCommentDrafts().get('issue-1')).toBe('other page body');
-      expect(restoreUnsentCommentSend(id)).toBeNull();
+      expect(loadCommentDrafts().has('issue-1')).toBe(false);
+      expect(restoreUnsentCommentSend(id)).toBe('other page body');
     } finally {
       restoreLocks();
     }
@@ -300,6 +320,9 @@ describe('unsent comment send storage', () => {
     const restoreLocks = setNavigatorLocks(undefined);
 
     try {
+      expect(
+        JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]')[0],
+      ).toEqual(expect.objectContaining({ aliveAt: expect.any(Number) }));
       await recoverUnsentCommentSends();
 
       expect(loadCommentDrafts().has('issue-1')).toBe(false);
@@ -307,6 +330,136 @@ describe('unsent comment send storage', () => {
     } finally {
       restoreLocks();
     }
+  });
+
+  it('recovers an older other-page record once when Web Locks are unavailable', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(20_000);
+    const id = recordUnsentCommentSend('issue-1', 'stale page body');
+    rewriteRecord(id, { ownerId: 'stale-page-owner' });
+    jest.setSystemTime(30_001);
+    const restoreLocks = setNavigatorLocks(undefined);
+
+    try {
+      expect(
+        JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]')[0],
+      ).toEqual(expect.objectContaining({ aliveAt: 20_000 }));
+      await recoverUnsentCommentSends();
+      await recoverUnsentCommentSends();
+
+      expect(loadCommentDrafts().get('issue-1')).toBe('stale page body');
+      expect(restoreUnsentCommentSend(id)).toBeNull();
+    } finally {
+      restoreLocks();
+      jest.useRealTimers();
+    }
+  });
+
+  it('counts a pending Web Lock as alive', async () => {
+    const id = recordUnsentCommentSend('issue-1', 'queued page body');
+    rewriteOwnerId('queued-page-owner');
+    const restoreLocks = setNavigatorLocks({
+      query: jest.fn(async () => ({
+        held: [],
+        pending: [{ name: 'console-unsent-owner-queued-page-owner' }],
+      })),
+    });
+
+    try {
+      await recoverUnsentCommentSends();
+
+      expect(loadCommentDrafts().has('issue-1')).toBe(false);
+      expect(restoreUnsentCommentSend(id)).toBe('queued page body');
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('re-reads storage after the lock query before recovering records', async () => {
+    const recoveredId = recordUnsentCommentSend('issue-1', 'dead body');
+    rewriteRecord(recoveredId, { ownerId: 'dead-page-owner' });
+    const settledId = recordUnsentCommentSend('issue-2', 'settled body');
+    rewriteRecord(settledId, { ownerId: 'live-page-owner' });
+    let releaseQuery: (() => void) | null = null;
+    const restoreLocks = setNavigatorLocks({
+      query: jest.fn(
+        () =>
+          new Promise<{ held: never[]; pending: never[] }>((resolve) => {
+            releaseQuery = () => resolve({ held: [], pending: [] });
+          }),
+      ),
+    });
+
+    try {
+      const recovery = recoverUnsentCommentSends();
+      await Promise.resolve();
+      settleUnsentCommentSend(settledId);
+      (releaseQuery as (() => void) | null)?.();
+      await recovery;
+
+      expect(loadCommentDrafts().get('issue-1')).toBe('dead body');
+      expect(restoreUnsentCommentSend(settledId)).toBeNull();
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('preserves a record written while the lock query is pending', async () => {
+    const recoveredId = recordUnsentCommentSend('issue-1', 'dead body');
+    rewriteRecord(recoveredId, { ownerId: 'dead-page-owner' });
+    let releaseQuery: (() => void) | null = null;
+    const restoreLocks = setNavigatorLocks({
+      query: jest.fn(
+        () =>
+          new Promise<{ held: never[]; pending: never[] }>((resolve) => {
+            releaseQuery = () => resolve({ held: [], pending: [] });
+          }),
+      ),
+    });
+
+    try {
+      const recovery = recoverUnsentCommentSends();
+      await Promise.resolve();
+      const newId = recordUnsentCommentSend('issue-2', 'new body');
+      (releaseQuery as (() => void) | null)?.();
+      await recovery;
+
+      expect(loadCommentDrafts().get('issue-1')).toBe('dead body');
+      expect(restoreUnsentCommentSend(newId)).toBe('new body');
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('refreshes only own records and stops its heartbeat after its records settle', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(40_000);
+    const ownId = recordUnsentCommentSend('issue-1', 'own body');
+    const otherId = recordUnsentCommentSend('issue-2', 'other body');
+    rewriteRecord(otherId, { ownerId: 'other-page-owner', aliveAt: 40_000 });
+    jest.advanceTimersByTime(2_000);
+    const afterHeartbeat = JSON.parse(
+      localStorage.getItem(unsentStorageKey()) ?? '[]',
+    ) as Array<Record<string, unknown>>;
+
+    expect(afterHeartbeat.find((entry) => entry.id === ownId)?.aliveAt).toBe(
+      42_000,
+    );
+    expect(afterHeartbeat.find((entry) => entry.id === otherId)?.aliveAt).toBe(
+      40_000,
+    );
+
+    settleUnsentCommentSend(ownId);
+    jest.setSystemTime(44_000);
+    jest.advanceTimersByTime(2_000);
+
+    expect(
+      (JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]') as Array<
+        Record<string, unknown>
+      >)[0]?.aliveAt,
+    ).toBe(40_000);
+    settleUnsentCommentSend(otherId);
+    jest.useRealTimers();
   });
 
   it('refreshes the page draft map after asynchronous recovery', async () => {
