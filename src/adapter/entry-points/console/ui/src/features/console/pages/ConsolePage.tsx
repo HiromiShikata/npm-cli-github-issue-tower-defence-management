@@ -1081,11 +1081,15 @@ export const ConsolePage = () => {
       files: File | File[],
       options?: {
         onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
+        isRetry?: boolean;
       },
     ): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
       const selectedFileNames = selectedFiles.map((file) => file.name);
-      if (hasPendingUploadNamed(item.projectItemId, selectedFileNames)) {
+      if (
+        !options?.isRetry &&
+        hasPendingUploadNamed(item.projectItemId, selectedFileNames)
+      ) {
         const message = `An image named ${selectedFileNames.join(', ')} is still uploading`;
         actionQueue.showError(
           message,
@@ -1117,7 +1121,6 @@ export const ConsolePage = () => {
         uploadFiles: (selected) => operations.uploadAttachment(item, selected),
         store: attachmentBlobStore,
         createId: generateActionId,
-        onRetryScheduled: options?.onRetryScheduled,
       });
       const releasePendingUploads = registerPendingUploadBatch(
         item.projectItemId,

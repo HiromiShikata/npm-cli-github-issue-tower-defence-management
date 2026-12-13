@@ -71,7 +71,6 @@ export const uploadOrHoldAttachments = async (options: {
   uploadFiles: (files: File | File[]) => Promise<string>;
   store: HeldAttachmentStore;
   createId: () => string;
-  onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
 }): Promise<string> => {
   if (options.online) {
     try {
@@ -133,29 +132,12 @@ export const uploadOrHoldAttachments = async (options: {
           const retryNotBeforeEpochMs =
             cause.retryNotBeforeEpochMs ??
             Date.now() + failedSubmitAutoRetryDelayMs(0);
-          options.onRetryScheduled?.(retryNotBeforeEpochMs);
-          await new Promise<void>((resolve) => {
-            globalThis.setTimeout(
-              resolve,
-              Math.max(0, retryNotBeforeEpochMs - Date.now()),
-            );
-          });
-          try {
-            return await options.uploadFiles(options.files);
-          } catch (retryCause: unknown) {
-            if (
-              retryCause instanceof ConsoleAttachmentTransientFailureError &&
-              retryCause.rateLimited
-            ) {
-              return holdAttachmentFiles(
-                Array.isArray(options.files) ? options.files : [options.files],
-                options.store,
-                options.createId,
-                retryCause.retryNotBeforeEpochMs ?? retryNotBeforeEpochMs,
-              );
-            }
-            throw retryCause;
-          }
+          return holdAttachmentFiles(
+            Array.isArray(options.files) ? options.files : [options.files],
+            options.store,
+            options.createId,
+            retryNotBeforeEpochMs,
+          );
         }
         throw cause;
       }

@@ -1,5 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
+  ConsoleAttachmentPermanentFailureError,
+} from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
 import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
@@ -20,6 +29,7 @@ export type ConsoleCommentComposerProps = {
     files: File | File[],
     options?: {
       onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
+      isRetry?: boolean;
     },
   ) => Promise<string>;
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
@@ -135,6 +145,15 @@ export const ConsoleCommentComposer = ({
   const lastSubmittedBodyRef = useRef<string | null>(null);
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
+  const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
+    new Set(),
+  );
+  const clearUploadRetryTimers = useCallback((): void => {
+    for (const timer of uploadRetryTimersRef.current) {
+      clearTimeout(timer);
+    }
+    uploadRetryTimersRef.current.clear();
+  }, []);
   draftRef.current = draft;
   useEffect(() => {
     if (
@@ -142,10 +161,11 @@ export const ConsoleCommentComposer = ({
       clearDraftRevision !== lastClearDraftRevisionRef.current
     ) {
       lastClearDraftRevisionRef.current = clearDraftRevision;
+      clearUploadRetryTimers();
       draftRef.current = '';
       setDraft('');
     }
-  }, [clearDraftRevision]);
+  }, [clearDraftRevision, clearUploadRetryTimers]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -182,9 +202,6 @@ export const ConsoleCommentComposer = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
     null,
-  );
-  const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
-    new Set(),
   );
   const onRetryHeldUploadRef = useRef(onRetryHeldUpload);
   const onDraftChangeRef = useRef(onDraftChange);
@@ -297,12 +314,9 @@ export const ConsoleCommentComposer = ({
 
   useEffect(
     () => () => {
-      for (const timer of uploadRetryTimersRef.current) {
-        clearTimeout(timer);
-      }
-      uploadRetryTimersRef.current.clear();
+      clearUploadRetryTimers();
     },
-    [],
+    [clearUploadRetryTimers],
   );
 
   useLayoutEffect(() => {
@@ -329,6 +343,7 @@ export const ConsoleCommentComposer = ({
     if (body.length === 0 || status.kind === 'posting') {
       return;
     }
+    clearUploadRetryTimers();
     const hasUnresolvedUpload = body.includes('![uploading ');
     if (hasUnresolvedUpload) {
       draftRef.current = '';
@@ -404,7 +419,7 @@ export const ConsoleCommentComposer = ({
     });
     try {
       const uploadPromise = isRetry
-        ? onUploadFile(files.length === 1 ? files[0] : files)
+        ? onUploadFile(files.length === 1 ? files[0] : files, { isRetry: true })
         : files.length === 1
           ? onUploadFile(files[0], {
               onRetryScheduled: (retryNotBeforeEpochMs) => {
@@ -579,6 +594,13 @@ export const ConsoleCommentComposer = ({
         );
       }
     } catch (error) {
+      if (!(error instanceof ConsoleAttachmentPermanentFailureError)) {
+        const retryTimer = globalThis.setTimeout(() => {
+          uploadRetryTimersRef.current.delete(retryTimer);
+          void uploadFiles(files, heldAttachments, true);
+        }, failedSubmitAutoRetryDelayMs(0));
+        uploadRetryTimersRef.current.add(retryTimer);
+      }
       saveCursorPosition();
       const occurrence =
         error instanceof PendingUploadRefusedError ? 'last' : 'first';
