@@ -494,6 +494,101 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('retries the rate-limited second file when the first same-named file is held', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const firstRetryEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    const secondRetryEpochMs = Date.UTC(2026, 11, 13, 16, 41, 0);
+    jest.setSystemTime(nowEpochMs);
+    const firstFile = new File(['first'], 'a.png', { type: 'image/png' });
+    const secondFile = new File(['second'], 'a.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'held',
+            markdown: '![held upload a.png](held-attachment:h-1)',
+            retryNotBeforeEpochMs: firstRetryEpochMs,
+          },
+          {
+            fileName: 'a.png',
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: secondRetryEpochMs,
+            error: 'HTTP 429',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'uploaded',
+            markdown: '![a.png](https://example.test/first)',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'uploaded',
+            markdown: '![a.png](https://example.test/second)',
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [firstFile, secondFile] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      onUploadFile.mock.calls.slice(1).some(([files]) => {
+        const retryFiles = Array.isArray(files) ? files : [files];
+        return retryFiles.length === 1 && retryFiles[0] === firstFile;
+      }),
+    ).toBe(true);
+    expect(
+      onUploadFile.mock.calls.slice(1).some(([files]) => {
+        const retryFiles = Array.isArray(files) ? files : [files];
+        return retryFiles.some((file) => file === secondFile);
+      }),
+    ).toBe(false);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(
+        secondRetryEpochMs - firstRetryEpochMs,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      onUploadFile.mock.calls.slice(1).some(([files]) => {
+        const retryFiles = Array.isArray(files) ? files : [files];
+        return retryFiles.some((file) => file === secondFile);
+      }),
+    ).toBe(true);
+    jest.useRealTimers();
+  });
+
   it('retries only the rate-limited file of a multi-file selection', async () => {
     jest.useFakeTimers();
     const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
@@ -557,6 +652,39 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(view.getByRole('textbox')).toHaveValue(
       '![a.png](https://github.com/user-attachments/assets/1)\n',
     );
+    jest.useRealTimers();
+  });
+
+  it('does not retry a held image whose marker was removed from the draft', async () => {
+    jest.useFakeTimers();
+    const onRetryHeldUpload = jest
+      .fn<Promise<string>, [string]>()
+      .mockResolvedValue(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: Date.now() + 10 * 60 * 1000,
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft="![held upload a.png](held-attachment:h-1)"
+        onSubmit={submitComment}
+        onRetryHeldUpload={onRetryHeldUpload}
+      />,
+    );
+    fireEvent.change(view.getByRole('textbox'), { target: { value: '' } });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(failedSubmitAutoRetryDelayMs(0));
+      await Promise.resolve();
+    });
+
+    expect(onRetryHeldUpload).not.toHaveBeenCalled();
     jest.useRealTimers();
   });
 
