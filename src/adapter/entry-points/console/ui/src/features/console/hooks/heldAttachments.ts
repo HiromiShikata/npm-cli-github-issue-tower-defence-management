@@ -14,6 +14,7 @@ export type HeldAttachmentResult = {
   fileName: string;
   status: 'held';
   markdown: string;
+  retryNotBeforeEpochMs?: number;
 };
 
 export const HELD_ATTACHMENT_LINK_PREFIX = 'held-attachment:';
@@ -44,6 +45,7 @@ export const holdAttachmentFiles = async (
   files: File[],
   store: HeldAttachmentStore,
   createId: () => string,
+  retryNotBeforeEpochMs?: number,
 ): Promise<string> => {
   const results: HeldAttachmentResult[] = [];
   for (const file of files) {
@@ -53,6 +55,7 @@ export const holdAttachmentFiles = async (
       fileName: file.name,
       status: 'held',
       markdown: heldAttachmentMarkdown(file.name, heldId),
+      ...(retryNotBeforeEpochMs === undefined ? {} : { retryNotBeforeEpochMs }),
     });
   }
   return JSON.stringify(results);
@@ -83,7 +86,22 @@ export const uploadOrHoldAttachments = async (options: {
               Math.max(0, retryNotBeforeEpochMs - Date.now()),
             );
           });
-          return await options.uploadFiles(options.files);
+          try {
+            return await options.uploadFiles(options.files);
+          } catch (retryCause: unknown) {
+            if (
+              retryCause instanceof ConsoleAttachmentTransientFailureError &&
+              retryCause.rateLimited
+            ) {
+              return holdAttachmentFiles(
+                Array.isArray(options.files) ? options.files : [options.files],
+                options.store,
+                options.createId,
+                retryCause.retryNotBeforeEpochMs ?? retryNotBeforeEpochMs,
+              );
+            }
+            throw retryCause;
+          }
         }
         throw cause;
       }

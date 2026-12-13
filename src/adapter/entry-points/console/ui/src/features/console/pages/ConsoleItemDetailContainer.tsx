@@ -56,7 +56,6 @@ import {
   type ClaimedPendingUploads,
   claimPendingUploads,
   hasPendingUploadNamed,
-  PendingUploadFailedError,
   PendingUploadRefusedError,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
@@ -956,13 +955,6 @@ export const ConsoleItemDetailContainer = ({
             unsentSendId === null
               ? body
               : await claimedUploads.resolve().catch((cause: unknown) => {
-            if (
-              cause instanceof PendingUploadFailedError &&
-              cause.cause instanceof ConsoleAttachmentTransientFailureError &&
-              cause.cause.rateLimited
-            ) {
-              return body;
-            }
                   restoreUnsentCommentSend(unsentSendId);
                   onPendingUploadActionReverted?.();
                   notifyCommentError(
@@ -1195,13 +1187,6 @@ export const ConsoleItemDetailContainer = ({
       unsentSendId === null
         ? body
       : await claimedUploads.resolve().catch((cause: unknown) => {
-            if (
-              cause instanceof PendingUploadFailedError &&
-              cause.cause instanceof ConsoleAttachmentTransientFailureError &&
-              cause.cause.rateLimited
-            ) {
-              return body;
-            }
             restoreUnsentCommentSend(unsentSendId);
             onPendingUploadActionReverted?.();
             notifyCommentError(
