@@ -118,19 +118,31 @@ describe('claimPendingUploads', () => {
       ['dup.png'],
       new Promise<string>(() => undefined),
     );
-    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(true);
-    expect(hasPendingUploadNamed('scope-pending-named', ['other.png'])).toBe(false);
+    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(
+      true,
+    );
+    expect(hasPendingUploadNamed('scope-pending-named', ['other.png'])).toBe(
+      false,
+    );
     expect(hasPendingUploadNamed('scope-other-named', ['dup.png'])).toBe(false);
     release();
-    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(false);
+    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(
+      false,
+    );
   });
 
   it('treats two files with the same name in one request as a conflict', () => {
-    expect(hasPendingUploadNamed('scope-batch-conflict', ['x.png', 'x.png'])).toBe(true);
+    expect(
+      hasPendingUploadNamed('scope-batch-conflict', ['x.png', 'x.png']),
+    ).toBe(true);
   });
 
   it.each([
-    { name: 'removes a lone placeholder', body: uploadingPlaceholderFor('a.png'), expected: '' },
+    {
+      name: 'removes a lone placeholder',
+      body: uploadingPlaceholderFor('a.png'),
+      expected: '',
+    },
     {
       name: 'keeps the surrounding text and drops the placeholder line',
       body: `The fix works:\n\n\n${uploadingPlaceholderFor('a.png')}\n`,
