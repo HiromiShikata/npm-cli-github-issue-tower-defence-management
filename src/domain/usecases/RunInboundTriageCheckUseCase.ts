@@ -96,12 +96,28 @@ export class RunInboundTriageCheckUseCase {
       const batch = batches[0];
       if (batch !== undefined) {
         sentRecords = batch;
+        const firstLeftoverRecord = orderedRecords[batch.length];
+        if (
+          firstLeftoverRecord !== undefined &&
+          sentRecords.some(
+            (record) =>
+              record.recordedAtIso === firstLeftoverRecord.recordedAtIso,
+          )
+        ) {
+          const firstKeptRecordIndex = sentRecords.findIndex(
+            (record) =>
+              record.recordedAtIso !== firstLeftoverRecord.recordedAtIso,
+          );
+          sentRecords = sentRecords.slice(0, Math.max(firstKeptRecordIndex, 0));
+          if (sentRecords.length === 0)
+            throw new Error('A recordedAt group does not fit in one prompt');
+        }
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
           prompt: buildInboundOpusCheckPrompt({
             rulesText: input.rulesText,
             criteriaText: input.criteriaText,
-            records: batch,
+            records: sentRecords,
           }),
         });
         inputTokens += run.inputTokens;
@@ -110,7 +126,7 @@ export class RunInboundTriageCheckUseCase {
           ...errors,
           ...parseInboundOpusCheckOutput(
             run.rawText,
-            new Set(batch.map((record) => record.message.messageId)),
+            new Set(sentRecords.map((record) => record.message.messageId)),
           ),
         ];
       } else if (orderedRecords.length === 0) {
