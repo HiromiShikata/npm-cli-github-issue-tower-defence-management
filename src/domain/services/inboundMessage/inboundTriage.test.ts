@@ -202,6 +202,16 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('states that record requires a listed candidate task', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain(
+      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
+    );
+  });
+
   it('contains the criteria, the message ids and the candidate URLs, and labels the body as untrusted', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',

@@ -75,6 +75,7 @@ export const buildInboundTriagePrompt = (input: {
     'Output only a JSON object, with no prose and no code fence, shaped as:',
     '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for ignore>"}]}',
     'Give exactly one judgement per messageId listed.',
+    'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
     '',
     '## Criteria',
     input.criteriaText,
