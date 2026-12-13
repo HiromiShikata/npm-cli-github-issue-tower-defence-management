@@ -50,6 +50,11 @@ describe('inbound wake selection', () => {
         { url: 'u', status: 'Preparation', isClosed: false, isPr: false },
         'preparation',
       ],
+      [{ url: 'u', status: 'Icebox', isClosed: false, isPr: false }, 'icebox'],
+      [
+        { url: 'u', status: 'Disabled', isClosed: false, isPr: false },
+        'disabled',
+      ],
     ];
     for (const [snapshot, kind] of cases)
       expect(wakeDecisionOf(snapshot)).toEqual({

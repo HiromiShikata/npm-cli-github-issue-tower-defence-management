@@ -42,6 +42,15 @@ describe('RunInboundTriageCheckUseCase', () => {
     totalOutputTokens: 0,
     consumedRecordCount,
   });
+  const errorOutput = (messageId: string, correctIssueUrl: string | null) =>
+    JSON.stringify([
+      {
+        messageId,
+        correctCategory: 'action',
+        correctIssueUrl,
+        reason: 'category was judged incorrectly',
+      },
+    ]);
   const tasks = {
     commentOnTask: jest.fn(),
     createTask: jest.fn(),
@@ -309,12 +318,19 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('does not call Claude for a due check with zero records', async () => {
+  it('calls Opus once for a due check with zero records', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
       write: jest.fn(),
     };
-    const triage = { runTriage: jest.fn() };
+    const triage = {
+      runTriage: jest.fn(async (input: { model: string; prompt: string }) => {
+        expect(input.prompt).toContain('rules');
+        expect(input.prompt).toContain('criteria');
+        expect(input.prompt).not.toContain('messageId:');
+        return { rawText: '[]', inputTokens: 1, outputTokens: 1 };
+      }),
+    };
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
       triageLogRepository: { readAll: jest.fn(async () => []) },
@@ -335,12 +351,268 @@ describe('RunInboundTriageCheckUseCase', () => {
         leftoverRecordCount: 0,
       }),
     );
-    expect(triage.runTriage).not.toHaveBeenCalled();
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({
         consumedRecordCount: 0,
+        checksCompleted: 1,
         lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
       }),
+    );
+  });
+
+  it('stores a failed correction comment as a pending follow-up while consuming the record', async () => {
+    const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
+    const state = {
+      read: jest.fn(async () => initialState()),
+      write: jest.fn(),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: errorOutput(
+          record.message.messageId,
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {
+        throw new Error('comment unavailable');
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: triage,
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        failedFollowUps: [
+          { messageId: 'message', reason: 'comment unavailable' },
+        ],
+      }),
+    );
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        consumedRecordCount: 1,
+        pendingFollowUps: [
+          {
+            message: record.message,
+            correctCategory: 'action',
+            correctIssueUrl:
+              'https://github.com/example-org/example-tasks/issues/1',
+            reason: 'category was judged incorrectly',
+          },
+        ],
+      }),
+    );
+  });
+
+  it('retries a pending comment before judging the next window and removes it after success', async () => {
+    const firstRecord = makeRecord('first', '2026-12-13T01:00:00.000Z');
+    const secondRecord = makeRecord('second', '2026-12-13T02:00:00.000Z');
+    let currentState = {
+      ...initialState(),
+      pendingFollowUps: [
+        {
+          message: firstRecord.message,
+          correctCategory: 'action',
+          correctIssueUrl:
+            'https://github.com/example-org/example-tasks/issues/1',
+          reason: 'category was judged incorrectly',
+        },
+      ],
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = { ...currentState, ...next };
+      }),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = { ...tasks, commentOnTask: jest.fn(async () => {}) };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: {
+        readAll: jest.fn(async () => [firstRecord, secondRecord]),
+      },
+      triageRepository: triage,
+      taskRepository,
+    });
+    const result = await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(
+      expect.objectContaining({ kind: 'checked', recordsChecked: 2 }),
+    );
+    expect(currentState).toEqual(
+      expect.objectContaining({ consumedRecordCount: 2, pendingFollowUps: [] }),
+    );
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a pending comment and reports the retry failure', async () => {
+    const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
+    const state = {
+      read: jest.fn(async () => ({
+        ...initialState(),
+        pendingFollowUps: [
+          {
+            message: record.message,
+            correctCategory: 'action',
+            correctIssueUrl:
+              'https://github.com/example-org/example-tasks/issues/1',
+            reason: 'category was judged incorrectly',
+          },
+        ],
+      })),
+      write: jest.fn(),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {
+        throw new Error('still unavailable');
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: triage,
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        failedFollowUps: [
+          { messageId: 'message', reason: 'still unavailable' },
+        ],
+      }),
+    );
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        pendingFollowUps: [
+          expect.objectContaining({
+            reason: 'category was judged incorrectly',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('stores a failed rule-fix task and retries it on a later check', async () => {
+    const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
+    let currentState = initialState();
+    let createTaskCalls = 0;
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest
+        .fn()
+        .mockResolvedValueOnce({
+          rawText: errorOutput(
+            record.message.messageId,
+            'https://github.com/example-org/example-tasks/issues/1',
+          ),
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        }),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => {
+        createTaskCalls += 1;
+        if (createTaskCalls === 1) throw new Error('rule fix unavailable');
+        return {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          title: 'rule fix',
+        };
+      }),
+    };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: triage,
+      taskRepository,
+    });
+    const first = await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(first).toEqual(expect.objectContaining({ kind: 'checked' }));
+    if (first.kind !== 'checked') return;
+    expect(currentState).toEqual(
+      expect.objectContaining({
+        pendingRuleFixTask: expect.objectContaining({
+          title: first.ruleFixTaskTitle,
+          body: expect.stringContaining('messageId: message'),
+        }),
+      }),
+    );
+    const second = await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(2);
+    expect(second).toEqual(
+      expect.objectContaining({ kind: 'checked', failedFollowUps: [] }),
+    );
+    expect(currentState).toEqual(
+      expect.objectContaining({ pendingRuleFixTask: null }),
     );
   });
 });
