@@ -185,6 +185,64 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('does not overwrite what the user typed after a submit when a late upload result arrives', async () => {
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const uploadedMarkdown =
+      '![a.png](https://github.com/user-attachments/assets/1)';
+    let resolveUpload: (result: string) => void = () => undefined;
+    const pendingUpload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockReturnValue(pendingUpload);
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByRole('textbox'), {
+      target: { value: 'first comment' },
+    });
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByRole('textbox'), {
+      target: { value: 'next comment' },
+    });
+
+    resolveUpload(
+      JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'uploaded',
+          markdown: uploadedMarkdown,
+        },
+      ]),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.getByRole('textbox')).toHaveValue('next comment');
+    expect(view.getByRole('textbox')).not.toHaveValue(
+      expect.stringContaining(uploadedMarkdown),
+    );
+  });
+
   it('keeps the image when a submit made during an upload is refused', async () => {
     jest.useFakeTimers();
     const file = new File(['image'], 'a.png', { type: 'image/png' });

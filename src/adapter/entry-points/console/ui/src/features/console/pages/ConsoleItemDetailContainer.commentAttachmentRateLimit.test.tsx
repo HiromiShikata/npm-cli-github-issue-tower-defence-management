@@ -22,6 +22,7 @@ jest.mock(
     recordUnsentCommentSend: jest.fn((_itemKey: string, body: string) => body),
     restoreUnsentCommentSend: jest.fn(),
     settleUnsentCommentSend: jest.fn(),
+    updateUnsentCommentSendBody: jest.fn(),
   }),
   { virtual: true },
 );
@@ -228,5 +229,62 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     expect(restoreUnsentCommentSend).toHaveBeenCalledWith(
       expect.stringContaining('Restore this text'),
     );
+  });
+
+  it('restores the uploaded image markdown, not the placeholder, when the comment fails after its upload resolved', async () => {
+    const uploadedMarkdown =
+      '![screenshot.png](https://github.com/user-attachments/assets/9)';
+    registerPendingUploadBatch(
+      item.projectItemId,
+      ['screenshot.png'],
+      Promise.resolve(uploadedMarkdown),
+    );
+    const operations = buildOperations();
+    operations.addComment = jest
+      .fn()
+      .mockRejectedValue(
+        new Error('comment post failed'),
+      ) as typeof operations.addComment;
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={operations}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        agentOptions={[]}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+      target: {
+        value: 'Keep this text\n\n![uploading screenshot.png]()',
+      },
+    });
+    fireEvent.click(view.getByText('Comment'));
+
+    await waitFor(() => {
+      expect(operations.addComment).toHaveBeenCalled();
+    });
+
+    const storageModule = jest.requireMock(
+      '../logic/unsentCommentSendStorage',
+    ) as { updateUnsentCommentSendBody: jest.Mock };
+    expect(storageModule.updateUnsentCommentSendBody).toHaveBeenCalledWith(
+      'unsent-send-id',
+      expect.stringContaining(uploadedMarkdown),
+    );
+    expect(
+      storageModule.updateUnsentCommentSendBody.mock.calls[0]?.[1],
+    ).not.toContain('![uploading');
   });
 });
