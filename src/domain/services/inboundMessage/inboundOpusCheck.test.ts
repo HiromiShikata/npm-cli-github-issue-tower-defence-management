@@ -1,0 +1,28 @@
+import { buildInboundOpusCheckPrompt, packInboundOpusCheckBatches, parseInboundOpusCheckOutput, inboundRuleFixTaskBodyOf, inboundRuleFixTaskTitleOf } from './inboundOpusCheck';
+import type { InboundTriageRecord } from '../../entities/inboundMessage/InboundTriageRecord';
+
+const record = (id: string): InboundTriageRecord => ({ recordedAtIso: '2026-12-13T00:00:00.000Z', category: 'action', issueUrl: 'https://github.com/example-org/example-tasks/issues/1', message: { messageId: id, channel: 'slack', conversationId: 'C1', senderAddress: 'slack:U1', sentAtIso: '2026-12-13T00:00:00.000Z', subject: 'subject', body: 'body', labelIds: [], isSentByMailbox: false } });
+describe('inbound Opus check', () => {
+  it('puts rules, criteria, all record fields, and JSON-only instruction in the prompt', () => {
+    const prompt = buildInboundOpusCheckPrompt({ rulesText: 'RULES', criteriaText: 'CRITERIA', records: [record('m1')] });
+    for (const text of ['RULES', 'CRITERIA', 'm1', 'slack', 'slack:U1', 'subject', 'body', 'action', 'https://github.com/example-org/example-tasks/issues/1', 'JSON array']) expect(prompt).toContain(text);
+  });
+  it('packs greedily, handles empty input, and rejects an oversized single record', () => {
+    expect(packInboundOpusCheckBatches({ rulesText: 'r', criteriaText: 'c', records: [] })).toEqual([]);
+    expect(packInboundOpusCheckBatches({ rulesText: 'r', criteriaText: 'c', records: [record('m1'), record('m2')] })).toEqual([[record('m1'), record('m2')]]);
+    expect(() => packInboundOpusCheckBatches({ rulesText: 'x'.repeat(120000), criteriaText: '', records: [record('m1')] })).toThrow();
+  });
+  it('strictly parses only the exact schema and known IDs', () => {
+    expect(parseInboundOpusCheckOutput('[]', new Set())).toEqual([]);
+    const valid = '[{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]';
+    expect(parseInboundOpusCheckOutput(valid, new Set(['m1']))[0].messageId).toBe('m1');
+    const invalid = ['{}', '{"messageId":"m2","correctCategory":"action","correctIssueUrl":null,"reason":"x"}', '{"messageId":"m1","correctCategory":"other","correctIssueUrl":null,"reason":"x"}', '{"messageId":"m1","correctCategory":"action","correctIssueUrl":"bad","reason":"x"}', '{"messageId":"m1","correctCategory":"action","correctIssueUrl":null,"reason":""}', '```json[]```', '{"errors":[]}'];
+    for (const raw of invalid) expect(() => parseInboundOpusCheckOutput(raw, new Set(['m1']))).toThrow();
+  });
+  it('formats the dated fix task and lists each error', () => {
+    expect(inboundRuleFixTaskTitleOf('2026-12-13T23:00:00.000Z')).toBe('判定の基準を直す（2026-12-13）');
+    const body = inboundRuleFixTaskBodyOf({ errors: [{ messageId: 'm1', correctCategory: 'record', correctIssueUrl: null, reason: 'wrong' }], recordsByMessageId: new Map([['m1', record('m1')]]) });
+    expect(body).toContain('m1');
+    expect(body).toContain('wrong');
+  });
+});
