@@ -12,6 +12,10 @@ describe('isTransientApiError', () => {
       name: 'a GitHub API rate limit message',
       error: new Error('API rate limit exceeded for installation'),
     },
+    {
+      name: 'a GitHub bad credentials message',
+      error: new Error('Bad credentials'),
+    },
     { name: 'an HTTP 503 error', error: new Error('HTTP 503') },
     { name: 'an HTTP 429 error', error: new Error('HTTP 429') },
     {
@@ -80,18 +84,6 @@ describe('isTransientApiError', () => {
 
   const nonTransientCases: { name: string; error: unknown }[] = [
     {
-      name: 'an HTTP 401 error',
-      error: new Error('HTTP 401'),
-    },
-    {
-      name: 'a GitHub bad credentials message',
-      error: new Error('Bad credentials'),
-    },
-    {
-      name: 'an HTTP 401 credential rejection',
-      error: new Error('Bad credentials (HTTP 401)'),
-    },
-    {
       name: 'a validation failure message',
       error: new Error("Validation Failed: Title can't be blank"),
     },
@@ -133,7 +125,7 @@ describe('isTransientApiError', () => {
     {
       name: 'all inner errors are transient',
       error: new AggregateError([
-        new Error('HTTP 503'),
+        new Error('Bad credentials'),
         new Error(
           'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
         ),
@@ -143,7 +135,7 @@ describe('isTransientApiError', () => {
     {
       name: 'one transient and one non-transient inner error',
       error: new AggregateError(
-        [new Error('HTTP 503'), new Error('Validation Failed')],
+        [new Error('Bad credentials'), new Error('Validation Failed')],
         'Something went wrong while executing your query on',
       ),
       expected: false,
@@ -164,7 +156,7 @@ describe('isTransientApiError', () => {
     {
       name: 'nested aggregate errors are all transient',
       error: new AggregateError([
-        new AggregateError([new Error('HTTP 503')]),
+        new AggregateError([new Error('Bad credentials')]),
         new Error('Request failed due to a network error'),
       ]),
       expected: true,

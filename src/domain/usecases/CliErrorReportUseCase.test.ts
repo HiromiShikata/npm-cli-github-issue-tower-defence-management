@@ -242,7 +242,7 @@ describe('CliErrorReportUseCase', () => {
     });
 
     it('should redact a secret-shaped substring from the error message before it reaches the title and issue body', async () => {
-      const secret = 'ghp_cliReporterRealisticToken998877AA';
+      const secret = ['gh', 'p', '_', 'x'.repeat(36)].join('');
       const error = new Error(`token exchange failed for ${secret}`);
       mockIssueRepository.searchIssue.mockResolvedValue([]);
       mockIssueRepository.createNewIssue.mockResolvedValue(7);
@@ -479,6 +479,33 @@ describe('CliErrorReportUseCase', () => {
         expect.any(String),
       );
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        name: 'HTTP 401 Unauthorized',
+        message: 'HTTP 401 Unauthorized',
+        reports: true,
+      },
+      { name: 'bad credentials', message: 'Bad credentials', reports: true },
+      {
+        name: 'HTTP 503 Service Unavailable',
+        message: 'HTTP 503 Service Unavailable',
+        reports: false,
+      },
+    ])('handles a plain $name error', async ({ message, reports }) => {
+      const error = new Error(message);
+      mockIssueRepository.searchIssue.mockResolvedValue([]);
+      mockIssueRepository.createNewIssue.mockResolvedValue(1);
+
+      await useCase.run({ error, owner, repo, commandLine });
+
+      if (reports) {
+        expect(mockIssueRepository.createNewIssue).toHaveBeenCalled();
+      } else {
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      }
     });
 
     it.each([

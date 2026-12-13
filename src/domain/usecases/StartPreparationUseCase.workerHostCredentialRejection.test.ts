@@ -7,6 +7,7 @@ import {
   parameters,
 } from './StartPreparationUseCase.awExitCodeBehaviour.test';
 import { StartPreparationUseCase } from './StartPreparationUseCase';
+import { CliErrorReportUseCase } from './CliErrorReportUseCase';
 
 describe('StartPreparationUseCase worker host credential rejection', () => {
   beforeEach(() =>
@@ -79,5 +80,81 @@ describe('StartPreparationUseCase worker host credential rejection', () => {
     expect(
       harness.issueRepository.updateStatus.mock.calls.map((call) => call[2]),
     ).toContain('1');
+  });
+
+  it('reports repeated rejections once and comments on the matching issue', async () => {
+    const harness = createHarness([77, 77]);
+    const firstUseCase = new StartPreparationUseCase(
+      harness.projectRepository,
+      harness.issueRepository,
+      harness.localCommandRunner,
+      harness.claudeTokenUsageRepository,
+      harness.takeOwnershipSpawnRepository,
+      harness.gitHubGraphqlRateLimitRepository,
+      harness.issueLatestSessionBranchRepository,
+      undefined,
+      undefined,
+      undefined,
+      'worker-a',
+    );
+    const secondUseCase = new StartPreparationUseCase(
+      harness.projectRepository,
+      harness.issueRepository,
+      harness.localCommandRunner,
+      harness.claudeTokenUsageRepository,
+      harness.takeOwnershipSpawnRepository,
+      harness.gitHubGraphqlRateLimitRepository,
+      harness.issueLatestSessionBranchRepository,
+      undefined,
+      undefined,
+      undefined,
+      'worker-a',
+    );
+    const reportUseCase = new CliErrorReportUseCase(harness.issueRepository);
+    harness.issueRepository.searchIssue
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(async (input) => [
+        {
+          url: 'https://github.com/user/repo/issues/1',
+          title: input.title ?? '',
+          number: '1',
+        },
+      ]);
+    harness.issueRepository.createNewIssue.mockResolvedValue(1);
+
+    let firstError: unknown;
+    try {
+      await firstUseCase.run(parameters);
+    } catch (error) {
+      firstError = error;
+    }
+    let secondError: unknown;
+    try {
+      await secondUseCase.run(parameters);
+    } catch (error) {
+      secondError = error;
+    }
+
+    await reportUseCase.run({
+      error: firstError,
+      owner: 'user',
+      repo: 'repo',
+      commandLine: 'startDaemon',
+    });
+    await reportUseCase.run({
+      error: secondError,
+      owner: 'user',
+      repo: 'repo',
+      commandLine: 'startDaemon',
+    });
+
+    expect(harness.issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.createNewIssue.mock.calls[0]?.[2]).toBe(
+      harness.issueRepository.searchIssue.mock.calls[0]?.[0]?.title,
+    );
+    expect(harness.issueRepository.searchIssue.mock.calls[0]?.[0]?.title).toBe(
+      harness.issueRepository.searchIssue.mock.calls[1]?.[0]?.title,
+    );
   });
 });

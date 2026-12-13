@@ -4192,31 +4192,16 @@ describe('HandleScheduledEventUseCase', () => {
         expect(mockSleep).toHaveBeenCalledTimes(1);
       });
 
-      it('should create a new incident issue for a non-transient 401 error', async () => {
-        const nonTransientError = new Error('HttpError: 401 Unauthorized');
+      it('should not create or comment an incident issue for a transient 401 error', async () => {
+        const transientError = new Error('HttpError: 401 Unauthorized');
         mockCreateNewStoryByLabelUseCase.run.mockRejectedValueOnce(
-          nonTransientError,
+          transientError,
         );
 
         await expect(useCase.run(errorInput)).rejects.toThrow('401');
 
-        expect(mockIssueRepository.searchIssue).toHaveBeenCalledWith(
-          expect.objectContaining({
-            owner: 'test-org',
-            repositoryName: 'test-repo',
-            type: 'issue',
-            state: 'open',
-            title: 'Error in HandleScheduledEvent / workflow incident',
-          }),
-        );
-        expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
-          'test-org',
-          'test-repo',
-          'Error in HandleScheduledEvent / workflow incident',
-          expect.stringContaining('HttpError: 401 Unauthorized'),
-          ['test-manager'],
-          ['error'],
-        );
+        expect(mockIssueRepository.searchIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       });
 
@@ -4289,33 +4274,18 @@ describe('HandleScheduledEventUseCase', () => {
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       });
 
-      it('should create a new incident issue for a non-transient bad credentials error', async () => {
-        const nonTransientError = new Error('Bad credentials');
+      it('should not create or comment an incident issue for a bad credentials error', async () => {
+        const transientError = new Error('Bad credentials');
         mockCreateNewStoryByLabelUseCase.run.mockRejectedValueOnce(
-          nonTransientError,
+          transientError,
         );
 
         await expect(useCase.run(errorInput)).rejects.toThrow(
           'Bad credentials',
         );
 
-        expect(mockIssueRepository.searchIssue).toHaveBeenCalledWith(
-          expect.objectContaining({
-            owner: 'test-org',
-            repositoryName: 'test-repo',
-            type: 'issue',
-            state: 'open',
-            title: 'Error in HandleScheduledEvent / workflow incident',
-          }),
-        );
-        expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
-          'test-org',
-          'test-repo',
-          'Error in HandleScheduledEvent / workflow incident',
-          expect.stringContaining('Bad credentials'),
-          ['test-manager'],
-          ['error'],
-        );
+        expect(mockIssueRepository.searchIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       });
 
