@@ -183,8 +183,8 @@ export const ConsoleCommentComposer = ({
     if (body.length === 0 || status.kind === 'posting') {
       return;
     }
-    const awaitsUpload = body.includes('![uploading ');
-    if (awaitsUpload) {
+    const hasUnresolvedUpload = body.includes('![uploading ');
+    if (hasUnresolvedUpload) {
       draftRef.current = '';
       setDraft('');
     }
@@ -200,7 +200,7 @@ export const ConsoleCommentComposer = ({
       } else {
         await onSubmit(body);
       }
-      if (!awaitsUpload) {
+      if (!hasUnresolvedUpload) {
         const draftUnchanged = draftRef.current.trim() === body;
         if (draftUnchanged) {
           draftRef.current = '';
@@ -213,7 +213,7 @@ export const ConsoleCommentComposer = ({
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
-      if (awaitsUpload) {
+      if (hasUnresolvedUpload) {
         const restoredText = body;
         const restoredDraft =
           draftRef.current.trim().length === 0

@@ -30,7 +30,6 @@ import {
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
-import { recoverUnsentCommentSends } from '../logic/unsentCommentSendStorage';
 import {
   discardHeldAttachments,
   heldAttachmentIdsInRequestBody,
@@ -237,7 +236,6 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
 
 export const hydrateConsoleActionQueue = (): Promise<void> => {
   hydration ??= (async () => {
-    recoverUnsentCommentSends();
     const legacyEntries = readLegacyEntries();
     const legacyCount = legacyEntries.length;
     let migrationFailure: { cause: unknown } | null = null;

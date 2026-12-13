@@ -1808,6 +1808,7 @@ export const ConsolePage = () => {
                 commitWithActionId(sentStepCount, actionId),
         offline: input.offline,
         composerDraft: input.composerDraft,
+        onPersistenceFailed: input.onPersistenceFailed,
         revertAdvance:
           dependedIssueSubmission === null
             ? input.revertAdvance

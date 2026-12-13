@@ -114,6 +114,7 @@ export type ConsoleQueueActionInput = {
   item: ConsoleListItem;
   composerDraft?: { projectItemId: string; body: string };
   onPersisted?: () => void;
+  onPersistenceFailed?: (cause: unknown) => void;
   commit: (sentStepCount: number) => Promise<void>;
   onUncommitted?: (outcome: ConsoleUncommittedOutcome) => void;
   commitWithActionId?: (
@@ -472,20 +473,30 @@ export const ConsoleItemDetailContainer = ({
           cause,
         );
       };
-      const body = await (async () =>
-        claimPendingUploads(item.projectItemId, rawBody).resolve())().catch(
-        (cause: unknown) => {
-          restoreUnsentComment(cause);
-          throw cause;
-        },
-      );
+      let claimedUploads: ClaimedPendingUploads;
+      try {
+        claimedUploads = claimPendingUploads(item.projectItemId, rawBody);
+      } catch (cause) {
+        restoreUnsentComment(cause);
+        throw cause;
+      }
+      const hasUnresolvedUpload = unsentSendId !== null;
+      if (hasUnresolvedUpload) {
+        onCommentDraftChange?.('');
+      }
+      const body = hasUnresolvedUpload
+        ? await claimedUploads.resolve().catch((cause: unknown) => {
+            restoreUnsentComment(cause);
+            onPendingUploadActionReverted?.();
+            throw cause;
+          })
+        : rawBody;
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
       const commentHoldOffline = (
         held: ConsoleOfflineQueuedAction,
       ): ConsoleCommentSubmitResult => {
-        if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
         diagnoseSubmitHeldOffline(actionDiagnosticFields(held));
         onSubmitNetworkFailure?.();
         return 'held_offline';
@@ -543,6 +554,8 @@ export const ConsoleItemDetailContainer = ({
       operations,
       pjcode,
       recordPendingUploadComment,
+      onCommentDraftChange,
+      onPendingUploadActionReverted,
     ],
   );
   const handlers: ConsoleOperationHandlers = {
@@ -963,6 +976,20 @@ export const ConsoleItemDetailContainer = ({
                   if (unsentSendId !== null)
                     settleUnsentCommentSend(unsentSendId);
                 },
+                onPersistenceFailed:
+                  unsentSendId === null
+                    ? undefined
+                    : (cause) => {
+                        if (unsentSendId !== null) {
+                          restoreUnsentCommentSend(unsentSendId);
+                          onPendingUploadActionReverted?.();
+                        }
+                        notifyCommentError(
+                          onCommentError,
+                          `Comment not posted: ${String(cause)}`,
+                          cause,
+                        );
+                      },
                 commit: async (sentStepCount) => {
                   if (
                     sentStepCount > 0 ||
@@ -1012,9 +1039,7 @@ export const ConsoleItemDetailContainer = ({
                       ? cause.cause
                       : cause;
                     if (isNetworkError(unsentRequestFailure)) {
-                      if (unsentSendId !== null)
-                        restoreUnsentCommentSend(unsentSendId);
-                      reject(cause);
+                      resolve('held_offline');
                       throw cause;
                     }
                     commentPostAssumedAlreadySucceededSoRetryOnlyUpdatesStatus = true;
@@ -1169,6 +1194,20 @@ export const ConsoleItemDetailContainer = ({
       onPersisted: () => {
         if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
       },
+      onPersistenceFailed:
+        unsentSendId === null
+          ? undefined
+          : (cause) => {
+              if (unsentSendId !== null) {
+                restoreUnsentCommentSend(unsentSendId);
+                onPendingUploadActionReverted?.();
+              }
+              notifyCommentError(
+                onCommentError,
+                `Comment not posted: ${String(cause)}`,
+                cause,
+              );
+            },
       commit: (sentStepCount) =>
         consoleActionStepsRun(
           [
