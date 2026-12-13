@@ -13,9 +13,7 @@ export class OauthTokenSelectForTriage implements InboundTriageOauthTokenProvide
   ) {}
 
   selectToken(): string {
-    const tokenListJsonPath = resolveTokenListJsonPath(
-      this.tokenListJsonPath,
-    );
+    const tokenListJsonPath = resolveTokenListJsonPath(this.tokenListJsonPath);
     if (tokenListJsonPath === null) {
       throw new Error('inbound triage OAuth token source is not configured');
     }
