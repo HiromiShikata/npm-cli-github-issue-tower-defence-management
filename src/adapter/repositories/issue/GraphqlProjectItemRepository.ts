@@ -7,6 +7,7 @@ import { Issue } from '../../../domain/entities/Issue';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { pullRequestRefLineIssueUrls } from '../../../domain/services/pullRequestIssueRelation';
 import { LocalStorageRepository } from '../LocalStorageRepository';
+import { sanitizeLogArgument } from '../errorSanitizer';
 import {
   GraphqlRateLimitError,
   throwIfGraphqlRateLimitError,
@@ -659,7 +660,10 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
         return projectItemId;
       }
     } catch (error) {
-      console.error('Error fetching GitHub Project V2 ID:', error);
+      console.error(
+        'Error fetching GitHub Project V2 ID:',
+        sanitizeLogArgument(error),
+      );
       if (error instanceof GraphqlRateLimitError) {
         throw error;
       }

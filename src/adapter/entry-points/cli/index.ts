@@ -150,6 +150,7 @@ import {
 } from './projectConfig';
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
+import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -2476,6 +2477,7 @@ export const runCliProgram = async (
   argv: string[],
   handleFatalError: (error: unknown) => void,
 ): Promise<void> => {
+  installConsoleLogSanitizer();
   let reported = false;
 
   const safeReport = async (error: unknown): Promise<void> => {

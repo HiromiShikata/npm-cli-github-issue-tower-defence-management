@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as crypto from 'crypto';
 import ky from 'ky';
+import { sanitizeLogArgument } from '../../repositories/errorSanitizer';
 
 type Installation = {
   id: number;
@@ -94,7 +95,7 @@ export const mintTokenFromKeyPath = async (
   } catch (error) {
     console.error(
       `[githubAppTokenMinter] failed to mint token from ${keyPath}:`,
-      error,
+      sanitizeLogArgument(error),
     );
     return null;
   }
