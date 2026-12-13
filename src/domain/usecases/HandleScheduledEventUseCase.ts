@@ -226,7 +226,7 @@ export class HandleScheduledEventUseCase {
     targetDateTimes: Date[];
     storyIssues: StoryObjectMap;
     rotationOrder: RotationOrderEntry[] | null;
-    launchedWorkerCount: number | undefined;
+    launchedWorkerCount?: number;
     storyOptionWriteFailures: string[];
   } | null> => {
     if (input.disabled) {
@@ -469,7 +469,7 @@ export class HandleScheduledEventUseCase {
     }
 
     let rotationOrder: RotationOrderEntry[] | null;
-    let launchedWorkerCount: number | undefined;
+    let launchedWorkerCount: number | null = null;
     try {
       const useCaseResult = await this.runEachUseCases(
         input,
@@ -482,7 +482,8 @@ export class HandleScheduledEventUseCase {
         now,
       );
       rotationOrder = useCaseResult.rotationOrder;
-      launchedWorkerCount = useCaseResult.launchedWorkerCount;
+      launchedWorkerCount =
+        useCaseResult.launchedWorkerCount ?? launchedWorkerCount;
     } catch (e) {
       if (!(e instanceof Error)) {
         throw e;
@@ -533,7 +534,7 @@ ${JSON.stringify(e)}
       targetDateTimes,
       storyIssues,
       rotationOrder,
-      launchedWorkerCount,
+      ...(launchedWorkerCount === null ? {} : { launchedWorkerCount }),
       storyOptionWriteFailures,
     };
   };
@@ -874,7 +875,7 @@ ${JSON.stringify(e)}
         launchedWorkerCount: preparationResult.launchedWorkerCount,
       };
     }
-    return { rotationOrder: null, launchedWorkerCount: undefined };
+    return { rotationOrder: null };
   };
   private runOperationIsolated = async (
     operationName: string,
