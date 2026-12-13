@@ -2,6 +2,7 @@ const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\n]+?)\]\(\)/g;
 
 export class PendingUploadFailedError extends Error {
   readonly fileName: string;
+  readonly cause: unknown;
 
   constructor(fileName: string, cause: unknown) {
     const reason = cause instanceof Error ? cause.message : String(cause);
@@ -10,6 +11,7 @@ export class PendingUploadFailedError extends Error {
     );
     this.name = 'PendingUploadFailedError';
     this.fileName = fileName;
+    this.cause = cause;
   }
 }
 

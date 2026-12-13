@@ -14,6 +14,7 @@ import {
   diagnoseSubmitHeldOffline,
   hasPendingPersistedConsoleActionsAhead,
   markPersistedSubmitFailed,
+  markPersistedSubmitRateLimited,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
@@ -42,6 +43,7 @@ import {
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
+  ConsoleAttachmentTransientFailureError,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
 } from '../lib/consoleApi';
@@ -54,6 +56,7 @@ import {
   type ClaimedPendingUploads,
   claimPendingUploads,
   hasPendingUploadNamed,
+  PendingUploadFailedError,
   PendingUploadRefusedError,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
@@ -544,6 +547,15 @@ export const ConsoleItemDetailContainer = ({
           actionId,
           cause instanceof Error ? cause.message : String(cause),
         );
+        if (
+          cause instanceof ConsoleAttachmentTransientFailureError &&
+          cause.rateLimited
+        ) {
+          markPersistedSubmitRateLimited(
+            actionId,
+            cause.retryNotBeforeEpochMs ?? Date.now(),
+          );
+        }
         throw cause;
       }
     },
@@ -944,6 +956,13 @@ export const ConsoleItemDetailContainer = ({
             unsentSendId === null
               ? body
               : await claimedUploads.resolve().catch((cause: unknown) => {
+            if (
+              cause instanceof PendingUploadFailedError &&
+              cause.cause instanceof ConsoleAttachmentTransientFailureError &&
+              cause.cause.rateLimited
+            ) {
+              return body;
+            }
                   restoreUnsentCommentSend(unsentSendId);
                   onPendingUploadActionReverted?.();
                   notifyCommentError(
@@ -1175,7 +1194,14 @@ export const ConsoleItemDetailContainer = ({
     const resolvedBody =
       unsentSendId === null
         ? body
-        : await claimedUploads.resolve().catch((cause: unknown) => {
+      : await claimedUploads.resolve().catch((cause: unknown) => {
+            if (
+              cause instanceof PendingUploadFailedError &&
+              cause.cause instanceof ConsoleAttachmentTransientFailureError &&
+              cause.cause.rateLimited
+            ) {
+              return body;
+            }
             restoreUnsentCommentSend(unsentSendId);
             onPendingUploadActionReverted?.();
             notifyCommentError(

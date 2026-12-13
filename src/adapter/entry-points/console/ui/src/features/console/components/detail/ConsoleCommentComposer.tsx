@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
 import { PendingUploadRefusedError } from '../../lib/pendingUploads';
+import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -26,6 +27,7 @@ type ComposerStatus =
 type UploadStatus =
   | { kind: 'idle' }
   | { kind: 'uploading'; fileName: string }
+  | { kind: 'waiting'; fileName: string; retryNotBeforeEpochMs: number }
   | { kind: 'error'; message: string };
 
 export const appendAttachmentMarkdown = (
@@ -158,6 +160,18 @@ export const ConsoleCommentComposer = ({
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
     null,
   );
+  const uploadRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  useEffect(
+    () => () => {
+      if (uploadRetryTimerRef.current !== null) {
+        clearTimeout(uploadRetryTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     if (cursorToRestoreRef.current !== null && textareaRef.current !== null) {
@@ -262,6 +276,8 @@ export const ConsoleCommentComposer = ({
         status: 'uploaded' | 'held' | 'failed';
         markdown?: string;
         error?: string;
+        rateLimited?: boolean;
+        retryNotBeforeEpochMs?: number;
       }[];
       try {
         const parsed: unknown = JSON.parse(rawResult);
@@ -274,6 +290,10 @@ export const ConsoleCommentComposer = ({
         }));
       }
       const failedUploads: { fileName: string; error: string }[] = [];
+      const rateLimitedUploads: {
+        fileName: string;
+        retryNotBeforeEpochMs: number;
+      }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
         const isStillInDraft = draftRef.current.includes(
@@ -299,6 +319,15 @@ export const ConsoleCommentComposer = ({
           }
         } else {
           const error = result?.error ?? 'failed to upload file';
+          if (result?.rateLimited === true) {
+            rateLimitedUploads.push({
+              fileName: file.name,
+              retryNotBeforeEpochMs:
+                result.retryNotBeforeEpochMs ??
+                Date.now() + failedSubmitAutoRetryDelayMs(0),
+            });
+            return;
+          }
           failedUploads.push({ fileName: file.name, error });
           if (!isStillInDraft) {
             return;
@@ -312,19 +341,34 @@ export const ConsoleCommentComposer = ({
           }
         }
       });
-      setUploadStatus(
-        failedUploads.length === 0
-          ? { kind: 'idle' }
-          : {
-              kind: 'error',
-              message:
-                failedUploads.length === 1
-                  ? failedUploads[0].error
-                  : failedUploads
-                      .map(({ fileName, error }) => `${fileName}: ${error}`)
-                      .join('; '),
-            },
-      );
+      if (rateLimitedUploads.length > 0) {
+        const retryNotBeforeEpochMs = Math.max(
+          ...rateLimitedUploads.map((upload) => upload.retryNotBeforeEpochMs),
+        );
+        setUploadStatus({
+          kind: 'waiting',
+          fileName: rateLimitedUploads.map((upload) => upload.fileName).join(', '),
+          retryNotBeforeEpochMs,
+        });
+        uploadRetryTimerRef.current = globalThis.setTimeout(() => {
+          uploadRetryTimerRef.current = null;
+          void uploadFiles(files);
+        }, Math.max(0, retryNotBeforeEpochMs - Date.now()));
+      } else {
+        setUploadStatus(
+          failedUploads.length === 0
+            ? { kind: 'idle' }
+            : {
+                kind: 'error',
+                message:
+                  failedUploads.length === 1
+                    ? failedUploads[0].error
+                    : failedUploads
+                        .map(({ fileName, error }) => `${fileName}: ${error}`)
+                        .join('; '),
+              },
+        );
+      }
     } catch (error) {
       saveCursorPosition();
       const occurrence =
@@ -442,6 +486,13 @@ export const ConsoleCommentComposer = ({
               {uploadStatus.kind === 'uploading' && (
                 <span className="console-composer-status">
                   Uploading {uploadStatus.fileName}…
+                </span>
+              )}
+              {uploadStatus.kind === 'waiting' && (
+                <span role="status" className="console-composer-status">
+                  Upload waiting for{' '}
+                  {new Date(uploadStatus.retryNotBeforeEpochMs).toISOString()}{' '}
+                  UTC: {uploadStatus.fileName}
                 </span>
               )}
               {uploadStatus.kind === 'error' && (

@@ -1,10 +1,12 @@
 import type { AttachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
+  ConsoleAttachmentTransientFailureError,
   encodeAttachmentContent,
   isNetworkError,
   postConsoleAttachment,
 } from '../lib/consoleApi';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
 
@@ -68,6 +70,21 @@ export const uploadOrHoldAttachments = async (options: {
       return await options.uploadFiles(options.files);
     } catch (cause: unknown) {
       if (!isNetworkError(cause)) {
+        if (
+          cause instanceof ConsoleAttachmentTransientFailureError &&
+          cause.rateLimited
+        ) {
+          const retryNotBeforeEpochMs =
+            cause.retryNotBeforeEpochMs ??
+            Date.now() + failedSubmitAutoRetryDelayMs(0);
+          await new Promise<void>((resolve) => {
+            globalThis.setTimeout(
+              resolve,
+              Math.max(0, retryNotBeforeEpochMs - Date.now()),
+            );
+          });
+          return await options.uploadFiles(options.files);
+        }
         throw cause;
       }
     }

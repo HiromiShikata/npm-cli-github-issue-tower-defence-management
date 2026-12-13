@@ -50,6 +50,33 @@ export const ComposerUploadFailure: Story = {
   },
 };
 
+export const ComposerRateLimitedUpload: Story = {
+  args: {
+    initiallyOpen: true,
+    onUploadFile: async (files: File | File[]) => {
+      const file = Array.isArray(files) ? files[0] : files;
+      if (file === undefined) throw new Error('no file selected');
+      return JSON.stringify([
+        {
+          fileName: file.name,
+          status: 'failed',
+          error: 'GitHub upload rate limit reached',
+          rateLimited: true,
+          retryNotBeforeEpochMs: Date.now() + 60_000,
+        },
+      ]);
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const fileInput = canvasElement.querySelector(
+      "input[type='file']",
+    ) as HTMLInputElement;
+    await userEvent.upload(fileInput, [
+      new File(['binary'], 'shot.png', { type: 'image/png' }),
+    ]);
+  },
+};
+
 export const ComposerWithSavedDraft: Story = {
   args: {
     initiallyOpen: true,
