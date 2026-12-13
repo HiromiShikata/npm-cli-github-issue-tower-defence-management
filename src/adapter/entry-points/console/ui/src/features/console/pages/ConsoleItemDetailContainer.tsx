@@ -50,7 +50,10 @@ import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
-import { registerPendingUploadBatch } from '../lib/pendingUploads';
+import {
+  registerPendingUploadBatch,
+  resolvePendingUploadPlaceholders,
+} from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
@@ -418,12 +421,18 @@ export const ConsoleItemDetailContainer = ({
   const commentCheckboxConfirmedRef = useRef<Record<string, boolean>>({});
   const addComment = useCallback(
     async (
-      body: string,
+      rawBody: string,
       timingOverride?: {
         openedToActionMs?: number;
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
+      // Resolve in-flight image uploads before the comment is persisted, so a
+      // held or replayed comment never carries an upload placeholder.
+      const body = await resolvePendingUploadPlaceholders(
+        item.projectItemId,
+        rawBody,
+      );
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });

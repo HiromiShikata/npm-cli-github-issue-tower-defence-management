@@ -1,4 +1,5 @@
 import {
+  assertNoUnfinishedUploadPlaceholder,
   markdownFromUploadResult,
   PendingUploadFailedError,
   registerPendingUpload,
@@ -39,17 +40,41 @@ describe('resolvePendingUploadPlaceholders', () => {
     );
   });
 
-  it('resolves again to the same markdown so a retried post still carries the image', async () => {
+  it('consumes a resolved upload so the same placeholder cannot be posted twice', async () => {
     registerPendingUpload(
-      'scope-retry',
-      'retry.png',
-      Promise.resolve('![retry](https://example.test/retry.png)'),
+      'scope-consume',
+      'once.png',
+      Promise.resolve('![once](https://example.test/once.png)'),
     );
-    const body = uploadingPlaceholderFor('retry.png');
-    await resolvePendingUploadPlaceholders('scope-retry', body);
+    const body = uploadingPlaceholderFor('once.png');
     await expect(
-      resolvePendingUploadPlaceholders('scope-retry', body),
-    ).resolves.toBe('![retry](https://example.test/retry.png)');
+      resolvePendingUploadPlaceholders('scope-consume', body),
+    ).resolves.toBe('![once](https://example.test/once.png)');
+    await expect(
+      resolvePendingUploadPlaceholders('scope-consume', body),
+    ).rejects.toThrow('the upload is no longer pending');
+  });
+
+  it('maps two placeholders with the same file name to their uploads in order', async () => {
+    registerPendingUpload(
+      'scope-same',
+      'image.png',
+      Promise.resolve('![first](https://example.test/first.png)'),
+    );
+    registerPendingUpload(
+      'scope-same',
+      'image.png',
+      Promise.resolve('![second](https://example.test/second.png)'),
+    );
+    const placeholder = uploadingPlaceholderFor('image.png');
+    await expect(
+      resolvePendingUploadPlaceholders(
+        'scope-same',
+        `first ${placeholder} second ${placeholder}`,
+      ),
+    ).resolves.toBe(
+      'first ![first](https://example.test/first.png) second ![second](https://example.test/second.png)',
+    );
   });
 
   it('rejects with the file name when the upload fails, so nothing is posted', async () => {
@@ -179,5 +204,29 @@ describe('registerPendingUploadBatch', () => {
     ).resolves.toBe(
       '![one](https://example.test/1.png)\n![two](https://example.test/2.png)',
     );
+  });
+});
+
+describe('assertNoUnfinishedUploadPlaceholder', () => {
+  it.each([
+    { name: 'plain text passes', body: 'Looks good', throws: false },
+    {
+      name: 'a finished image link passes',
+      body: '![shot](https://example.test/shot.png)',
+      throws: false,
+    },
+    {
+      name: 'an unfinished placeholder is refused',
+      body: `Still ${uploadingPlaceholderFor('shot.png')}`,
+      throws: true,
+    },
+  ])('$name', ({ body, throws }) => {
+    if (throws) {
+      expect(() => assertNoUnfinishedUploadPlaceholder(body)).toThrow(
+        'an image upload has not finished',
+      );
+      return;
+    }
+    expect(() => assertNoUnfinishedUploadPlaceholder(body)).not.toThrow();
   });
 });

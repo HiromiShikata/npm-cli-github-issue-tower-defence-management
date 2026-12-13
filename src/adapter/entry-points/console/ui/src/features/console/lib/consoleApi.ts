@@ -15,6 +15,7 @@ import type {
 } from '../logic/types';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
+import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
 
 export type ConsoleApiClient = {
   fetchItemBody: (url: string, signal?: AbortSignal) => Promise<string>;
@@ -894,6 +895,7 @@ const parseCommentRecord = (
 export const postConsoleComment = async (
   request: ConsoleCommentRequest,
 ): Promise<ConsoleCommentResult> => {
+  assertNoUnfinishedUploadPlaceholder(request.body);
   const response = await fetch(COMMENT_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

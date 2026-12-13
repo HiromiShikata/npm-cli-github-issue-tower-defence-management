@@ -13,13 +13,21 @@ export class PendingUploadFailedError extends Error {
   }
 }
 
-export const uploadingPlaceholderFor = (fileName: string): string =>
-  `![uploading ${fileName}]()`;
-
-const pendingUploads = new Map<string, Promise<string>>();
+const pendingUploads = new Map<string, Promise<string>[]>();
 
 const pendingUploadKey = (scope: string, fileName: string): string =>
   JSON.stringify([scope, fileName]);
+
+export const uploadingPlaceholderFor = (fileName: string): string =>
+  `![uploading ${fileName}]()`;
+
+export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
+  if (body.includes('![uploading ')) {
+    throw new Error(
+      'The comment was not posted: an image upload has not finished.',
+    );
+  }
+};
 
 export const registerPendingUpload = (
   scope: string,
@@ -27,7 +35,8 @@ export const registerPendingUpload = (
   markdown: Promise<string>,
 ): void => {
   markdown.catch(() => undefined);
-  pendingUploads.set(pendingUploadKey(scope, fileName), markdown);
+  const key = pendingUploadKey(scope, fileName);
+  pendingUploads.set(key, [...(pendingUploads.get(key) ?? []), markdown]);
 };
 
 export const registerPendingUploadBatch = (
@@ -50,27 +59,42 @@ export const resolvePendingUploadPlaceholders = async (
   scope: string,
   body: string,
 ): Promise<string> => {
-  const fileNames = new Set<string>();
-  for (const match of body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)) {
-    fileNames.add(match[1]);
-  }
-  let resolved = body;
-  for (const fileName of fileNames) {
-    const key = pendingUploadKey(scope, fileName);
-    const markdown = pendingUploads.get(key);
-    if (markdown === undefined) {
+  const occurrences = [...body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)].map(
+    (match) => match[1],
+  );
+  const markdownByOccurrence: string[] = [];
+  const nextIndexByName = new Map<string, number>();
+  for (const fileName of occurrences) {
+    const index = nextIndexByName.get(fileName) ?? 0;
+    nextIndexByName.set(fileName, index + 1);
+    const entries = pendingUploads.get(pendingUploadKey(scope, fileName));
+    const entry = entries?.[index];
+    if (entry === undefined) {
       throw new PendingUploadFailedError(
         fileName,
         new Error('the upload is no longer pending; attach the image again'),
       );
     }
-    let uploaded: string;
     try {
-      uploaded = await markdown;
+      markdownByOccurrence.push(await entry);
     } catch (cause) {
       throw new PendingUploadFailedError(fileName, cause);
     }
-    resolved = resolved.split(uploadingPlaceholderFor(fileName)).join(uploaded);
+  }
+  let occurrence = 0;
+  const resolved = body.replace(UPLOAD_PLACEHOLDER_PATTERN, () => {
+    const markdown = markdownByOccurrence[occurrence];
+    occurrence += 1;
+    return markdown;
+  });
+  for (const [fileName, count] of nextIndexByName) {
+    const key = pendingUploadKey(scope, fileName);
+    const remaining = (pendingUploads.get(key) ?? []).slice(count);
+    if (remaining.length === 0) {
+      pendingUploads.delete(key);
+    } else {
+      pendingUploads.set(key, remaining);
+    }
   }
   return resolved;
 };
