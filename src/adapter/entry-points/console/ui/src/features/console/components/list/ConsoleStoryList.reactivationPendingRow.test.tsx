@@ -133,10 +133,11 @@ describe('ConsoleStoryList reactivation pending rows', () => {
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByRole('button', { name: item.title })).toBe(titleButton);
     expect(row).toHaveClass('console-story-task-row');
-    expect(row).toHaveClass(
-      'console-story-task-row--reactivation-pending',
-      { exact: pending },
-    );
+    if (pending) {
+      expect(row).toHaveClass('console-story-task-row--reactivation-pending');
+    } else {
+      expect(row).not.toHaveClass('console-story-task-row--reactivation-pending');
+    }
     expect(within(row as HTMLElement).getByLabelText('Set status')).toBeInTheDocument();
     expect(container.querySelectorAll('.console-story-task-row')).toHaveLength(1);
   });
