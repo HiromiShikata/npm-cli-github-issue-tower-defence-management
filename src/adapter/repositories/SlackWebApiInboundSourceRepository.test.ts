@@ -104,4 +104,35 @@ describe('SlackWebApiInboundSourceRepository', () => {
     }
     expect(fetchFunction).toHaveBeenCalledTimes(10);
   });
+
+  it('fails loudly when member channels have more than twenty pages', async () => {
+    const fetchFunction = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            channels: [{ id: 'C1', is_member: true }],
+            response_metadata: { next_cursor: 'secret-cursor' },
+          }),
+          { status: 200 },
+        ),
+    );
+    const repository = new SlackWebApiInboundSourceRepository({
+      botToken: 'SECRET',
+      fetchFunction,
+    });
+
+    let rejection: unknown = null;
+    try {
+      await repository.listMemberChannelIds();
+    } catch (error) {
+      rejection = error;
+    }
+    expect(rejection).toBeInstanceOf(Error);
+    if (rejection instanceof Error) {
+      expect(rejection.message).toContain('conversations.list');
+      expect(rejection.message).toContain('more than 20 pages');
+    }
+    expect(fetchFunction).toHaveBeenCalledTimes(20);
+  });
 });

@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
 describe('ingestInboundMessages', () => {
@@ -68,6 +69,50 @@ describe('ingestInboundMessages', () => {
       triageUsages: [],
       failedCount: 0,
     });
+  });
+
+  it('uses the supplied processed-state repository without writing the configured state file', async () => {
+    const runCommand = jest.fn();
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: ['Label_2'],
+        isSentByMailbox: false,
+      },
+    ]);
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: jest.fn(async () => false),
+      markProcessed: jest.fn(async () => undefined),
+    };
+
+    await expect(
+      ingestInboundMessages(
+        { configFilePath, projectCode: 'example', messagesFilePath },
+        runner,
+        processedStateRepository,
+      ),
+    ).resolves.toEqual({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'skipped' }],
+      triageUsages: [],
+      failedCount: 0,
+    });
+    expect(processedStateRepository.isProcessed).toHaveBeenCalledWith(
+      'gmail:m1',
+    );
+    expect(processedStateRepository.markProcessed).toHaveBeenCalledWith([
+      'gmail:m1',
+    ]);
+    expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
   });
 
   it('rejects a criteria file too long to pass as one argument', async () => {

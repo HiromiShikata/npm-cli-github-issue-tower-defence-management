@@ -249,7 +249,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     if (result.kind !== 'checked') return;
     expect(result).toEqual(expect.objectContaining({ leftoverRecordCount: 0 }));
     expect(state.write).toHaveBeenLastCalledWith(
-      expect.objectContaining({ lastCheckedAtIso: '2026-12-13T02:00:00.000Z' }),
+      expect.objectContaining({
+        checksCompleted: 1,
+        lastCheckedAtIso: '2026-12-13T02:00:00.000Z',
+      }),
     );
   });
 
@@ -348,8 +351,134 @@ describe('RunInboundTriageCheckUseCase', () => {
         expect(prompt).not.toContain(`messageId: ${record.message.messageId}`);
       expect(state.write).toHaveBeenLastCalledWith(
         expect.objectContaining({
+          checksCompleted: 0,
           lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
           nextDueAtIso: '2026-12-13T03:00:00.000Z',
+          stable: false,
+        }),
+      );
+    });
+
+    it('keeps the trailing complete timestamp group when the first batch splits the next group', async () => {
+      const t1Records = ['g1-message-1', 'g1-message-2'].map((messageId) =>
+        makeRecord(messageId, '2026-12-13T01:00:00.000Z'),
+      );
+      const t2Records = ['g2-message-1', 'g2-message-2'].map((messageId) =>
+        makeRecord(messageId, '2026-12-13T01:30:00.000Z'),
+      );
+      const state = {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      };
+      const triage = {
+        runTriage: jest.fn(
+          async (_input: { model: string; prompt: string }) => ({
+            rawText: '[]',
+            inputTokens: 10,
+            outputTokens: 5,
+          }),
+        ),
+      };
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: state,
+        triageLogRepository: {
+          readAll: jest.fn(async () => [...t1Records, ...t2Records]),
+        },
+        triageRepository: triage,
+        taskRepository: {
+          commentOnTask: jest.fn(),
+          createTask: jest.fn(),
+          searchOpenTasksMentioning: jest.fn(),
+        },
+      }).execute({
+        nowIso: '2026-12-13T02:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'c'.repeat(119250),
+        project,
+        dryRun: false,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'checked',
+          recordsChecked: 2,
+          leftoverRecordCount: 2,
+        }),
+      );
+      expect(triage.runTriage).toHaveBeenCalledTimes(1);
+      const prompt = triage.runTriage.mock.calls[0][0].prompt;
+      for (const record of t1Records)
+        expect(prompt).toContain(`messageId: ${record.message.messageId}`);
+      for (const record of t2Records)
+        expect(prompt).not.toContain(`messageId: ${record.message.messageId}`);
+      expect(state.write).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          checksCompleted: 0,
+          lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
+          nextDueAtIso: '2026-12-13T03:00:00.000Z',
+          stable: false,
+        }),
+      );
+    });
+
+    it('sends every complete timestamp group before the leftover group', async () => {
+      const t1Records = ['g1-message-1', 'g1-message-2'].map((messageId) =>
+        makeRecord(messageId, '2026-12-13T01:00:00.000Z'),
+      );
+      const t2Records = ['g2-message-1', 'g2-message-2'].map((messageId) =>
+        makeRecord(messageId, '2026-12-13T01:30:00.000Z'),
+      );
+      const t3Record = makeRecord('g3-message-1', '2026-12-13T02:00:00.000Z');
+      const state = {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      };
+      const triage = {
+        runTriage: jest.fn(
+          async (_input: { model: string; prompt: string }) => ({
+            rawText: '[]',
+            inputTokens: 10,
+            outputTokens: 5,
+          }),
+        ),
+      };
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: state,
+        triageLogRepository: {
+          readAll: jest.fn(async () => [...t1Records, ...t2Records, t3Record]),
+        },
+        triageRepository: triage,
+        taskRepository: {
+          commentOnTask: jest.fn(),
+          createTask: jest.fn(),
+          searchOpenTasksMentioning: jest.fn(),
+        },
+      }).execute({
+        nowIso: '2026-12-13T03:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'c'.repeat(119200),
+        project,
+        dryRun: false,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'checked',
+          recordsChecked: 4,
+          leftoverRecordCount: 1,
+        }),
+      );
+      const prompt = triage.runTriage.mock.calls[0][0].prompt;
+      for (const record of [...t1Records, ...t2Records])
+        expect(prompt).toContain(`messageId: ${record.message.messageId}`);
+      expect(prompt).not.toContain(`messageId: ${t3Record.message.messageId}`);
+      expect(state.write).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          checksCompleted: 0,
+          lastCheckedAtIso: '2026-12-13T01:30:00.000Z',
+          nextDueAtIso: '2026-12-13T04:00:00.000Z',
           stable: false,
         }),
       );
