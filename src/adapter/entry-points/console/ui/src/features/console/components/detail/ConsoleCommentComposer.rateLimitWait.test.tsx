@@ -330,30 +330,25 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
     const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
     jest.setSystemTime(nowEpochMs);
-    const file = new File(['image'], 'waiting.png', { type: 'image/png' });
-    const onUploadFile = jest.fn(
-      async (
-        _files: File | File[],
-        options?: {
-          onRetryScheduled: (retryNotBeforeEpochMs: number) => void;
-        },
-      ): Promise<string> => {
-        options?.onRetryScheduled(retryNotBeforeEpochMs);
-        await new Promise<void>((resolve) => {
-          globalThis.setTimeout(resolve, retryNotBeforeEpochMs - Date.now());
-        });
-        return JSON.stringify([]);
-      },
-    );
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const heldMarkdown = '![held upload a.png](held-attachment:h-1)';
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'held',
+            markdown: heldMarkdown,
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      );
     const view = render(
       <ConsoleCommentComposer
         initiallyOpen
         onSubmit={submitComment}
-        onUploadFile={
-          onUploadFile as unknown as NonNullable<
-            ComponentProps<typeof ConsoleCommentComposer>['onUploadFile']
-          >
-        }
+        onUploadFile={onUploadFile}
       />,
     );
 
@@ -368,6 +363,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(view.getByRole('status')).toHaveTextContent('16:40');
     expect(view.queryByRole('alert')).toBeNull();
     expect(view.getByRole('status')).not.toHaveTextContent(/^Uploading/);
+    expect(view.getByRole('textbox')).toHaveValue(`${heldMarkdown}\n`);
     jest.useRealTimers();
   });
 
