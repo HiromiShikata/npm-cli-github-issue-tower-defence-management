@@ -1,7 +1,3 @@
-// A comment can be sent while one of its images is still uploading. The
-// upload's markdown promise is registered under the item it belongs to, and
-// the send resolves the `![uploading NAME]()` placeholder to that markdown, so
-// the post completes in the background once the upload finishes.
 
 const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\]\n]+)\]\(\)/g;
 
@@ -31,15 +27,10 @@ export const registerPendingUpload = (
   fileName: string,
   markdown: Promise<string>,
 ): void => {
-  // The registry only observes the outcome; the caller that awaits the
-  // promise still receives the rejection. Marking it handled here keeps a
-  // failed upload nobody waits on from surfacing as an unhandled rejection.
   markdown.catch(() => undefined);
   pendingUploads.set(pendingUploadKey(scope, fileName), markdown);
 };
 
-// Registers every file of one upload request. The request's response is shared
-// by the files, and each file's markdown is read from its own slot.
 export const registerPendingUploadBatch = (
   scope: string,
   fileNames: string[],
@@ -69,8 +60,6 @@ export const resolvePendingUploadPlaceholders = async (
     const key = pendingUploadKey(scope, fileName);
     const markdown = pendingUploads.get(key);
     if (markdown === undefined) {
-      // Never post a placeholder literally: this happens when a held comment
-      // is replayed after a reload, which discards the in-memory upload.
       throw new PendingUploadFailedError(
         fileName,
         new Error('the upload is no longer pending; attach the image again'),
@@ -93,8 +82,6 @@ type UploadResultItem = {
   error?: string;
 };
 
-// Reads one file's markdown out of an upload response. A single file's response
-// is the markdown itself; several files come back as a JSON array in file order.
 export const markdownFromUploadResult = (
   rawResult: string,
   fileIndex: number,

@@ -1081,8 +1081,6 @@ export const ConsolePage = () => {
         store: attachmentBlobStore,
         createId: generateActionId,
       });
-      // A comment sent before the upload finishes resolves its placeholders
-      // through this registration, so the post completes in the background.
       registerPendingUploadBatch(
         item.projectItemId,
         selectedFiles.map((file) => file.name),
@@ -1121,8 +1119,6 @@ export const ConsolePage = () => {
                 result?.error ?? 'failed to upload file',
               );
             }
-            // The comment was already sent with its markdown resolved from the
-            // pending-upload registry: do not write the result into the next draft.
             if (!draft.includes(uploadingPlaceholderFor(file.name))) {
               return;
             }

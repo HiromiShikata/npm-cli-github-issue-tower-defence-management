@@ -162,9 +162,6 @@ export const ConsoleCommentComposer = ({
     if (body.length === 0 || status.kind === 'posting') {
       return;
     }
-    // A body holding an in-flight upload placeholder is handed over now and
-    // resolves when its upload finishes. Release the composer at once, so the
-    // upload's own draft update cannot leave the posted text behind.
     const awaitsUpload = body.includes('![uploading ');
     if (awaitsUpload) {
       draftRef.current = '';
@@ -196,7 +193,6 @@ export const ConsoleCommentComposer = ({
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
       if (awaitsUpload) {
-        // Put the typed text back so a failed post loses nothing.
         const restoredDraft =
           draftRef.current.trim().length === 0
             ? body
@@ -258,8 +254,6 @@ export const ConsoleCommentComposer = ({
       const failedUploads: { fileName: string; error: string }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        // A comment handed over while this upload ran has already taken its
-        // placeholder; the draft must not receive the markdown afterwards.
         const isStillInDraft = draftRef.current.includes(
           `![uploading ${file.name}]()`,
         );
