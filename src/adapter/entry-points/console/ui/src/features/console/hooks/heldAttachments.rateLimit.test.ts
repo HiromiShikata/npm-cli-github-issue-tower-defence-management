@@ -98,6 +98,43 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(uploadFiles).toHaveBeenCalledTimes(1);
   });
 
+  it('holds the second of two same-named files, not the first, when the second is rate limited', async () => {
+    const firstFile = new File(['first'], 'a.png', { type: 'image/png' });
+    const secondFile = new File(['second'], 'a.png', { type: 'image/png' });
+    const store = heldStore();
+    const uploadFiles = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'uploaded',
+          markdown: '![a.png](https://github.com/user-attachments/assets/1)',
+        },
+        {
+          fileName: 'a.png',
+          status: 'failed',
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+          error: 'HTTP 429',
+        },
+      ]),
+    );
+
+    await uploadOrHoldAttachments({
+      files: [firstFile, secondFile],
+      online: true,
+      uploadFiles,
+      store,
+      createId: () => 'held-second',
+    });
+
+    expect(store.putAttachments).toHaveBeenCalledTimes(1);
+    const putCalls = store.putAttachments.mock.calls as unknown as Array<
+      [string, File[]]
+    >;
+    expect(putCalls[0]?.[1][0]).toBe(secondFile);
+    expect(putCalls[0]?.[1][0]).not.toBe(firstFile);
+  });
+
   it('rethrows a transient failure that is not rate limited', async () => {
     const failure = new ConsoleAttachmentTransientFailureError('temporary', {
       rateLimited: false,

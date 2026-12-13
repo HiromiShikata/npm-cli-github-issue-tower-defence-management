@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import type { ComponentProps } from 'react';
+import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
 import type { ConsoleComment } from '../../logic/types';
 import { ConsoleCommentComposer } from './ConsoleCommentComposer';
 
@@ -329,6 +330,54 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       expect.stringContaining('held-attachment:h-1'),
     );
     expect(view.queryByRole('alert')).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('retries a held image found in the draft after the composer is mounted again', async () => {
+    jest.useFakeTimers();
+    const initialDraft = '![held upload a.png](held-attachment:h-1)';
+    const onRetryHeldUpload = jest
+      .fn<Promise<string>, [string]>()
+      .mockResolvedValue(
+        JSON.stringify([
+          {
+            fileName: 'a.png',
+            status: 'uploaded',
+            markdown: '![a.png](https://github.com/user-attachments/assets/2)',
+          },
+        ]),
+      );
+    const composerProps: ComponentProps<typeof ConsoleCommentComposer> & {
+      onRetryHeldUpload: (heldId: string) => Promise<string>;
+    } = {
+      initiallyOpen: true,
+      initialDraft,
+      onSubmit: submitComment,
+      onRetryHeldUpload,
+    };
+
+    const firstView = render(<ConsoleCommentComposer {...composerProps} />);
+    firstView.unmount();
+    const view = render(<ConsoleCommentComposer {...composerProps} />);
+
+    const retryDelayMs = failedSubmitAutoRetryDelayMs(0);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryDelayMs - 1);
+    });
+    expect(onRetryHeldUpload).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+    });
+    expect(onRetryHeldUpload).toHaveBeenCalledTimes(1);
+    expect(onRetryHeldUpload).toHaveBeenCalledWith('h-1');
+    expect(view.getByRole('textbox')).toHaveValue(
+      '![a.png](https://github.com/user-attachments/assets/2)',
+    );
+    expect(view.getByRole('textbox')).not.toHaveValue(
+      expect.stringContaining('held-attachment:h-1'),
+    );
     jest.useRealTimers();
   });
 
