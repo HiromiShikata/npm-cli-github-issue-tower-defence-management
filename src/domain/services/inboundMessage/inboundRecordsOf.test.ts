@@ -1,27 +1,97 @@
-import { inboundTriageRecordsOf, inboundWakePendingOf } from './inboundRecordsOf';
+import {
+  inboundTriageRecordsOf,
+  inboundWakePendingOf,
+} from './inboundRecordsOf';
 import { inboundMessageKeyOf } from './inboundTaskComment';
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type { InboundMessageOutcome } from '../../usecases/ProcessInboundMessagesUseCase';
 
-const message = (id: string, body = 'body'): InboundMessage => ({ messageId: id, channel: 'slack', conversationId: 'C1', senderAddress: 'slack:U1', sentAtIso: '2026-12-13T00:00:00.000Z', subject: 'subject', body, labelIds: [], isSentByMailbox: false });
+const message = (id: string, body = 'body'): InboundMessage => ({
+  messageId: id,
+  channel: 'slack',
+  conversationId: 'C1',
+  senderAddress: 'slack:U1',
+  sentAtIso: '2026-12-13T00:00:00.000Z',
+  subject: 'subject',
+  body,
+  labelIds: [],
+  isSentByMailbox: false,
+});
 describe('inbound records', () => {
   it('records only triaged outcomes and caps the received body', () => {
     const longBody = 'x'.repeat(4001);
-    const messages = [message('m1', longBody), message('m2'), message('m3'), message('m4'), message('m5'), message('m6'), message('m7')];
-    const outcomes = [
+    const messages = [
+      message('m1', longBody),
+      message('m2'),
+      message('m3'),
+      message('m4'),
+      message('m5'),
+      message('m6'),
+      message('m7'),
+    ];
+    const outcomes: InboundMessageOutcome[] = [
       { messageKey: inboundMessageKeyOf(messages[0]), outcome: 'ignored' },
-      { messageKey: inboundMessageKeyOf(messages[1]), outcome: 'recorded', issueUrl: 'https://github.com/example-org/example-tasks/issues/1' },
-      { messageKey: inboundMessageKeyOf(messages[2]), outcome: 'actionOnExistingTask', issueUrl: 'https://github.com/example-org/example-tasks/issues/2' },
-      { messageKey: inboundMessageKeyOf(messages[3]), outcome: 'taskCreated', issueUrl: 'https://github.com/example-org/example-tasks/issues/3' },
+      {
+        messageKey: inboundMessageKeyOf(messages[1]),
+        outcome: 'recorded',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[2]),
+        outcome: 'actionOnExistingTask',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[3]),
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+      },
       { messageKey: inboundMessageKeyOf(messages[4]), outcome: 'skipped' },
-      { messageKey: inboundMessageKeyOf(messages[5]), outcome: 'failed', reason: 'x' },
+      {
+        messageKey: inboundMessageKeyOf(messages[5]),
+        outcome: 'failed',
+        reason: 'x',
+      },
       { messageKey: 'slack:missing', outcome: 'ignored' },
-    ] as never[];
-    const records = inboundTriageRecordsOf({ outcomes, messages, recordedAtIso: '2026-12-13T01:00:00.000Z' });
-    expect(records.map((record) => [record.category, record.issueUrl])).toEqual([['ignore', null], ['record', 'https://github.com/example-org/example-tasks/issues/1'], ['action', 'https://github.com/example-org/example-tasks/issues/2'], ['action', 'https://github.com/example-org/example-tasks/issues/3']]);
+    ];
+    const records = inboundTriageRecordsOf({
+      outcomes,
+      messages,
+      recordedAtIso: '2026-12-13T01:00:00.000Z',
+    });
+    expect(records.map((record) => [record.category, record.issueUrl])).toEqual(
+      [
+        ['ignore', null],
+        ['record', 'https://github.com/example-org/example-tasks/issues/1'],
+        ['action', 'https://github.com/example-org/example-tasks/issues/2'],
+        ['action', 'https://github.com/example-org/example-tasks/issues/3'],
+      ],
+    );
     expect(records[0].message.body).toHaveLength(4000);
   });
   it('wakes only existing-task action outcomes and never task creation', () => {
-    const outcomes = [{ messageKey: 'slack:m1', outcome: 'actionOnExistingTask', issueUrl: 'https://github.com/example-org/example-tasks/issues/1' }, { messageKey: 'slack:m2', outcome: 'taskCreated', issueUrl: 'https://github.com/example-org/example-tasks/issues/2' }] as never[];
-    expect(inboundWakePendingOf({ outcomes, recordedAtIso: '2026-12-13T01:00:00.000Z' })).toEqual([{ issueUrl: 'https://github.com/example-org/example-tasks/issues/1', recordedAtIso: '2026-12-13T01:00:00.000Z' }]);
+    const outcomes: InboundMessageOutcome[] = [
+      {
+        messageKey: 'slack:m1',
+        outcome: 'actionOnExistingTask',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      },
+      {
+        messageKey: 'slack:m2',
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      },
+    ];
+    expect(
+      inboundWakePendingOf({
+        outcomes,
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+      }),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+      },
+    ]);
   });
 });

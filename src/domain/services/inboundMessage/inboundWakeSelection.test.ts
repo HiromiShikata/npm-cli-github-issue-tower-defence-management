@@ -3,27 +3,58 @@ import {
   splitWakePendingDue,
   wakeDecisionOf,
 } from './inboundWakeSelection';
+import type { WakeIssueSnapshot } from './inboundWakeSelection';
 
 describe('inbound wake selection', () => {
   it('uses UTC hour boundaries and preserves pending order', () => {
-    expect(inboundHourStartIsoOf('2026-12-13T16:42:11.123Z')).toBe('2026-12-13T16:00:00.000Z');
+    expect(inboundHourStartIsoOf('2026-12-13T16:42:11.123Z')).toBe(
+      '2026-12-13T16:00:00.000Z',
+    );
     const pending = [
-      { issueUrl: 'https://github.com/example-org/example-tasks/issues/2', recordedAtIso: '2026-12-13T15:59:59.000Z' },
-      { issueUrl: 'https://github.com/example-org/example-tasks/issues/1', recordedAtIso: '2026-12-13T16:00:00.000Z' },
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        recordedAtIso: '2026-12-13T15:59:59.000Z',
+      },
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T16:00:00.000Z',
+      },
     ];
-    expect(splitWakePendingDue(pending, '2026-12-13T16:42:11.123Z')).toEqual({ due: [pending[0]], notDue: [pending[1]] });
+    expect(splitWakePendingDue(pending, '2026-12-13T16:42:11.123Z')).toEqual({
+      due: [pending[0]],
+      notDue: [pending[1]],
+    });
   });
 
   it('applies the documented decision precedence', () => {
-    const cases = [
+    const cases: [WakeIssueSnapshot | null, string][] = [
       [null, 'notFound'],
-      [{ url: 'u', status: 'Todo by human', isClosed: true, isPr: true }, 'closed'],
-      [{ url: 'u', status: 'Todo by human', isClosed: false, isPr: true }, 'pullRequest'],
-      [{ url: 'u', status: 'Todo by human', isClosed: false, isPr: false }, 'todoByHuman'],
-      [{ url: 'u', status: 'In Tmux by human', isClosed: false, isPr: false }, 'inTmuxByHuman'],
+      [
+        { url: 'u', status: 'Todo by human', isClosed: true, isPr: true },
+        'closed',
+      ],
+      [
+        { url: 'u', status: 'Todo by human', isClosed: false, isPr: true },
+        'pullRequest',
+      ],
+      [
+        { url: 'u', status: 'Todo by human', isClosed: false, isPr: false },
+        'todoByHuman',
+      ],
+      [
+        { url: 'u', status: 'In Tmux by human', isClosed: false, isPr: false },
+        'inTmuxByHuman',
+      ],
       [{ url: 'u', status: 'Done', isClosed: false, isPr: false }, 'done'],
-      [{ url: 'u', status: 'Preparation', isClosed: false, isPr: false }, 'wake'],
-    ] as const;
-    for (const [snapshot, kind] of cases) expect(wakeDecisionOf(snapshot)).toEqual({ kind, ...(kind === 'wake' ? {} : { reason: kind }) });
+      [
+        { url: 'u', status: 'Preparation', isClosed: false, isPr: false },
+        'wake',
+      ],
+    ];
+    for (const [snapshot, kind] of cases)
+      expect(wakeDecisionOf(snapshot)).toEqual({
+        kind,
+        ...(kind === 'wake' ? {} : { reason: kind }),
+      });
   });
 });
