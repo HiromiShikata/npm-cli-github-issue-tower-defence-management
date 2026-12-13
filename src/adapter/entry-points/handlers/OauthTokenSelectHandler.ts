@@ -1,3 +1,5 @@
+import * as os from 'os';
+import * as path from 'path';
 import {
   CL_SCRIPT_OAUTH_TOKEN_SELECTION_THRESHOLDS,
   DEFAULT_SELECTION_WEIGHT,
@@ -12,6 +14,7 @@ import {
   readRateLimit,
 } from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
+import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 
 export type OauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
@@ -86,6 +89,12 @@ export class OauthTokenSelectHandler {
     }
 
     const cacheDirectory = resolveCacheDirectory(input.cacheDirectory);
+    ingestFiveHourRejectionsFromWorkerLogs({
+      tokens: entries.map(({ token }) => token),
+      logsDirectory: path.join(os.homedir(), 'logs-aw'),
+      nowEpochSeconds: input.nowEpochSeconds,
+      cacheBaseDirectory: cacheDirectory,
+    });
 
     const candidates: OauthTokenCandidate[] = entries.map(
       ({ name, token, selectionWeight }) => {
@@ -109,6 +118,7 @@ export class OauthTokenSelectHandler {
                 },
           subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
           unifiedRejected: snapshot?.unifiedRejected ?? false,
+          fiveHourRejected: snapshot?.fiveHourRejected ?? false,
           fableRejected,
           blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
           selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,

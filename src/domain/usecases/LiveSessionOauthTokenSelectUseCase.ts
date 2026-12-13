@@ -245,6 +245,7 @@ export class LiveSessionOauthTokenSelectUseCase {
         (entry) =>
           !entry.candidate.subscriptionDisabled &&
           !entry.candidate.unifiedRejected &&
+          !entry.candidate.fiveHourRejected &&
           !entry.candidate.fableRejected,
       );
 

@@ -1,4 +1,6 @@
 import { pbkdf2Sync, randomUUID } from 'crypto';
+import * as os from 'os';
+import * as path from 'path';
 import { claudePrintModeFlagOf } from '../../domain/entities/ClaudePrintModeFlag';
 import { ClaudeTokenUsage } from '../../domain/entities/ClaudeTokenUsage';
 import { ClaudeTokenUsageRepository } from '../../domain/usecases/adapter-interfaces/ClaudeTokenUsageRepository';
@@ -7,6 +9,7 @@ import { tokenEffectiveInFlightCountsOf } from '../../domain/usecases/tokenEffec
 import { tokenLaunchReservationIsStillPendingOf } from '../../domain/usecases/tokenLaunchReservationIsStillPendingOf';
 import { ensureProxyRunning } from '../proxy/ensureProxyRunning';
 import { PROXY_PORT, readRateLimit } from '../proxy/RateLimitCache';
+import { ingestFiveHourRejectionsFromWorkerLogs } from '../proxy/remoteWorkerFiveHourRejection';
 import { loadTokenEntries } from '../proxy/TokenListLoader';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
@@ -55,6 +58,7 @@ export class ProxyClaudeTokenUsageRepository implements ClaudeTokenUsageReposito
     private readonly workerSessionReader: ProcTakeOwnershipWorkerSessionReader = new ProcTakeOwnershipWorkerSessionReader(
       PROC_DIRECTORY,
     ),
+    private readonly logsDirectory: string = path.join(os.homedir(), 'logs-aw'),
   ) {}
 
   ensureObservable = async (): Promise<void> => {
@@ -69,6 +73,11 @@ export class ProxyClaudeTokenUsageRepository implements ClaudeTokenUsageReposito
     if (entries === null) {
       return [];
     }
+    ingestFiveHourRejectionsFromWorkerLogs({
+      tokens: entries.map(({ token }) => token),
+      logsDirectory: this.logsDirectory,
+      nowEpochSeconds: Date.now() / 1000,
+    });
     const nowEpochSeconds = Date.now() / 1000;
     const usages = entries.map(
       ({ name, token, selectionWeight }): ClaudeTokenUsage | null => {
@@ -105,8 +114,7 @@ export class ProxyClaudeTokenUsageRepository implements ClaudeTokenUsageReposito
         const sevenDayUtilization = sevenDayExpired
           ? 0
           : snapshot.sevenDayUtilization;
-        const fiveHourRejectionActive =
-          snapshot.fiveHourRejected && !fiveHourExpired;
+        const fiveHourRejectionActive = snapshot.fiveHourRejected;
         const sevenDayRejectionActive =
           snapshot.sevenDayRejected && !sevenDayExpired;
         const unifiedRejectionActive =
