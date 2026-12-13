@@ -1,9 +1,6 @@
 import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 
-// Format references: https://developers.google.com/workspace/gmail/api/guides/push
-// Format references: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages
-
 describe('gmailMessageToInboundMessage', () => {
   const cases = [
     {
