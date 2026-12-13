@@ -9,6 +9,7 @@ import {
   HEADERLESS_429_DEFAULT_COOLDOWN_SECONDS,
   HEADERLESS_429_MAX_COOLDOWN_SECONDS,
   hashToken,
+  isFiveHourRejectionActive,
   isFableModel,
   PERMISSION_DISABLED_COOLDOWN_SECONDS,
   parseModelRateLimitsFromBody,
@@ -167,7 +168,7 @@ describe('RateLimitCache', () => {
       expect(snapshot?.unifiedRejected).toBe(false);
     });
 
-    it('does not keep the window marked as rejected when a 5h rejection has an unknown reset', () => {
+    it('does not treat a 5h rejection as active without a reset', () => {
       const token = 'unknown-reset-5h-header-token';
       const nowSpy = jest
         .spyOn(Date, 'now')
@@ -179,14 +180,17 @@ describe('RateLimitCache', () => {
         });
 
         const snapshot = readRateLimit(token);
-        expect(snapshot?.fiveHourRejected).toBe(false);
+        if (snapshot === null)
+          throw new Error('Expected a rate limit snapshot');
+        expect(snapshot?.fiveHourRejected).toBe(true);
         expect(snapshot?.fiveHourRejectedUntilEpoch).toBe(0);
+        expect(isFiveHourRejectionActive(snapshot, 1_800_000_000)).toBe(false);
       } finally {
         nowSpy.mockRestore();
       }
     });
 
-    it('does not keep a 5h rejection when the header reset is past and the cache was written before that reset', () => {
+    it('expires a 5h rejection at the header reset, not at the cache write', () => {
       const token = 'expired-5h-header-token';
       const reset = 1_700_000_000;
       fs.mkdirSync(cacheDir(), { recursive: true });
@@ -201,7 +205,10 @@ describe('RateLimitCache', () => {
         }),
       );
 
-      expect(readRateLimit(token)?.fiveHourRejected).toBe(false);
+      const snapshot = readRateLimit(token);
+      if (snapshot === null) throw new Error('Expected a rate limit snapshot');
+      expect(snapshot?.fiveHourRejected).toBe(true);
+      expect(isFiveHourRejectionActive(snapshot, reset + 1)).toBe(false);
     });
 
     it('should mark snapshot as rejected when 7d status header is rejected', () => {

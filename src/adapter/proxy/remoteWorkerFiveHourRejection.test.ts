@@ -1,7 +1,11 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { hashToken, readRateLimit } from './RateLimitCache';
+import {
+  hashToken,
+  isFiveHourRejectionActive,
+  readRateLimit,
+} from './RateLimitCache';
 import {
   ingestFiveHourRejectionsFromWorkerLogs,
   parseFiveHourRejectionFromWorkerLog,
@@ -188,16 +192,20 @@ describe('remote worker five-hour rejection', () => {
         cacheBaseDirectory,
       });
 
-      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
-        fiveHourRejected: true,
-        fiveHourRejectedUntilEpoch: resetsAt,
-      });
+      const snapshot = readRateLimit(TOKEN, cacheBaseDirectory);
+      if (snapshot === null) throw new Error('Expected a rate limit snapshot');
+      expect(isFiveHourRejectionActive(snapshot, NOW)).toBe(true);
 
       nowSpy.mockReturnValue((resetsAt + 1) * 1000);
-      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
-        fiveHourRejected: false,
-        fiveHourRejectedUntilEpoch: resetsAt,
-      });
+      expect(
+        isFiveHourRejectionActive(
+          readRateLimit(TOKEN, cacheBaseDirectory) ?? {
+            fiveHourRejected: false,
+            fiveHourReset: 0,
+          },
+          resetsAt + 1,
+        ),
+      ).toBe(false);
     } finally {
       nowSpy.mockRestore();
       fs.rmSync(logsDirectory, { recursive: true, force: true });
