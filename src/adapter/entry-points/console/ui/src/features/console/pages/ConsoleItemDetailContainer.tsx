@@ -550,7 +550,12 @@ export const ConsoleItemDetailContainer = ({
         setPostedComments((previous) => [...previous, comment]);
         return comment;
       } catch (cause) {
-        if (isNetworkError(cause)) {
+        if (
+          isNetworkError(cause) ||
+          (cause instanceof ConsoleAttachmentTransientFailureError &&
+            cause.rateLimited &&
+            body.includes('held-attachment:'))
+        ) {
           return commentHoldOffline(descriptor);
         }
         restoreUnsentComment(cause);

@@ -535,7 +535,8 @@ export const ConsoleCommentComposer = ({
         if (
           draftGenerationRef.current !== uploadGeneration &&
           !isStillInDraft &&
-          result?.status !== 'uploaded'
+          result?.status !== 'uploaded' &&
+          result?.status !== 'held'
         ) {
           return;
         }
@@ -543,8 +544,7 @@ export const ConsoleCommentComposer = ({
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
-          const isUploadedResult = result.status === 'uploaded';
-          if (!isStillInDraft && isUploadedResult) {
+          if (!isStillInDraft) {
             uploadedMarkdownStashRef.current.set(file.name, result.markdown);
             return;
           }
