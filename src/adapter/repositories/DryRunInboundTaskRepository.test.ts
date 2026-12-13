@@ -1,2 +1,34 @@
 import { DryRunInboundTaskRepository } from './DryRunInboundTaskRepository';
-describe('DryRunInboundTaskRepository', () => { it('delegates search but records writes without calling the reader', async () => { const reader = { searchOpenTasksMentioning: jest.fn(async () => []), commentOnTask: jest.fn(), createTask: jest.fn() }; const actions: string[] = []; const r = new DryRunInboundTaskRepository({ reader, intendedActions: actions }); await r.searchOpenTasksMentioning('example-org/example-tasks', 'sender'); await r.commentOnTask('https://github.com/example-org/example-tasks/issues/1', 'body'); const created = await r.createTask({ taskRepository: 'example-org/example-tasks', title: 'title', body: 'body', labelNames: ['inbound-message'] }); expect(reader.searchOpenTasksMentioning).toHaveBeenCalled(); expect(reader.commentOnTask).not.toHaveBeenCalled(); expect(reader.createTask).not.toHaveBeenCalled(); expect(actions).toEqual(['commentOnTask https://github.com/example-org/example-tasks/issues/1', 'createTask example-org/example-tasks title']); expect(created).toEqual({ issueUrl: 'dry-run://new-task', title: 'title' }); }); });
+describe('DryRunInboundTaskRepository', () => {
+  it('delegates search but records writes without calling the reader', async () => {
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const actions: string[] = [];
+    const r = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: actions,
+    });
+    await r.searchOpenTasksMentioning('example-org/example-tasks', 'sender');
+    await r.commentOnTask(
+      'https://github.com/example-org/example-tasks/issues/1',
+      'body',
+    );
+    const created = await r.createTask({
+      taskRepository: 'example-org/example-tasks',
+      title: 'title',
+      body: 'body',
+      labelNames: ['inbound-message'],
+    });
+    expect(reader.searchOpenTasksMentioning).toHaveBeenCalled();
+    expect(reader.commentOnTask).not.toHaveBeenCalled();
+    expect(reader.createTask).not.toHaveBeenCalled();
+    expect(actions).toEqual([
+      'commentOnTask https://github.com/example-org/example-tasks/issues/1',
+      'createTask example-org/example-tasks title',
+    ]);
+    expect(created).toEqual({ issueUrl: 'dry-run://new-task', title: 'title' });
+  });
+});
