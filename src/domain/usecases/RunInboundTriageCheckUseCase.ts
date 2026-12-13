@@ -47,6 +47,60 @@ export type RunInboundTriageCheckResult =
   | { kind: 'failed'; reason: string; nextDueAtIso: string; dryRun: boolean };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
+  if (!isRecord(value) || !isRecord(value.message)) return false;
+  const message = value.message;
+  return (
+    typeof message.messageId === 'string' &&
+    typeof message.channel === 'string' &&
+    typeof message.conversationId === 'string' &&
+    typeof message.senderAddress === 'string' &&
+    typeof message.sentAtIso === 'string' &&
+    typeof message.subject === 'string' &&
+    typeof message.body === 'string' &&
+    Array.isArray(message.labelIds) &&
+    message.labelIds.every((labelId) => typeof labelId === 'string') &&
+    typeof message.isSentByMailbox === 'boolean' &&
+    ['action', 'record', 'ignore'].includes(String(value.correctCategory)) &&
+    (value.correctIssueUrl === null ||
+      typeof value.correctIssueUrl === 'string') &&
+    typeof value.reason === 'string'
+  );
+};
+const isOpusCheckState = (value: unknown): value is OpusCheckState =>
+  isRecord(value) &&
+  typeof value.startedAtIso === 'string' &&
+  typeof value.checksCompleted === 'number' &&
+  Number.isFinite(value.checksCompleted) &&
+  Object.hasOwn(value, 'lastCheckedAtIso') &&
+  (value.lastCheckedAtIso === null ||
+    typeof value.lastCheckedAtIso === 'string') &&
+  Object.hasOwn(value, 'nextDueAtIso') &&
+  (value.nextDueAtIso === null || typeof value.nextDueAtIso === 'string') &&
+  typeof value.stable === 'boolean' &&
+  (value.lastFailureAtIso === null ||
+    typeof value.lastFailureAtIso === 'string') &&
+  typeof value.totalInputTokens === 'number' &&
+  Number.isFinite(value.totalInputTokens) &&
+  typeof value.totalOutputTokens === 'number' &&
+  Number.isFinite(value.totalOutputTokens) &&
+  typeof value.consumedRecordCount === 'number' &&
+  Number.isInteger(value.consumedRecordCount) &&
+  value.consumedRecordCount >= 0 &&
+  (value.pendingFollowUps === undefined ||
+    (Array.isArray(value.pendingFollowUps) &&
+      value.pendingFollowUps.every(isPendingFollowUp))) &&
+  (value.pendingRuleFixTask === undefined ||
+    value.pendingRuleFixTask === null ||
+    (isRecord(value.pendingRuleFixTask) &&
+      typeof value.pendingRuleFixTask.title === 'string' &&
+      typeof value.pendingRuleFixTask.body === 'string'));
+const stateWithPendingFollowUps = (
+  state: OpusCheckState,
+  pendingFollowUps: PendingFollowUp[],
+): OpusCheckState => Object.assign(state, { pendingFollowUps });
 export class RunInboundTriageCheckUseCase {
   constructor(
     private readonly dependencies: {
@@ -64,26 +118,23 @@ export class RunInboundTriageCheckUseCase {
     project: InboundIngestProjectConfig;
     dryRun: boolean;
   }): Promise<RunInboundTriageCheckResult> {
-    let state =
-      (await this.dependencies.opusCheckStateRepository.read()) as OpusCheckState | null;
-    if (state === null) {
+    const persistedState =
+      await this.dependencies.opusCheckStateRepository.read();
+    let state: OpusCheckState;
+    if (persistedState === null) {
       state = initialOpusCheckState(input.nowIso);
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(state);
+    } else {
+      if (!isOpusCheckState(persistedState))
+        throw new Error('inbound Opus state has an unexpected shape');
+      state = persistedState;
     }
-    if (state === null)
-      throw new Error('inbound Opus state was not initialized');
     if (state.stable) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
-    const existingPendingFollowUps = (state.pendingFollowUps ??
-      []) as unknown as PendingFollowUp[];
-    state = {
-      ...state,
-      pendingFollowUps:
-        existingPendingFollowUps as OpusCheckState['pendingFollowUps'],
-      pendingRuleFixTask: state.pendingRuleFixTask ?? null,
-    };
+    const existingPendingFollowUps: PendingFollowUp[] =
+      state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
     const pendingFollowUps: PendingFollowUp[] = [...existingPendingFollowUps];
     let pendingRuleFixTask = state.pendingRuleFixTask ?? null;
@@ -129,8 +180,8 @@ export class RunInboundTriageCheckUseCase {
     const window = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
-    let sentRecords: InboundTriageRecord[] = [];
-    let errors: InboundOpusError[] = [];
+    let sentRecords: InboundTriageRecord[];
+    let errors: InboundOpusError[];
     let inputTokens = 0;
     let outputTokens = 0;
     try {
@@ -177,7 +228,6 @@ export class RunInboundTriageCheckUseCase {
     );
     const followUps: InboundOpusFollowUp[] = [];
     let ruleFixTaskTitle: string | null = null;
-    let ruleFixTaskBody: string | null = null;
     for (const error of errors) {
       const record = recordsByMessageId.get(error.messageId);
       if (!record) continue;
@@ -222,7 +272,7 @@ export class RunInboundTriageCheckUseCase {
     }
     if (errors.length > 0) {
       ruleFixTaskTitle = inboundRuleFixTaskTitleOf(input.nowIso);
-      ruleFixTaskBody = inboundRuleFixTaskBodyOf({
+      const ruleFixTaskBody = inboundRuleFixTaskBodyOf({
         errors,
         recordsByMessageId,
       });
@@ -251,8 +301,7 @@ export class RunInboundTriageCheckUseCase {
       sentRecordCount: sentRecords.length,
       hasLeftover: leftoverRecordCount > 0,
     });
-    next.pendingFollowUps =
-      pendingFollowUps as OpusCheckState['pendingFollowUps'];
+    stateWithPendingFollowUps(next, pendingFollowUps);
     next.pendingRuleFixTask = pendingRuleFixTask;
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);

@@ -8,34 +8,32 @@ import {
 } from './inboundStateJsonFile';
 const isNullableString = (value: unknown): value is string | null =>
   value === null || typeof value === 'string';
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isInboundMessage = (value: unknown): value is InboundMessage =>
-  (() => {
-    if (typeof value !== 'object' || value === null) return false;
-    const record = value as Record<string, unknown>;
-    return (
-      typeof record.messageId === 'string' &&
-      typeof record.channel === 'string' &&
-      typeof record.conversationId === 'string' &&
-      typeof record.senderAddress === 'string' &&
-      typeof record.sentAtIso === 'string' &&
-      typeof record.subject === 'string' &&
-      typeof record.body === 'string' &&
-      Array.isArray(record.labelIds) &&
-      record.labelIds.every((labelId) => typeof labelId === 'string') &&
-      typeof record.isSentByMailbox === 'boolean'
-    );
-  })();
+  isRecord(value) &&
+  typeof value.messageId === 'string' &&
+  typeof value.channel === 'string' &&
+  typeof value.conversationId === 'string' &&
+  typeof value.senderAddress === 'string' &&
+  typeof value.sentAtIso === 'string' &&
+  typeof value.subject === 'string' &&
+  typeof value.body === 'string' &&
+  Array.isArray(value.labelIds) &&
+  value.labelIds.every((labelId) => typeof labelId === 'string') &&
+  typeof value.isSentByMailbox === 'boolean';
 const isPendingFollowUp = (value: unknown): value is PendingFollowUp =>
-  (() => {
-    if (typeof value !== 'object' || value === null) return false;
-    const record = value as Record<string, unknown>;
-    return (
-      isInboundMessage(record.message) &&
-      ['action', 'record', 'ignore'].includes(String(record.correctCategory)) &&
-      isNullableString(record.correctIssueUrl) &&
-      typeof record.reason === 'string'
-    );
-  })();
+  isRecord(value) &&
+  isInboundMessage(value.message) &&
+  ['action', 'record', 'ignore'].includes(String(value.correctCategory)) &&
+  isNullableString(value.correctIssueUrl) &&
+  typeof value.reason === 'string';
+const isRuleFixTask = (
+  value: unknown,
+): value is { title: string; body: string } =>
+  isRecord(value) &&
+  typeof value.title === 'string' &&
+  typeof value.body === 'string';
 const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   typeof value === 'object' &&
   value !== null &&
@@ -67,12 +65,7 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   value.pendingFollowUps.every(isPendingFollowUp) &&
   'pendingRuleFixTask' in value &&
   (value.pendingRuleFixTask === null ||
-    (typeof value.pendingRuleFixTask === 'object' &&
-      value.pendingRuleFixTask !== null &&
-      typeof (value.pendingRuleFixTask as Record<string, unknown>).title ===
-        'string' &&
-      typeof (value.pendingRuleFixTask as Record<string, unknown>).body ===
-        'string'));
+    isRuleFixTask(value.pendingRuleFixTask));
 export class NodeFileInboundOpusCheckStateRepository implements InboundOpusCheckStateRepository {
   constructor(private readonly filePath: string) {}
   async read(): Promise<OpusCheckState | null> {
