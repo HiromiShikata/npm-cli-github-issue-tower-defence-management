@@ -37,6 +37,7 @@ describe('StartPreparationUseCase worker host credential rejection', () => {
       harness.issueLatestSessionBranchRepository,
       undefined,
       undefined,
+      undefined,
       'worker-a',
     );
 
