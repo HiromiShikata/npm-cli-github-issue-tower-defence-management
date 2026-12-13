@@ -50,10 +50,10 @@ describe('inbound wake selection', () => {
         { url: 'u', status: 'Preparation', isClosed: false, isPr: false },
         'preparation',
       ],
-      [{ url: 'u', status: 'Icebox', isClosed: false, isPr: false }, 'icebox'],
+      [{ url: 'u', status: 'Icebox', isClosed: false, isPr: false }, 'wake'],
       [
         { url: 'u', status: 'Disabled', isClosed: false, isPr: false },
-        'disabled',
+        'wake',
       ],
       [
         { url: 'u', status: 'Awaiting Owner', isClosed: false, isPr: false },
@@ -64,9 +64,7 @@ describe('inbound wake selection', () => {
       const expected =
         kind === 'wake'
           ? { kind: 'wake' }
-          : kind === 'icebox' || kind === 'disabled'
-            ? { kind: 'skip', reason: kind }
-            : { kind, reason: kind };
+          : { kind, reason: kind };
       expect(wakeDecisionOf(snapshot)).toEqual(expected);
     }
   });

@@ -45,7 +45,25 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nextActionHour: null,
       nextActionDate: null,
     }));
-    const allIssues = [issue, ...skippedIssues];
+    const wakeIssues = [
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/7',
+        status: 'Icebox',
+        isClosed: false,
+        isPr: false,
+        nextActionHour: 4,
+        nextActionDate: new Date('2026-12-13T00:00:00.000Z'),
+      },
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/8',
+        status: 'Disabled',
+        isClosed: false,
+        isPr: false,
+        nextActionHour: 5,
+        nextActionDate: new Date('2026-12-13T00:00:00.000Z'),
+      },
+    ];
+    const allIssues = [issue, ...skippedIssues, ...wakeIssues];
     const pending = allIssues.map((pendingIssue) => ({
       issueUrl: pendingIssue.url,
       recordedAtIso: '2026-12-13T15:00:00.000Z',
@@ -89,7 +107,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T16:00:00.000Z',
       dryRun: false,
     });
-    expect(result.woken).toEqual([]);
+    expect(result.woken).toEqual(wakeIssues.map((wakeIssue) => wakeIssue.url));
     expect(result.skipped).toEqual([
       { issueUrl: issue.url, reason: 'preparation' },
       { issueUrl: skippedIssues[0].url, reason: 'todoByHuman' },
@@ -98,8 +116,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       { issueUrl: skippedIssues[3].url, reason: 'closed' },
       { issueUrl: skippedIssues[4].url, reason: 'pullRequest' },
     ]);
-    expect(issues.updateStatus).not.toHaveBeenCalled();
-    expect(issues.clearProjectField).not.toHaveBeenCalled();
+    expect(issues.updateStatus).toHaveBeenCalledTimes(2);
+    expect(issues.clearProjectField).toHaveBeenCalledTimes(4);
     expect(wakeState.writePending).toHaveBeenCalledWith([pending[0]]);
   });
 });
