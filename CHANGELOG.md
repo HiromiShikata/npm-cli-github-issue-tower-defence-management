@@ -1,3 +1,10 @@
+## [2.252.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.1...v2.252.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **token-selection:** exclude five-hour-rejected tokens until reset ([#4033](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4033)) ([fc91de7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fc91de7adec22f362f4bd56e70b7a49779ac434d))
+
 ## [2.252.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.0...v2.252.1) (2026-12-13)
 
 
