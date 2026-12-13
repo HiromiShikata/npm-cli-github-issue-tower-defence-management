@@ -40,3 +40,29 @@ describe('evaluateGitHubActionsExpression logical not', () => {
     },
   );
 });
+
+describe('evaluateGitHubActionsExpression hyphenated property names', () => {
+  const stepContext: Record<string, GitHubActionsContextValue> = {
+    steps: {
+      'live-issue-state': { outputs: { state: 'open' } },
+    },
+  };
+
+  it.each([
+    ["steps.live-issue-state.outputs.state == 'open'", true],
+    ["steps.live-issue-state.outputs.state == 'closed'", false],
+    ["steps.live-issue-state.outputs.state != 'open'", false],
+    [
+      "github.event_name == 'issues' && steps.live-issue-state.outputs.state == 'open'",
+      false,
+    ],
+  ])('evaluates %s as %s', (expression, expected) => {
+    const contextWithEvent: Record<string, GitHubActionsContextValue> = {
+      ...stepContext,
+      github: { event_name: 'issues' },
+    };
+    expect(evaluateGitHubActionsExpression(expression, contextWithEvent)).toBe(
+      expected,
+    );
+  });
+});
