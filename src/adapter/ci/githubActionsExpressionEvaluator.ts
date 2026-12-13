@@ -48,7 +48,7 @@ const isIdentifierStartCharacter = (character: string): boolean =>
   /[A-Za-z_]/.test(character);
 
 const isIdentifierBodyCharacter = (character: string): boolean =>
-  /[A-Za-z0-9_.]/.test(character);
+  /[A-Za-z0-9_.-]/.test(character);
 
 const tokenizeGitHubActionsExpression = (
   expression: string,
