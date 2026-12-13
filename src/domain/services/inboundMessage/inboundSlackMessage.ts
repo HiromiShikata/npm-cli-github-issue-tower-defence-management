@@ -33,7 +33,7 @@ export const slackInboundMessageOf = (input: {
     channel: 'slack',
     conversationId: `${input.channelId}/${raw.thread_ts ?? raw.ts}`,
     senderAddress: `slack:${raw.user}`,
-    sentAtIso: new Date((Number(raw.ts) + 16 * 60 * 60) * 1000).toISOString(),
+    sentAtIso: new Date(Number(raw.ts) * 1000).toISOString(),
     subject: firstLine,
     body: raw.text,
     labelIds: [],

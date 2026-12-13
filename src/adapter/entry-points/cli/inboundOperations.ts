@@ -37,16 +37,11 @@ import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFil
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
-type ConfigDocument = { inboundMessageIngest?: unknown };
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
-  const document = YAML.parse(
-    fs.readFileSync(configFilePath, 'utf8'),
-  ) as ConfigDocument;
-  if (
-    document === null ||
-    typeof document !== 'object' ||
-    document.inboundMessageIngest === undefined
-  )
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || document.inboundMessageIngest === undefined)
     throw new Error('config file must have an inboundMessageIngest section');
   return {
     operations: parseInboundOperationsConfig(document.inboundMessageIngest),
