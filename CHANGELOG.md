@@ -1,3 +1,10 @@
+## [2.254.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.254.0...v2.254.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **worker-logs:** scan worker logs incrementally from an index ([#4040](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4040)) ([f6deb1f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f6deb1f32b45191faa13a3fc3c2b207f1ac07415))
+
 # [2.254.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.253.1...v2.254.0) (2026-12-13)
 
 
