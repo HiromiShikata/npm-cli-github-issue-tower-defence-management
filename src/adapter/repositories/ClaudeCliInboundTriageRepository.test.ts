@@ -52,7 +52,14 @@ describe('ClaudeCliInboundTriageRepository', () => {
       '--no-session-persistence',
       '--output-format',
       'json',
+      '--system-prompt',
+      expect.any(String),
+      '--setting-sources',
+      '',
+      '--disable-slash-commands',
+      '--strict-mcp-config',
     ]);
+    expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
       inputTokens: 12,
