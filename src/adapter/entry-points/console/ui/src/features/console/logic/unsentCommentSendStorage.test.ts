@@ -53,6 +53,11 @@ describe('unsent comment send storage', () => {
     localStorage.clear();
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'locks');
+  });
+
   it('durably records a pending-upload body synchronously before a draft clear', () => {
     const events: string[] = [];
     const originalSetItem = Storage.prototype.setItem;
@@ -84,13 +89,14 @@ describe('unsent comment send storage', () => {
     );
   });
 
-  it('recovers unfinished sends into drafts without reposting and removes upload placeholders', () => {
+  it('recovers unfinished sends into drafts without reposting and removes upload placeholders', async () => {
     const id = recordUnsentCommentSend(
       'issue-1',
       'Keep this text\n\n![uploading screenshot.png]()',
     );
+    rewriteOwnerId('reloaded-page-owner');
 
-    recoverUnsentCommentSends();
+    await recoverUnsentCommentSends();
 
     expect(loadCommentDrafts().get('issue-1')).toBe('Keep this text');
     expect(restoreUnsentCommentSend(id)).toBeNull();
@@ -101,12 +107,13 @@ describe('unsent comment send storage', () => {
     ).toBe(false);
   });
 
-  it('uses the draft storage placeholder cleanup semantics during recovery', () => {
+  it('uses the draft storage placeholder cleanup semantics during recovery', async () => {
     const body =
       ' Keep this text \n\n![uploading screenshot.png]()\n\nKeep this ending ';
     recordUnsentCommentSend('issue-1', body);
+    rewriteOwnerId('reloaded-page-owner');
 
-    recoverUnsentCommentSends();
+    await recoverUnsentCommentSends();
 
     expect(loadCommentDrafts().get('issue-1')).toBe(
       ' Keep this text \n\nKeep this ending ',
