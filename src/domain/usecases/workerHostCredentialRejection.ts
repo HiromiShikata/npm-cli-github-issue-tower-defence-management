@@ -1,0 +1,27 @@
+export const AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED = 77;
+
+export type WorkerHostCredentialRejection = {
+  hostName: string;
+  exitCode: number;
+  awStdoutLine: string;
+  occurredAt: string;
+};
+
+export class WorkerHostCredentialRejectedError extends Error {
+  readonly hostName: string;
+  readonly exitCode: number;
+  readonly awStdoutLine: string;
+  readonly occurredAt: string;
+
+  constructor(rejection: WorkerHostCredentialRejection) {
+    const stableMessage = `Worker host ${rejection.hostName} rejected GitHub credential (aw exit ${rejection.exitCode})`;
+    super(
+      `${stableMessage.padEnd(80, ' ')} aw stdout: ${rejection.awStdoutLine}; occurred at ${rejection.occurredAt}`,
+    );
+    this.name = 'WorkerHostCredentialRejectedError';
+    this.hostName = rejection.hostName;
+    this.exitCode = rejection.exitCode;
+    this.awStdoutLine = rejection.awStdoutLine;
+    this.occurredAt = rejection.occurredAt;
+  }
+}

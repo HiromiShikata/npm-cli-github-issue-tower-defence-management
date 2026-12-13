@@ -143,6 +143,7 @@ import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
 } from './dashboardComposeService';
+import { readWorkerHostCredentialAlert } from '../handlers/workerHostCredentialAlertFile';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -2046,12 +2047,21 @@ export const resolveDashboardContent = (
   requestPath: string,
 ): Buffer | null => {
   if (options.dashboardDataDir !== null) {
-    const composeDashboardInput = buildComposeDashboardInput({
-      dashboardDataDir: options.dashboardDataDir,
-      projectNames: options.dashboardProjectNames,
-      consoleDataOutputDir: options.consoleDataOutputDir,
-    });
-    if (dashboardComposeInputHasProjectData(composeDashboardInput)) {
+    const composeDashboardInput = {
+      ...buildComposeDashboardInput({
+        dashboardDataDir: options.dashboardDataDir,
+        projectNames: options.dashboardProjectNames,
+        consoleDataOutputDir: options.consoleDataOutputDir,
+      }),
+      workerHostCredentialAlert:
+        options.consoleDataOutputDir === null
+          ? null
+          : readWorkerHostCredentialAlert(options.consoleDataOutputDir),
+    };
+    if (
+      dashboardComposeInputHasProjectData(composeDashboardInput) ||
+      composeDashboardInput.workerHostCredentialAlert !== null
+    ) {
       const dashboardText = new ComposeDashboardUseCase().run(
         composeDashboardInput,
       );

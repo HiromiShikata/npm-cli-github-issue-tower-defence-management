@@ -49,6 +49,10 @@ import {
   windowFreeRatioOfUtilization,
 } from './OauthTokenSelectUseCase';
 import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
+import {
+  AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
+  WorkerHostCredentialRejectedError,
+} from './workerHostCredentialRejection';
 
 export const NORMAL_CONCURRENT_LIMIT = 30;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
@@ -95,6 +99,9 @@ const canonicalPullRequestAdoptionReasonSentence = ({
     : null;
 
 export class StartPreparationUseCase {
+  private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository;
+  private readonly workerHostName: string;
+
   constructor(
     private readonly projectRepository: Pick<
       ProjectRepository,
@@ -126,7 +133,8 @@ export class StartPreparationUseCase {
     private readonly agentDefinitionRepository: AgentDefinitionRepository = {
       getLlmModelName: async () => null,
     },
-    private readonly previousDispatchOauthTokenRepository: PreviousDispatchOauthTokenRepository = {
+    previousDispatchOauthTokenRepository:
+      PreviousDispatchOauthTokenRepository | string = {
       fingerprintOfToken: () => '',
       readPreviousDispatchRecord: () => ({
         tokenFingerprint: null,
@@ -135,7 +143,25 @@ export class StartPreparationUseCase {
       }),
       writeSelectedTokenFingerprint: () => null,
     },
-  ) {}
+    workerHostName: string = 'unknown host',
+  ) {
+    if (typeof previousDispatchOauthTokenRepository === 'string') {
+      this.previousDispatchOauthTokenRepository = {
+        fingerprintOfToken: () => '',
+        readPreviousDispatchRecord: () => ({
+          tokenFingerprint: null,
+          lastDispatchEndedAtEpochSeconds: null,
+          diagnostic: null,
+        }),
+        writeSelectedTokenFingerprint: () => null,
+      };
+      this.workerHostName = previousDispatchOauthTokenRepository;
+    } else {
+      this.previousDispatchOauthTokenRepository =
+        previousDispatchOauthTokenRepository;
+      this.workerHostName = workerHostName;
+    }
+  }
 
   private createCommentByUrlWithDedup = async (
     url: string,
@@ -748,6 +774,8 @@ export class StartPreparationUseCase {
       issueUrlsWithOpenPrs,
     );
 
+    let workerHostCredentialRejection: WorkerHostCredentialRejectedError | null =
+      null;
     if (
       params.allowedIssueAuthors !== null &&
       params.allowedIssueAuthors.length > 0
@@ -1360,6 +1388,23 @@ export class StartPreparationUseCase {
         await revertToAwaitingWorkspace(
           `aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
         );
+        if (
+          spawnResult.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
+        ) {
+          const outputLine = [
+            ...spawnResult.stdout.split('\n'),
+            ...spawnResult.stderr.split('\n'),
+          ].find((line) => line.trim() !== '');
+          workerHostCredentialRejection = new WorkerHostCredentialRejectedError(
+            {
+              hostName: this.workerHostName,
+              exitCode: spawnResult.exitCode,
+              awStdoutLine: outputLine ?? '',
+              occurredAt: new Date().toISOString(),
+            },
+          );
+          break;
+        }
         continue;
       }
       if (selectedTokenName !== null) {
@@ -1372,6 +1417,9 @@ export class StartPreparationUseCase {
     console.log(
       `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
     );
+    if (workerHostCredentialRejection !== null) {
+      throw workerHostCredentialRejection;
+    }
     return { rotationOrder };
   };
 }

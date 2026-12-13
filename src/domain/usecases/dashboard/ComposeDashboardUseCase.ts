@@ -9,6 +9,7 @@ import {
   TokenStatus,
   TokenStatusColor,
 } from './GenerateTokenStatusUseCase';
+import type { WorkerHostCredentialRejection } from '../workerHostCredentialRejection';
 
 export const PROJECT_ROW_WIDTH_BUDGET = 43;
 
@@ -57,6 +58,7 @@ export type ComposeDashboardInput = {
   codexSevenDayWindows?: CodexSevenDayWindowStatus[] | null;
   codexRunningWorkerCount?: number | null;
   nowMs?: number;
+  workerHostCredentialAlert?: WorkerHostCredentialRejection | null;
 };
 
 export const dashboardComposeInputHasProjectData = (
@@ -706,12 +708,26 @@ export class ComposeDashboardUseCase {
       },
     );
     const lines = [
+      ...(input.workerHostCredentialAlert === null ||
+      input.workerHostCredentialAlert === undefined
+        ? []
+        : [
+            `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`,
+          ]),
       ...statsLines,
       ...projectLines,
       ...aggrTotalLines,
       ...tokenLines,
       ...codexLines,
     ];
-    return lines.map((line) => wrapLine(line)).join('\n') + '\n';
+    const alertLine =
+      input.workerHostCredentialAlert === null ||
+      input.workerHostCredentialAlert === undefined
+        ? null
+        : `ALERT worker host ${input.workerHostCredentialAlert.hostName}: GitHub credential rejected (aw exit ${input.workerHostCredentialAlert.exitCode}) at ${input.workerHostCredentialAlert.occurredAt}`;
+    return `${alertLine === null ? '' : `${alertLine}\n`}${lines
+      .filter((line) => !line.startsWith('ALERT worker host '))
+      .map((line) => wrapLine(line))
+      .join('\n')}\n`;
   };
 }
