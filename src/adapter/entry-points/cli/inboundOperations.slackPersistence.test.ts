@@ -1,0 +1,283 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import YAML from 'yaml';
+import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
+import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { SlackRawMessage } from '../../../domain/services/inboundMessage/inboundSlackMessage';
+import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
+import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import {
+  persistInboundIngestRecords,
+  runIngestSlackInboundMessages,
+} from './inboundOperations';
+
+const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
+
+type TestPaths = {
+  root: string;
+  configFilePath: string;
+  stateFilePath: string;
+  stateDirectoryPath: string;
+  messagesFilePath: string;
+};
+
+const createTestPaths = async (): Promise<TestPaths> => {
+  const root = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'inbound-operations-'),
+  );
+  const stateDirectoryPath = path.join(root, 'state');
+  const stateFilePath = path.join(root, 'processed.json');
+  const configFilePath = path.join(root, 'config.yaml');
+  const messagesFilePath = path.join(root, 'messages.json');
+  const criteriaFilePath = path.join(root, 'criteria.txt');
+  const rulesFilePath = path.join(root, 'rules.txt');
+  await fs.promises.mkdir(stateDirectoryPath, { recursive: true });
+  await fs.promises.writeFile(criteriaFilePath, 'Neutral criteria.');
+  await fs.promises.writeFile(rulesFilePath, 'Neutral rules.');
+  await fs.promises.writeFile(
+    configFilePath,
+    YAML.stringify({
+      inboundMessageIngest: {
+        stateFilePath,
+        stateDirectoryPath,
+        triage: { model: 'claude-haiku-5-5' },
+        opusCheck: { model: 'claude-opus-5-5', rulesFilePath },
+        slack: {
+          botTokenFilePath: path.join(root, 'slack-token'),
+          botUserId: 'U0EXAMPLE',
+        },
+        projects: [
+          {
+            projectCode: 'example',
+            projectUrl: 'https://github.com/orgs/example/projects/1',
+            taskRepository: 'example-org/example-tasks',
+            criteriaFilePath,
+            skipLabelIds: [],
+            newTaskLabelNames: ['inbound-message'],
+          },
+        ],
+      },
+    }),
+  );
+  return {
+    root,
+    configFilePath,
+    stateFilePath,
+    stateDirectoryPath,
+    messagesFilePath,
+  };
+};
+
+const slackMessage: SlackRawMessage = {
+  ts: '1700000000.000000',
+  text: 'Please review this existing matter',
+  user: 'U1EXAMPLE',
+};
+
+const createSlackSource = (): InboundSlackSourceRepository => ({
+  listMemberChannelIds: async () => ['C1EXAMPLE'],
+  readChannelHistorySince: async () => [slackMessage],
+});
+
+const createCommandRunner = () => {
+  const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args.includes('search/issues')
+    ) {
+      const query = args.find((argument) => argument.startsWith('q=')) ?? '';
+      return {
+        stdout: query.includes('slack:U1EXAMPLE')
+          ? JSON.stringify({
+              total_count: 1,
+              items: [{ html_url: issueUrl, title: 'Existing task' }],
+            })
+          : JSON.stringify({ total_count: 0, items: [] }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    if (program === 'claude') {
+      return {
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'C1EXAMPLE/1700000000.000000',
+                category: 'action',
+                candidateIssueUrl: issueUrl,
+              },
+            ],
+          }),
+          usage: { input_tokens: 4, output_tokens: 2 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    if (
+      program === 'gh' &&
+      args.some((argument) => argument.includes('/comments'))
+    ) {
+      return { stdout: '{}', stderr: '', exitCode: 0 };
+    }
+    throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+  });
+  const runner: LocalCommandRunner = {
+    runCommand,
+    spawnInteractive: () => undefined,
+  };
+  return { runner, runCommand };
+};
+
+const readJson = async (filePath: string): Promise<unknown> =>
+  JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
+
+describe('runIngestSlackInboundMessages persistence', () => {
+  test.each([
+    { name: 'non-dry run persists processed Slack state', dryRun: false },
+    { name: 'dry run does not persist Slack state', dryRun: true },
+  ])('$name', async ({ dryRun }) => {
+    const paths = await createTestPaths();
+    const { runner, runCommand } = createCommandRunner();
+    const result = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun,
+        nowIso: '2026-12-13T16:00:00.000Z',
+      },
+      { commandRunner: runner, slackSource: createSlackSource() },
+    );
+
+    expect(result.entries).toBe(1);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'slack:C1EXAMPLE/1700000000.000000',
+        outcome: 'actionOnExistingTask',
+        issueUrl,
+      },
+    ]);
+    expect(
+      runCommand.mock.calls.filter(([program]) => program === 'claude'),
+    ).toHaveLength(1);
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.includes('/comments')),
+      ),
+    ).toHaveLength(dryRun ? 0 : 1);
+
+    const stateFileExists = fs.existsSync(paths.stateFilePath);
+    const triageLogPath = path.join(
+      paths.stateDirectoryPath,
+      'triage-log.json',
+    );
+    const wakePendingPath = path.join(
+      paths.stateDirectoryPath,
+      'wake-pending.json',
+    );
+    const cursorPath = path.join(
+      paths.stateDirectoryPath,
+      'slack-cursors.json',
+    );
+    if (dryRun) {
+      expect(stateFileExists).toBe(false);
+      expect(fs.existsSync(triageLogPath)).toBe(false);
+      expect(fs.existsSync(wakePendingPath)).toBe(false);
+      expect(fs.existsSync(cursorPath)).toBe(false);
+      expect(result.intendedActions).toEqual([`commentOnTask ${issueUrl}`]);
+      return;
+    }
+
+    expect(stateFileExists).toBe(true);
+    expect(await readJson(paths.stateFilePath)).toEqual({
+      processedMessageKeys: [
+        inboundMessageKeyOf({
+          messageId: 'C1EXAMPLE/1700000000.000000',
+          channel: 'slack',
+          conversationId: 'C1EXAMPLE/1700000000.000000',
+          senderAddress: 'slack:U1EXAMPLE',
+          sentAtIso: '2023-11-14T22:13:20.000Z',
+          subject: 'Please review this existing matter',
+          body: 'Please review this existing matter',
+          labelIds: [],
+          isSentByMailbox: false,
+        }),
+      ],
+    });
+    expect(await readJson(triageLogPath)).toEqual({
+      records: [expect.objectContaining({ category: 'action', issueUrl })],
+    });
+    expect(await readJson(wakePendingPath)).toEqual({
+      pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
+    });
+    expect(await readJson(cursorPath)).toEqual({
+      C1EXAMPLE: '1700000000.000000',
+    });
+
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      { commandRunner: runner, slackSource: createSlackSource() },
+    );
+    expect(secondRun.outcomes).toEqual([]);
+    expect(
+      runCommand.mock.calls.filter(([program]) => program === 'claude'),
+    ).toHaveLength(1);
+    expect(
+      runCommand.mock.calls.filter(([, args]) => args.includes('comments')),
+    ).toHaveLength(1);
+  });
+});
+
+describe('persistInboundIngestRecords', () => {
+  it('appends triage records and wake pending entries to the state directory', async () => {
+    const paths = await createTestPaths();
+    const message: InboundMessage = {
+      messageId: 'slack:C1EXAMPLE/1700000000.000000',
+      channel: 'slack',
+      conversationId: 'C1EXAMPLE/1700000000.000000',
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2023-11-14T22:13:20.000Z',
+      subject: 'Please review this existing matter',
+      body: 'Please review this existing matter',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    await fs.promises.writeFile(
+      paths.messagesFilePath,
+      JSON.stringify([message]),
+    );
+    const outcome: InboundMessageOutcome = {
+      messageKey: inboundMessageKeyOf(message),
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    };
+
+    await persistInboundIngestRecords({
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      messagesFilePath: paths.messagesFilePath,
+      outcomes: [outcome],
+      nowIso: '2026-12-13T16:00:00.000Z',
+    });
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({
+      records: [expect.objectContaining({ category: 'action', issueUrl })],
+    });
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({
+      pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
+    });
+  });
+});
