@@ -1,3 +1,10 @@
+## [2.255.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.1...v2.255.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **console:** handle GitHub upload rate limit for comment images ([#4035](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4035)) ([722e1ce](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/722e1ce9aba3f9fc80340a7dbc102a2d1667226b))
+
 ## [2.255.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.0...v2.255.1) (2026-12-13)
 
 
