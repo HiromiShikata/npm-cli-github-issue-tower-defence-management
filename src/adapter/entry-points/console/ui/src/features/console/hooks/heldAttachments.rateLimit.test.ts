@@ -2,6 +2,7 @@ import {
   ConsoleAttachmentTransientFailureError,
   ConsoleNetworkError,
 } from '../lib/consoleApi';
+import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import { uploadOrHoldAttachments } from './heldAttachments';
 
 const file = new File(['image'], 'screenshot.png', { type: 'image/png' });
@@ -96,6 +97,31 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(storedNames).toEqual(['b.png']);
     expect(storedNames).not.toContain('a.png');
     expect(uploadFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores the reported retry time for the held file', async () => {
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const store = heldStore();
+    const uploadFiles = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'failed',
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        },
+      ]),
+    );
+
+    await uploadOrHoldAttachments({
+      files: file,
+      online: true,
+      uploadFiles,
+      store,
+      createId: () => 'held-a',
+    });
+
+    expect(loadHeldAttachmentRetryTime('held-a')).toBe(retryNotBeforeEpochMs);
   });
 
   it('holds the second of two same-named files, not the first, when the second is rate limited', async () => {
