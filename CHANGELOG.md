@@ -1,3 +1,10 @@
+## [2.252.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.0...v2.252.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** accept hyphenated property names in expression evaluator ([#4032](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4032)) ([1c9dc86](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1c9dc867f317e7b06830e79bf7f5b58e4d820655))
+
 # [2.252.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.9...v2.252.0) (2026-12-13)
 
 
