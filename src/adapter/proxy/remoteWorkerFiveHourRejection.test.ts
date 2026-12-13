@@ -224,6 +224,7 @@ describe('remote worker five-hour rejection', () => {
     const consoleErrorSpy = jest.spyOn(console, 'error');
     try {
       fs.writeFileSync(logPath, logText(rejectionLine(NOW + 100)));
+      fs.utimesSync(logPath, NOW, NOW);
       const writeError = Object.assign(
         new Error('ENOENT: cache file vanished'),
         { code: 'ENOENT' },
