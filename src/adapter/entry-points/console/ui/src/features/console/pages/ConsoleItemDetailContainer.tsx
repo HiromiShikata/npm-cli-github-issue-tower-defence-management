@@ -499,7 +499,14 @@ export const ConsoleItemDetailContainer = ({
         throw cause;
       }
     },
-    [item, onCommentError, onRestoreCommentDraft, onSubmitNetworkFailure, operations, pjcode],
+    [
+      item,
+      onCommentError,
+      onRestoreCommentDraft,
+      onSubmitNetworkFailure,
+      operations,
+      pjcode,
+    ],
   );
   const handlers: ConsoleOperationHandlers = {
     onReview: (action) => {
