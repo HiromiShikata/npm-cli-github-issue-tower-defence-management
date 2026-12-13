@@ -3975,6 +3975,7 @@ const handleReorderStoryUnlocked = async (
   const pjcode = body.pjcode;
   const storyOptionId = body.storyOptionId;
   const direction = body.direction;
+  const targetStoryOptionId = body.targetStoryOptionId;
   if (!isNonEmptyString(pjcode)) {
     return badRequest('pjcode is required');
   }
@@ -3983,6 +3984,12 @@ const handleReorderStoryUnlocked = async (
   }
   if (direction !== 'up' && direction !== 'down') {
     return badRequest('direction must be "up" or "down"');
+  }
+  if (
+    targetStoryOptionId !== undefined &&
+    !isNonEmptyString(targetStoryOptionId)
+  ) {
+    return badRequest('targetStoryOptionId must be a non-empty string');
   }
   if (context.resolveProjectRepository === null) {
     return badGateway('project repository is not configured');
@@ -4007,14 +4014,27 @@ const handleReorderStoryUnlocked = async (
   }
   const { freshStories, projectWithFreshStoryFieldId } = resolved;
   const index = freshStories.findIndex((s) => s.id === storyOptionId);
-  const swapIndex = index + (direction === 'up' ? -1 : 1);
+  const targetIndex =
+    targetStoryOptionId === undefined
+      ? index + (direction === 'up' ? -1 : 1)
+      : freshStories.findIndex((s) => s.id === targetStoryOptionId);
+  if (targetStoryOptionId !== undefined && targetIndex < 0) {
+    return badRequest('target story option not found');
+  }
   const reordered = [...freshStories];
-  if (swapIndex < 0 || swapIndex >= reordered.length) {
+  if (targetIndex < 0 || targetIndex >= reordered.length) {
     return badRequest('cannot move in that direction');
   }
-  const temp = reordered[index];
-  reordered[index] = reordered[swapIndex];
-  reordered[swapIndex] = temp;
+  const [storyToMove] = reordered.splice(index, 1);
+  const adjustedTargetIndex =
+    targetIndex - (targetIndex > index ? 1 : 0);
+  const insertionIndex =
+    targetStoryOptionId === undefined
+      ? targetIndex
+      : direction === 'up'
+        ? adjustedTargetIndex
+        : adjustedTargetIndex + 1;
+  reordered.splice(insertionIndex, 0, storyToMove);
   await projectRepository.updateStoryList(
     projectWithFreshStoryFieldId,
     reordered,

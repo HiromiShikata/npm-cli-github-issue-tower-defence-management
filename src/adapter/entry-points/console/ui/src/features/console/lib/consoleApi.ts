@@ -1212,6 +1212,7 @@ export type ConsoleReorderStoryRequest = {
   pjcode: string;
   storyOptionId: string;
   direction: 'up' | 'down';
+  targetStoryOptionId?: string;
 };
 
 export const postConsoleReorderStory = async (
