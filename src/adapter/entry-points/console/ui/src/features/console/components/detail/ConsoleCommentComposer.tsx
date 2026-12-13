@@ -372,6 +372,16 @@ export const ConsoleCommentComposer = ({
                 result.retryNotBeforeEpochMs ??
                 Date.now() + failedSubmitAutoRetryDelayMs(0),
             });
+            if (isStillInDraft && heldAttachment === undefined) {
+              saveCursorPosition();
+              const nextDraft = removePlaceholder(draftRef.current, file.name);
+              const normalizedNextDraft = nextDraft.replace(/^\n+/, '');
+              draftRef.current = normalizedNextDraft;
+              setDraft(normalizedNextDraft);
+              if (isMountedRef.current) {
+                onDraftChange?.(normalizedNextDraft);
+              }
+            }
             return;
           }
           failedUploads.push({ fileName: file.name, error });
@@ -388,6 +398,9 @@ export const ConsoleCommentComposer = ({
         }
       });
       if (rateLimitedUploads.length > 0) {
+        const rateLimitedFiles = files.filter((file) =>
+          rateLimitedUploads.some((upload) => upload.fileName === file.name),
+        );
         const retryNotBeforeEpochMs = Math.max(
           ...rateLimitedUploads.map((upload) => upload.retryNotBeforeEpochMs),
         );
@@ -398,7 +411,7 @@ export const ConsoleCommentComposer = ({
         });
         uploadRetryTimerRef.current = globalThis.setTimeout(() => {
           uploadRetryTimerRef.current = null;
-          void uploadFiles(files, nextHeldAttachments);
+          void uploadFiles(rateLimitedFiles, nextHeldAttachments);
         }, Math.max(0, retryNotBeforeEpochMs - Date.now()));
       } else {
         setUploadStatus(
