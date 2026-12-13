@@ -65,7 +65,9 @@ const rewriteRecord = (id: string, changes: Record<string, unknown>): void => {
   localStorage.setItem(
     key,
     JSON.stringify(
-      entries.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)),
+      entries.map((entry) =>
+        entry.id === id ? { ...entry, ...changes } : entry,
+      ),
     ),
   );
 };
@@ -454,9 +456,11 @@ describe('unsent comment send storage', () => {
     jest.advanceTimersByTime(2_000);
 
     expect(
-      (JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]') as Array<
-        Record<string, unknown>
-      >)[0]?.aliveAt,
+      (
+        JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]') as Array<
+          Record<string, unknown>
+        >
+      )[0]?.aliveAt,
     ).toBe(40_000);
     settleUnsentCommentSend(otherId);
     jest.useRealTimers();
