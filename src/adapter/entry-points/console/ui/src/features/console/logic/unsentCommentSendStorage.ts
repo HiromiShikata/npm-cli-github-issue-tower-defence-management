@@ -12,6 +12,7 @@ type UnsentCommentSend = {
   itemKey: string;
   body: string;
   ownerId: string;
+  aliveAt: number;
 };
 
 const read = (): UnsentCommentSend[] => {
@@ -26,7 +27,8 @@ const read = (): UnsentCommentSend[] => {
       typeof entry.id === 'string' &&
       typeof entry.itemKey === 'string' &&
       typeof entry.body === 'string' &&
-      (typeof entry.ownerId === 'string' || entry.ownerId === undefined),
+      typeof entry.ownerId === 'string' &&
+      typeof entry.aliveAt === 'number',
   );
 };
 
@@ -46,6 +48,7 @@ const newId = (): string =>
 const ownerId = newId();
 const ownerLockName = `console-unsent-owner-${ownerId}`;
 let ownerLockRequested = false;
+let heartbeat: ReturnType<typeof setInterval> | null = null;
 
 const getLockManager = (): LockManager | null => navigator.locks ?? null;
 
@@ -57,12 +60,43 @@ const holdOwnerLock = (): void => {
   void lockManager.request(ownerLockName, () => new Promise<never>(() => {}));
 };
 
+const stopHeartbeatIfNoOwnRecords = (): void => {
+  if (read().some((entry) => entry.ownerId === ownerId)) return;
+  if (heartbeat !== null) {
+    clearInterval(heartbeat);
+    heartbeat = null;
+  }
+};
+
+const refreshOwnRecords = (): void => {
+  const entries = read();
+  if (!entries.some((entry) => entry.ownerId === ownerId)) {
+    stopHeartbeatIfNoOwnRecords();
+    return;
+  }
+  const now = Date.now();
+  const refreshed = entries.map((entry) =>
+    entry.ownerId === ownerId ? { ...entry, aliveAt: now } : entry,
+  );
+  try {
+    write(refreshed);
+  } catch (error) {
+    console.error('Failed to refresh unsent comment send liveness', error);
+  }
+};
+
+const startHeartbeat = (): void => {
+  if (heartbeat !== null) return;
+  heartbeat = setInterval(refreshOwnRecords, 2_000);
+};
+
 export const recordUnsentCommentSend = (
   itemKey: string,
   body: string,
 ): string => {
   const id = newId();
-  write([...read(), { id, itemKey, body, ownerId }]);
+  write([...read(), { id, itemKey, body, ownerId, aliveAt: Date.now() }]);
+  startHeartbeat();
   holdOwnerLock();
   return id;
 };
@@ -70,6 +104,7 @@ export const recordUnsentCommentSend = (
 export const settleUnsentCommentSend = (id: string): void => {
   const entries = read();
   write(entries.filter((entry) => entry.id !== id));
+  stopHeartbeatIfNoOwnRecords();
 };
 
 export const restoreUnsentCommentSend = (id: string): string | null => {
@@ -84,6 +119,7 @@ export const restoreUnsentCommentSend = (id: string): string | null => {
   if (!saveCommentDrafts(drafts)) return entry.body;
   window.dispatchEvent(new Event('console-comment-drafts-updated'));
   write(entries.filter((candidate) => candidate.id !== id));
+  stopHeartbeatIfNoOwnRecords();
   return entry.body;
 };
 
@@ -108,34 +144,38 @@ const recoverEntries = (
 };
 
 export const recoverUnsentCommentSends = async (): Promise<void> => {
-  const entries = read();
-  if (entries.length === 0) return;
+  if (read().length === 0) return;
   const lockManager = getLockManager();
   if (lockManager === null) {
+    const entries = read();
     recoverEntries(
       entries,
-      entries.filter((entry) => entry.ownerId !== ownerId),
+      entries.filter(
+        (entry) =>
+          entry.ownerId !== ownerId && Date.now() - entry.aliveAt > 10_000,
+      ),
     );
     return;
   }
-  if (entries.some((entry) => entry.ownerId === ownerId)) {
+  if (read().some((entry) => entry.ownerId === ownerId)) {
     holdOwnerLock();
   }
   const result = await lockManager.query();
-  const heldLocks = new Set(
-    (result.held ?? [])
+  const aliveLocks = new Set(
+    [...(result.held ?? []), ...(result.pending ?? [])]
       .map((lock) => lock.name)
       .filter(
         (name): name is string =>
           typeof name === 'string' && name.startsWith('console-unsent-owner-'),
       ),
   );
+  const entries = read();
   recoverEntries(
     entries,
     entries.filter(
       (entry) =>
         entry.ownerId !== ownerId &&
-        !heldLocks.has(`console-unsent-owner-${entry.ownerId}`),
+        !aliveLocks.has(`console-unsent-owner-${entry.ownerId}`),
     ),
   );
 };
