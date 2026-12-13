@@ -356,7 +356,8 @@ describe('remote worker five-hour rejection', () => {
         0,
       );
       expect(bytesRead).toBe(
-        Buffer.byteLength(`${rejection.slice(splitAt)}\n`),
+        Buffer.byteLength(rejection.slice(0, splitAt)) +
+          Buffer.byteLength(`${rejection.slice(splitAt)}\n`),
       );
       expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
         fiveHourRejectedUntilEpoch: NOW + 100,
