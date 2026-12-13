@@ -92,10 +92,13 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
     ];
 
     for (const testCase of cases) {
+      const pending: { resolve: (value: string) => void } = {
+        resolve: () => undefined,
+      };
       const fetcher = jest.fn(
         (_url: string) =>
           new Promise<string>((resolve) => {
-            setTimeout(() => resolve(FRESH), 10);
+            pending.resolve = resolve;
           }),
       );
       const cache = new ResourceCache<string>(fetcher, () =>
@@ -116,6 +119,13 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
         }
         return state;
       });
+
+      await waitFor(() => expect(fetcher.mock.calls.length).toBe(1));
+      if (testCase.localCopy !== undefined) {
+        // The stored copy is shown only if it lands before the network answer; hold the answer until it is on screen so the ordering is not left to timer races.
+        await waitFor(() => expect(result.current.data).toBe(testCase.localCopy));
+      }
+      pending.resolve(FRESH);
 
       await waitFor(() => expect(result.current.data).toBe(FRESH));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
