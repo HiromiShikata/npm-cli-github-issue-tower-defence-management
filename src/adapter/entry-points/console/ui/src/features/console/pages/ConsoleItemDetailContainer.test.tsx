@@ -1072,7 +1072,7 @@ describe('ConsoleItemDetailContainer', () => {
       fireEvent.change(getByPlaceholderText('Leave a comment…'), {
         target: { value: 'test comment body' },
       });
-      fireEvent.click(getByText('Comment & Close'));
+      fireEvent.click(getByText('Comment & Awaiting Workspace'));
 
       expect(onQueueAction).toHaveBeenCalledTimes(1);
       const input = onQueueAction.mock.calls[0][0];
