@@ -432,7 +432,7 @@ export const ConsoleItemDetailContainer = ({
   const commentCheckboxConfirmedRef = useRef<Record<string, boolean>>({});
   const recordPendingUploadComment = useCallback(
     (body: string): string | null => {
-      if (typeof recordUnsentCommentSend !== 'function') return null;
+      if (!body.includes('![uploading ')) return null;
       try {
         return recordUnsentCommentSend(item.projectItemId, body);
       } catch (cause) {
@@ -1038,6 +1038,7 @@ export const ConsoleItemDetailContainer = ({
                             : removeUploadPlaceholders(body),
                       }),
                       composerDraftBody: removeUploadPlaceholders(body),
+                      ...(unsentSendId !== null ? { awaitsUpload: true } : {}),
                     },
                     timing,
                   ),
@@ -1146,6 +1147,7 @@ export const ConsoleItemDetailContainer = ({
               commentActionId,
             ),
             composerDraftBody: removeUploadPlaceholders(body),
+            ...(unsentSendId !== null ? { awaitsUpload: true } : {}),
           },
           timing,
         ),
