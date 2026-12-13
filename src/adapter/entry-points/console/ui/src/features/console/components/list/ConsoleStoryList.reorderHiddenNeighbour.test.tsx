@@ -1,9 +1,29 @@
 import { fireEvent, render, within } from '@testing-library/react';
-import type { ConsoleStoryEntry } from '../../logic/types';
+import type { ConsoleListItem, ConsoleStoryEntry } from '../../logic/types';
 import {
   ConsoleStoryList,
   type ConsoleStoryListProps,
 } from './ConsoleStoryList';
+
+const makeVisibleItem = (number: number): ConsoleListItem => ({
+  number,
+  title: `Task ${number}`,
+  url: `https://github.com/demo/repo/issues/${number}`,
+  repo: 'demo/repo',
+  nameWithOwner: 'demo/repo',
+  projectItemId: `item-${number}`,
+  itemId: `item-${number}`,
+  isPr: false,
+  story: 'Story',
+  status: 'Preparation',
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  dependedIssueUrls: [],
+  labels: [],
+  createdAt: '2026-06-13T08:18:45.000Z',
+  relatedOpenPullRequestUrls: [],
+});
 
 const stories: ConsoleStoryEntry[] = [
   {
@@ -13,14 +33,14 @@ const stories: ConsoleStoryEntry[] = [
     description: 'blue description',
     openItemCount: 1,
     storyViewUrl: null,
-    items: [],
+    items: [makeVisibleItem(1)],
   },
   {
     storyName: 'Hidden between',
     storyOptionId: 'hidden-between',
     color: 'GREEN',
     description: 'green description',
-    openItemCount: 1,
+    openItemCount: 0,
     storyViewUrl: null,
     items: [],
   },
@@ -31,7 +51,7 @@ const stories: ConsoleStoryEntry[] = [
     description: 'purple description',
     openItemCount: 1,
     storyViewUrl: null,
-    items: [],
+    items: [makeVisibleItem(3)],
   },
   {
     storyName: 'Visible bottom',
@@ -40,7 +60,7 @@ const stories: ConsoleStoryEntry[] = [
     description: 'yellow description',
     openItemCount: 1,
     storyViewUrl: null,
-    items: [],
+    items: [makeVisibleItem(4)],
   },
 ];
 
@@ -67,7 +87,7 @@ const baseProps: ConsoleStoryListProps = {
   colorChangeInFlight: null,
   colorErrors: {},
   onOpenItem: () => undefined,
-  selectedStatuses: ['Unread'],
+  selectedStatuses: [],
   statusOptionNames: ['Unread', 'Preparation'],
   onToggleStatus: () => undefined,
   onClearStatuses: () => undefined,
@@ -101,7 +121,7 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
       name: 'a saved status selection',
       props: {
         isStatusSelectionDefault: false,
-        selectedStatuses: ['Unread'],
+        selectedStatuses: ['Preparation'],
       },
     },
     {
@@ -139,11 +159,14 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
     const { container } = render(
       <ConsoleStoryList
         {...baseProps}
+        hideEmptyStories
         onReorderStory={
           onReorderStory as unknown as ConsoleStoryListProps['onReorderStory']
         }
       />,
     );
+
+    expect(within(container).queryByText('Hidden between')).not.toBeInTheDocument();
 
     fireEvent.click(
       within(rowNamed(container, 'Visible above')).getByRole('button', {
@@ -158,12 +181,16 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
 
     expect(onReorderStory.mock.calls).toEqual([
       ['visible-above', 'down', 'visible-below'],
-      ['visible-below', 'up', 'visible-above'],
+      ['visible-bottom', 'up', 'visible-below'],
     ]);
   });
 
   it('disables the first visible up and last visible down controls while filtered', () => {
-    const { container } = render(<ConsoleStoryList {...baseProps} />);
+    const { container } = render(
+      <ConsoleStoryList {...baseProps} hideEmptyStories />,
+    );
+
+    expect(within(container).queryByText('Hidden between')).not.toBeInTheDocument();
 
     expect(
       within(rowNamed(container, 'Visible above')).getByRole('button', {
@@ -171,7 +198,7 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
       }),
     ).toBeDisabled();
     expect(
-      within(rowNamed(container, 'Visible below')).getByRole('button', {
+      within(rowNamed(container, 'Visible bottom')).getByRole('button', {
         name: 'Move down',
       }),
     ).toBeDisabled();
