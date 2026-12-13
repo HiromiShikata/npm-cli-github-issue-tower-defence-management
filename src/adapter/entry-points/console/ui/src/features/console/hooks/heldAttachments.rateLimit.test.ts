@@ -7,10 +7,12 @@ import {
   loadHeldAttachmentRetryTime,
   saveHeldAttachmentRetryTime,
 } from '../lib/heldAttachmentRetryStorage';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 import {
   assertHeldUploadsDue,
   HeldUploadWaitingError,
   heldRetryFailureJson,
+  heldRetryTimeFor,
   uploadHeldAttachmentsInText,
   uploadOrHoldAttachments,
 } from './heldAttachments';
@@ -34,6 +36,24 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   afterEach(() => {
     localStorage.clear();
     jest.useRealTimers();
+  });
+
+  it('stores a retry time for a rate-limited held result, falling back to the backoff when the server sends none', () => {
+    const nowEpochMs = Date.UTC(2026, 11, 13, 22, 0, 0);
+    const fallbackRetryTime = nowEpochMs + failedSubmitAutoRetryDelayMs(0);
+    const cases = [
+      {
+        reported: 1_700_000_000_000,
+        expected: 1_700_000_000_000,
+      },
+      { reported: undefined, expected: fallbackRetryTime },
+      { reported: null, expected: fallbackRetryTime },
+      { reported: 'soon', expected: fallbackRetryTime },
+    ];
+
+    for (const { reported, expected } of cases) {
+      expect(heldRetryTimeFor(reported, nowEpochMs)).toBe(expected);
+    }
   });
 
   it('marks only server-permanent failed held retries as permanent', () => {
