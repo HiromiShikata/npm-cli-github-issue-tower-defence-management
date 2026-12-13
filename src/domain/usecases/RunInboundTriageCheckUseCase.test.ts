@@ -625,21 +625,29 @@ describe('RunInboundTriageCheckUseCase', () => {
   });
 
   it('does not restore successful follow-ups when Opus fails after retrying them', async () => {
-    const successfulComment = makeRecord('successful-comment', '2026-12-13T01:00:00.000Z');
-    const failedComment = makeRecord('failed-comment', '2026-12-13T02:00:00.000Z');
+    const successfulComment = makeRecord(
+      'successful-comment',
+      '2026-12-13T01:00:00.000Z',
+    );
+    const failedComment = makeRecord(
+      'failed-comment',
+      '2026-12-13T02:00:00.000Z',
+    );
     let currentState: OpusCheckState = {
       ...initialState(),
       pendingFollowUps: [
         {
           message: successfulComment.message,
           correctCategory: 'action',
-          correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+          correctIssueUrl:
+            'https://github.com/example-org/example-tasks/issues/1',
           reason: 'successful pending comment',
         },
         {
           message: failedComment.message,
           correctCategory: 'action',
-          correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          correctIssueUrl:
+            'https://github.com/example-org/example-tasks/issues/2',
           reason: 'failed pending comment',
         },
       ],
@@ -655,7 +663,11 @@ describe('RunInboundTriageCheckUseCase', () => {
       runTriage: jest
         .fn()
         .mockRejectedValueOnce(new Error('opus unavailable'))
-        .mockResolvedValueOnce({ rawText: '[]', inputTokens: 1, outputTokens: 1 }),
+        .mockResolvedValueOnce({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        }),
     };
     const taskRepository = {
       ...tasks,
@@ -720,12 +732,36 @@ describe('RunInboundTriageCheckUseCase', () => {
     const triage = {
       runTriage: jest
         .fn()
-        .mockResolvedValueOnce({ rawText: '{"messageId":"unknown"}', inputTokens: 1, outputTokens: 1 })
-        .mockResolvedValueOnce({ rawText: '{"messageId":"unknown"}', inputTokens: 1, outputTokens: 1 })
-        .mockResolvedValueOnce({ rawText: '[]', inputTokens: 1, outputTokens: 1 })
-        .mockResolvedValueOnce({ rawText: '{"messageId":"unknown"}', inputTokens: 1, outputTokens: 1 })
-        .mockResolvedValueOnce({ rawText: '{"messageId":"unknown"}', inputTokens: 1, outputTokens: 1 })
-        .mockResolvedValueOnce({ rawText: '{"messageId":"unknown"}', inputTokens: 1, outputTokens: 1 }),
+        .mockResolvedValueOnce({
+          rawText: '{"messageId":"unknown"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '{"messageId":"unknown"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '{"messageId":"unknown"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '{"messageId":"unknown"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockResolvedValueOnce({
+          rawText: '{"messageId":"unknown"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        }),
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
@@ -742,14 +778,16 @@ describe('RunInboundTriageCheckUseCase', () => {
       '2026-12-13T05:00:00.000Z',
       '2026-12-13T06:00:00.000Z',
     ]) {
-      outcomes.push(await useCase.execute({
-        nowIso,
-        opusModel: 'opus',
-        rulesText: 'rules',
-        criteriaText: 'criteria',
-        project,
-        dryRun: false,
-      }));
+      outcomes.push(
+        await useCase.execute({
+          nowIso,
+          opusModel: 'opus',
+          rulesText: 'rules',
+          criteriaText: 'criteria',
+          project,
+          dryRun: false,
+        }),
+      );
     }
     expect(outcomes.slice(0, 2)).toEqual([
       expect.objectContaining({ kind: 'failed' }),
@@ -763,9 +801,20 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(outcomes[5]).toEqual(
       expect.objectContaining({ kind: 'failed', skippedRecordCount: 1 }),
     );
-    expect(state.write).toHaveBeenNthCalledWith(1, expect.objectContaining({ consumedRecordCount: 0 }));
-    expect(state.write).toHaveBeenNthCalledWith(2, expect.objectContaining({ consumedRecordCount: 0 }));
-    expect(state.write).toHaveBeenNthCalledWith(3, expect.objectContaining({ consumedRecordCount: 1 }));
-    expect(state.write).toHaveBeenLastCalledWith(expect.objectContaining({ consumedRecordCount: 2 }));
+    expect(state.write).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ consumedRecordCount: 0 }),
+    );
+    expect(state.write).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ consumedRecordCount: 0 }),
+    );
+    expect(state.write).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ consumedRecordCount: 1 }),
+    );
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ consumedRecordCount: 2 }),
+    );
   });
 });
