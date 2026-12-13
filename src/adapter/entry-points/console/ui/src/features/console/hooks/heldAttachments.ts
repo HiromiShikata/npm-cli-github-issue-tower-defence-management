@@ -67,6 +67,7 @@ export const uploadOrHoldAttachments = async (options: {
   uploadFiles: (files: File | File[]) => Promise<string>;
   store: HeldAttachmentStore;
   createId: () => string;
+  onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
 }): Promise<string> => {
   if (options.online) {
     try {
@@ -80,6 +81,7 @@ export const uploadOrHoldAttachments = async (options: {
           const retryNotBeforeEpochMs =
             cause.retryNotBeforeEpochMs ??
             Date.now() + failedSubmitAutoRetryDelayMs(0);
+          options.onRetryScheduled?.(retryNotBeforeEpochMs);
           await new Promise<void>((resolve) => {
             globalThis.setTimeout(
               resolve,

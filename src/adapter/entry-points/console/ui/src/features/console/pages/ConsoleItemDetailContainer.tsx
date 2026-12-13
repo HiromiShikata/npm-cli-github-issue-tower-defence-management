@@ -78,6 +78,7 @@ import {
   type ReactivationTriggerValue,
 } from '../logic/consoleReactivationTrigger';
 import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 import { resolveStoryColorEnum } from '../logic/grouping';
 import {
   AWAITING_WORKSPACE_NAME,
@@ -326,7 +327,12 @@ export type ConsoleItemDetailContainerProps = {
   now: number;
   initialCommentDraft?: string;
   onCommentDraftChange?: (draft: string) => void;
-  onUploadFile?: (files: File | File[]) => Promise<string>;
+  onUploadFile?: (
+    files: File | File[],
+    options?: {
+      onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
+    },
+  ) => Promise<string>;
   onCommentDraftRestored?: (projectItemId: string) => void;
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
@@ -552,7 +558,8 @@ export const ConsoleItemDetailContainer = ({
         ) {
           markPersistedSubmitRateLimited(
             actionId,
-            cause.retryNotBeforeEpochMs ?? Date.now(),
+            cause.retryNotBeforeEpochMs ??
+              Date.now() + failedSubmitAutoRetryDelayMs(0),
           );
         }
         throw cause;

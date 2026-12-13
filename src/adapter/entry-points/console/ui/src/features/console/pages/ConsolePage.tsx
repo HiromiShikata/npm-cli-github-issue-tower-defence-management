@@ -1071,7 +1071,13 @@ export const ConsolePage = () => {
     restoreCommentDraft,
   });
   const handleUploadFile = useCallback(
-    async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
+    async (
+      item: ConsoleListItem,
+      files: File | File[],
+      options?: {
+        onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
+      },
+    ): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
       const selectedFileNames = selectedFiles.map((file) => file.name);
       if (hasPendingUploadNamed(item.projectItemId, selectedFileNames)) {
@@ -1106,6 +1112,7 @@ export const ConsolePage = () => {
         uploadFiles: (selected) => operations.uploadAttachment(item, selected),
         store: attachmentBlobStore,
         createId: generateActionId,
+        onRetryScheduled: options?.onRetryScheduled,
       });
       const releasePendingUploads = registerPendingUploadBatch(
         item.projectItemId,
@@ -3542,7 +3549,9 @@ export const ConsolePage = () => {
             commentDraftRevision={commentDraftRevision}
             onCommentDraftRestored={commentDraftRestored}
             onCommentDraftChange={handleCommentDraftChange}
-            onUploadFile={(files) => handleUploadFile(selectedItem, files)}
+            onUploadFile={(files, options) =>
+              handleUploadFile(selectedItem, files, options)
+            }
             onQueueAction={handleQueueAction}
             onPendingUploadActionStarted={(kind, overlayPatch) => {
               const actedKey = overlayKeyForItem(selectedItem);

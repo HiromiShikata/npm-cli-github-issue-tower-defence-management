@@ -16,7 +16,12 @@ export type ConsoleCommentComposerProps = {
     body: string,
   ) => Promise<ConsoleCommentSubmitResult>;
   onOkAndAwaitingWorkspace?: () => void;
-  onUploadFile?: (files: File | File[]) => Promise<string>;
+  onUploadFile?: (
+    files: File | File[],
+    options?: {
+      onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
+    },
+  ) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
 };
@@ -262,6 +267,7 @@ export const ConsoleCommentComposer = ({
   const uploadFiles = async (
     files: File[],
     heldAttachments: { fileName: string; markdown: string }[] = [],
+    isRetry = false,
   ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
       return;
@@ -286,8 +292,19 @@ export const ConsoleCommentComposer = ({
       fileName: files.map((file) => file.name).join(', '),
     });
     try {
+      const uploadPromise = isRetry
+        ? onUploadFile(files.length === 1 ? files[0] : files)
+        : onUploadFile(files.length === 1 ? files[0] : files, {
+            onRetryScheduled: (retryNotBeforeEpochMs) => {
+              setUploadStatus({
+                kind: 'waiting',
+                fileName: files.map((file) => file.name).join(', '),
+                retryNotBeforeEpochMs,
+              });
+            },
+          });
       const rawResult = await Promise.race([
-        onUploadFile(files.length === 1 ? files[0] : files),
+        uploadPromise,
         new Promise<string>((_, reject) =>
           globalThis.setTimeout(
             () => reject(new Error('upload timed out')),
@@ -400,6 +417,9 @@ export const ConsoleCommentComposer = ({
         }
       });
       if (rateLimitedUploads.length > 0) {
+        if (uploadRetryTimerRef.current !== null) {
+          clearTimeout(uploadRetryTimerRef.current);
+        }
         const rateLimitedFiles = files.filter((file) =>
           rateLimitedUploads.some((upload) => upload.fileName === file.name),
         );
@@ -416,7 +436,7 @@ export const ConsoleCommentComposer = ({
         uploadRetryTimerRef.current = globalThis.setTimeout(
           () => {
             uploadRetryTimerRef.current = null;
-            void uploadFiles(rateLimitedFiles, nextHeldAttachments);
+            void uploadFiles(rateLimitedFiles, nextHeldAttachments, true);
           },
           Math.max(0, retryNotBeforeEpochMs - Date.now()),
         );
