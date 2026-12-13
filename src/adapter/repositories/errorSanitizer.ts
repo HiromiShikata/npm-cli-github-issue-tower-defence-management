@@ -8,6 +8,7 @@ const GITHUB_TOKEN_PATTERN =
 const GITHUB_TOKEN_DETECTION_PATTERN =
   /(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_-]{20,}/;
 const MAX_SANITIZATION_DEPTH = 12;
+const sanitizedErrors = new WeakSet<Error>();
 
 type SanitizationState = {
   seen: WeakMap<object, unknown>;
@@ -18,6 +19,19 @@ const isObject = (value: unknown): value is object =>
 
 const isAuthorizationHeader = (key: PropertyKey): boolean =>
   typeof key === 'string' && AUTHORIZATION_HEADER_PATTERN.test(key);
+
+const hasRequestDiagnostics = (error: Error): boolean => {
+  const descriptor = Object.getOwnPropertyDescriptor(error, 'request');
+  if (!descriptor || !('value' in descriptor) || !isObject(descriptor.value)) {
+    return false;
+  }
+  return (
+    typeof Object.getOwnPropertyDescriptor(descriptor.value, 'url')?.value ===
+      'string' &&
+    typeof Object.getOwnPropertyDescriptor(descriptor.value, 'method')
+      ?.value === 'string'
+  );
+};
 
 const hasSensitiveData = (
   value: unknown,
@@ -72,6 +86,7 @@ const sanitizeValue = (
   if (typeof value === 'string') return redactSecrets(value);
   if (!isObject(value)) return value;
   if (depth > MAX_SANITIZATION_DEPTH) return REDACTED_VALUE;
+  if (!hasSensitiveData(value)) return value;
   if (value instanceof Headers) {
     const output: Record<string, unknown> = {};
     for (const [key, headerValue] of value.entries()) {
@@ -82,10 +97,13 @@ const sanitizeValue = (
     return output;
   }
   if (value instanceof Request) {
+    const headers = sanitizeValue(value.headers, state, depth + 1);
     return {
       url: value.url,
       method: value.method,
-      headers: sanitizeValue(value.headers, state, depth + 1),
+      ...(isObject(headers) && Object.keys(headers).length > 0
+        ? { headers }
+        : {}),
     };
   }
   if (value instanceof Response) {
@@ -117,16 +135,23 @@ const sanitizeValue = (
 };
 
 export const sanitizeErrorForLogging = (error: unknown): unknown => {
-  if (!hasSensitiveData(error)) return error;
+  if (error instanceof Error && sanitizedErrors.has(error)) return error;
+  if (
+    !hasSensitiveData(error) &&
+    !(error instanceof Error && hasRequestDiagnostics(error))
+  ) {
+    return error;
+  }
   const sanitized = sanitizeValue(error, { seen: new WeakMap() }, 0);
   if (error instanceof Error && sanitized instanceof Error) {
     const output = new Error(redactSecrets(error.message));
     Object.setPrototypeOf(output, Reflect.getPrototypeOf(error));
     if (typeof error.stack === 'string') {
       Object.defineProperty(output, 'stack', {
-        value: redactSecrets(error.stack)
-          .replace(/ghp[^\s)]*/g, REDACTED_VALUE)
-          .replace(GITHUB_TOKEN_PATTERN, REDACTED_VALUE),
+        value: redactSecrets(error.stack).replace(
+          GITHUB_TOKEN_PATTERN,
+          REDACTED_VALUE,
+        ),
         configurable: true,
         writable: true,
         enumerable: false,
@@ -137,6 +162,7 @@ export const sanitizeErrorForLogging = (error: unknown): unknown => {
       const descriptor = Object.getOwnPropertyDescriptor(sanitized, key);
       if (descriptor) Object.defineProperty(output, key, descriptor);
     }
+    sanitizedErrors.add(output);
     return output;
   }
   return sanitized;
