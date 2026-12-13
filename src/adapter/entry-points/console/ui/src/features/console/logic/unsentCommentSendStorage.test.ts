@@ -22,6 +22,32 @@ const unsentStorageKey = (): string => {
   return entry[0];
 };
 
+const setNavigatorLocks = (locks: unknown): (() => void) => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: locks,
+  });
+  return () => {
+    if (previousDescriptor === undefined) {
+      Reflect.deleteProperty(navigator, 'locks');
+      return;
+    }
+    Object.defineProperty(navigator, 'locks', previousDescriptor);
+  };
+};
+
+const rewriteOwnerId = (ownerId: string): void => {
+  const key = unsentStorageKey();
+  const entries = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<
+    Record<string, string>
+  >;
+  localStorage.setItem(
+    key,
+    JSON.stringify(entries.map((entry) => ({ ...entry, ownerId }))),
+  );
+};
+
 describe('unsent comment send storage', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -178,5 +204,129 @@ describe('unsent comment send storage', () => {
       'storage unavailable',
     );
     expect(localStorage.length).toBe(0);
+  });
+
+  it('leaves a live owner record untouched while its Web Lock is held', async () => {
+    const id = recordUnsentCommentSend('issue-1', 'live body');
+    const key = unsentStorageKey();
+    const entry = JSON.parse(localStorage.getItem(key) ?? '[]')[0] as {
+      ownerId: string;
+    };
+    const request = jest.fn((_name: string, callback: () => Promise<never>) => {
+      void callback();
+      return Promise.resolve();
+    });
+    const restoreLocks = setNavigatorLocks({
+      request,
+      query: jest.fn(async () => ({
+        held: [{ name: `console-unsent-owner-${entry.ownerId}` }],
+      })),
+    });
+
+    try {
+      await recoverUnsentCommentSends();
+
+      expect(request).toHaveBeenCalledWith(
+        `console-unsent-owner-${entry.ownerId}`,
+        expect.any(Function),
+      );
+      expect(JSON.parse(localStorage.getItem(key) ?? '[]')).toEqual([
+        expect.objectContaining({ id, ownerId: entry.ownerId }),
+      ]);
+      expect(loadCommentDrafts().has('issue-1')).toBe(false);
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('recovers a record whose owner lock is no longer held exactly once', async () => {
+    const id = recordUnsentCommentSend('issue-1', 'dead body');
+    expect(
+      JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]')[0],
+    ).toEqual(expect.objectContaining({ ownerId: expect.any(String) }));
+    rewriteOwnerId('dead-owner');
+    const query = jest.fn(async () => ({ held: [] }));
+    const restoreLocks = setNavigatorLocks({
+      query,
+    });
+
+    try {
+      await recoverUnsentCommentSends();
+      await recoverUnsentCommentSends();
+
+      expect(query).toHaveBeenCalled();
+      expect(loadCommentDrafts().get('issue-1')).toBe('dead body');
+      expect(restoreUnsentCommentSend(id)).toBeNull();
+      expect(unsentStorageEntries().some(([key]) => key.includes('unsent-comment-send'))).toBe(
+        false,
+      );
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('recovers another page load when Web Locks are unavailable', async () => {
+    const id = recordUnsentCommentSend('issue-1', 'other page body');
+    expect(
+      JSON.parse(localStorage.getItem(unsentStorageKey()) ?? '[]')[0],
+    ).toEqual(expect.objectContaining({ ownerId: expect.any(String) }));
+    rewriteOwnerId('other-page-owner');
+    const restoreLocks = setNavigatorLocks(undefined);
+
+    try {
+      await recoverUnsentCommentSends();
+
+      expect(loadCommentDrafts().get('issue-1')).toBe('other page body');
+      expect(restoreUnsentCommentSend(id)).toBeNull();
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('does not recover the current page load record without Web Locks', async () => {
+    const id = recordUnsentCommentSend('issue-1', 'current page body');
+    const restoreLocks = setNavigatorLocks(undefined);
+
+    try {
+      await recoverUnsentCommentSends();
+
+      expect(loadCommentDrafts().has('issue-1')).toBe(false);
+      expect(restoreUnsentCommentSend(id)).toBe('current page body');
+    } finally {
+      restoreLocks();
+    }
+  });
+
+  it('refreshes the page draft map after asynchronous recovery', async () => {
+    saveCommentDrafts(new Map([['issue-2', 'draft on another item']]));
+    let pageDrafts = loadCommentDrafts();
+    const refreshPageDrafts = (): void => {
+      pageDrafts = loadCommentDrafts();
+    };
+    window.addEventListener(
+      'console-comment-drafts-updated',
+      refreshPageDrafts,
+    );
+    recordUnsentCommentSend('issue-1', 'restored after async recovery');
+    rewriteOwnerId('reloaded-page-owner');
+    const restoreLocks = setNavigatorLocks({
+      query: jest.fn(async () => ({ held: [] })),
+    });
+
+    try {
+      await recoverUnsentCommentSends();
+      pageDrafts.set('issue-2', 'newer draft on another item');
+      saveCommentDrafts(pageDrafts);
+
+      expect(loadCommentDrafts().get('issue-1')).toBe(
+        'restored after async recovery',
+      );
+    } finally {
+      restoreLocks();
+      window.removeEventListener(
+        'console-comment-drafts-updated',
+        refreshPageDrafts,
+      );
+    }
   });
 });
