@@ -17,6 +17,7 @@ export interface RateLimitSnapshot {
   rejected: boolean;
   unifiedRejected: boolean;
   fiveHourRejected: boolean;
+  fiveHourRejectedUntilEpoch?: number;
   sevenDayRejected: boolean;
   unifiedStatus: string | null;
   overageDisabledReason: string | null;
@@ -41,6 +42,8 @@ export const PERMISSION_DISABLED_COOLDOWN_SECONDS = 3600;
 export const AUTH_FAILURE_COOLDOWN_SECONDS = 86400;
 
 const FIVE_HOUR_STATUS_HEADER = 'anthropic-ratelimit-unified-5h-status';
+
+const FIVE_HOUR_RESET_HEADER = 'anthropic-ratelimit-unified-5h-reset';
 
 const SEVEN_DAY_STATUS_HEADER = 'anthropic-ratelimit-unified-7d-status';
 
@@ -184,11 +187,35 @@ export const writeRateLimit = (
   const payload = {
     ...readSubscriptionDisabledEpoch(existing),
     ...readAuthFailureBlockedUntilEpoch(existing),
+    ...(typeof existing.fiveHourRejectedUntilEpoch === 'number'
+      ? { fiveHourRejectedUntilEpoch: existing.fiveHourRejectedUntilEpoch }
+      : {}),
     ts: Date.now() / 1000,
     headers: rateLimitHeaders,
     modelWeeklyLimits: readModelWeeklyLimits(existing),
   };
   fs.writeFileSync(filePath, JSON.stringify(payload));
+};
+
+export const writeFiveHourRejection = (
+  token: string,
+  resetsAt: number,
+  baseDir: string = cacheDir(),
+): void => {
+  if (!fs.existsSync(baseDir)) fs.mkdirSync(baseDir, { recursive: true });
+  const filePath = cachePathForToken(token, baseDir);
+  const existing = readPayload(filePath);
+  const existingReset = existing.fiveHourRejectedUntilEpoch;
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({
+      ...existing,
+      fiveHourRejectedUntilEpoch: Math.max(
+        typeof existingReset === 'number' ? existingReset : 0,
+        resetsAt,
+      ),
+    }),
+  );
 };
 
 export const writeModelRateLimit = (
@@ -337,7 +364,14 @@ export const readRateLimit = (
     const overageDisabledReason =
       headers['anthropic-ratelimit-unified-overage-disabled-reason'];
     const unifiedRejected = status === 'rejected';
-    const fiveHourRejected = fiveHourStatus === 'rejected';
+    const storedFiveHourRejectedUntil = parsed.fiveHourRejectedUntilEpoch;
+    const headerFiveHourReset = num(FIVE_HOUR_RESET_HEADER);
+    const fiveHourRejectedUntilEpoch = Math.max(
+      typeof storedFiveHourRejectedUntil === 'number'
+        ? storedFiveHourRejectedUntil
+        : 0,
+      fiveHourStatus === 'rejected' ? headerFiveHourReset : 0,
+    );
     const sevenDayRejected = sevenDayStatus === 'rejected';
     const storedTs = parsed.ts;
     const lastUpdatedEpoch = typeof storedTs === 'number' ? storedTs : 0;
@@ -368,9 +402,13 @@ export const readRateLimit = (
         status === 'blocked' ||
         fiveHourStatus === 'blocked' ||
         sevenDayStatus === 'blocked',
-      rejected: unifiedRejected || fiveHourRejected || sevenDayRejected,
+      rejected:
+        unifiedRejected ||
+        fiveHourRejectedUntilEpoch > nowEpochSeconds ||
+        sevenDayRejected,
       unifiedRejected,
-      fiveHourRejected,
+      fiveHourRejected: fiveHourRejectedUntilEpoch > nowEpochSeconds,
+      fiveHourRejectedUntilEpoch,
       sevenDayRejected,
       unifiedStatus: status ?? null,
       overageDisabledReason: overageDisabledReason ?? null,

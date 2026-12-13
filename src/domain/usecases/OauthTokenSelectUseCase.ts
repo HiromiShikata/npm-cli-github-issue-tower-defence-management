@@ -11,6 +11,7 @@ export type OauthTokenCandidate = {
   snapshot: OauthTokenWindowSnapshot | null;
   subscriptionDisabled: boolean;
   unifiedRejected: boolean;
+  fiveHourRejected?: boolean;
   fableRejected: boolean;
   blockedUntilEpoch: number;
   selectionWeight?: number;
@@ -237,6 +238,7 @@ export class OauthTokenSelectUseCase {
     const exclusionReason = this.exclusionReason(
       candidate.subscriptionDisabled,
       candidate.unifiedRejected,
+      candidate.fiveHourRejected === true,
       candidate.fableRejected,
       candidate.blockedUntilEpoch,
       fiveHourFreeRatio,
@@ -260,6 +262,7 @@ export class OauthTokenSelectUseCase {
   private exclusionReason = (
     subscriptionDisabled: boolean,
     unifiedRejected: boolean,
+    fiveHourRejected: boolean,
     fableRejected: boolean,
     blockedUntilEpoch: number,
     fiveHourFreeRatio: number,
@@ -274,6 +277,9 @@ export class OauthTokenSelectUseCase {
     }
     if (unifiedRejected) {
       return 'token request was rejected (anthropic-ratelimit-unified-status: rejected)';
+    }
+    if (fiveHourRejected) {
+      return '5h window rejected until its reset';
     }
     if (fableRejected) {
       return 'fable weekly limit exhausted (a fable request was rejected with HTTP 429)';
