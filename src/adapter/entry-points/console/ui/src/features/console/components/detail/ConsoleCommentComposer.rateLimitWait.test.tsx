@@ -76,6 +76,111 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('stops a scheduled upload retry when the comment is submitted', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = nowEpochMs + 10 * 60 * 1000;
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'submitted.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValue(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByRole('textbox'), {
+      target: { value: 'Submitted comment' },
+    });
+    fireEvent.click(view.getByText('Comment'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs);
+    });
+
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('keeps retrying a rate-limited file when its retry call is refused once', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = nowEpochMs + 60 * 1000;
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'refused.png', { type: 'image/png' });
+    const retryDelayMs = failedSubmitAutoRetryDelayMs(0);
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      )
+      .mockRejectedValueOnce(
+        new Error('a pending upload with the same file name is still running'),
+      )
+      .mockResolvedValueOnce(JSON.stringify([]));
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryDelayMs - 1);
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(3);
+    jest.useRealTimers();
+  });
+
   it('shows the waiting status while the first upload is still waiting for its retry time', async () => {
     jest.useFakeTimers();
     const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);

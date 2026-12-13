@@ -180,7 +180,8 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     ).rejects.toBe(failure);
   });
 
-  it('waits until the reported retry time and retries a rate-limited upload once', async () => {
+  it('holds a rate-limited throw immediately with its retry time and does not retry inside the helper', async () => {
+    const store = heldStore();
     const uploadFiles = jest
       .fn<Promise<string>, [File | File[]]>()
       .mockRejectedValueOnce(
@@ -188,33 +189,26 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
           rateLimited: true,
           retryNotBeforeEpochMs,
         }),
-      )
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          {
-            fileName: 'screenshot.png',
-            status: 'uploaded',
-            markdown:
-              '![screenshot.png](https://github.com/user-attachments/1)',
-          },
-        ]),
       );
 
-    const resultPromise = uploadOrHoldAttachments({
+    const result = await uploadOrHoldAttachments({
       files: file,
       online: true,
       uploadFiles,
-      store: heldStore(),
-      createId: () => 'unused',
+      store,
+      createId: () => 'held-image',
     });
-    await Promise.resolve();
-    expect(uploadFiles).toHaveBeenCalledTimes(1);
 
-    await jest.advanceTimersByTimeAsync(999);
+    expect(JSON.parse(result)).toEqual([
+      {
+        fileName: 'screenshot.png',
+        status: 'held',
+        markdown: '![held upload screenshot.png](held-attachment:held-image)',
+        retryNotBeforeEpochMs,
+      },
+    ]);
+    expect(store.putAttachments).toHaveBeenCalledWith('held-image', [file]);
     expect(uploadFiles).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(1);
-    await expect(resultPromise).resolves.toContain('user-attachments/1');
-    expect(uploadFiles).toHaveBeenCalledTimes(2);
   });
 
   it('reports the retry time before waiting when the upload is rate limited', async () => {
