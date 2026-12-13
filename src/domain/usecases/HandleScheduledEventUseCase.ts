@@ -62,6 +62,7 @@ import {
   createErrorAggregate,
   isTransientApiError,
 } from './isTransientApiError';
+import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -487,6 +488,9 @@ export class HandleScheduledEventUseCase {
         throw e;
       }
       if (!isTransientApiError(e)) {
+        if (e instanceof WorkerHostCredentialRejectedError) {
+          throw e;
+        }
         const errorBody = `${e.message}
 \`\`\`
 ${e.stack}

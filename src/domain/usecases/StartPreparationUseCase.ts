@@ -60,6 +60,8 @@ const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
 const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
 const RUN_ON_MAIN_MACHINE_LABEL = 'run-on:main-machine';
+const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
+  /rate_limit failed|Bad credentials|HTTP 401/;
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 
@@ -1373,10 +1375,18 @@ export class StartPreparationUseCase {
         if (
           spawnResult.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
         ) {
-          const outputLine = [
-            ...spawnResult.stdout.split('\n'),
-            ...spawnResult.stderr.split('\n'),
-          ].find((line) => line.trim() !== '');
+          const stdoutLines = spawnResult.stdout.split('\n');
+          const stderrLines = spawnResult.stderr.split('\n');
+          const outputLine =
+            stdoutLines.find((line) =>
+              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+            ) ??
+            stderrLines.find((line) =>
+              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+            ) ??
+            stdoutLines.find((line) => line.trim() !== '') ??
+            stderrLines.find((line) => line.trim() !== '') ??
+            '';
           workerHostCredentialRejection = new WorkerHostCredentialRejectedError(
             {
               hostName: this.workerHostName,
