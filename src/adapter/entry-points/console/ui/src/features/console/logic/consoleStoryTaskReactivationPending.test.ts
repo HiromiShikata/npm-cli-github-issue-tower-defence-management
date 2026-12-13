@@ -1,5 +1,5 @@
-import type { ConsoleListItem } from './types';
 import { isConsoleStoryTaskReactivationPending } from './consoleStoryTaskReactivationPending';
+import type { ConsoleListItem } from './types';
 
 const item: ConsoleListItem = {
   number: 8001,
