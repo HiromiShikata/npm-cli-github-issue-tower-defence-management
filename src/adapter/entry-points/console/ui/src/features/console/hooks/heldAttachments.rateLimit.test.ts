@@ -1,4 +1,7 @@
-import { ConsoleAttachmentTransientFailureError, ConsoleNetworkError } from '../lib/consoleApi';
+import {
+  ConsoleAttachmentTransientFailureError,
+  ConsoleNetworkError,
+} from '../lib/consoleApi';
 import { uploadOrHoldAttachments } from './heldAttachments';
 
 const file = new File(['image'], 'screenshot.png', { type: 'image/png' });
@@ -75,7 +78,8 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
           {
             fileName: 'screenshot.png',
             status: 'uploaded',
-            markdown: '![screenshot.png](https://github.com/user-attachments/1)',
+            markdown:
+              '![screenshot.png](https://github.com/user-attachments/1)',
           },
         ]),
       );

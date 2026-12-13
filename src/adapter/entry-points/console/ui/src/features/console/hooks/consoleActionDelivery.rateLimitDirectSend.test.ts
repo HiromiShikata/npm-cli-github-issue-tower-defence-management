@@ -11,9 +11,7 @@ import React from 'react';
 import { ConsoleAttachmentTransientFailureError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
-import {
-  ConsoleItemDetailContainer,
-} from '../pages/ConsoleItemDetailContainer';
+import { ConsoleItemDetailContainer } from '../pages/ConsoleItemDetailContainer';
 import {
   consoleChangedFilesFixture,
   consoleListItemsFixture,
@@ -79,7 +77,9 @@ const operationsFor = (
 ): ConsoleOperationsApi =>
   new Proxy({ addComment } as ConsoleOperationsApi, {
     get(target, property) {
-      return property in target ? target[property as keyof ConsoleOperationsApi] : jest.fn();
+      return property in target
+        ? target[property as keyof ConsoleOperationsApi]
+        : jest.fn();
     },
   });
 
@@ -141,7 +141,9 @@ describe('direct comment rate-limit persistence', () => {
 
     const stored = await durableSubmitQueueStore.listActions();
     expect(stored).toHaveLength(1);
-    expect(stored[0]).toMatchObject({ failedReason: 'attachment upload was limited' });
+    expect(stored[0]).toMatchObject({
+      failedReason: 'attachment upload was limited',
+    });
     expect(stored[0]).not.toHaveProperty('rateLimited');
     expect(stored[0]).not.toHaveProperty('retryNotBeforeEpochMs');
   });
@@ -171,12 +173,13 @@ describe('direct comment rate-limit persistence', () => {
     const fetchMock = jest.fn<
       Promise<Response>,
       [RequestInfo | URL, RequestInit?]
-    >(async () =>
-      ({
-        ok: true,
-        status: 200,
-        json: async () => ({ ok: true }),
-      }) as Response,
+    >(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true }),
+        }) as Response,
     );
     const originalFetch = global.fetch;
     global.fetch = fetchMock;

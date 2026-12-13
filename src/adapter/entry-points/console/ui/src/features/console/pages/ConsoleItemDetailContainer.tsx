@@ -1186,7 +1186,7 @@ export const ConsoleItemDetailContainer = ({
     const resolvedBody =
       unsentSendId === null
         ? body
-      : await claimedUploads.resolve().catch((cause: unknown) => {
+        : await claimedUploads.resolve().catch((cause: unknown) => {
             restoreUnsentCommentSend(unsentSendId);
             onPendingUploadActionReverted?.();
             notifyCommentError(

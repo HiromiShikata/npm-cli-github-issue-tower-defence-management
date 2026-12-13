@@ -141,7 +141,8 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     );
     const onQueueAction = jest.fn();
     const onCommentError = jest.fn();
-    const restoreCallCount = (restoreUnsentCommentSend as jest.Mock).mock.calls.length;
+    const restoreCallCount = (restoreUnsentCommentSend as jest.Mock).mock.calls
+      .length;
     const view = render(
       <ConsoleItemDetailContainer
         tab="todo-by-human"

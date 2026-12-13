@@ -341,7 +341,9 @@ export const ConsoleCommentComposer = ({
             result.markdown as string,
           );
           const normalizedNextDraft =
-            result.status === 'held' ? nextDraft.replace(/^\n+/, '') : nextDraft;
+            result.status === 'held'
+              ? nextDraft.replace(/^\n+/, '')
+              : nextDraft;
           draftRef.current = normalizedNextDraft;
           setDraft(normalizedNextDraft);
           if (isMountedRef.current) {
@@ -406,13 +408,18 @@ export const ConsoleCommentComposer = ({
         );
         setUploadStatus({
           kind: 'waiting',
-          fileName: rateLimitedUploads.map((upload) => upload.fileName).join(', '),
+          fileName: rateLimitedUploads
+            .map((upload) => upload.fileName)
+            .join(', '),
           retryNotBeforeEpochMs,
         });
-        uploadRetryTimerRef.current = globalThis.setTimeout(() => {
-          uploadRetryTimerRef.current = null;
-          void uploadFiles(rateLimitedFiles, nextHeldAttachments);
-        }, Math.max(0, retryNotBeforeEpochMs - Date.now()));
+        uploadRetryTimerRef.current = globalThis.setTimeout(
+          () => {
+            uploadRetryTimerRef.current = null;
+            void uploadFiles(rateLimitedFiles, nextHeldAttachments);
+          },
+          Math.max(0, retryNotBeforeEpochMs - Date.now()),
+        );
       } else {
         setUploadStatus(
           failedUploads.length === 0

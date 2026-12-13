@@ -60,7 +60,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(onUploadFile).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs - 1);
+      await jest.advanceTimersByTimeAsync(
+        retryNotBeforeEpochMs - nowEpochMs - 1,
+      );
     });
     expect(onUploadFile).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -95,8 +97,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
           {
             fileName: file.name,
             status: 'uploaded',
-            markdown:
-              '![a.png](https://github.com/user-attachments/assets/1)',
+            markdown: '![a.png](https://github.com/user-attachments/assets/1)',
           },
         ]),
       );
@@ -124,7 +125,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     expect(onUploadFile).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs - 1);
+      await jest.advanceTimersByTimeAsync(
+        retryNotBeforeEpochMs - nowEpochMs - 1,
+      );
     });
     expect(onUploadFile).toHaveBeenCalledTimes(1);
 
@@ -160,8 +163,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
           {
             fileName: 'a.png',
             status: 'uploaded',
-            markdown:
-              '![a.png](https://github.com/user-attachments/assets/1)',
+            markdown: '![a.png](https://github.com/user-attachments/assets/1)',
           },
           {
             fileName: 'b.png',
