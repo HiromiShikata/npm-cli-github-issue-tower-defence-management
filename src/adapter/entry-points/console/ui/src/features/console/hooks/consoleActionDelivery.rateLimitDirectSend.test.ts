@@ -195,4 +195,45 @@ describe('direct comment rate-limit persistence', () => {
       global.fetch = originalFetch;
     }
   });
+
+  it('records a future backoff time when a rate-limited direct comment reports no retry time', async () => {
+    const addComment = jest.fn(async () => {
+      throw new ConsoleAttachmentTransientFailureError(
+        'attachment upload was limited',
+        { rateLimited: true, retryNotBeforeEpochMs: null },
+      );
+    });
+    const view = renderDirectComment(operationsFor(addComment));
+    const input = view.getByPlaceholderText('Leave a comment…');
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'comment without retry time' } });
+      fireEvent.click(view.getByText('Comment'));
+    });
+    await waitFor(() => expect(addComment).toHaveBeenCalledTimes(1));
+    await settle();
+
+    const stored = await durableSubmitQueueStore.listActions();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      rateLimited: true,
+      failedReason: 'attachment upload was limited',
+    });
+    expect(stored[0].retryNotBeforeEpochMs).toBeGreaterThan(Date.now());
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async () =>
+        ({ ok: true, status: 200, json: async () => ({ ok: true }) }) as Response,
+    );
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      renderHook(() => useConsoleActionQueue());
+      await settle();
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      await settle();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

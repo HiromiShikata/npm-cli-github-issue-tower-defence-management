@@ -101,6 +101,39 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(uploadFiles).toHaveBeenCalledTimes(2);
   });
 
+  it('reports the retry time before waiting when the upload is rate limited', async () => {
+    const onRetryScheduled = jest.fn();
+    const uploadFiles = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockRejectedValueOnce(
+        new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        }),
+      )
+      .mockResolvedValueOnce(JSON.stringify([]));
+
+    const resultPromise = uploadOrHoldAttachments({
+      files: file,
+      online: true,
+      uploadFiles,
+      store: heldStore(),
+      createId: () => 'unused',
+      onRetryScheduled,
+    } as Parameters<typeof uploadOrHoldAttachments>[0]);
+    await Promise.resolve();
+
+    expect(onRetryScheduled).toHaveBeenCalledTimes(1);
+    expect(onRetryScheduled).toHaveBeenCalledWith(retryNotBeforeEpochMs);
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - Date.now() - 1);
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await resultPromise;
+    expect(uploadFiles).toHaveBeenCalledTimes(2);
+  });
+
   it('holds the files with the reported retry time when the retried upload is rate limited again', async () => {
     const store = heldStore();
     const uploadFiles = jest

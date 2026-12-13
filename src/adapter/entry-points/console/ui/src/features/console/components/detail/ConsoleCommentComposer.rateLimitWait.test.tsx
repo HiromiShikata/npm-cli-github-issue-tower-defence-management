@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import type { ConsoleComment } from '../../logic/types';
 import { ConsoleCommentComposer } from './ConsoleCommentComposer';
 
@@ -71,6 +72,116 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await Promise.resolve();
     });
     expect(onUploadFile).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
+  it('shows the waiting status while the first upload is still waiting for its retry time', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'waiting.png', { type: 'image/png' });
+    const onUploadFile = jest.fn(
+      async (
+        _files: File | File[],
+        options?: {
+          onRetryScheduled: (retryNotBeforeEpochMs: number) => void;
+        },
+      ): Promise<string> => {
+        options?.onRetryScheduled(retryNotBeforeEpochMs);
+        await new Promise<void>((resolve) => {
+          globalThis.setTimeout(resolve, retryNotBeforeEpochMs - Date.now());
+        });
+        return JSON.stringify([]);
+      },
+    );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile as unknown as NonNullable<
+          ComponentProps<typeof ConsoleCommentComposer>['onUploadFile']
+        >}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.getByRole('status')).toHaveTextContent('16:40');
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(view.getByRole('status')).not.toHaveTextContent(/^Uploading/);
+    jest.useRealTimers();
+  });
+
+  it('does not re-upload a first batch after a second rate-limited batch was scheduled', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const firstRetryEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    const secondRetryEpochMs = Date.UTC(2026, 11, 13, 16, 41, 0);
+    jest.setSystemTime(nowEpochMs);
+    const firstFile = new File(['image'], 'a.png', { type: 'image/png' });
+    const secondFile = new File(['image'], 'b.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: firstFile.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: firstRetryEpochMs,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: secondFile.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: secondRetryEpochMs,
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [firstFile] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [secondFile] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
+    });
+    expect(onUploadFile.mock.calls[2]?.[0]).not.toBe(firstFile);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(secondRetryEpochMs - firstRetryEpochMs);
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledWith(secondFile);
     jest.useRealTimers();
   });
 
