@@ -6,7 +6,10 @@ import {
   isNetworkError,
   postConsoleAttachment,
 } from '../lib/consoleApi';
-import { saveHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
+import {
+  loadHeldAttachmentRetryTime,
+  saveHeldAttachmentRetryTime,
+} from '../lib/heldAttachmentRetryStorage';
 import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
@@ -170,6 +173,19 @@ export const uploadHeldAttachmentsInText = async (options: {
   const heldIds = heldAttachmentIdsIn(options.text);
   let text = options.text;
   for (const heldId of heldIds) {
+    const retryNotBeforeEpochMs = loadHeldAttachmentRetryTime(heldId);
+    if (
+      typeof retryNotBeforeEpochMs === 'number' &&
+      retryNotBeforeEpochMs > Date.now()
+    ) {
+      throw new ConsoleAttachmentTransientFailureError(
+        `Held attachment ${heldId} is rate limited.`,
+        {
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        },
+      );
+    }
     const [file] = await options.store.loadAttachments(heldId, 1);
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);

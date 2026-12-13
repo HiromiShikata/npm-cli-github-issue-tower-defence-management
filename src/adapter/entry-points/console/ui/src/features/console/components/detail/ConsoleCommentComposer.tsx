@@ -142,6 +142,7 @@ export const ConsoleCommentComposer = ({
   const lastClearDraftRevisionRef = useRef(clearDraftRevision);
   const pendingSubmittedBodyRef = useRef<string | null>(null);
   const lastSubmittedBodyRef = useRef<string | null>(null);
+  const uploadedMarkdownStashRef = useRef(new Map<string, string>());
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
   const draftGenerationRef = useRef(0);
@@ -164,6 +165,7 @@ export const ConsoleCommentComposer = ({
       lastClearDraftRevisionRef.current = clearDraftRevision;
       draftGenerationRef.current += 1;
       clearUploadRetryTimers();
+      uploadedMarkdownStashRef.current.clear();
       draftRef.current = '';
       setDraft('');
     }
@@ -391,6 +393,7 @@ export const ConsoleCommentComposer = ({
     }
     draftGenerationRef.current += 1;
     clearUploadRetryTimers();
+    uploadedMarkdownStashRef.current.clear();
     setUploadStatus({ kind: 'idle' });
     const hasUnresolvedUpload = body.includes('![uploading ');
     if (hasUnresolvedUpload) {
@@ -419,15 +422,25 @@ export const ConsoleCommentComposer = ({
         }
       }
       pendingSubmittedBodyRef.current = null;
+      uploadedMarkdownStashRef.current.clear();
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
       if (hasUnresolvedUpload) {
-        const restoredText = body;
-        const restoredDraft =
+        const restoredText =
           draftRef.current.trim().length === 0
-            ? restoredText
-            : `${restoredText}\n\n${draftRef.current}`;
+            ? body
+            : `${body}\n\n${draftRef.current}`;
+        const restoredDraft = restoredText.replace(
+          /!\[uploading ([^\]]+)\]\(\)/g,
+          (placeholder, fileName: string) =>
+            uploadedMarkdownStashRef.current.get(fileName) ?? placeholder,
+        );
+        for (const fileName of uploadedMarkdownStashRef.current.keys()) {
+          if (!restoredText.includes(`![uploading ${fileName}]()`)) {
+            uploadedMarkdownStashRef.current.delete(fileName);
+          }
+        }
         draftRef.current = restoredDraft;
         setDraft(restoredDraft);
       }
@@ -522,8 +535,7 @@ export const ConsoleCommentComposer = ({
         if (
           draftGenerationRef.current !== uploadGeneration &&
           !isStillInDraft &&
-          (result?.status !== 'uploaded' ||
-            draftRef.current.trim().length === 0)
+          result?.status !== 'uploaded'
         ) {
           return;
         }
@@ -531,12 +543,20 @@ export const ConsoleCommentComposer = ({
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
+          const isUploadedResult = result.status === 'uploaded';
+          if (!isStillInDraft && isUploadedResult) {
+            uploadedMarkdownStashRef.current.set(file.name, result.markdown);
+            return;
+          }
           saveCursorPosition();
-          const nextDraft = replaceAttachmentMarkdown(
-            draftRef.current,
-            currentMarkdown,
-            result.markdown as string,
-          );
+          const nextDraft =
+            draftGenerationRef.current !== uploadGeneration
+              ? draftRef.current.split(currentMarkdown).join(result.markdown)
+              : replaceAttachmentMarkdown(
+                  draftRef.current,
+                  currentMarkdown,
+                  result.markdown,
+                );
           const normalizedNextDraft =
             result.status === 'held'
               ? nextDraft.replace(/^\n+/, '')
