@@ -1,3 +1,4 @@
+import type { WorkerHostCredentialRejection } from '../workerHostCredentialRejection';
 import {
   ComposeDashboardInput,
   ComposeDashboardMachineStatus,
@@ -996,6 +997,34 @@ describe('ComposeDashboardUseCase', () => {
     '<tt>🟡xx&nbsp;&nbsp;?&nbsp;?' +
     '&nbsp;'.repeat(8) +
     '1&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n';
+
+  it('puts a worker credential rejection alert on the first output line', () => {
+    const alert: WorkerHostCredentialRejection = {
+      hostName: 'worker-a',
+      exitCode: 77,
+      awStdoutLine: 'Bad credentials (HTTP 401)',
+      occurredAt: '2026-12-13T00:00:00.000Z',
+    };
+    const firstLine = new ComposeDashboardUseCase().run({
+      ...representativeInput,
+      workerHostCredentialAlert: alert,
+    }).split('\n')[0];
+
+    expect(firstLine).toContain('worker-a');
+    expect(firstLine).toContain('GitHub credential rejected');
+    expect(firstLine).toContain('77');
+    expect(firstLine).toContain('2026-12-13T00:00:00.000Z');
+  });
+
+  it.each([null, undefined])('keeps output unchanged when the worker credential alert is %s', (workerHostCredentialAlert) => {
+    const withoutAlert = new ComposeDashboardUseCase().run(representativeInput);
+    const withAlertField = new ComposeDashboardUseCase().run({
+      ...representativeInput,
+      workerHostCredentialAlert,
+    });
+
+    expect(withAlertField).toBe(withoutAlert);
+  });
 
   it('composes byte-identical dashboard text for representative inputs', () => {
     expect(new ComposeDashboardUseCase().run(representativeInput)).toBe(

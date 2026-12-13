@@ -1,6 +1,7 @@
 import { mock } from 'jest-mock-extended';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { CliErrorReportUseCase } from './CliErrorReportUseCase';
+import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 
 describe('CliErrorReportUseCase', () => {
   jest.setTimeout(30 * 1000);
@@ -484,7 +485,7 @@ describe('CliErrorReportUseCase', () => {
       {
         name: 'suppresses an aggregate whose inner errors are all transient',
         error: new AggregateError([
-          new Error('Bad credentials'),
+          new Error('HTTP 503'),
           new Error(
             'Something went wrong while executing your query on 2026-12-10T17:07:44Z',
           ),
@@ -494,7 +495,7 @@ describe('CliErrorReportUseCase', () => {
       {
         name: 'reports an aggregate containing a non-transient error',
         error: new AggregateError(
-          [new Error('Bad credentials'), new Error('Validation Failed')],
+          [new Error('HTTP 503'), new Error('Validation Failed')],
           'rate limit : 403',
         ),
         reports: true,
@@ -529,6 +530,58 @@ describe('CliErrorReportUseCase', () => {
       } else {
         expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
       }
+    });
+
+    it.each([
+      {
+        name: 'reports a worker host credential rejection',
+        error: new WorkerHostCredentialRejectedError({
+          hostName: 'worker-a',
+          exitCode: 77,
+          awStdoutLine: 'gh api rate_limit failed; Bad credentials (HTTP 401)',
+          occurredAt: '2026-12-13T00:00:00.000Z',
+        }),
+      },
+      {
+        name: 'reports a worker host credential rejection inside an aggregate',
+        error: new AggregateError([
+          new WorkerHostCredentialRejectedError({
+            hostName: 'worker-a',
+            exitCode: 77,
+            awStdoutLine: 'gh api rate_limit failed; Bad credentials (HTTP 401)',
+            occurredAt: '2026-12-13T00:00:00.000Z',
+          }),
+        ]),
+      },
+    ])('$name instead of suppressing it', async ({ error }) => {
+      mockIssueRepository.searchIssue.mockResolvedValue([]);
+      mockIssueRepository.createNewIssue.mockResolvedValue(1);
+
+      await useCase.run({ error, owner, repo, commandLine });
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalled();
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    });
+
+    it('comments on one existing report for a repeated worker host rejection', async () => {
+      const firstError = new WorkerHostCredentialRejectedError({
+        hostName: 'worker-a', exitCode: 77, awStdoutLine: 'first', occurredAt: '2026-12-13T00:00:00.000Z',
+      });
+      const secondError = new WorkerHostCredentialRejectedError({
+        hostName: 'worker-a', exitCode: 77, awStdoutLine: 'second', occurredAt: '2026-12-13T00:01:00.000Z',
+      });
+      const firstTitle = `CLI error: ${firstError.name}: ${firstError.message.slice(0, 80)}`;
+      mockIssueRepository.searchIssue.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        { url: 'https://github.com/test-owner/test-repo/issues/10', title: firstTitle, number: '10' },
+      ]);
+      mockIssueRepository.createNewIssue.mockResolvedValue(1);
+
+      await useCase.run({ error: firstError, owner, repo, commandLine });
+      await useCase.run({ error: secondError, owner, repo, commandLine });
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.searchIssue.mock.calls[0][0].title).toBe(mockIssueRepository.searchIssue.mock.calls[1][0].title);
     });
   });
 });
