@@ -1,0 +1,258 @@
+import fs from 'fs';
+import path from 'path';
+import YAML from 'yaml';
+import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
+import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
+import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
+import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
+import {
+  inboundTriageRecordsOf,
+  inboundWakePendingOf,
+} from '../../../domain/services/inboundMessage/inboundRecordsOf';
+import {
+  ProcessInboundMessagesUseCase,
+  type InboundMessageOutcome,
+  type InboundTriageUsage,
+} from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import {
+  WakeInboundRecordedIssuesUseCase,
+  type WakeInboundRecordedIssuesResult,
+} from '../../../domain/usecases/WakeInboundRecordedIssuesUseCase';
+import {
+  RunInboundTriageCheckUseCase,
+  type RunInboundTriageCheckResult,
+} from '../../../domain/usecases/RunInboundTriageCheckUseCase';
+import { PollSlackInboundMessagesUseCase } from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
+import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
+import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
+import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
+import { NodeFileInboundOpusCheckStateRepository } from '../../repositories/NodeFileInboundOpusCheckStateRepository';
+import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFileInboundSlackCursorRepository';
+import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
+import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
+import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
+type ConfigDocument = { inboundMessageIngest?: unknown };
+export const readInboundOperationsConfig = (configFilePath: string) => {
+  const document = YAML.parse(
+    fs.readFileSync(configFilePath, 'utf8'),
+  ) as ConfigDocument;
+  if (
+    document === null ||
+    typeof document !== 'object' ||
+    document.inboundMessageIngest === undefined
+  )
+    throw new Error('config file must have an inboundMessageIngest section');
+  return {
+    operations: parseInboundOperationsConfig(document.inboundMessageIngest),
+    ingest: parseInboundIngestConfig(document.inboundMessageIngest),
+  };
+};
+const projectOf = (
+  config: ReturnType<typeof readInboundOperationsConfig>,
+  code: string,
+) => {
+  const ingest = config.ingest.projects.find(
+    (project) => project.projectCode === code,
+  );
+  const operations = config.operations.projects.find(
+    (project) => project.projectCode === code,
+  );
+  if (!ingest || !operations)
+    throw new Error(
+      `projectCode ${code} is not in inboundMessageIngest.projects`,
+    );
+  return { ingest, operations };
+};
+export const runWakeInboundRecordedIssues = async (
+  options: {
+    configFilePath: string;
+    projectCode: string;
+    dryRun: boolean;
+    nowIso: string;
+  },
+  deps: {
+    issueRepository: IssueRepository;
+    projectRepository: ProjectRepository;
+  },
+): Promise<WakeInboundRecordedIssuesResult> => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  const { operations } = projectOf(config, options.projectCode);
+  return new WakeInboundRecordedIssuesUseCase({
+    wakeStateRepository: new NodeFileInboundWakeStateRepository(
+      path.join(config.operations.stateDirectoryPath, 'wake-pending.json'),
+    ),
+    projectRepository: deps.projectRepository,
+    issueRepository: deps.issueRepository,
+  }).execute({
+    projectUrl: operations.projectUrl,
+    nowIso: options.nowIso,
+    dryRun: options.dryRun,
+  });
+};
+export const runInboundTriageCheck = async (
+  options: {
+    configFilePath: string;
+    projectCode: string;
+    dryRun: boolean;
+    nowIso: string;
+  },
+  deps: {
+    commandRunner: LocalCommandRunner;
+    taskRepository: InboundTaskRepository;
+  },
+): Promise<RunInboundTriageCheckResult> => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  const { ingest } = projectOf(config, options.projectCode);
+  const rulesText = fs.readFileSync(
+    config.operations.opusCheck.rulesFilePath,
+    'utf8',
+  );
+  const criteriaText = fs.readFileSync(ingest.criteriaFilePath, 'utf8');
+  const taskRepository = options.dryRun
+    ? new DryRunInboundTaskRepository({
+        reader: deps.taskRepository,
+        intendedActions: [],
+      })
+    : deps.taskRepository;
+  return new RunInboundTriageCheckUseCase({
+    opusCheckStateRepository: new NodeFileInboundOpusCheckStateRepository(
+      path.join(config.operations.stateDirectoryPath, 'opus-check-state.json'),
+    ),
+    triageLogRepository: new NodeFileInboundTriageLogRepository(
+      path.join(config.operations.stateDirectoryPath, 'triage-log.json'),
+    ),
+    triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
+    taskRepository,
+  }).execute({
+    nowIso: options.nowIso,
+    opusModel: config.operations.opusCheck.model,
+    rulesText,
+    criteriaText,
+    project: ingest,
+    dryRun: options.dryRun,
+  });
+};
+export const persistInboundIngestRecords = async (options: {
+  configFilePath: string;
+  projectCode: string;
+  messagesFilePath: string;
+  outcomes: InboundMessageOutcome[];
+  nowIso: string;
+}): Promise<void> => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  const { ingest } = projectOf(config, options.projectCode);
+  const messages = parseInboundMessages(
+    JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
+  );
+  const directory = config.operations.stateDirectoryPath;
+  await new NodeFileInboundTriageLogRepository(
+    path.join(directory, 'triage-log.json'),
+  ).append(
+    inboundTriageRecordsOf({
+      outcomes: options.outcomes,
+      messages,
+      recordedAtIso: options.nowIso,
+    }),
+  );
+  await new NodeFileInboundWakeStateRepository(
+    path.join(directory, 'wake-pending.json'),
+  ).appendPending(
+    inboundWakePendingOf({
+      outcomes: options.outcomes,
+      recordedAtIso: options.nowIso,
+    }),
+  );
+  void ingest;
+};
+export const runIngestSlackInboundMessages = async (
+  options: {
+    configFilePath: string;
+    projectCode: string;
+    dryRun: boolean;
+    nowIso: string;
+  },
+  deps: {
+    commandRunner: LocalCommandRunner;
+    slackSource: InboundSlackSourceRepository;
+  },
+): Promise<{
+  entries: number;
+  outcomes: InboundMessageOutcome[];
+  intendedActions: string[];
+  triageUsages: InboundTriageUsage[];
+}> => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  const { ingest } = projectOf(config, options.projectCode);
+  if (config.operations.slack === null)
+    throw new Error('Slack configuration is required');
+  const cursors = new NodeFileInboundSlackCursorRepository(
+    path.join(config.operations.stateDirectoryPath, 'slack-cursors.json'),
+  );
+  const polled = await new PollSlackInboundMessagesUseCase({
+    slackSource: deps.slackSource,
+    cursorRepository: cursors,
+  }).execute({
+    nowIso: options.nowIso,
+    botUserId: config.operations.slack.botUserId,
+  });
+  const intendedActions: string[] = [];
+  const taskReader = new GhCliInboundTaskRepository(deps.commandRunner);
+  const tasks = options.dryRun
+    ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
+    : taskReader;
+  const result = await new ProcessInboundMessagesUseCase({
+    triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
+    taskRepository: tasks,
+    processedStateRepository: new ReadOnlyInboundProcessedStateRepository(
+      new NodeFileInboundProcessedStateRepository(config.ingest.stateFilePath),
+    ),
+  }).execute({
+    project: ingest,
+    triageModel: config.ingest.triageModel,
+    criteriaText: fs.readFileSync(ingest.criteriaFilePath, 'utf8'),
+    messages: polled.entries.flatMap((entry) =>
+      entry.message === null ? [] : [entry.message],
+    ),
+  });
+  if (!options.dryRun) {
+    const directory = config.operations.stateDirectoryPath;
+    await new NodeFileInboundTriageLogRepository(
+      path.join(directory, 'triage-log.json'),
+    ).append(
+      inboundTriageRecordsOf({
+        outcomes: result.outcomes,
+        messages: polled.entries.flatMap((entry) =>
+          entry.message === null ? [] : [entry.message],
+        ),
+        recordedAtIso: options.nowIso,
+      }),
+    );
+    await new NodeFileInboundWakeStateRepository(
+      path.join(directory, 'wake-pending.json'),
+    ).appendPending(
+      inboundWakePendingOf({
+        outcomes: result.outcomes,
+        recordedAtIso: options.nowIso,
+      }),
+    );
+    await cursors.write(
+      slackCursorsAfter({
+        previous: polled.cursorsBefore,
+        entries: polled.entries,
+        isFullyProcessed: () => true,
+      }),
+    );
+  }
+  return {
+    entries: polled.entries.length,
+    outcomes: result.outcomes,
+    intendedActions,
+    triageUsages: result.triageUsages,
+  };
+};

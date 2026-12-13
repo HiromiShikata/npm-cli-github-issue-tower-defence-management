@@ -30,6 +30,13 @@ import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/Rever
 import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import {
+  persistInboundIngestRecords,
+  readInboundOperationsConfig,
+  runInboundTriageCheck,
+  runIngestSlackInboundMessages,
+  runWakeInboundRecordedIssues,
+} from './inboundOperations';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
@@ -57,6 +64,8 @@ import {
 } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
+import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
+import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
@@ -469,6 +478,50 @@ type IngestInboundMessagesCliOptions = {
   configFilePath: string;
   projectCode: string;
   messagesFilePath: string;
+};
+
+type InboundOperationCliOptions = {
+  configFilePath: string;
+  projectCode: string;
+  dryRun: boolean;
+};
+
+const inboundGithubRepositories = () => {
+  const token = process.env.GH_TOKEN;
+  if (!token) throw new Error('GH_TOKEN environment variable is required');
+  const localStorageRepository = new LocalStorageRepository();
+  const cache = new LocalStorageCacheRepository(
+    localStorageRepository,
+    projectCacheDirectory('default'),
+  );
+  const projectRepository = new GraphqlProjectRepository(
+    localStorageRepository,
+    token,
+    cache,
+  );
+  const apiV3IssueRepository = new ApiV3IssueRepository(
+    localStorageRepository,
+    token,
+  );
+  const restIssueRepository = new RestIssueRepository(
+    localStorageRepository,
+    token,
+  );
+  const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+    localStorageRepository,
+    token,
+  );
+  const issueRepository = new ApiV3CheerioRestIssueRepository(
+    apiV3IssueRepository,
+    restIssueRepository,
+    graphqlProjectItemRepository,
+    cache,
+    projectRepository,
+    new SystemDateRepository(),
+    localStorageRepository,
+    token,
+  );
+  return { issueRepository, projectRepository };
 };
 
 export const program = new Command();
@@ -2373,8 +2426,81 @@ program
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
     );
+    await persistInboundIngestRecords({
+      configFilePath: options.configFilePath,
+      projectCode: options.projectCode,
+      messagesFilePath: options.messagesFilePath,
+      outcomes: result.outcomes,
+      nowIso: new Date().toISOString(),
+    });
     process.exitCode = result.failedCount > 0 ? 1 : 0;
   });
+
+const inboundOperationCommand = (name: string) =>
+  program
+    .command(name)
+    .requiredOption('--configFilePath <path>')
+    .requiredOption('--projectCode <code>')
+    .option('--dryRun', 'Print intended writes without changing state', false);
+
+inboundOperationCommand('wakeInboundRecordedIssues').action(
+  async (options: InboundOperationCliOptions) => {
+    const repositories = inboundGithubRepositories();
+    const result = await runWakeInboundRecordedIssues(
+      { ...options, nowIso: new Date().toISOString() },
+      repositories,
+    );
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    process.exitCode = result.failed.length > 0 ? 1 : 0;
+  },
+);
+
+inboundOperationCommand('runInboundTriageCheck').action(
+  async (options: InboundOperationCliOptions) => {
+    const result = await runInboundTriageCheck(
+      { ...options, nowIso: new Date().toISOString() },
+      {
+        commandRunner: new NodeLocalCommandRunner(),
+        taskRepository: new GhCliInboundTaskRepository(
+          new NodeLocalCommandRunner(),
+        ),
+      },
+    );
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    process.exitCode =
+      result.kind === 'failed' ||
+      (result.kind === 'checked' && result.failedFollowUps.length > 0)
+        ? 1
+        : 0;
+  },
+);
+
+inboundOperationCommand('ingestSlackInboundMessages').action(
+  async (options: InboundOperationCliOptions) => {
+    const config = readInboundOperationsConfig(options.configFilePath);
+    if (config.operations.slack === null) {
+      throw new Error('Slack configuration is required');
+    }
+    const botToken = fs
+      .readFileSync(config.operations.slack.botTokenFilePath, 'utf8')
+      .trim();
+    const result = await runIngestSlackInboundMessages(
+      { ...options, nowIso: new Date().toISOString() },
+      {
+        commandRunner: new NodeLocalCommandRunner(),
+        slackSource: new SlackWebApiInboundSourceRepository({
+          botToken,
+        }),
+      },
+    );
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    process.exitCode = result.outcomes.some(
+      (outcome) => outcome.outcome === 'failed',
+    )
+      ? 1
+      : 0;
+  },
+);
 
 program
   .command('setIssueStoryIfUnset')

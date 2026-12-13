@@ -1,0 +1,80 @@
+export const OPUS_CHECK_INTERVAL_HOURS = [
+  1, 1, 1, 1, 1, 2, 4, 8, 16, 32, 64, 128, 168,
+] as const;
+export type OpusCheckState = {
+  startedAtIso: string;
+  checksCompleted: number;
+  lastCheckedAtIso: string | null;
+  nextDueAtIso: string | null;
+  stable: boolean;
+  lastFailureAtIso: string | null;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+};
+const addHours = (iso: string, hours: number): string =>
+  new Date(Date.parse(iso) + hours * 3600000).toISOString();
+export const initialOpusCheckState = (nowIso: string): OpusCheckState => ({
+  startedAtIso: nowIso,
+  checksCompleted: 0,
+  lastCheckedAtIso: null,
+  nextDueAtIso: addHours(nowIso, 1),
+  stable: false,
+  lastFailureAtIso: null,
+  totalInputTokens: 0,
+  totalOutputTokens: 0,
+});
+export const isOpusCheckDue = (
+  state: OpusCheckState,
+  nowIso: string,
+): boolean =>
+  !state.stable &&
+  state.nextDueAtIso !== null &&
+  Date.parse(nowIso) >= Date.parse(state.nextDueAtIso);
+export type OpusCheckOutcome =
+  | { kind: 'zeroErrors' }
+  | { kind: 'errors'; errorCount: number }
+  | { kind: 'failed'; reason: string };
+export const opusCheckStateAfter = (input: {
+  state: OpusCheckState;
+  checkedAtIso: string;
+  outcome: OpusCheckOutcome;
+  usage: { inputTokens: number; outputTokens: number };
+}): OpusCheckState => {
+  const state = {
+    ...input.state,
+    totalInputTokens: input.state.totalInputTokens + input.usage.inputTokens,
+    totalOutputTokens: input.state.totalOutputTokens + input.usage.outputTokens,
+  };
+  if (input.outcome.kind === 'failed')
+    return {
+      ...state,
+      nextDueAtIso: addHours(input.checkedAtIso, 1),
+      lastFailureAtIso: input.checkedAtIso,
+    };
+  if (input.outcome.kind === 'errors')
+    return {
+      ...state,
+      checksCompleted: 0,
+      stable: false,
+      lastCheckedAtIso: input.checkedAtIso,
+      nextDueAtIso: addHours(input.checkedAtIso, 1),
+    };
+  const checksCompleted = input.state.checksCompleted + 1;
+  return checksCompleted >= OPUS_CHECK_INTERVAL_HOURS.length
+    ? {
+        ...state,
+        checksCompleted,
+        stable: true,
+        lastCheckedAtIso: input.checkedAtIso,
+        nextDueAtIso: null,
+      }
+    : {
+        ...state,
+        checksCompleted,
+        lastCheckedAtIso: input.checkedAtIso,
+        nextDueAtIso: addHours(
+          input.checkedAtIso,
+          OPUS_CHECK_INTERVAL_HOURS[checksCompleted],
+        ),
+      };
+};
