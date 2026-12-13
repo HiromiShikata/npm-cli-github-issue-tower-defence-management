@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { createHash } from 'crypto';
 import * as path from 'path';
 import { cacheDir, hashToken, writeFiveHourRejection } from './RateLimitCache';
 
@@ -9,6 +10,8 @@ type WorkerLogScanIndexEntry = {
   inode: number;
   size: number;
   offset: number;
+  headHash: string;
+  anchorHash: string;
   fingerprintPrefix: string | null;
   resetsAt: number;
 };
@@ -16,6 +19,7 @@ type WorkerLogScanIndexEntry = {
 const workerLogPattern = /^.+_\d+_\d{8}_\d{6}\.log$/;
 const workerLogScanChunkSize = 1024 * 1024;
 const pendingWorkerLogLines = new Map<string, Buffer>();
+const readSync = fs.readSync;
 
 const isWorkerLogScanIndexEntry = (
   value: unknown,
@@ -25,11 +29,46 @@ const isWorkerLogScanIndexEntry = (
     typeof value.inode === 'number' &&
     typeof value.size === 'number' &&
     typeof value.offset === 'number' &&
+    typeof value.headHash === 'string' &&
+    typeof value.anchorHash === 'string' &&
     (typeof value.fingerprintPrefix === 'string' ||
       value.fingerprintPrefix === null) &&
     typeof value.resetsAt === 'number'
   );
 };
+
+const hashFileRange = (
+  fileDescriptor: number,
+  start: number,
+  length: number,
+): string => {
+  const buffer = Buffer.alloc(length);
+  let bytesRead = 0;
+  while (bytesRead < length) {
+    const read = readSync(
+      fileDescriptor,
+      buffer,
+      bytesRead,
+      length - bytesRead,
+      start + bytesRead,
+    );
+    if (read === 0) break;
+    bytesRead += read;
+  }
+  return createHash('sha256')
+    .update(buffer.subarray(0, bytesRead))
+    .digest('hex');
+};
+
+const resetWorkerLogScanEntry = (inode: number): WorkerLogScanIndexEntry => ({
+  inode,
+  size: 0,
+  offset: 0,
+  headHash: createHash('sha256').update(Buffer.alloc(0)).digest('hex'),
+  anchorHash: createHash('sha256').update(Buffer.alloc(0)).digest('hex'),
+  fingerprintPrefix: null,
+  resetsAt: 0,
+});
 
 const loadWorkerLogScanIndex = (
   indexPath: string,
@@ -123,6 +162,16 @@ const scanWorkerLog = (
     }
     entry.offset = committedOffset;
     entry.size = fileSize;
+    entry.headHash = hashFileRange(
+      fileDescriptor,
+      0,
+      Math.min(4096, committedOffset),
+    );
+    entry.anchorHash = hashFileRange(
+      fileDescriptor,
+      Math.max(0, committedOffset - 4096),
+      Math.min(4096, committedOffset),
+    );
     if (pending.length > 0) {
       pendingWorkerLogLines.set(filePath, pending);
     }
@@ -214,19 +263,43 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
     }
     if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 5 * 3600) continue;
     const existingEntry = index[filePath];
-    const entry =
+    let entry =
       existingEntry !== undefined &&
       existingEntry.inode === stat.ino &&
       stat.size >= existingEntry.offset &&
       stat.size >= existingEntry.size
         ? { ...existingEntry }
-        : {
-            inode: stat.ino,
-            size: 0,
-            offset: 0,
-            fingerprintPrefix: null,
-            resetsAt: 0,
-          };
+        : resetWorkerLogScanEntry(stat.ino);
+    if (entry.offset > 0 && existingEntry !== undefined) {
+      let contentMatches = false;
+      let verificationFileDescriptor: number | null = null;
+      try {
+        if (stat.size >= entry.offset) {
+          verificationFileDescriptor = fs.openSync(filePath, 'r');
+          const headHash = hashFileRange(
+            verificationFileDescriptor,
+            0,
+            Math.min(4096, entry.offset),
+          );
+          const anchorHash = hashFileRange(
+            verificationFileDescriptor,
+            Math.max(0, entry.offset - 4096),
+            Math.min(4096, entry.offset),
+          );
+          contentMatches =
+            headHash === entry.headHash && anchorHash === entry.anchorHash;
+        }
+      } catch (error) {
+        if (isRecord(error) && error.code === 'ENOENT') continue;
+        console.error(`Unable to read worker log file ${filePath}.`, error);
+        nextIndex[filePath] = entry;
+        continue;
+      } finally {
+        if (verificationFileDescriptor !== null)
+          fs.closeSync(verificationFileDescriptor);
+      }
+      if (!contentMatches) entry = resetWorkerLogScanEntry(stat.ino);
+    }
     if (entry.offset === 0) pendingWorkerLogLines.delete(filePath);
     try {
       scanWorkerLog(filePath, entry, stat.size);
