@@ -89,22 +89,33 @@ export const claimPendingUploads = (
   scope: string,
   body: string,
 ): ClaimedPendingUploads => {
+  const fileNamesInBody = [...body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)].map(
+    (match) => match[1],
+  );
   const claimed: { fileName: string; entry: PendingUpload }[] = [];
   const nextIndexByName = new Map<string, number>();
-  for (const match of body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)) {
-    const fileName = match[1];
-    const index = nextIndexByName.get(fileName) ?? 0;
-    nextIndexByName.set(fileName, index + 1);
-    const entry = pendingUploads.get(pendingUploadKey(scope, fileName))?.[
-      index
-    ];
-    if (entry === undefined) {
+  for (const fileName of fileNamesInBody) {
+    const registered = pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
+    const occurrences = fileNamesInBody.filter((name) => name === fileName).length;
+    if (registered.length === 0) {
       throw new PendingUploadFailedError(
         fileName,
-        new Error('the upload is no longer pending; attach the image again'),
+        new Error(
+          'the upload is no longer pending: remove its placeholder line and attach the image again',
+        ),
       );
     }
-    claimed.push({ fileName, entry });
+    if (registered.length !== occurrences) {
+      throw new PendingUploadFailedError(
+        fileName,
+        new Error(
+          'an earlier upload with this file name is still in progress or its placeholder was removed: wait for the uploads to finish, then send again',
+        ),
+      );
+    }
+    const index = nextIndexByName.get(fileName) ?? 0;
+    nextIndexByName.set(fileName, index + 1);
+    claimed.push({ fileName, entry: registered[index] });
   }
   for (const { fileName, entry } of claimed) {
     releasePendingUpload(scope, fileName, entry);

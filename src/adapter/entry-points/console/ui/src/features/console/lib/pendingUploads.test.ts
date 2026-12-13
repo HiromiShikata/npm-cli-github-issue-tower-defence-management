@@ -61,7 +61,7 @@ describe('claimPendingUploads', () => {
   it('refuses a placeholder that has no pending upload instead of posting it literally', () => {
     expect(() =>
       claimPendingUploads('scope-missing', uploadingPlaceholderFor('lost.png')),
-    ).toThrow('the upload is no longer pending; attach the image again');
+    ).toThrow('the upload is no longer pending');
   });
 
   it('does not claim an upload registered under a different item scope', () => {
@@ -129,23 +129,39 @@ describe('claimPendingUploads', () => {
     );
   });
 
-  it('a placeholder deleted before the upload finished leaves nothing to claim later', async () => {
+  it('refuses to guess when a deleted placeholder leaves an in-flight upload with the same name', () => {
+    registerPendingUploadBatch(
+      'scope-stale',
+      ['a.png'],
+      new Promise<string>(() => undefined),
+    );
+    registerPendingUploadBatch(
+      'scope-stale',
+      ['a.png'],
+      new Promise<string>(() => undefined),
+    );
+    expect(() =>
+      claimPendingUploads('scope-stale', uploadingPlaceholderFor('a.png')),
+    ).toThrow('an earlier upload with this file name is still in progress');
+  });
+
+  it('pairs a settled-and-released stale upload away so a later same-name send resolves to its own image', async () => {
     const stale = deferred<string>();
     const releaseStale = registerPendingUploadBatch(
-      'scope-stale',
+      'scope-stale-released',
       ['a.png'],
       stale.promise,
     );
     releaseStale();
     stale.resolve(uploadedResult('![old](https://example.test/old.png)'));
     registerPendingUploadBatch(
-      'scope-stale',
+      'scope-stale-released',
       ['a.png'],
       Promise.resolve(uploadedResult('![new](https://example.test/new.png)')),
     );
     await expect(
       claimPendingUploads(
-        'scope-stale',
+        'scope-stale-released',
         uploadingPlaceholderFor('a.png'),
       ).resolve(),
     ).resolves.toBe('![new](https://example.test/new.png)');
