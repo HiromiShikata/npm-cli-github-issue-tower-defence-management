@@ -1141,7 +1141,8 @@ export const ConsolePage = () => {
           persistCommentDrafts();
         }
       } catch {
-        const currentDraft = commentDrafts.current.get(item.projectItemId) ?? '';
+        const currentDraft =
+          commentDrafts.current.get(item.projectItemId) ?? '';
         if (
           selectedFiles.length === 1 &&
           currentDraft.includes(uploadingPlaceholderFor(selectedFiles[0].name))

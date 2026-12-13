@@ -1169,9 +1169,7 @@ describe('appendAttachmentMarkdown', () => {
 
   it('keeps Comment enabled and submits the placeholder body while an upload is in flight', async () => {
     const onSubmit = jest.fn(stubSubmit);
-    const onUploadFile = jest.fn(
-      () => new Promise<string>(() => undefined),
-    );
+    const onUploadFile = jest.fn(() => new Promise<string>(() => undefined));
     const { getByPlaceholderText, getByLabelText, getByRole } = render(
       <ConsoleCommentComposer
         initiallyOpen
@@ -1220,7 +1218,9 @@ describe('appendAttachmentMarkdown', () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'The fix works:' } });
     fireEvent.change(getByLabelText('Attach files'), {
-      target: { files: [new File(['binary'], 'shot.png', { type: 'image/png' })] },
+      target: {
+        files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+      },
     });
     await waitFor(() => {
       expect(textarea.value).toContain('![uploading shot.png]()');
@@ -1245,11 +1245,11 @@ describe('appendAttachmentMarkdown', () => {
           resolveUpload = resolve;
         }),
     );
-    const onSubmit = jest.fn(
-      async (): Promise<ConsoleComment> => {
-        throw new Error('Image upload failed for shot.png; the comment was not posted.');
-      },
-    );
+    const onSubmit = jest.fn(async (): Promise<ConsoleComment> => {
+      throw new Error(
+        'Image upload failed for shot.png; the comment was not posted.',
+      );
+    });
     const { getByPlaceholderText, getByLabelText, getByRole, findByText } =
       render(
         <ConsoleCommentComposer
@@ -1263,7 +1263,9 @@ describe('appendAttachmentMarkdown', () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'The fix works:' } });
     fireEvent.change(getByLabelText('Attach files'), {
-      target: { files: [new File(['binary'], 'shot.png', { type: 'image/png' })] },
+      target: {
+        files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+      },
     });
     await waitFor(() => {
       expect(textarea.value).toContain('![uploading shot.png]()');

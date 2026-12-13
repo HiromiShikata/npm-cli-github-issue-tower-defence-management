@@ -74,7 +74,9 @@ describe('resolvePendingUploadPlaceholders', () => {
         'scope-missing',
         uploadingPlaceholderFor('lost.png'),
       ),
-    ).rejects.toThrow('the upload is no longer pending; attach the image again');
+    ).rejects.toThrow(
+      'the upload is no longer pending; attach the image again',
+    );
   });
 
   it('does not resolve an upload registered under a different item scope', async () => {
@@ -127,9 +129,7 @@ describe('markdownFromUploadResult', () => {
     },
     {
       name: 'failed slot reports its own error',
-      rawResult: JSON.stringify([
-        { status: 'failed', error: 'too large' },
-      ]),
+      rawResult: JSON.stringify([{ status: 'failed', error: 'too large' }]),
       fileIndex: 0,
       fileCount: 1,
       expected: { error: 'too large' },

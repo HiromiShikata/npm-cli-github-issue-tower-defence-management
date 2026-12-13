@@ -82,9 +82,7 @@ export const resolvePendingUploadPlaceholders = async (
     } catch (cause) {
       throw new PendingUploadFailedError(fileName, cause);
     }
-    resolved = resolved
-      .split(uploadingPlaceholderFor(fileName))
-      .join(uploaded);
+    resolved = resolved.split(uploadingPlaceholderFor(fileName)).join(uploaded);
   }
   return resolved;
 };
