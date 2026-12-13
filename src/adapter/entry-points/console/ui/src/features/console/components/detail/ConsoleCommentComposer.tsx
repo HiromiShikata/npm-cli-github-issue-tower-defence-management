@@ -290,6 +290,13 @@ export const ConsoleCommentComposer = ({
                 onDraftChangeRef.current?.(nextDraft);
                 return;
               }
+              if (result.permanent === true) {
+                setStatus({
+                  kind: 'error',
+                  message: `${result.fileName ?? 'held upload'}: ${result.error ?? 'failed to upload file'}`,
+                });
+                return;
+              }
               if (result.rateLimited === true) {
                 const nextRetryAt =
                   result.retryNotBeforeEpochMs ??

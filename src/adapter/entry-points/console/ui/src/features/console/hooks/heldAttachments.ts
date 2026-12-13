@@ -2,6 +2,7 @@ import type { AttachmentBlobStore } from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleAttachmentTransientFailureError,
+  ConsoleNetworkError,
   encodeAttachmentContent,
   isNetworkError,
   postConsoleAttachment,
@@ -13,6 +14,8 @@ import {
 import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
+
+export class HeldUploadWaitingError extends ConsoleNetworkError {}
 
 export type HeldAttachmentResult = {
   fileName: string;
@@ -77,6 +80,20 @@ export const heldAttachmentIdsIn = (text: string): string[] => [
     ),
   ),
 ];
+
+export const assertHeldUploadsDue = (text: string): void => {
+  for (const heldId of heldAttachmentIdsIn(text)) {
+    const retryNotBeforeEpochMs = loadHeldAttachmentRetryTime(heldId);
+    if (
+      typeof retryNotBeforeEpochMs === 'number' &&
+      retryNotBeforeEpochMs > Date.now()
+    ) {
+      throw new HeldUploadWaitingError(
+        `Held image ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+      );
+    }
+  }
+};
 
 export const holdAttachmentFiles = async (
   files: File[],
