@@ -1081,11 +1081,12 @@ export const ConsolePage = () => {
         store: attachmentBlobStore,
         createId: generateActionId,
       });
-      registerPendingUploadBatch(
+      const releasePendingUploads = registerPendingUploadBatch(
         item.projectItemId,
         selectedFiles.map((file) => file.name),
         uploadResult,
       );
+      void uploadResult.then(releasePendingUploads, releasePendingUploads);
       let rawResult: string;
       try {
         rawResult = await uploadResult;

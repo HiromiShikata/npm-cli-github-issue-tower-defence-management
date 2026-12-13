@@ -51,8 +51,8 @@ import {
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
 import {
+  claimPendingUploads,
   registerPendingUploadBatch,
-  resolvePendingUploadPlaceholders,
 } from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
@@ -427,10 +427,10 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
-      const body = await resolvePendingUploadPlaceholders(
+      const body = await claimPendingUploads(
         item.projectItemId,
         rawBody,
-      );
+      ).resolve();
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
@@ -838,6 +838,7 @@ export const ConsoleItemDetailContainer = ({
   const addCommentAndMoveToAwaitingWorkspace =
     awaitingWorkspaceOption !== null
       ? async (body: string): Promise<ConsoleCommentSubmitResult> => {
+          const claimedUploads = claimPendingUploads(item.projectItemId, body);
           onCommentDraftChange?.('');
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
@@ -885,11 +886,20 @@ export const ConsoleItemDetailContainer = ({
                     }
                     return;
                   }
+                  const resolvedBody = await claimedUploads
+                    .resolve()
+                    .catch((cause: unknown) => {
+                      rejectWithMessage(
+                        `Comment not posted: ${String(cause)}`,
+                        cause,
+                      );
+                      throw cause;
+                    });
                   try {
                     const comment =
                       await operations.addCommentAndMoveToAwaitingWorkspace(
                         item,
-                        body,
+                        resolvedBody,
                         awaitingWorkspaceOption,
                         undefined,
                         timing.openedToActionMs,
@@ -929,7 +939,7 @@ export const ConsoleItemDetailContainer = ({
                   }
                   await operations.addCommentAndMoveToAwaitingWorkspace(
                     item,
-                    body,
+                    await claimedUploads.resolve(),
                     awaitingWorkspaceOption,
                     actionId,
                     timing.openedToActionMs,
@@ -991,6 +1001,7 @@ export const ConsoleItemDetailContainer = ({
     const timing = consoleItemActionTiming(item, {
       action: 'comment_and_close',
     });
+    const claimedUploads = claimPendingUploads(item.projectItemId, body);
 
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
@@ -1003,7 +1014,7 @@ export const ConsoleItemDetailContainer = ({
             async () => {
               const comment = await operations.addComment(
                 item,
-                body,
+                await claimedUploads.resolve(),
                 commentActionId,
                 timing.openedToActionMs,
                 timing.actionRecord,
@@ -1301,13 +1312,14 @@ export const ConsoleItemDetailContainer = ({
               onUploadFile ??
               ((files) => {
                 const upload = operations.uploadAttachment(item, files);
-                registerPendingUploadBatch(
+                const releasePendingUploads = registerPendingUploadBatch(
                   item.projectItemId,
                   (Array.isArray(files) ? files : [files]).map(
                     (file) => file.name,
                   ),
                   upload,
                 );
+                void upload.then(releasePendingUploads, releasePendingUploads);
                 return upload;
               })
             }
