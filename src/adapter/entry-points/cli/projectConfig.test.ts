@@ -1721,7 +1721,18 @@ describe('fetchProjectReadme failure classification', () => {
     jest.restoreAllMocks();
   });
 
-  it.each([401, 403, 429, 500, 502, 503, 504])(
+  it('does not classify a non-OK HTTP 401 response as a transient API error', async () => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('', { status: 401 }));
+
+    const error = await captureError(fetchProjectReadme(projectUrl, token));
+
+    expect(error.message).toBe('GraphQL request failed: HTTP 401');
+    expect(isTransientApiError(error)).toBe(false);
+  });
+
+  it.each([403, 429, 500, 502, 503, 504])(
     'throws a transient API error for a non-OK HTTP %i response with an empty body',
     async (status) => {
       jest
