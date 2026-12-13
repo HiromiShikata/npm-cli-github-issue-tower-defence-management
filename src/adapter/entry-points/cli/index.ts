@@ -30,6 +30,7 @@ import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/Rever
 import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
 import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from '../../../domain/services/iso8601UtcDateTimePattern';
@@ -2306,6 +2307,40 @@ program
         configFilePath: options.configFilePath,
       }),
     ),
+  );
+
+program
+  .command('serveInboundMessageIngest')
+  .requiredOption('--configFilePath <path>', 'YAML config file')
+  .requiredOption('--projectCode <code>', 'project code')
+  .option(
+    '--dryRun',
+    'run one read-only cycle (this is the default unless --live is given)',
+    false,
+  )
+  .option(
+    '--live',
+    'acknowledge deliveries and write tasks, labels, state and subscriptions',
+    false,
+  )
+  .action(
+    (options: {
+      configFilePath: string;
+      projectCode: string;
+      dryRun?: boolean;
+      live?: boolean;
+    }) => {
+      if (options.dryRun === true && options.live === true)
+        throw new Error('--dryRun and --live cannot be used together');
+      return serveInboundMessageIngest(
+        {
+          configFilePath: options.configFilePath,
+          projectCode: options.projectCode,
+          dryRun: options.live !== true,
+        },
+        new NodeLocalCommandRunner(),
+      );
+    },
   );
 
 program

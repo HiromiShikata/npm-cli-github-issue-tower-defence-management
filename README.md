@@ -1035,3 +1035,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md)
 ## License
 
 MIT
+
+## Serve inbound messages (`serveInboundMessageIngest`)
+
+Run `serveInboundMessageIngest --configFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.

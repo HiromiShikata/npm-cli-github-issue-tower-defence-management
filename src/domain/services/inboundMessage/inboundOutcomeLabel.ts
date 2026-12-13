@@ -1,0 +1,14 @@
+import type { InboundOutcome } from '../../entities/inboundMessage/InboundOutcome';
+export const labelNameForOutcome = (
+  outcome: InboundOutcome,
+  names: { recorded: string; newTask: string; noAction: string },
+): string | null =>
+  outcome === 'recorded' ||
+  outcome === 'recordedWithoutTriage' ||
+  outcome === 'actionOnExistingTask'
+    ? names.recorded
+    : outcome === 'taskCreated'
+      ? names.newTask
+      : outcome === 'ignored' || outcome === 'skipped'
+        ? names.noAction
+        : null;

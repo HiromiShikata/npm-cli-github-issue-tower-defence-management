@@ -1,0 +1,213 @@
+import type { GmailMessageResource } from '../../domain/services/inboundMessage/inboundGmailMessage';
+import type { InboundGmailApi } from '../../domain/usecases/adapter-interfaces/InboundGmailApi';
+export class GmailInboundApi implements InboundGmailApi {
+  constructor(
+    private readonly client: GmailClient,
+    _auth: unknown,
+    private readonly watchClient: GmailClient = client,
+  ) {}
+  async listHistoryMessageIds(
+    id: string,
+  ): Promise<Awaited<ReturnType<InboundGmailApi['listHistoryMessageIds']>>> {
+    try {
+      let pageToken: string | undefined;
+      let historyId = id;
+      const messageIds: string[] = [];
+      do {
+        const r = await this.client.users.history.list({
+          userId: 'me',
+          startHistoryId: id,
+          historyTypes: ['messageAdded'],
+          pageToken,
+        });
+        const h = r.data;
+        historyId = h.historyId ?? historyId;
+        messageIds.push(
+          ...(h.history ?? []).flatMap((x) =>
+            (x.messagesAdded ?? [])
+              .map((y) => y.message?.id)
+              .filter(
+                (messageId): messageId is string =>
+                  typeof messageId === 'string',
+              ),
+          ),
+        );
+        pageToken = h.nextPageToken ?? undefined;
+      } while (pageToken !== undefined);
+      return {
+        kind: 'ok',
+        historyId,
+        messageIds,
+      };
+    } catch (e) {
+      if (isResponseError(e) && e.response?.status === 404)
+        return { kind: 'historyExpired' };
+      throw e;
+    }
+  }
+  async listMessageIdsSince(after: string) {
+    if (typeof this.client.users.messages.list !== 'function')
+      throw new Error('Gmail client does not support message listing');
+    const ids: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const r = await this.client.users.messages.list({
+        userId: 'me',
+        q: `after:${Math.floor(Date.parse(after) / 1000)}`,
+        pageToken,
+      });
+      ids.push(
+        ...(r.data.messages ?? [])
+          .map((x) => x.id)
+          .filter(
+            (messageId): messageId is string => typeof messageId === 'string',
+          ),
+      );
+      pageToken = r.data.nextPageToken ?? undefined;
+    } while (pageToken !== undefined);
+    return ids;
+  }
+  async currentHistoryId() {
+    if (typeof this.client.users.getProfile !== 'function')
+      throw new Error('Gmail client does not support getProfile');
+    const r = await this.client.users.getProfile({ userId: 'me' });
+    if (typeof r.data.historyId !== 'string')
+      throw new Error('Gmail profile did not include historyId');
+    return r.data.historyId;
+  }
+  async getMessage(id: string) {
+    let r;
+    try {
+      r = await this.client.users.messages.get({
+        userId: 'me',
+        id,
+        format: 'full',
+      });
+    } catch (e) {
+      if (isResponseError(e) && e.response?.status === 404) return null;
+      throw e;
+    }
+    if (!isGmailMessageResource(r.data))
+      throw new Error('invalid Gmail message response');
+    return r.data;
+  }
+  private readonly labelIds = new Map<string, string>();
+  async ensureLabelIds(names: string[]) {
+    const out: Record<string, string> = {};
+    const missing = names.filter((n) => !this.labelIds.has(n));
+    for (const n of names) {
+      const cached = this.labelIds.get(n);
+      if (cached !== undefined) out[n] = cached;
+    }
+    if (missing.length === 0) return out;
+    const r = await this.client.users.labels.list({ userId: 'me' });
+    for (const n of missing) {
+      const x = (r.data.labels ?? []).find((l) => l.name === n);
+      if (x?.id) out[n] = x.id;
+      else {
+        const c = await this.client.users.labels.create({
+          userId: 'me',
+          requestBody: { name: n },
+        });
+        if (typeof c.data.id !== 'string')
+          throw new Error('Gmail label response did not include an id');
+        out[n] = c.data.id;
+      }
+      this.labelIds.set(n, out[n]);
+    }
+    return out;
+  }
+  async addLabel(id: string, labelId: string) {
+    try {
+      await this.client.users.messages.modify({
+        userId: 'me',
+        id,
+        requestBody: { addLabelIds: [labelId] },
+      });
+    } catch (e) {
+      this.labelIds.clear();
+      throw e;
+    }
+  }
+  async renewWatch(topic: string) {
+    const r = await this.watchClient.users.watch({
+      userId: 'me',
+      requestBody: { topicName: topic },
+    });
+    return { expiresAtIso: new Date(Number(r.data.expiration)).toISOString() };
+  }
+}
+const isResponseError = (
+  error: unknown,
+): error is { response?: { status?: number } } =>
+  typeof error === 'object' && error !== null && 'response' in error;
+type GmailClient = {
+  users: {
+    history: {
+      list(input: {
+        userId: string;
+        startHistoryId: string;
+        historyTypes: string[];
+        pageToken?: string;
+      }): Promise<{
+        data: {
+          historyId?: string | null;
+          nextPageToken?: string | null;
+          history?:
+            | {
+                messagesAdded?:
+                  { message?: { id?: string | null } | null }[] | null;
+              }[]
+            | null;
+        };
+      }>;
+    };
+    messages: {
+      list?(input: { userId: string; q: string; pageToken?: string }): Promise<{
+        data: {
+          messages?: { id?: string | null }[] | null;
+          nextPageToken?: string | null;
+        };
+      }>;
+      get(input: {
+        userId: string;
+        id: string;
+        format: string;
+      }): Promise<{ data: unknown }>;
+      modify(input: {
+        userId: string;
+        id: string;
+        requestBody: { addLabelIds: string[] };
+      }): Promise<unknown>;
+    };
+    getProfile?(input: {
+      userId: string;
+    }): Promise<{ data: { historyId?: string | null } }>;
+    labels: {
+      list(input: { userId: string }): Promise<{
+        data: {
+          labels?: { name?: string | null; id?: string | null }[] | null;
+        };
+      }>;
+      create(input: {
+        userId: string;
+        requestBody: { name: string };
+      }): Promise<{ data: { id?: string | null } }>;
+    };
+    watch(input: {
+      userId: string;
+      requestBody: { topicName: string };
+    }): Promise<{ data: { expiration?: string | null } }>;
+  };
+};
+const isGmailMessageResource = (
+  value: unknown,
+): value is GmailMessageResource =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'threadId' in value &&
+  typeof value.threadId === 'string' &&
+  'internalDate' in value &&
+  typeof value.internalDate === 'string';
