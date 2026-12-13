@@ -19,6 +19,7 @@ import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorker
 export type OauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
   cacheDirectory: string | null;
+  logsDirectory?: string;
   nowEpochSeconds: number;
 };
 
@@ -91,7 +92,7 @@ export class OauthTokenSelectHandler {
     const cacheDirectory = resolveCacheDirectory(input.cacheDirectory);
     ingestFiveHourRejectionsFromWorkerLogs({
       tokens: entries.map(({ token }) => token),
-      logsDirectory: path.join(os.homedir(), 'logs-aw'),
+      logsDirectory: input.logsDirectory ?? path.join(os.homedir(), 'logs-aw'),
       nowEpochSeconds: input.nowEpochSeconds,
       cacheBaseDirectory: cacheDirectory,
     });
