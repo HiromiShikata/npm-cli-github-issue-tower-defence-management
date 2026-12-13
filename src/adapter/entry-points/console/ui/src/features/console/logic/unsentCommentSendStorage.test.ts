@@ -1,7 +1,7 @@
 import { loadCommentDrafts, saveCommentDrafts } from './commentDraftStorage';
 import {
-  recoverUnsentCommentSends,
   recordUnsentCommentSend,
+  recoverUnsentCommentSends,
   restoreUnsentCommentSend,
   settleUnsentCommentSend,
 } from './unsentCommentSendStorage';
@@ -75,6 +75,33 @@ describe('unsent comment send storage', () => {
     ).toBe(false);
   });
 
+  it('uses the draft storage placeholder cleanup semantics during recovery', () => {
+    const body =
+      ' Keep this text \n\n![uploading screenshot.png]()\n\nKeep this ending ';
+    recordUnsentCommentSend('issue-1', body);
+
+    recoverUnsentCommentSends();
+
+    expect(loadCommentDrafts().get('issue-1')).toBe(
+      ' Keep this text \n\nKeep this ending ',
+    );
+  });
+
+  it('keeps an unsent record when saving the restored draft fails', () => {
+    const id = recordUnsentCommentSend('issue-1', 'Keep this text');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem');
+    setItem.mockImplementationOnce((key, value) => {
+      localStorage.setItem(key, value);
+    });
+    setItem.mockImplementationOnce(() => {
+      throw new Error('draft storage unavailable');
+    });
+
+    recoverUnsentCommentSends();
+
+    expect(restoreUnsentCommentSend(id)).toBe('Keep this text');
+  });
+
   it('restores a failed send after unmount without duplicating or overwriting newer typing', () => {
     const id = recordUnsentCommentSend('issue-1', 'original body');
     saveCommentDrafts(new Map([['issue-1', 'newer typed body']]));
@@ -84,6 +111,32 @@ describe('unsent comment send storage', () => {
       'original body\n\nnewer typed body',
     );
     expect(restoreUnsentCommentSend(id)).toBeNull();
+  });
+
+  it('refreshes a page draft map before a later draft save after restoration', () => {
+    saveCommentDrafts(new Map([['issue-2', 'draft on another item']]));
+    let pageDrafts = loadCommentDrafts();
+    const refreshPageDrafts = (): void => {
+      pageDrafts = loadCommentDrafts();
+    };
+    window.addEventListener(
+      'console-comment-drafts-updated',
+      refreshPageDrafts,
+    );
+    const id = recordUnsentCommentSend('issue-1', 'restored body');
+
+    try {
+      restoreUnsentCommentSend(id);
+      pageDrafts.set('issue-2', 'newer draft on another item');
+      saveCommentDrafts(pageDrafts);
+
+      expect(loadCommentDrafts().get('issue-1')).toBe('restored body');
+    } finally {
+      window.removeEventListener(
+        'console-comment-drafts-updated',
+        refreshPageDrafts,
+      );
+    }
   });
 
   it('settles a successful or durably queued send without re-adding a draft', () => {

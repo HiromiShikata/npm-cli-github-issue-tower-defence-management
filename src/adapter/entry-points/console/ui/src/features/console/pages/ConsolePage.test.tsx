@@ -24,6 +24,13 @@ import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { publishConsoleCreateTaskDelivered } from '../logic/consoleCreateTaskDelivered';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
+import {
+  type AttachmentSubmissionProgress,
+  attachmentSubmissionParamsChanged,
+  ConsolePage,
+  createEmptyAttachmentSubmissionProgress,
+  createIssueWithAttachments,
+} from './ConsolePage';
 
 jest.mock(
   '../logic/unsentCommentSendStorage',
@@ -36,13 +43,6 @@ jest.mock(
 const unsentCommentSendStorage = jest.requireMock(
   '../logic/unsentCommentSendStorage',
 ) as { recoverUnsentCommentSends: jest.Mock };
-import {
-  type AttachmentSubmissionProgress,
-  attachmentSubmissionParamsChanged,
-  ConsolePage,
-  createEmptyAttachmentSubmissionProgress,
-  createIssueWithAttachments,
-} from './ConsolePage';
 
 const readDurableSubmits = async (): Promise<Record<string, unknown>[]> => {
   await whenPersistedWritesSettled();
