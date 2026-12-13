@@ -61,7 +61,6 @@ import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
-  removeUploadPlaceholders,
 } from '../logic/commentDraftStorage';
 import type { CommentFoldSettings } from '../logic/commentFoldSettings';
 import type { ConsoleActionRecord } from '../logic/consoleActionRecord';
@@ -988,8 +987,8 @@ export const ConsoleItemDetailContainer = ({
                       : cause;
                     if (isNetworkError(unsentRequestFailure)) {
                       if (unsentSendId !== null)
-                        settleUnsentCommentSend(unsentSendId);
-                      resolve('held_offline');
+                        restoreUnsentCommentSend(unsentSendId);
+                      reject(cause);
                       throw cause;
                     }
                     commentPostAssumedAlreadySucceededSoRetryOnlyUpdatesStatus = true;
@@ -1027,22 +1026,26 @@ export const ConsoleItemDetailContainer = ({
                   if (unsentSendId !== null)
                     settleUnsentCommentSend(unsentSendId);
                 },
-                offline: [
-                  withConsoleActionTiming(
-                    {
-                      ...buildTriageOfflinePayload(pjcode, item, 'set_status', {
-                        statusName: awaitingWorkspaceOption.name,
-                        commentBody:
-                          unsentSendId === null
-                            ? body
-                            : removeUploadPlaceholders(body),
-                      }),
-                      composerDraftBody: removeUploadPlaceholders(body),
-                      ...(unsentSendId !== null ? { awaitsUpload: true } : {}),
-                    },
-                    timing,
-                  ),
-                ],
+                offline:
+                  unsentSendId === null
+                    ? [
+                        withConsoleActionTiming(
+                          {
+                            ...buildTriageOfflinePayload(
+                              pjcode,
+                              item,
+                              'set_status',
+                              {
+                                statusName: awaitingWorkspaceOption.name,
+                                commentBody: body,
+                              },
+                            ),
+                            composerDraftBody: body,
+                          },
+                          timing,
+                        ),
+                      ]
+                    : undefined,
                 revertAdvance: () => {
                   onCommentDraftChange?.(
                     mergeRestoredCommentDraft(
@@ -1137,24 +1140,26 @@ export const ConsoleItemDetailContainer = ({
           ],
           sentStepCount,
         ),
-      offline: [
-        withConsoleActionTiming(
-          {
-            ...commentOfflinePayloadBuild(
-              pjcode,
-              item,
-              unsentSendId === null ? body : removeUploadPlaceholders(body),
-              commentActionId,
-            ),
-            composerDraftBody: removeUploadPlaceholders(body),
-            ...(unsentSendId !== null ? { awaitsUpload: true } : {}),
-          },
-          timing,
-        ),
-        buildTriageOfflinePayload(pjcode, item, 'close', {
-          actionId: closeActionId,
-        }),
-      ],
+      offline:
+        unsentSendId === null
+          ? [
+              withConsoleActionTiming(
+                {
+                  ...commentOfflinePayloadBuild(
+                    pjcode,
+                    item,
+                    body,
+                    commentActionId,
+                  ),
+                  composerDraftBody: body,
+                },
+                timing,
+              ),
+              buildTriageOfflinePayload(pjcode, item, 'close', {
+                actionId: closeActionId,
+              }),
+            ]
+          : undefined,
       overlayPatch: { done: true, closed: true },
       composerDraft: { projectItemId: item.projectItemId, body },
     });

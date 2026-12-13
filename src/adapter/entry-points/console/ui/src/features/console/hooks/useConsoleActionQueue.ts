@@ -65,7 +65,6 @@ import { useConsoleConnectivity } from './useConsoleConnectivity';
 
 export type ConsoleOfflinePayload = {
   composerDraftBody?: string;
-  awaitsUpload?: boolean;
   itemUrl: string;
   projectItemId: string;
   itemNumber: number;

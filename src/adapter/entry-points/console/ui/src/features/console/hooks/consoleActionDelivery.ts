@@ -296,23 +296,10 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
       });
       throw cause;
     }
-    const awaitingUpload = stored.filter(
-      (action) => action.awaitsUpload === true,
-    );
-    if (awaitingUpload.length > 0) {
-      await Promise.all(
-        awaitingUpload.map((action) =>
-          durableSubmitQueueStore.removeAction(action.id),
-        ),
-      );
-      stored = stored.filter((action) => action.awaitsUpload !== true);
-    }
     const storedIds = new Set(stored.map((action) => action.id));
     persistedActions = [
       ...stored,
-      ...persistedActions.filter(
-        (action) => action.awaitsUpload !== true && !storedIds.has(action.id),
-      ),
+      ...persistedActions.filter((action) => !storedIds.has(action.id)),
     ];
     recordClientDiagnostic({
       type: 'mount_snapshot',
