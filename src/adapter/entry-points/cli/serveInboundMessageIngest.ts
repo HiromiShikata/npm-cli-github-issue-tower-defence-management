@@ -231,6 +231,7 @@ export const serveInboundMessageIngest = async (
     logWriter: adapters.logWriter,
     clock: adapters.clock,
     dryRun: options.dryRun,
+    triageAvailability: () => tokenListJsonPath !== null,
   });
   const sleep =
     adapters.sleep ??

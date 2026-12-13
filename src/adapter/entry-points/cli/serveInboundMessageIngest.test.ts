@@ -10,7 +10,16 @@ import {
 } from './serveInboundMessageIngest';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
-afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
+const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+beforeEach(() => {
+  process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = '/tmp/test-tokens.json';
+});
+afterAll(() => {
+  if (originalTokenPath === undefined)
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+  else process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = originalTokenPath;
+  fs.rmSync(directory, { recursive: true, force: true });
+});
 
 const writeConfig = (): string => {
   const criteria = path.join(directory, 'criteria.md');
@@ -96,6 +105,13 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
+  const triageRun = jest.fn().mockResolvedValue({
+    rawText: JSON.stringify({
+      judgements: [{ messageId: 'm1', category: 'ignore' }],
+    }),
+    inputTokens: 3,
+    outputTokens: 1,
+  });
   const renewWatch = jest
     .fn()
     .mockResolvedValue({ expiresAtIso: '2099-01-01T00:00:00Z' });
@@ -176,20 +192,14 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
         },
       },
       triageRepository: {
-        runTriage: async () => ({
-          rawText: JSON.stringify({
-            judgements: [{ messageId: 'm1', category: 'ignore' }],
-          }),
-          inputTokens: 3,
-          outputTokens: 1,
-        }),
+        runTriage: triageRun,
       },
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
       sleep: nextTurn,
     };
   };
-  return { factory, logs, acked, labels, state: () => serveState };
+  return { factory, logs, acked, labels, triageRun, state: () => serveState };
 };
 
 const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
@@ -255,5 +265,47 @@ describe('serveInboundMessageIngest', () => {
     expect(f.logs.join('\n')).toContain(
       'dryRun Gmail notification historyId=h1',
     );
+  });
+
+  it('starts with no token source, warns once, and leaves triage unavailable', async () => {
+    const previousTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const warning = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) {
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [notification('h1')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      }
+      return [];
+    });
+    try {
+      await expect(
+        serveInboundMessageIngest(
+          {
+            configFilePath: writeConfig(),
+            projectCode: 'example',
+            dryRun: false,
+          },
+          runner,
+          f.factory,
+        ),
+      ).rejects.toThrow(/consecutive authentication failures/);
+      expect(f.acked).toEqual([]);
+      expect(f.triageRun).not.toHaveBeenCalled();
+      expect(warning).toHaveBeenCalledWith(
+        'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+      );
+    } finally {
+      warning.mockRestore();
+      if (previousTokenPath === undefined)
+        delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+      else process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = previousTokenPath;
+    }
   });
 });
