@@ -22,6 +22,7 @@ export type ConsoleCommentComposerProps = {
       onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
     },
   ) => Promise<string>;
+  onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
 };
@@ -120,6 +121,7 @@ export const ConsoleCommentComposer = ({
   onSubmitAndMoveToAwaitingWorkspace,
   onOkAndAwaitingWorkspace,
   onUploadFile,
+  onRetryHeldUpload,
   onOpenChange,
   clearDraftRevision,
 }: ConsoleCommentComposerProps) => {
@@ -184,6 +186,98 @@ export const ConsoleCommentComposer = ({
   const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
     new Set(),
   );
+
+  useEffect(() => {
+    if (onRetryHeldUpload === undefined) {
+      return;
+    }
+    const heldMarkers = [
+      ...initialDraftValue.matchAll(
+        /!\[held upload ([^\]]+)\]\(held-attachment:([^)]+)\)/g,
+      ),
+    ];
+    const heldIds = [
+      ...new Set(
+        heldMarkers.flatMap((match) =>
+          match[2] === undefined ? [] : [match[2]],
+        ),
+      ),
+    ];
+    const scheduleRetry = (heldId: string, retryAtEpochMs: number): void => {
+      const retryTimer = globalThis.setTimeout(
+        () => {
+          uploadRetryTimersRef.current.delete(retryTimer);
+          void onRetryHeldUpload(heldId)
+            .then((rawResult) => {
+              let result: {
+                fileName?: string;
+                status?: string;
+                markdown?: string;
+                error?: string;
+                permanent?: boolean;
+                rateLimited?: boolean;
+                retryNotBeforeEpochMs?: number;
+              } = {};
+              try {
+                const parsed: unknown = JSON.parse(rawResult);
+                if (Array.isArray(parsed) && parsed[0] !== null) {
+                  result = parsed[0] as typeof result;
+                }
+              } catch {
+                result = { error: 'failed to upload file' };
+              }
+              const marker = heldMarkers.find((match) => match[2] === heldId);
+              const currentMarkdown = marker?.[0];
+              if (
+                result.status === 'uploaded' &&
+                typeof result.markdown === 'string' &&
+                currentMarkdown !== undefined
+              ) {
+                const nextDraft = replaceAttachmentMarkdown(
+                  draftRef.current,
+                  currentMarkdown,
+                  result.markdown,
+                );
+                draftRef.current = nextDraft;
+                setDraft(nextDraft);
+                onDraftChange?.(nextDraft);
+                return;
+              }
+              if (result.rateLimited === true) {
+                const nextRetryAt =
+                  result.retryNotBeforeEpochMs ??
+                  Date.now() + failedSubmitAutoRetryDelayMs(0);
+                setUploadStatus({
+                  kind: 'waiting',
+                  fileName: result.fileName ?? 'held upload',
+                  retryNotBeforeEpochMs: nextRetryAt,
+                });
+                scheduleRetry(heldId, nextRetryAt);
+                return;
+              }
+              setUploadStatus({
+                kind: 'error',
+                message: `${result.fileName ?? 'held upload'}: ${result.error ?? 'failed to upload file'}`,
+              });
+            })
+            .catch((error: unknown) => {
+              setUploadStatus({
+                kind: 'error',
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : 'failed to upload file',
+              });
+            });
+        },
+        Math.max(0, retryAtEpochMs - Date.now()),
+      );
+      uploadRetryTimersRef.current.add(retryTimer);
+    };
+    for (const heldId of heldIds) {
+      scheduleRetry(heldId, Date.now() + failedSubmitAutoRetryDelayMs(0));
+    }
+  }, [initialDraftValue, onDraftChange, onRetryHeldUpload]);
 
   useEffect(
     () => () => {
@@ -295,15 +389,17 @@ export const ConsoleCommentComposer = ({
     try {
       const uploadPromise = isRetry
         ? onUploadFile(files.length === 1 ? files[0] : files)
-        : onUploadFile(files.length === 1 ? files[0] : files, {
-            onRetryScheduled: (retryNotBeforeEpochMs) => {
-              setUploadStatus({
-                kind: 'waiting',
-                fileName: files.map((file) => file.name).join(', '),
-                retryNotBeforeEpochMs,
-              });
-            },
-          });
+        : files.length === 1
+          ? onUploadFile(files[0], {
+              onRetryScheduled: (retryNotBeforeEpochMs) => {
+                setUploadStatus({
+                  kind: 'waiting',
+                  fileName: files.map((file) => file.name).join(', '),
+                  retryNotBeforeEpochMs,
+                });
+              },
+            })
+          : onUploadFile(files);
       const rawResult = await Promise.race([
         uploadPromise,
         new Promise<string>((_, reject) =>

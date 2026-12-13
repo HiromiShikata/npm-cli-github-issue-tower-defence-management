@@ -98,9 +98,10 @@ export const uploadOrHoldAttachments = async (options: {
           ) {
             return result;
           }
-          const file = files.find(
-            (candidate) => candidate.name === result.fileName,
-          );
+          const file =
+            results.length === files.length
+              ? files[results.indexOf(result)]
+              : files.find((candidate) => candidate.name === result.fileName);
           if (file === undefined) {
             return result;
           }

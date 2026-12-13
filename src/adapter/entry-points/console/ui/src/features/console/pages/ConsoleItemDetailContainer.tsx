@@ -333,6 +333,7 @@ export type ConsoleItemDetailContainerProps = {
       onRetryScheduled?: (retryNotBeforeEpochMs: number) => void;
     },
   ) => Promise<string>;
+  onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onCommentDraftRestored?: (projectItemId: string) => void;
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
@@ -382,6 +383,7 @@ export const ConsoleItemDetailContainer = ({
   initialCommentDraft,
   onCommentDraftChange,
   onUploadFile,
+  onRetryHeldUpload,
   onCommentDraftRestored,
   commentDraftRevision,
   onQueueAction,
@@ -1563,6 +1565,7 @@ export const ConsoleItemDetailContainer = ({
                 return upload;
               })
             }
+            onRetryHeldUpload={onRetryHeldUpload}
             onOpenChange={setIsCommentComposerOpen}
             clearDraftRevision={clearDraftRevision}
           />

@@ -3552,6 +3552,70 @@ export const ConsolePage = () => {
             onUploadFile={(files, options) =>
               handleUploadFile(selectedItem, files, options)
             }
+            onRetryHeldUpload={async (heldId) => {
+              let file: File;
+              try {
+                [file] = await attachmentBlobStore.loadAttachments(heldId, 1);
+              } catch (error: unknown) {
+                return JSON.stringify([
+                  {
+                    fileName: 'held upload',
+                    status: 'failed',
+                    permanent: true,
+                    error:
+                      error instanceof Error
+                        ? error.message
+                        : 'held attachment is unavailable',
+                  },
+                ]);
+              }
+              try {
+                const rawResult = await operations.uploadAttachment(
+                  selectedItem,
+                  file,
+                );
+                const parsed: unknown = JSON.parse(rawResult);
+                const firstResult = Array.isArray(parsed)
+                  ? parsed[0]
+                  : undefined;
+                if (
+                  typeof firstResult === 'object' &&
+                  firstResult !== null &&
+                  'status' in firstResult &&
+                  firstResult.status === 'uploaded'
+                ) {
+                  await attachmentBlobStore.deleteAttachments(heldId);
+                }
+                return rawResult;
+              } catch (error: unknown) {
+                if (error instanceof ConsoleAttachmentTransientFailureError) {
+                  return JSON.stringify([
+                    {
+                      fileName: file.name,
+                      status: 'failed',
+                      rateLimited: error.rateLimited,
+                      ...(error.retryNotBeforeEpochMs === null
+                        ? {}
+                        : {
+                            retryNotBeforeEpochMs: error.retryNotBeforeEpochMs,
+                          }),
+                      error: error.message,
+                    },
+                  ]);
+                }
+                return JSON.stringify([
+                  {
+                    fileName: file.name,
+                    status: 'failed',
+                    permanent: true,
+                    error:
+                      error instanceof Error
+                        ? error.message
+                        : 'held attachment is unavailable',
+                  },
+                ]);
+              }
+            }}
             onQueueAction={handleQueueAction}
             onPendingUploadActionStarted={(kind, overlayPatch) => {
               const actedKey = overlayKeyForItem(selectedItem);
