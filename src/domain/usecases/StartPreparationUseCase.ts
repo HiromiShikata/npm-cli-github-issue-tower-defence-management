@@ -643,7 +643,6 @@ export class StartPreparationUseCase {
       (issue) => issue.status === PREPARATION_STATUS_NAME,
     ).length;
     let startedInThisRunCount = 0;
-    let spawnAttemptsInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
     const exclusionCounts = {
@@ -785,7 +784,7 @@ export class StartPreparationUseCase {
     for (
       let i = 0;
       i < awaitingWorkspaceIssues.length &&
-      currentPreparationIssueCount + spawnAttemptsInThisRunCount <
+      currentPreparationIssueCount + startedInThisRunCount <
         effectiveMaxPreparingIssuesCount;
       i++
     ) {
@@ -1362,7 +1361,6 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      spawnAttemptsInThisRunCount++;
       const spawnResult = await this.localCommandRunner.runCommand(
         'aw',
         awArgs,
