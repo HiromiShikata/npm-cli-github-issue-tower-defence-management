@@ -180,3 +180,22 @@ describe('inboundBodyExcerptOf', () => {
     expect(inboundBodyExcerptOf(body)).toBe(expected);
   });
 });
+
+describe('buildInboundTriagePrompt field limits', () => {
+  it('cuts a candidate title to 120 characters and a subject to 200 characters', () => {
+    const longTitle = `${'t'.repeat(120)}TAIL`;
+    const longSubject = `${'s'.repeat(200)}TAIL`;
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'c',
+      items: [
+        {
+          message: { ...message('m1'), subject: longSubject },
+          candidates: [{ issueUrl: taskA.issueUrl, title: longTitle }],
+        },
+      ],
+    });
+    expect(prompt).toContain(`subject: ${'s'.repeat(200)}\n`);
+    expect(prompt).not.toContain('TAIL');
+    expect(prompt).toContain(`  - ${taskA.issueUrl} ${'t'.repeat(120)}`);
+  });
+});

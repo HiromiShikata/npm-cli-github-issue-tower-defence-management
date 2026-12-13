@@ -1,3 +1,4 @@
+import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type {
   InboundTriageRepository,
@@ -5,8 +6,6 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTriageRepository';
 
 const CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS = 120000;
-
-export const CLAUDE_TRIAGE_PROMPT_MAX_BYTES = 120000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -43,7 +42,7 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
     prompt: string;
   }): Promise<InboundTriageRunResult> {
     if (
-      Buffer.byteLength(input.prompt, 'utf8') > CLAUDE_TRIAGE_PROMPT_MAX_BYTES
+      Buffer.byteLength(input.prompt, 'utf8') > INBOUND_TRIAGE_PROMPT_MAX_BYTES
     ) {
       throw new Error('triage prompt exceeds the single-argument size limit');
     }

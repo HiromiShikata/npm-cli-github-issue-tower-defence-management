@@ -116,3 +116,43 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
     await expect(attempt).rejects.not.toThrow('PROMPT-SECRET-TEXT');
   });
 });
+
+describe('ClaudeCliInboundTriageRepository prompt size guard', () => {
+  const okOutput = JSON.stringify({ result: '{"judgements":[]}' });
+
+  it('refuses a prompt over 120000 UTF-8 bytes without starting a process', async () => {
+    const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
+      stdout: okOutput,
+      stderr: '',
+      exitCode: 0,
+    }));
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+    await expect(
+      new ClaudeCliInboundTriageRepository(runner).runTriage({
+        model: 'm',
+        prompt: 'あ'.repeat(40001),
+      }),
+    ).rejects.toThrow('triage prompt exceeds the single-argument size limit');
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('starts the process for a prompt of exactly 120000 ASCII bytes', async () => {
+    const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
+      stdout: okOutput,
+      stderr: '',
+      exitCode: 0,
+    }));
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+    await new ClaudeCliInboundTriageRepository(runner).runTriage({
+      model: 'm',
+      prompt: 'a'.repeat(120000),
+    });
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+});

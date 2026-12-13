@@ -81,6 +81,29 @@ describe('ingestInboundMessages', () => {
     ).rejects.toThrow('criteria file is longer than 40000 bytes in UTF-8');
   });
 
+  it('measures the criteria limit in UTF-8 bytes, not characters', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures([]);
+    // 20001 characters of 2 bytes each: 40002 bytes, under 40000 characters.
+    fs.writeFileSync(path.join(directory, 'criteria.md'), 'é'.repeat(20001));
+    await expect(
+      ingestInboundMessages(
+        { configFilePath, projectCode: 'example', messagesFilePath },
+        { runCommand: jest.fn(), spawnInteractive: () => undefined },
+      ),
+    ).rejects.toThrow('bytes in UTF-8');
+  });
+
+  it('accepts a criteria file of exactly 40000 ASCII bytes', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures([]);
+    fs.writeFileSync(path.join(directory, 'criteria.md'), 'x'.repeat(40000));
+    await expect(
+      ingestInboundMessages(
+        { configFilePath, projectCode: 'example', messagesFilePath },
+        { runCommand: jest.fn(), spawnInteractive: () => undefined },
+      ),
+    ).resolves.toEqual({ outcomes: [], triageUsages: [], failedCount: 0 });
+  });
+
   it('rejects an unknown project code before reading any message', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([]);
     await expect(
