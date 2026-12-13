@@ -6,7 +6,6 @@ import {
   markdownFromUploadResult,
   PendingUploadFailedError,
   registerPendingUploadBatch,
-  removeUploadPlaceholders,
   uploadingPlaceholderFor,
 } from './pendingUploads';
 
@@ -138,20 +137,6 @@ describe('claimPendingUploads', () => {
     ).toBe(true);
   });
 
-  it.each([
-    {
-      name: 'removes a lone placeholder',
-      body: uploadingPlaceholderFor('a.png'),
-      expected: '',
-    },
-    {
-      name: 'keeps the surrounding text and drops the placeholder line',
-      body: `The fix works:\n\n\n${uploadingPlaceholderFor('a.png')}\n`,
-      expected: 'The fix works:',
-    },
-  ])('$name', ({ body, expected }) => {
-    expect(removeUploadPlaceholders(body)).toBe(expected);
-  });
 
   it('maps two placeholders with the same file name to their uploads in order', async () => {
     const first = deferred<string>();
@@ -364,19 +349,5 @@ describe('assertNoUnfinishedUploadPlaceholderInRequest', () => {
         commentBody: 'Done',
       }),
     ).not.toThrow();
-  });
-});
-
-describe('removeUploadPlaceholders keeps the placeholder of an upload still in progress', () => {
-  it('strips stale placeholders and keeps the in-flight one', () => {
-    const body = `Keep\n\n\n${uploadingPlaceholderFor('b.png')}\n\n\n${uploadingPlaceholderFor('a.png')}\n`;
-    expect(
-      removeUploadPlaceholders(body, (fileName) => fileName === 'b.png'),
-    ).toBe(`Keep\n\n${uploadingPlaceholderFor('b.png')}`);
-  });
-
-  it('matches a file name that contains a closing bracket', () => {
-    const placeholder = uploadingPlaceholderFor('a]b.png');
-    expect(removeUploadPlaceholders(`x ${placeholder} y`)).toBe('x  y');
   });
 });

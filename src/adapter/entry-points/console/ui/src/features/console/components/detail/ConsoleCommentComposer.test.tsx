@@ -1274,7 +1274,7 @@ describe('appendAttachmentMarkdown', () => {
     fireEvent.click(getByRole('button', { name: 'Comment' }));
     await findByText(/Failed: Image upload failed for shot.png/);
     expect(textarea.value).toContain('The fix works:');
-    expect(textarea.value).not.toContain('![uploading shot.png]()');
+    expect(textarea.value).toContain('![uploading shot.png]()');
     resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
   });
 

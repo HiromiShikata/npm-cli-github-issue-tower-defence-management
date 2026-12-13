@@ -1,11 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
-import {
-  hasPendingUploadNamed,
-  PendingUploadRefusedError,
-  removeUploadPlaceholders,
-} from '../../lib/pendingUploads';
+import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -21,7 +17,6 @@ export type ConsoleCommentComposerProps = {
   onOkAndAwaitingWorkspace?: () => void;
   onUploadFile?: (files: File | File[]) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
-  pendingUploadScope?: string;
 };
 
 type ComposerStatus =
@@ -102,7 +97,6 @@ export const ConsoleCommentComposer = ({
   onOkAndAwaitingWorkspace,
   onUploadFile,
   onOpenChange,
-  pendingUploadScope,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
@@ -207,11 +201,7 @@ export const ConsoleCommentComposer = ({
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
       if (awaitsUpload) {
-        const restoredText = removeUploadPlaceholders(body, (fileName) =>
-          pendingUploadScope === undefined
-            ? false
-            : hasPendingUploadNamed(pendingUploadScope, [fileName]),
-        );
+        const restoredText = body;
         const restoredDraft =
           draftRef.current.trim().length === 0
             ? restoredText
