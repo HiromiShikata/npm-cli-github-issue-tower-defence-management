@@ -111,6 +111,13 @@ const stateWithPendingFollowUps = (
   state: OpusCheckState,
   pendingFollowUps: PendingFollowUp[],
 ): OpusCheckState => Object.assign(state, { pendingFollowUps });
+const appendRuleFixTaskBody = (
+  task: { title: string; body: string },
+  body: string,
+): { title: string; body: string } => ({
+  title: task.title,
+  body: `${task.body}\n\n${body}`,
+});
 export class RunInboundTriageCheckUseCase {
   constructor(
     private readonly dependencies: {
@@ -149,33 +156,26 @@ export class RunInboundTriageCheckUseCase {
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
-    const pendingFollowUps: PendingFollowUp[] = [...existingPendingFollowUps];
+    const pendingFollowUps: PendingFollowUp[] = input.dryRun
+      ? [...existingPendingFollowUps]
+      : [];
     let pendingRuleFixTask = state.pendingRuleFixTask ?? null;
-    const hadPendingRuleFixTask = pendingRuleFixTask !== null;
-    const preserveRetriedFollowUp =
-      hadPendingRuleFixTask && existingPendingFollowUps.length > 1;
     if (pendingRuleFixTask !== null) {
+      const retriedRuleFixTask = pendingRuleFixTask;
       try {
         if (!input.dryRun)
           await this.dependencies.taskRepository.createTask({
             taskRepository: input.project.taskRepository,
-            title: pendingRuleFixTask.title,
-            body: pendingRuleFixTask.body,
+            title: retriedRuleFixTask.title,
+            body: retriedRuleFixTask.body,
             labelNames: input.project.newTaskLabelNames,
           });
-        pendingRuleFixTask = null;
+        if (!input.dryRun) pendingRuleFixTask = null;
       } catch (error) {
         failedFollowUps.push({ messageId: '', reason: reasonOf(error) });
       }
     }
-    const pendingFollowUpsToRetry = hadPendingRuleFixTask
-      ? existingPendingFollowUps.slice(-1)
-      : existingPendingFollowUps;
     for (const pending of existingPendingFollowUps) {
-      if (!pendingFollowUpsToRetry.includes(pending)) {
-        pendingFollowUps.splice(pendingFollowUps.indexOf(pending), 1);
-        continue;
-      }
       try {
         if (pending.correctCategory !== 'ignore' && !input.dryRun) {
           if (pending.correctIssueUrl !== null)
@@ -191,13 +191,13 @@ export class RunInboundTriageCheckUseCase {
               labelNames: input.project.newTaskLabelNames,
             });
         }
-        if (!input.dryRun && !preserveRetriedFollowUp)
-          pendingFollowUps.splice(pendingFollowUps.indexOf(pending), 1);
+        if (input.dryRun) continue;
       } catch (error) {
         failedFollowUps.push({
           messageId: pending.message.messageId,
           reason: reasonOf(error),
         });
+        pendingFollowUps.push(pending);
       }
     }
     let sentRecords: InboundTriageRecord[] = [];
@@ -311,17 +311,27 @@ export class RunInboundTriageCheckUseCase {
         errors,
         recordsByMessageId,
       });
-      try {
-        if (!input.dryRun)
-          await this.dependencies.taskRepository.createTask({
-            taskRepository: input.project.taskRepository,
+      if (pendingRuleFixTask !== null) {
+        pendingRuleFixTask = appendRuleFixTaskBody(
+          pendingRuleFixTask,
+          ruleFixTaskBody,
+        );
+      } else {
+        try {
+          if (!input.dryRun)
+            await this.dependencies.taskRepository.createTask({
+              taskRepository: input.project.taskRepository,
+              title: ruleFixTaskTitle,
+              body: ruleFixTaskBody,
+              labelNames: input.project.newTaskLabelNames,
+            });
+        } catch (failure) {
+          failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
+          pendingRuleFixTask = {
             title: ruleFixTaskTitle,
             body: ruleFixTaskBody,
-            labelNames: input.project.newTaskLabelNames,
-          });
-      } catch (failure) {
-        failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
-        pendingRuleFixTask = { title: ruleFixTaskTitle, body: ruleFixTaskBody };
+          };
+        }
       }
     }
     const leftoverRecordCount = window.length - sentRecords.length;
