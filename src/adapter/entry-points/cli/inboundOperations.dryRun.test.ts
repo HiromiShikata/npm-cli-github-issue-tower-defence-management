@@ -155,6 +155,31 @@ const createTriageLog = (stateDirectoryPath: string) => {
   );
 };
 
+type OpusCheckState = {
+  lastCheckedAtIso: string | null;
+};
+
+const isOpusCheckState = (value: unknown): value is OpusCheckState => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  if (!('lastCheckedAtIso' in value)) {
+    return false;
+  }
+  return (
+    typeof value.lastCheckedAtIso === 'string' ||
+    value.lastCheckedAtIso === null
+  );
+};
+
+const readOpusCheckState = (statePath: string): OpusCheckState => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  if (!isOpusCheckState(parsed)) {
+    throw new Error('Invalid opus check state');
+  }
+  return parsed;
+};
+
 describe('inbound operation command wrappers', () => {
   test.each([
     [
@@ -284,8 +309,7 @@ describe('inbound operation command wrappers', () => {
         'opus-check-state.json',
       );
       const stateBefore = fs.readFileSync(statePath);
-      const commandRunner = mock<LocalCommandRunner>();
-      commandRunner.runCommand.mockResolvedValue({
+      const runCommand = jest.fn().mockResolvedValue({
         stdout: JSON.stringify({
           result: JSON.stringify([
             {
@@ -300,7 +324,17 @@ describe('inbound operation command wrappers', () => {
         stderr: '',
         exitCode: 0,
       });
-      const taskRepository = mock<InboundTaskRepository>();
+      const commandRunner: LocalCommandRunner = {
+        runCommand,
+        spawnInteractive: jest.fn(),
+      };
+      const commentOnTask = jest.fn();
+      const createTask = jest.fn();
+      const taskRepository: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(),
+        commentOnTask,
+        createTask,
+      };
 
       const result = await runInboundTriageCheck(
         {
@@ -313,18 +347,16 @@ describe('inbound operation command wrappers', () => {
       );
 
       expect(result.kind).toBe('checked');
-      expect(commandRunner.runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledTimes(1);
       if (dryRun) {
-        expect(taskRepository.commentOnTask).not.toHaveBeenCalled();
-        expect(taskRepository.createTask).not.toHaveBeenCalled();
+        expect(commentOnTask).not.toHaveBeenCalled();
+        expect(createTask).not.toHaveBeenCalled();
       }
       expect(fs.existsSync(statePath)).toBe(true);
       if (dryRun) {
         expect(fs.readFileSync(statePath)).toEqual(stateBefore);
       } else {
-        expect(
-          JSON.parse(fs.readFileSync(statePath, 'utf8')).lastCheckedAtIso,
-        ).toBe(nowIso);
+        expect(readOpusCheckState(statePath).lastCheckedAtIso).toBe(nowIso);
       }
     },
   );
