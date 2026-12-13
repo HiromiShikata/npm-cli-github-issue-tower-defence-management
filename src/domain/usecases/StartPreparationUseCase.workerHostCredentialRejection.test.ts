@@ -26,9 +26,26 @@ describe('StartPreparationUseCase worker host credential rejection', () => {
       stderr: 'Bad credentials (HTTP 401)\nsecond line',
       expected: 'Bad credentials (HTTP 401)',
     },
+    {
+      stdout:
+        'Opening workspace for URL: https://example.invalid/x\ngh api rate_limit failed (gh: Bad credentials (HTTP 401))\n',
+      stderr: '',
+      expected: 'gh api rate_limit failed (gh: Bad credentials (HTTP 401))',
+    },
+    {
+      stdout:
+        'Opening workspace for URL: https://example.invalid/x\nsome other line\n',
+      stderr: 'Bad credentials (HTTP 401)',
+      expected: 'Bad credentials (HTTP 401)',
+    },
+    {
+      stdout: 'Opening workspace for URL: https://example.invalid/x\n',
+      stderr: '',
+      expected: 'Opening workspace for URL: https://example.invalid/x',
+    },
     { stdout: '', stderr: '', expected: '' },
   ])(
-    'throws a rejection with the first non-empty output line',
+    'throws a rejection with the selected output line: $expected',
     async ({ stdout, stderr, expected }) => {
       const harness = createHarness([
         AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
