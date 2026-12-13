@@ -155,6 +155,77 @@ const statusFieldOptions = statusFieldOptionNames.map((name, index) => ({
   color: 'GRAY' as const,
 }));
 
+const reactivationPendingNow = Date.parse('2026-12-13T10:30:00.000Z');
+const reactivationPendingStories: ConsoleStoryEntry[] = [
+  {
+    storyName: 'Reactivation trigger examples',
+    storyOptionId: 'reactivation-trigger-examples',
+    color: 'BLUE',
+    description: '',
+    openItemCount: 3,
+    storyViewUrl: null,
+    items: [
+      {
+        number: 401,
+        title: 'Wait for the next action hour',
+        url: 'https://github.com/HiromiShikata/test-secretary-repo/issues/401',
+        repo: 'HiromiShikata/test-secretary-repo',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
+        projectItemId: 'PVTI_lAHOAGJHa84AFWnrzgSb401',
+        itemId: 'PVTI_lAHOAGJHa84AFWnrzgSb401',
+        isPr: false,
+        story: 'Reactivation trigger examples',
+        status: 'Awaiting Workspace',
+        agent: 'developer',
+        nextActionDate: new Date('2026-12-13T00:00:00.000Z').toISOString(),
+        nextActionHour: 11,
+        dependedIssueUrls: [],
+        labels: [],
+        createdAt: new Date('2026-12-01T08:00:00.000Z').toISOString(),
+        relatedOpenPullRequestUrls: [],
+      },
+      {
+        number: 402,
+        title: 'No reactivation trigger',
+        url: 'https://github.com/HiromiShikata/test-secretary-repo/issues/402',
+        repo: 'HiromiShikata/test-secretary-repo',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
+        projectItemId: 'PVTI_lAHOAGJHa84AFWnrzgSb402',
+        itemId: 'PVTI_lAHOAGJHa84AFWnrzgSb402',
+        isPr: false,
+        story: 'Reactivation trigger examples',
+        status: 'Todo by human',
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        dependedIssueUrls: [],
+        labels: [],
+        createdAt: new Date('2026-12-02T08:00:00.000Z').toISOString(),
+        relatedOpenPullRequestUrls: [],
+      },
+      {
+        number: 403,
+        title: 'Past reactivation date',
+        url: 'https://github.com/HiromiShikata/test-secretary-repo/issues/403',
+        repo: 'HiromiShikata/test-secretary-repo',
+        nameWithOwner: 'HiromiShikata/test-secretary-repo',
+        projectItemId: 'PVTI_lAHOAGJHa84AFWnrzgSb403',
+        itemId: 'PVTI_lAHOAGJHa84AFWnrzgSb403',
+        isPr: false,
+        story: 'Reactivation trigger examples',
+        status: 'Todo by human',
+        agent: null,
+        nextActionDate: new Date('2026-12-12T00:00:00.000Z').toISOString(),
+        nextActionHour: null,
+        dependedIssueUrls: [],
+        labels: [],
+        createdAt: new Date('2026-12-03T08:00:00.000Z').toISOString(),
+        relatedOpenPullRequestUrls: [],
+      },
+    ],
+  },
+];
+
 const meta: Meta<typeof ConsoleStoryList> = {
   title: 'Console/ConsoleStoryList',
   component: ConsoleStoryList,
@@ -202,6 +273,15 @@ export const WithStories: Story = {
     stories: storiesWithoutUrl,
     isLoading: false,
     error: null,
+  },
+};
+
+export const ReactivationPendingRow: Story = {
+  args: {
+    stories: reactivationPendingStories,
+    isLoading: false,
+    error: null,
+    now: reactivationPendingNow,
   },
 };
 
