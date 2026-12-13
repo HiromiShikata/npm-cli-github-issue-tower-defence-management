@@ -2680,8 +2680,7 @@ export const ConsolePage = () => {
       ) {
         const swapped = [...storyEntries];
         const [storyToMove] = swapped.splice(index, 1);
-        const adjustedTargetIndex =
-          targetIndex - (targetIndex > index ? 1 : 0);
+        const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
         const insertionIndex =
           direction === 'up' ? adjustedTargetIndex : adjustedTargetIndex + 1;
         swapped.splice(insertionIndex, 0, storyToMove);

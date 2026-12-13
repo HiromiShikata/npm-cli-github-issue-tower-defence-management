@@ -4026,8 +4026,7 @@ const handleReorderStoryUnlocked = async (
     return badRequest('cannot move in that direction');
   }
   const [storyToMove] = reordered.splice(index, 1);
-  const adjustedTargetIndex =
-    targetIndex - (targetIndex > index ? 1 : 0);
+  const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
   const insertionIndex =
     targetStoryOptionId === undefined
       ? targetIndex

@@ -78,7 +78,8 @@ const baseProps: ConsoleStoryListProps = {
   onToggleHideArchived: () => undefined,
   onToggleHideTriggered: () => undefined,
   onToggleHideEmptyStories: () => undefined,
-  onReorderStory: jest.fn() as unknown as ConsoleStoryListProps['onReorderStory'],
+  onReorderStory:
+    jest.fn() as unknown as ConsoleStoryListProps['onReorderStory'],
   onSortStoriesByColor: () => Promise.resolve(),
   onDeleteStory: () => Promise.resolve(),
   onRenameStory: () => Promise.resolve(),
@@ -166,7 +167,9 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
       />,
     );
 
-    expect(within(container).queryByText('Hidden between')).not.toBeInTheDocument();
+    expect(
+      within(container).queryByText('Hidden between'),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(
       within(rowNamed(container, 'Visible above')).getByRole('button', {
@@ -190,7 +193,9 @@ describe('ConsoleStoryList reorder controls with filtered stories', () => {
       <ConsoleStoryList {...baseProps} hideEmptyStories />,
     );
 
-    expect(within(container).queryByText('Hidden between')).not.toBeInTheDocument();
+    expect(
+      within(container).queryByText('Hidden between'),
+    ).not.toBeInTheDocument();
 
     expect(
       within(rowNamed(container, 'Visible above')).getByRole('button', {

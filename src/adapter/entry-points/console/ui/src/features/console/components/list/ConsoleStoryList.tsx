@@ -749,9 +749,7 @@ export const ConsoleStoryList = ({
                     className="console-op-button"
                     aria-label="Move up"
                     disabled={
-                      isFirst ||
-                      reorderInProgress ||
-                      storyWriteInFlight
+                      isFirst || reorderInProgress || storyWriteInFlight
                     }
                     onClick={() =>
                       void handleReorder(
@@ -767,11 +765,7 @@ export const ConsoleStoryList = ({
                     type="button"
                     className="console-op-button"
                     aria-label="Move down"
-                    disabled={
-                      isLast ||
-                      reorderInProgress ||
-                      storyWriteInFlight
-                    }
+                    disabled={isLast || reorderInProgress || storyWriteInFlight}
                     onClick={() =>
                       void handleReorder(
                         entry.storyOptionId,

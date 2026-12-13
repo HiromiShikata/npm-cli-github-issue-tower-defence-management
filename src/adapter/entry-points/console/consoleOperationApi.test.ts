@@ -10416,10 +10416,30 @@ describe('consoleOperationApi', () => {
         expectedOrder,
       }) => {
         const stories = [
-          { id: 'opt_a', name: 'Alpha', color: 'BLUE' as const, description: 'A' },
-          { id: 'opt_b', name: 'Beta', color: 'GREEN' as const, description: 'B' },
-          { id: 'opt_c', name: 'Gamma', color: 'RED' as const, description: 'C' },
-          { id: 'opt_d', name: 'Delta', color: 'PURPLE' as const, description: 'D' },
+          {
+            id: 'opt_a',
+            name: 'Alpha',
+            color: 'BLUE' as const,
+            description: 'A',
+          },
+          {
+            id: 'opt_b',
+            name: 'Beta',
+            color: 'GREEN' as const,
+            description: 'B',
+          },
+          {
+            id: 'opt_c',
+            name: 'Gamma',
+            color: 'RED' as const,
+            description: 'C',
+          },
+          {
+            id: 'opt_d',
+            name: 'Delta',
+            color: 'PURPLE' as const,
+            description: 'D',
+          },
         ];
         const baseProject = {
           ...projectWithOrderedStories(),
