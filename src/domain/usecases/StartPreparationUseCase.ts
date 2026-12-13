@@ -1089,6 +1089,81 @@ export class StartPreparationUseCase {
         );
         continue;
       }
+      let spawnEnv: Record<string, string> | undefined;
+      let routedModelName: string | null = null;
+      let selectedTokenName: string | null = null;
+      const isClaudeTask =
+        modelRuntimeOf(
+          labelModelName ||
+            mappedModelName ||
+            params.defaultLlmModelName ||
+            selectedTokensWithLimits[0]?.model ||
+            '',
+        ) === 'claude';
+      const nowEpochSeconds = Math.floor(Date.now() / 1000);
+      const sessionName = `${issue.url}/${agent}`;
+      const previous = isClaudeTask
+        ? this.previousDispatchOauthTokenRepository.readPreviousDispatchRecord(
+            sessionName,
+          )
+        : null;
+      const previousTokenFingerprint = previous?.tokenFingerprint ?? null;
+      if (previous !== null && previous.diagnostic !== null) {
+        console.error(previous.diagnostic);
+      }
+      const previousTokenWithinWindow =
+        previous !== null &&
+        previous.diagnostic === null &&
+        previous.tokenFingerprint !== null &&
+        previous.lastDispatchEndedAtEpochSeconds !== null &&
+        nowEpochSeconds - previous.lastDispatchEndedAtEpochSeconds <=
+          PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS;
+      const previousTokenUsage = previousTokenWithinWindow
+        ? (tokenUsages.find(
+            (usage) =>
+              this.previousDispatchOauthTokenRepository.fingerprintOfToken(
+                usage.token,
+              ) === previous.tokenFingerprint,
+          ) ?? null)
+        : null;
+      const previousTokenCandidate =
+        previousTokenUsage === null
+          ? null
+          : (selectedTokensWithLimits.find(
+              (candidate) => candidate.token === previousTokenUsage.token,
+            ) ?? null);
+      if (
+        !tokenInFlightCountsLoaded &&
+        isClaudeTask &&
+        rotationTokens !== null &&
+        proxyBaseUrl !== null
+      ) {
+        await this.claudeTokenUsageRepository.ensureObservable();
+        tokenInFlightCounts =
+          await this.claudeTokenUsageRepository.getTokenInFlightCounts();
+        tokenInFlightCountsLoaded = true;
+      }
+      const previousTokenRunningCount =
+        previousTokenUsage === null
+          ? 0
+          : (tokenInFlightCounts[previousTokenUsage.token] ?? 0) +
+            (spawnedInThisRunByToken[previousTokenUsage.token] ?? 0);
+      const previousTokenDecision = previousTokenWithinWindow
+        ? previousDispatchTokenKeepDecision(
+            previousTokenUsage,
+            previousTokenCandidate?.limit ?? null,
+            previousTokenRunningCount,
+            nowEpochSeconds,
+          )
+        : null;
+      if (
+        previousTokenDecision?.type === 'notKept' &&
+        previousTokenFingerprint !== null
+      ) {
+        console.log(
+          `Did not keep previous dispatch token for ${sessionName} (${previousTokenFingerprint}): ${previousTokenDecision.reason}.`,
+        );
+      }
       if (
         (claudeSlotsExhausted || claudeRotationUnavailable) &&
         candidateModelName !== null &&
@@ -1097,7 +1172,6 @@ export class StartPreparationUseCase {
       ) {
         continue;
       }
-
       const resolvedLiveIssue: Issue = staleness.liveIssue;
       try {
         await this.issueRepository.updateStatus(
@@ -1142,9 +1216,6 @@ export class StartPreparationUseCase {
         resolvedLiveIssue.status = AWAITING_WORKSPACE_STATUS_NAME;
       };
 
-      let spawnEnv: Record<string, string> | undefined;
-      let routedModelName: string | null = null;
-      let selectedTokenName: string | null = null;
       if (
         rotationTokens !== null &&
         proxyBaseUrl !== null &&
@@ -1156,22 +1227,7 @@ export class StartPreparationUseCase {
             '',
         ) === 'claude'
       ) {
-        if (!tokenInFlightCountsLoaded) {
-          await this.claudeTokenUsageRepository.ensureObservable();
-          tokenInFlightCounts =
-            await this.claudeTokenUsageRepository.getTokenInFlightCounts();
-          tokenInFlightCountsLoaded = true;
-        }
         const tokensDeniedThisAttempt = new Set<string>();
-        const nowEpochSeconds = Math.floor(Date.now() / 1000);
-        const sessionName = `${issue.url}/${agent}`;
-        const previous =
-          this.previousDispatchOauthTokenRepository.readPreviousDispatchRecord(
-            sessionName,
-          );
-        if (previous.diagnostic !== null) {
-          console.error(previous.diagnostic);
-        }
         const tokenToFillOf = (): {
           token: string;
           model: string;
@@ -1191,50 +1247,10 @@ export class StartPreparationUseCase {
           );
         let reservedTokenToFill: { token: string; model: string } | null = null;
         let reservationFailureReason: string | null = null;
-        const previousTokenWithinWindow =
-          previous.diagnostic === null &&
-          previous.tokenFingerprint !== null &&
-          previous.lastDispatchEndedAtEpochSeconds !== null &&
-          nowEpochSeconds - previous.lastDispatchEndedAtEpochSeconds <=
-            PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS;
-        const previousTokenUsage = previousTokenWithinWindow
-          ? (tokenUsages.find(
-              (usage) =>
-                this.previousDispatchOauthTokenRepository.fingerprintOfToken(
-                  usage.token,
-                ) === previous.tokenFingerprint,
-            ) ?? null)
-          : null;
-        const previousTokenCandidate =
-          previousTokenUsage === null
-            ? null
-            : (selectedTokensWithLimits.find(
-                (candidate) => candidate.token === previousTokenUsage.token,
-              ) ?? null);
-        const previousTokenRunningCount =
-          previousTokenUsage === null
-            ? 0
-            : (tokenInFlightCounts[previousTokenUsage.token] ?? 0) +
-              (spawnedInThisRunByToken[previousTokenUsage.token] ?? 0);
-        const previousTokenDecision = previousTokenWithinWindow
-          ? previousDispatchTokenKeepDecision(
-              previousTokenUsage,
-              previousTokenCandidate?.limit ?? null,
-              previousTokenRunningCount,
-              nowEpochSeconds,
-            )
-          : null;
-        if (
-          previousTokenDecision?.type === 'notKept' &&
-          previous.tokenFingerprint !== null
-        ) {
-          console.log(
-            `Did not keep previous dispatch token for ${sessionName} (${previous.tokenFingerprint}): ${previousTokenDecision.reason}.`,
-          );
-        }
         if (
           previousTokenDecision?.type === 'keep' &&
-          previousTokenCandidate !== null
+          previousTokenCandidate !== null &&
+          previousTokenFingerprint !== null
         ) {
           let reserved: boolean;
           try {
@@ -1253,11 +1269,11 @@ export class StartPreparationUseCase {
           if (reserved) {
             reservedTokenToFill = previousTokenCandidate;
             console.log(
-              `Kept previous dispatch token for ${sessionName} (${previous.tokenFingerprint}).`,
+              `Kept previous dispatch token for ${sessionName} (${previousTokenFingerprint}).`,
             );
           } else {
             console.log(
-              `Did not keep previous dispatch token for ${sessionName} (${previous.tokenFingerprint}): reservation denied.`,
+              `Did not keep previous dispatch token for ${sessionName} (${previousTokenFingerprint}): reservation denied.`,
             );
             tokensDeniedThisAttempt.add(previousTokenCandidate.token);
           }
