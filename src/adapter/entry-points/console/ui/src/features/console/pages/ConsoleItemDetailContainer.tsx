@@ -61,6 +61,7 @@ import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
+  removeUploadPlaceholders,
 } from '../logic/commentDraftStorage';
 import type { CommentFoldSettings } from '../logic/commentFoldSettings';
 import type { ConsoleActionRecord } from '../logic/consoleActionRecord';
@@ -431,7 +432,7 @@ export const ConsoleItemDetailContainer = ({
   const commentCheckboxConfirmedRef = useRef<Record<string, boolean>>({});
   const recordPendingUploadComment = useCallback(
     (body: string): string | null => {
-      if (!body.includes('![uploading ')) return null;
+      if (typeof recordUnsentCommentSend !== 'function') return null;
       try {
         return recordUnsentCommentSend(item.projectItemId, body);
       } catch (cause) {
@@ -993,6 +994,8 @@ export const ConsoleItemDetailContainer = ({
                     }
                     commentPostAssumedAlreadySucceededSoRetryOnlyUpdatesStatus = true;
                     if (isCommentPosted) {
+                      if (unsentSendId !== null)
+                        settleUnsentCommentSend(unsentSendId);
                       reject(cause);
                       throw cause;
                     }
@@ -1029,9 +1032,12 @@ export const ConsoleItemDetailContainer = ({
                     {
                       ...buildTriageOfflinePayload(pjcode, item, 'set_status', {
                         statusName: awaitingWorkspaceOption.name,
-                        commentBody: body,
+                        commentBody:
+                          unsentSendId === null
+                            ? body
+                            : removeUploadPlaceholders(body),
                       }),
-                      composerDraftBody: body,
+                      composerDraftBody: removeUploadPlaceholders(body),
                     },
                     timing,
                   ),
@@ -1053,10 +1059,6 @@ export const ConsoleItemDetailContainer = ({
                   },
                 },
                 composerDraft: { projectItemId: item.projectItemId, body },
-                onPersisted: () => {
-                  if (unsentSendId !== null)
-                    settleUnsentCommentSend(unsentSendId);
-                },
               });
             },
           );
@@ -1137,8 +1139,13 @@ export const ConsoleItemDetailContainer = ({
       offline: [
         withConsoleActionTiming(
           {
-            ...commentOfflinePayloadBuild(pjcode, item, body, commentActionId),
-            composerDraftBody: body,
+            ...commentOfflinePayloadBuild(
+              pjcode,
+              item,
+              unsentSendId === null ? body : removeUploadPlaceholders(body),
+              commentActionId,
+            ),
+            composerDraftBody: removeUploadPlaceholders(body),
           },
           timing,
         ),
@@ -1148,9 +1155,6 @@ export const ConsoleItemDetailContainer = ({
       ],
       overlayPatch: { done: true, closed: true },
       composerDraft: { projectItemId: item.projectItemId, body },
-      onPersisted: () => {
-        if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
-      },
     });
   };
 

@@ -1,6 +1,7 @@
 import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
+  removeUploadPlaceholders,
   saveCommentDrafts,
 } from './commentDraftStorage';
 
@@ -36,9 +37,6 @@ const newId = (): string =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-const removeUploadPlaceholders = (body: string): string =>
-  body.replace(/\n{0,3}!\[uploading [^\n]+?\]\(\)\n?/g, '\n\n').trim();
-
 export const recordUnsentCommentSend = (
   itemKey: string,
   body: string,
@@ -62,7 +60,8 @@ export const restoreUnsentCommentSend = (id: string): string | null => {
     entry.itemKey,
     mergeRestoredCommentDraft(drafts.get(entry.itemKey) ?? '', entry.body),
   );
-  saveCommentDrafts(drafts);
+  if (!saveCommentDrafts(drafts)) return entry.body;
+  window.dispatchEvent(new Event('console-comment-drafts-updated'));
   write(entries.filter((candidate) => candidate.id !== id));
   return entry.body;
 };
@@ -79,6 +78,6 @@ export const recoverUnsentCommentSends = (): void => {
       mergeRestoredCommentDraft(drafts.get(entry.itemKey) ?? '', body),
     );
   }
-  saveCommentDrafts(drafts);
+  if (!saveCommentDrafts(drafts)) return;
   write([]);
 };
