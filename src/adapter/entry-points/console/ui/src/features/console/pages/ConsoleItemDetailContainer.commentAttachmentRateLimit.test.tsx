@@ -1,0 +1,127 @@
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import type { ConsoleCaches } from '../hooks/useConsoleCaches';
+import type { ConsoleOperationsApi } from '../hooks/useConsoleOperations';
+import { ConsoleAttachmentTransientFailureError } from '../lib/consoleApi';
+import { registerPendingUploadBatch } from '../lib/pendingUploads';
+import { ResourceCache } from '../lib/resourceCache';
+import type { ConsoleComment } from '../logic/types';
+import {
+  consoleListItemsFixture,
+  consoleStatusOptionsFixture,
+  consoleStoryColorsFixture,
+} from '../testing/fixtures';
+import { ConsoleItemDetailContainer } from './ConsoleItemDetailContainer';
+
+jest.mock(
+  '../logic/unsentCommentSendStorage',
+  () => ({
+    recordUnsentCommentSend: jest.fn(() => 'unsent-send-id'),
+    restoreUnsentCommentSend: jest.fn(),
+    settleUnsentCommentSend: jest.fn(),
+  }),
+  { virtual: true },
+);
+
+const item = consoleListItemsFixture[2];
+
+const buildCaches = (): ConsoleCaches => {
+  const client = {
+    fetchItemBody: async () => '# body',
+    fetchCrossReferences: async () => [],
+    fetchComments: async (): Promise<ConsoleComment[]> => [],
+    fetchPrFiles: async () => [],
+    fetchPrCommits: async () => [],
+    fetchRelatedPrs: async () => [],
+    fetchIssueState: async () => ({
+      state: 'open' as const,
+      merged: false,
+      isPullRequest: false,
+      title: 'Issue',
+      stateReason: '',
+    }),
+    fetchPullRequestStatus: async () => ({
+      found: false,
+      isConflicted: false,
+      mergeableStatus: 'UNKNOWN' as const,
+      isPassedAllCiJob: false,
+      isCiStateSuccess: false,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+    }),
+  };
+  return {
+    client,
+    body: new ResourceCache(client.fetchItemBody),
+    comments: new ResourceCache(client.fetchComments),
+    crossReferences: new ResourceCache(client.fetchCrossReferences),
+    files: new ResourceCache(client.fetchPrFiles),
+    commits: new ResourceCache(client.fetchPrCommits),
+    relatedPrs: new ResourceCache(client.fetchRelatedPrs),
+    state: new ResourceCache(client.fetchIssueState),
+    prStatus: new ResourceCache(client.fetchPullRequestStatus),
+  } as ConsoleCaches;
+};
+
+const buildOperations = (): ConsoleOperationsApi =>
+  ({
+    addComment: jest.fn(async () => ({
+      id: 1,
+      author: 'HiromiShikata',
+      body: 'comment body',
+      createdAt: '2026-06-19T11:58:00.000Z',
+    })),
+    addCommentAndMoveToAwaitingWorkspace: jest.fn(async () => ({
+      id: 1,
+      author: 'HiromiShikata',
+      body: 'comment body',
+      createdAt: '2026-06-19T11:58:00.000Z',
+    })),
+    uploadAttachment: jest.fn(async () => ''),
+  }) as unknown as ConsoleOperationsApi;
+
+describe('ConsoleItemDetailContainer pending comment with a rate-limited upload', () => {
+  it('keeps the text, image, and close follow-on in the persisted action queue', async () => {
+    const uploadFailure = new ConsoleAttachmentTransientFailureError(
+      'asset upload policy request was rate-limited (HTTP 429)',
+      { rateLimited: true, retryNotBeforeEpochMs: Date.now() + 60_000 },
+    );
+    const uploadResult = Promise.reject(uploadFailure);
+    registerPendingUploadBatch(item.projectItemId, ['screenshot.png'], uploadResult);
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={buildOperations()}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+      target: {
+        value: 'Keep this text\n\n![uploading screenshot.png]()',
+      },
+    });
+    fireEvent.click(view.getByText('Comment & Close'));
+
+    await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+    const queued = onQueueAction.mock.calls[0][0];
+    expect(queued.offline).toHaveLength(2);
+    expect(JSON.stringify(queued.offline)).toContain('Keep this text');
+    expect(JSON.stringify(queued.offline)).toContain('screenshot.png');
+    expect(onCommentError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Comment not posted'),
+      expect.anything(),
+    );
+  });
+});

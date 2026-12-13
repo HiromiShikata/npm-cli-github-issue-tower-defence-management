@@ -1,0 +1,115 @@
+import { ConsoleAttachmentTransientFailureError, ConsoleNetworkError } from '../lib/consoleApi';
+import { uploadOrHoldAttachments } from './heldAttachments';
+
+const file = new File(['image'], 'screenshot.png', { type: 'image/png' });
+const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+
+const heldStore = () => ({
+  putAttachments: jest.fn(async () => undefined),
+  loadAttachments: jest.fn(async () => []),
+  deleteAttachments: jest.fn(async () => undefined),
+});
+
+describe('uploadOrHoldAttachments rate-limit handling', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(retryNotBeforeEpochMs - 1_000);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('keeps a network failure held for later delivery', async () => {
+    const store = heldStore();
+    const result = await uploadOrHoldAttachments({
+      files: file,
+      online: true,
+      uploadFiles: jest.fn(async () => {
+        throw new ConsoleNetworkError('upload timed out');
+      }),
+      store,
+      createId: () => 'held-image',
+    });
+
+    expect(JSON.parse(result)).toEqual([
+      {
+        fileName: 'screenshot.png',
+        status: 'held',
+        markdown: '![held upload screenshot.png](held-attachment:held-image)',
+      },
+    ]);
+    expect(store.putAttachments).toHaveBeenCalledWith('held-image', [file]);
+  });
+
+  it('rethrows a transient failure that is not rate limited', async () => {
+    const failure = new ConsoleAttachmentTransientFailureError('temporary', {
+      rateLimited: false,
+      retryNotBeforeEpochMs: null,
+    });
+
+    await expect(
+      uploadOrHoldAttachments({
+        files: file,
+        online: true,
+        uploadFiles: jest.fn(async () => {
+          throw failure;
+        }),
+        store: heldStore(),
+        createId: () => 'unused',
+      }),
+    ).rejects.toBe(failure);
+  });
+
+  it('waits until the reported retry time and retries a rate-limited upload once', async () => {
+    const uploadFiles = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockRejectedValueOnce(
+        new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: 'screenshot.png',
+            status: 'uploaded',
+            markdown: '![screenshot.png](https://github.com/user-attachments/1)',
+          },
+        ]),
+      );
+
+    const resultPromise = uploadOrHoldAttachments({
+      files: file,
+      online: true,
+      uploadFiles,
+      store: heldStore(),
+      createId: () => 'unused',
+    });
+    await Promise.resolve();
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(999);
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(resultPromise).resolves.toContain('user-attachments/1');
+    expect(uploadFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a permanent upload failure as an error', async () => {
+    const failure = new Error('policy rejected');
+
+    await expect(
+      uploadOrHoldAttachments({
+        files: file,
+        online: true,
+        uploadFiles: jest.fn(async () => {
+          throw failure;
+        }),
+        store: heldStore(),
+        createId: () => 'unused',
+      }),
+    ).rejects.toBe(failure);
+  });
+});
