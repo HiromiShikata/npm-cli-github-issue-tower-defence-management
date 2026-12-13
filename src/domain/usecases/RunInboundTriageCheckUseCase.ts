@@ -1,5 +1,7 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
+import type { PendingFollowUp } from '../entities/inboundMessage/InboundPendingFollowUp';
+import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import type { InboundOpusError } from '../services/inboundMessage/inboundOpusCheck';
 import {
   buildInboundOpusCheckPrompt,
@@ -62,15 +64,68 @@ export class RunInboundTriageCheckUseCase {
     project: InboundIngestProjectConfig;
     dryRun: boolean;
   }): Promise<RunInboundTriageCheckResult> {
-    let state = await this.dependencies.opusCheckStateRepository.read();
+    let state =
+      (await this.dependencies.opusCheckStateRepository.read()) as OpusCheckState | null;
     if (state === null) {
       state = initialOpusCheckState(input.nowIso);
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(state);
     }
+    if (state === null)
+      throw new Error('inbound Opus state was not initialized');
     if (state.stable) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
+    const existingPendingFollowUps = (state.pendingFollowUps ??
+      []) as unknown as PendingFollowUp[];
+    state = {
+      ...state,
+      pendingFollowUps:
+        existingPendingFollowUps as OpusCheckState['pendingFollowUps'],
+      pendingRuleFixTask: state.pendingRuleFixTask ?? null,
+    };
+    const failedFollowUps: { messageId: string; reason: string }[] = [];
+    const pendingFollowUps: PendingFollowUp[] = [...existingPendingFollowUps];
+    let pendingRuleFixTask = state.pendingRuleFixTask ?? null;
+    if (pendingRuleFixTask !== null) {
+      try {
+        if (!input.dryRun)
+          await this.dependencies.taskRepository.createTask({
+            taskRepository: input.project.taskRepository,
+            title: pendingRuleFixTask.title,
+            body: pendingRuleFixTask.body,
+            labelNames: input.project.newTaskLabelNames,
+          });
+        pendingRuleFixTask = null;
+      } catch (error) {
+        failedFollowUps.push({ messageId: '', reason: reasonOf(error) });
+      }
+    }
+    for (const pending of existingPendingFollowUps) {
+      try {
+        if (pending.correctCategory !== 'ignore' && !input.dryRun) {
+          if (pending.correctIssueUrl !== null)
+            await this.dependencies.taskRepository.commentOnTask(
+              pending.correctIssueUrl,
+              inboundTaskCommentBodyOf(pending.message),
+            );
+          else
+            await this.dependencies.taskRepository.createTask({
+              taskRepository: input.project.taskRepository,
+              title: inboundNewTaskTitleOf(pending.message),
+              body: inboundNewTaskBodyOf(pending.message),
+              labelNames: input.project.newTaskLabelNames,
+            });
+        }
+        if (!input.dryRun)
+          pendingFollowUps.splice(pendingFollowUps.indexOf(pending), 1);
+      } catch (error) {
+        failedFollowUps.push({
+          messageId: pending.message.messageId,
+          reason: reasonOf(error),
+        });
+      }
+    }
     const window = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
@@ -84,27 +139,21 @@ export class RunInboundTriageCheckUseCase {
         criteriaText: input.criteriaText,
         records: window,
       });
-      const batch = batches[0];
-      if (batch !== undefined) {
-        sentRecords = batch;
-        const run = await this.dependencies.triageRepository.runTriage({
-          model: input.opusModel,
-          prompt: buildInboundOpusCheckPrompt({
-            rulesText: input.rulesText,
-            criteriaText: input.criteriaText,
-            records: sentRecords,
-          }),
-        });
-        inputTokens += run.inputTokens;
-        outputTokens += run.outputTokens;
-        errors = [
-          ...errors,
-          ...parseInboundOpusCheckOutput(
-            run.rawText,
-            new Set(sentRecords.map((record) => record.message.messageId)),
-          ),
-        ];
-      }
+      sentRecords = batches[0] ?? [];
+      const run = await this.dependencies.triageRepository.runTriage({
+        model: input.opusModel,
+        prompt: buildInboundOpusCheckPrompt({
+          rulesText: input.rulesText,
+          criteriaText: input.criteriaText,
+          records: sentRecords,
+        }),
+      });
+      inputTokens += run.inputTokens;
+      outputTokens += run.outputTokens;
+      errors = parseInboundOpusCheckOutput(
+        run.rawText,
+        new Set(sentRecords.map((record) => record.message.messageId)),
+      );
     } catch (error) {
       const next = opusCheckStateAfter({
         state,
@@ -127,8 +176,8 @@ export class RunInboundTriageCheckUseCase {
       sentRecords.map((record) => [record.message.messageId, record]),
     );
     const followUps: InboundOpusFollowUp[] = [];
-    const failedFollowUps: { messageId: string; reason: string }[] = [];
     let ruleFixTaskTitle: string | null = null;
+    let ruleFixTaskBody: string | null = null;
     for (const error of errors) {
       const record = recordsByMessageId.get(error.messageId);
       if (!record) continue;
@@ -163,20 +212,31 @@ export class RunInboundTriageCheckUseCase {
           messageId: error.messageId,
           reason: reasonOf(failure),
         });
+        pendingFollowUps.push({
+          message: record.message,
+          correctCategory: error.correctCategory,
+          correctIssueUrl: error.correctIssueUrl,
+          reason: error.reason,
+        });
       }
     }
     if (errors.length > 0) {
       ruleFixTaskTitle = inboundRuleFixTaskTitleOf(input.nowIso);
+      ruleFixTaskBody = inboundRuleFixTaskBodyOf({
+        errors,
+        recordsByMessageId,
+      });
       try {
         if (!input.dryRun)
           await this.dependencies.taskRepository.createTask({
             taskRepository: input.project.taskRepository,
             title: ruleFixTaskTitle,
-            body: inboundRuleFixTaskBodyOf({ errors, recordsByMessageId }),
+            body: ruleFixTaskBody,
             labelNames: input.project.newTaskLabelNames,
           });
       } catch (failure) {
         failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
+        pendingRuleFixTask = { title: ruleFixTaskTitle, body: ruleFixTaskBody };
       }
     }
     const leftoverRecordCount = window.length - sentRecords.length;
@@ -191,6 +251,9 @@ export class RunInboundTriageCheckUseCase {
       sentRecordCount: sentRecords.length,
       hasLeftover: leftoverRecordCount > 0,
     });
+    next.pendingFollowUps =
+      pendingFollowUps as OpusCheckState['pendingFollowUps'];
+    next.pendingRuleFixTask = pendingRuleFixTask;
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {

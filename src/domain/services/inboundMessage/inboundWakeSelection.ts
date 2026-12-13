@@ -3,6 +3,8 @@ import {
   IN_TMUX_STATUS_NAME,
   PREPARATION_STATUS_NAME,
   TODO_STATUS_NAME,
+  ICEBOX_STATUS_NAME,
+  DISABLED_STATUS_NAME,
 } from '../../entities/WorkflowStatus';
 export const inboundHourStartIsoOf = (nowIso: string): string => {
   const date = new Date(nowIso);
@@ -33,6 +35,7 @@ export type WakeIssueSnapshot = {
 };
 export type WakeDecision =
   | { kind: 'wake' }
+  | { kind: 'skip'; reason: 'icebox' | 'disabled' }
   | {
       kind:
         | 'notFound'
@@ -41,7 +44,9 @@ export type WakeDecision =
         | 'todoByHuman'
         | 'inTmuxByHuman'
         | 'done'
-        | 'preparation';
+        | 'preparation'
+        | 'icebox'
+        | 'disabled';
       reason:
         | 'notFound'
         | 'closed'
@@ -49,7 +54,9 @@ export type WakeDecision =
         | 'todoByHuman'
         | 'inTmuxByHuman'
         | 'done'
-        | 'preparation';
+        | 'preparation'
+        | 'icebox'
+        | 'disabled';
     };
 export const wakeDecisionOf = (
   issue: WakeIssueSnapshot | null,
@@ -65,5 +72,9 @@ export const wakeDecisionOf = (
     return { kind: 'done', reason: 'done' };
   if (issue.status === PREPARATION_STATUS_NAME)
     return { kind: 'preparation', reason: 'preparation' };
+  if (issue.status === ICEBOX_STATUS_NAME)
+    return { kind: 'skip', reason: 'icebox' };
+  if (issue.status === DISABLED_STATUS_NAME)
+    return { kind: 'skip', reason: 'disabled' };
   return { kind: 'wake' };
 };

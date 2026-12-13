@@ -11,6 +11,8 @@ export type OpusCheckState = {
   totalInputTokens: number;
   totalOutputTokens: number;
   consumedRecordCount: number;
+  pendingFollowUps?: Array<PendingFollowUp & { correctIssueUrl: string }>;
+  pendingRuleFixTask?: { title: string; body: string } | null;
 };
 const addHours = (iso: string, hours: number): string =>
   new Date(Date.parse(iso) + hours * 3600000).toISOString();
@@ -24,6 +26,8 @@ export const initialOpusCheckState = (nowIso: string): OpusCheckState => ({
   totalInputTokens: 0,
   totalOutputTokens: 0,
   consumedRecordCount: 0,
+  pendingFollowUps: [],
+  pendingRuleFixTask: null,
 });
 export const isOpusCheckDue = (
   state: OpusCheckState,
@@ -93,3 +97,4 @@ export const opusCheckStateAfter = (input: {
         ),
       };
 };
+import type { PendingFollowUp } from '../../entities/inboundMessage/InboundPendingFollowUp';
