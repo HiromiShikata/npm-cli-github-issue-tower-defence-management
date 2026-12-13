@@ -88,6 +88,7 @@ export class WakeInboundRecordedIssuesUseCase {
       failed: [],
     };
     const failedUrls = new Set<string>();
+    const preparationUrls = new Set<string>();
     const seen = new Set<string>();
     for (const entry of split.due) {
       if (seen.has(entry.issueUrl)) continue;
@@ -108,6 +109,8 @@ export class WakeInboundRecordedIssuesUseCase {
           issueUrl: entry.issueUrl,
           reason: decision.reason,
         });
+        if (decision.kind === 'preparation')
+          preparationUrls.add(entry.issueUrl);
         continue;
       }
       try {
@@ -142,7 +145,11 @@ export class WakeInboundRecordedIssuesUseCase {
     if (!input.dryRun)
       await this.dependencies.wakeStateRepository.writePending([
         ...split.notDue,
-        ...split.due.filter((entry) => failedUrls.has(entry.issueUrl)),
+        ...split.due.filter(
+          (entry) =>
+            failedUrls.has(entry.issueUrl) ||
+            preparationUrls.has(entry.issueUrl),
+        ),
       ]);
     return result;
   }

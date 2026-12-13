@@ -1,6 +1,7 @@
 import {
   DONE_STATUS_NAME,
   IN_TMUX_STATUS_NAME,
+  PREPARATION_STATUS_NAME,
   TODO_STATUS_NAME,
 } from '../../entities/WorkflowStatus';
 export const inboundHourStartIsoOf = (nowIso: string): string => {
@@ -39,14 +40,16 @@ export type WakeDecision =
         | 'pullRequest'
         | 'todoByHuman'
         | 'inTmuxByHuman'
-        | 'done';
+        | 'done'
+        | 'preparation';
       reason:
         | 'notFound'
         | 'closed'
         | 'pullRequest'
         | 'todoByHuman'
         | 'inTmuxByHuman'
-        | 'done';
+        | 'done'
+        | 'preparation';
     };
 export const wakeDecisionOf = (
   issue: WakeIssueSnapshot | null,
@@ -60,5 +63,7 @@ export const wakeDecisionOf = (
     return { kind: 'inTmuxByHuman', reason: 'inTmuxByHuman' };
   if (issue.status === DONE_STATUS_NAME)
     return { kind: 'done', reason: 'done' };
+  if (issue.status === PREPARATION_STATUS_NAME)
+    return { kind: 'preparation', reason: 'preparation' };
   return { kind: 'wake' };
 };

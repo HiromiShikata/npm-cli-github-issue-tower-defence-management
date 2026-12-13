@@ -32,6 +32,7 @@ export type RunInboundTriageCheckResult =
       kind: 'checked';
       checkedAtIso: string;
       recordsChecked: number;
+      leftoverRecordCount: number;
       errors: InboundOpusError[];
       followUps: InboundOpusFollowUp[];
       ruleFixTaskTitle: string | null;
@@ -78,6 +79,11 @@ export class RunInboundTriageCheckUseCase {
           Date.parse(state?.lastCheckedAtIso ?? state.startedAtIso) &&
         Date.parse(record.recordedAtIso) <= Date.parse(input.nowIso),
     );
+    const orderedRecords = [...records].sort(
+      (left, right) =>
+        Date.parse(left.recordedAtIso) - Date.parse(right.recordedAtIso),
+    );
+    let sentRecords: InboundTriageRecord[] = [];
     let errors: InboundOpusError[] = [];
     let inputTokens = 0;
     let outputTokens = 0;
@@ -85,9 +91,11 @@ export class RunInboundTriageCheckUseCase {
       const batches = packInboundOpusCheckBatches({
         rulesText: input.rulesText,
         criteriaText: input.criteriaText,
-        records,
+        records: orderedRecords,
       });
-      for (const batch of batches) {
+      const batch = batches[0];
+      if (batch !== undefined) {
+        sentRecords = batch;
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
           prompt: buildInboundOpusCheckPrompt({
@@ -105,8 +113,7 @@ export class RunInboundTriageCheckUseCase {
             new Set(batch.map((record) => record.message.messageId)),
           ),
         ];
-      }
-      if (records.length === 0 && batches.length === 0) {
+      } else if (orderedRecords.length === 0) {
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
           prompt: buildInboundOpusCheckPrompt({
@@ -136,7 +143,7 @@ export class RunInboundTriageCheckUseCase {
       };
     }
     const recordsByMessageId = new Map(
-      records.map((record) => [record.message.messageId, record]),
+      sentRecords.map((record) => [record.message.messageId, record]),
     );
     const followUps: InboundOpusFollowUp[] = [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
@@ -191,7 +198,8 @@ export class RunInboundTriageCheckUseCase {
         failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
       }
     }
-    const next = opusCheckStateAfter({
+    const leftoverRecordCount = orderedRecords.length - sentRecords.length;
+    let next = opusCheckStateAfter({
       state,
       checkedAtIso: input.nowIso,
       outcome:
@@ -200,12 +208,25 @@ export class RunInboundTriageCheckUseCase {
           : { kind: 'errors', errorCount: errors.length },
       usage: { inputTokens, outputTokens },
     });
+    if (leftoverRecordCount > 0) {
+      next = {
+        ...next,
+        lastCheckedAtIso:
+          sentRecords[sentRecords.length - 1]?.recordedAtIso ??
+          state.lastCheckedAtIso,
+        nextDueAtIso: new Date(
+          Date.parse(input.nowIso) + 3600000,
+        ).toISOString(),
+        stable: false,
+      };
+    }
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {
       kind: 'checked',
       checkedAtIso: input.nowIso,
-      recordsChecked: records.length,
+      recordsChecked: sentRecords.length,
+      leftoverRecordCount,
       errors,
       followUps,
       ruleFixTaskTitle,

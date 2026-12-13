@@ -78,6 +78,10 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
       messages.push(...(body.messages ?? []));
       cursor = body.response_metadata?.next_cursor ?? '';
       if (!cursor) break;
+      if (page === 9)
+        throw new Error(
+          'Slack conversations.history has more than 10 pages; narrow the poll window',
+        );
     }
     return messages;
   }

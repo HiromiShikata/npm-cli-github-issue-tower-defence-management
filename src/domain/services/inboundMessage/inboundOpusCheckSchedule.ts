@@ -48,6 +48,7 @@ export const opusCheckStateAfter = (input: {
   if (input.outcome.kind === 'failed')
     return {
       ...state,
+      checksCompleted: 0,
       nextDueAtIso: addHours(input.checkedAtIso, 1),
       lastFailureAtIso: input.checkedAtIso,
     };

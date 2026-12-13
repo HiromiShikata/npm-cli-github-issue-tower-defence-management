@@ -37,6 +37,7 @@ import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFil
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
+import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -241,11 +242,19 @@ export const runIngestSlackInboundMessages = async (
         recordedAtIso: options.nowIso,
       }),
     );
+    const outcomeKindByKey = new Map(
+      result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
+    );
     await cursors.write(
       slackCursorsAfter({
         previous: polled.cursorsBefore,
         entries: polled.entries,
-        isFullyProcessed: () => true,
+        isFullyProcessed: (message) => {
+          const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
+          return (
+            kind === undefined || (kind !== 'failed' && kind !== 'unjudged')
+          );
+        },
       }),
     );
   }
