@@ -122,7 +122,9 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
 
       await waitFor(() => expect(fetcher.mock.calls.length).toBe(1));
       if (testCase.localCopy !== undefined) {
-        await waitFor(() => expect(result.current.data).toBe(testCase.localCopy));
+        await waitFor(() =>
+          expect(result.current.data).toBe(testCase.localCopy),
+        );
       }
       pending.resolve(FRESH);
 
