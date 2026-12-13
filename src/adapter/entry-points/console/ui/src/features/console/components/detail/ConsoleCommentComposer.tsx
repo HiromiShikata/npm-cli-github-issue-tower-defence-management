@@ -17,6 +17,7 @@ export type ConsoleCommentComposerProps = {
   onOkAndAwaitingWorkspace?: () => void;
   onUploadFile?: (files: File | File[]) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
+  clearDraftRevision?: number;
 };
 
 type ComposerStatus =
@@ -97,17 +98,29 @@ export const ConsoleCommentComposer = ({
   onOkAndAwaitingWorkspace,
   onUploadFile,
   onOpenChange,
+  clearDraftRevision,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
   const initialDisplayDraft = initialDraftValue;
   const [draft, setDraft] = useState<string>(initialDisplayDraft);
   const draftRef = useRef<string>(initialDisplayDraft);
+  const lastClearDraftRevisionRef = useRef(clearDraftRevision);
   const pendingSubmittedBodyRef = useRef<string | null>(null);
   const lastSubmittedBodyRef = useRef<string | null>(null);
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
   draftRef.current = draft;
+  useEffect(() => {
+    if (
+      clearDraftRevision !== undefined &&
+      clearDraftRevision !== lastClearDraftRevisionRef.current
+    ) {
+      lastClearDraftRevisionRef.current = clearDraftRevision;
+      draftRef.current = '';
+      setDraft('');
+    }
+  }, [clearDraftRevision]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {

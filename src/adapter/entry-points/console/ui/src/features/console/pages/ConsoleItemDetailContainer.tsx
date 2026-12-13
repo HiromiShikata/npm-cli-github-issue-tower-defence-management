@@ -327,6 +327,11 @@ export type ConsoleItemDetailContainerProps = {
   onCommentDraftRestored?: (projectItemId: string) => void;
   commentDraftRevision?: number;
   onQueueAction: (input: ConsoleQueueActionInput) => void;
+  onPendingUploadActionStarted?: (
+    kind: ConsoleActionKind,
+    overlayPatch: ConsoleOverlayPatch,
+  ) => void;
+  onPendingUploadActionReverted?: () => void;
   onCommentError?: ConsoleCommentErrorHandler;
   onRestoreCommentDraft?: (itemKey: string, body: string) => void;
   onDeleteStory?: (() => Promise<void>) | null;
@@ -371,6 +376,8 @@ export const ConsoleItemDetailContainer = ({
   onCommentDraftRestored,
   commentDraftRevision,
   onQueueAction,
+  onPendingUploadActionStarted,
+  onPendingUploadActionReverted,
   onCommentError,
   onDeleteStory,
   storyNameForDeletion,
@@ -908,6 +915,32 @@ export const ConsoleItemDetailContainer = ({
             throw cause;
           }
           onCommentDraftChange?.('');
+          if (unsentSendId !== null) {
+            onPendingUploadActionStarted?.(
+              { type: 'set_status', optionName: awaitingWorkspaceOption.name },
+              {
+                done: true,
+                status: {
+                  name: awaitingWorkspaceOption.name,
+                  color: awaitingWorkspaceOption.color,
+                },
+              },
+            );
+          }
+          const resolvedBody =
+            unsentSendId === null
+              ? body
+              : await claimedUploads.resolve().catch((cause: unknown) => {
+                  restoreUnsentCommentSend(unsentSendId);
+                  onPendingUploadActionReverted?.();
+                  notifyCommentError(
+                    onCommentError,
+                    `Comment not posted: ${String(cause)}`,
+                    cause,
+                  );
+                  throw cause;
+                });
+          onCommentDraftChange?.('');
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
               let commentPostAssumedAlreadySucceededSoRetryOnlyUpdatesStatus = false;
@@ -926,6 +959,10 @@ export const ConsoleItemDetailContainer = ({
                   optionName: awaitingWorkspaceOption.name,
                 },
                 item,
+                onPersisted: () => {
+                  if (unsentSendId !== null)
+                    settleUnsentCommentSend(unsentSendId);
+                },
                 commit: async (sentStepCount) => {
                   if (
                     sentStepCount > 0 ||
@@ -954,17 +991,6 @@ export const ConsoleItemDetailContainer = ({
                     }
                     return;
                   }
-                  const resolvedBody = await claimedUploads
-                    .resolve()
-                    .catch((cause: unknown) => {
-                      if (unsentSendId !== null)
-                        restoreUnsentCommentSend(unsentSendId);
-                      rejectWithMessage(
-                        `Comment not posted: ${String(cause)}`,
-                        cause,
-                      );
-                      throw cause;
-                    });
                   try {
                     const comment =
                       await operations.addCommentAndMoveToAwaitingWorkspace(
@@ -1017,7 +1043,7 @@ export const ConsoleItemDetailContainer = ({
                   }
                   await operations.addCommentAndMoveToAwaitingWorkspace(
                     item,
-                    await claimedUploads.resolve(),
+                    resolvedBody,
                     awaitingWorkspaceOption,
                     actionId,
                     timing.openedToActionMs,
@@ -1026,26 +1052,32 @@ export const ConsoleItemDetailContainer = ({
                   if (unsentSendId !== null)
                     settleUnsentCommentSend(unsentSendId);
                 },
-                offline:
-                  unsentSendId === null
-                    ? [
-                        withConsoleActionTiming(
+                offline: [
+                  withConsoleActionTiming(
+                    {
+                      ...buildTriageOfflinePayload(pjcode, item, 'set_status', {
+                        statusName: awaitingWorkspaceOption.name,
+                        commentBody: resolvedBody,
+                      }),
+                      requestBody: {
+                        ...buildTriageOfflinePayload(
+                          pjcode,
+                          item,
+                          'set_status',
                           {
-                            ...buildTriageOfflinePayload(
-                              pjcode,
-                              item,
-                              'set_status',
-                              {
-                                statusName: awaitingWorkspaceOption.name,
-                                commentBody: body,
-                              },
-                            ),
-                            composerDraftBody: body,
+                            statusName: awaitingWorkspaceOption.name,
+                            commentBody: resolvedBody,
                           },
-                          timing,
-                        ),
-                      ]
-                    : undefined,
+                        ).requestBody,
+                        ...(unsentSendId === null
+                          ? {}
+                          : { body: resolvedBody }),
+                      },
+                      composerDraftBody: resolvedBody,
+                    },
+                    timing,
+                  ),
+                ],
                 revertAdvance: () => {
                   onCommentDraftChange?.(
                     mergeRestoredCommentDraft(
@@ -1062,7 +1094,10 @@ export const ConsoleItemDetailContainer = ({
                     color: awaitingWorkspaceOption.color,
                   },
                 },
-                composerDraft: { projectItemId: item.projectItemId, body },
+                composerDraft: {
+                  projectItemId: item.projectItemId,
+                  body: resolvedBody,
+                },
               });
             },
           );
@@ -1075,6 +1110,7 @@ export const ConsoleItemDetailContainer = ({
   );
   const [isCommentComposerOpen, setIsCommentComposerOpen] =
     useState<boolean>(true);
+  const [clearDraftRevision, setClearDraftRevision] = useState(0);
 
   const handleDraftChange = useCallback(
     (draft: string) => {
@@ -1102,12 +1138,37 @@ export const ConsoleItemDetailContainer = ({
       );
       throw cause;
     }
+    onCommentDraftChange?.('');
+    setClearDraftRevision((revision) => revision + 1);
 
+    if (unsentSendId !== null) {
+      onPendingUploadActionStarted?.(
+        { type: 'close', action: 'close' },
+        { done: true, closed: true },
+      );
+    }
+    const resolvedBody =
+      unsentSendId === null
+        ? body
+        : await claimedUploads.resolve().catch((cause: unknown) => {
+            restoreUnsentCommentSend(unsentSendId);
+            onPendingUploadActionReverted?.();
+            notifyCommentError(
+              onCommentError,
+              `Comment not posted: ${String(cause)}`,
+              cause,
+            );
+            throw cause;
+          });
+    onCommentDraftChange?.('');
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
     onQueueAction({
       kind: { type: 'close', action: 'close' },
       item,
+      onPersisted: () => {
+        if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+      },
       commit: (sentStepCount) =>
         consoleActionStepsRun(
           [
@@ -1115,7 +1176,7 @@ export const ConsoleItemDetailContainer = ({
               try {
                 const comment = await operations.addComment(
                   item,
-                  await claimedUploads.resolve(),
+                  resolvedBody,
                   commentActionId,
                   timing.openedToActionMs,
                   timing.actionRecord,
@@ -1140,28 +1201,25 @@ export const ConsoleItemDetailContainer = ({
           ],
           sentStepCount,
         ),
-      offline:
-        unsentSendId === null
-          ? [
-              withConsoleActionTiming(
-                {
-                  ...commentOfflinePayloadBuild(
-                    pjcode,
-                    item,
-                    body,
-                    commentActionId,
-                  ),
-                  composerDraftBody: body,
-                },
-                timing,
-              ),
-              buildTriageOfflinePayload(pjcode, item, 'close', {
-                actionId: closeActionId,
-              }),
-            ]
-          : undefined,
+      offline: [
+        withConsoleActionTiming(
+          {
+            ...commentOfflinePayloadBuild(
+              pjcode,
+              item,
+              resolvedBody,
+              commentActionId,
+            ),
+            composerDraftBody: resolvedBody,
+          },
+          timing,
+        ),
+        buildTriageOfflinePayload(pjcode, item, 'close', {
+          actionId: closeActionId,
+        }),
+      ],
       overlayPatch: { done: true, closed: true },
-      composerDraft: { projectItemId: item.projectItemId, body },
+      composerDraft: { projectItemId: item.projectItemId, body: resolvedBody },
     });
   };
 
@@ -1449,6 +1507,7 @@ export const ConsoleItemDetailContainer = ({
               })
             }
             onOpenChange={setIsCommentComposerOpen}
+            clearDraftRevision={clearDraftRevision}
           />
         }
         operationBar={

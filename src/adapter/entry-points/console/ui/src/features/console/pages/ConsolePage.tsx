@@ -3529,6 +3529,17 @@ export const ConsolePage = () => {
             onCommentDraftChange={handleCommentDraftChange}
             onUploadFile={(files) => handleUploadFile(selectedItem, files)}
             onQueueAction={handleQueueAction}
+            onPendingUploadActionStarted={(kind, overlayPatch) => {
+              const actedKey = overlayKeyForItem(selectedItem);
+              if (actionAdvances(kind, activeTab)) {
+                advanceToNext(actedKey);
+              }
+              overlayState.patchOverlay(actedKey, overlayPatch, activeTab);
+            }}
+            onPendingUploadActionReverted={() => {
+              const actedKey = overlayKeyForItem(selectedItem);
+              overlayState.revertOverlayEntry(actedKey);
+            }}
             onCommentError={(message, reason) =>
               actionQueue.showError(message, reason)
             }
