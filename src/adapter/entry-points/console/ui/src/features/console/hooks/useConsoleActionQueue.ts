@@ -114,6 +114,8 @@ export type ConsoleQueuedAction = {
   revertOptimistic?: () => void;
   offline?: (ConsoleOfflinePayload | ConsoleOfflineQueuedAction)[];
   composerDraft?: { projectItemId: string; body: string };
+  onPersisted?: () => void;
+  onPersistenceFailed?: (cause: unknown) => void;
   staysOnCurrentProject?: boolean;
 };
 
@@ -834,6 +836,7 @@ export const useConsoleActionQueue = (
         void persistence.then(
           () => {
             persistenceSettled = true;
+            action.onPersisted?.();
             if (undoneEntryIdsRef.current.delete(id)) return;
             action.advance();
             action.optimistic?.();
@@ -841,9 +844,22 @@ export const useConsoleActionQueue = (
               commitEntry(id);
             }
           },
-          () => {
+          (persistenceCause: unknown) => {
             persistenceSettled = true;
             persistenceFailed = true;
+            if (action.onPersistenceFailed !== undefined) {
+              pendingEntriesRef.current.delete(id);
+              setPending((prev) => prev.filter((p) => p.id !== id));
+              releaseReloadHoldFor(entryAction);
+              action.revertAdvance?.();
+              action.revertOptimistic?.();
+              action.onPersistenceFailed(persistenceCause);
+              action.onUncommitted?.({
+                status: 'failed',
+                cause: persistenceCause,
+              });
+              return;
+            }
             for (const submit of persisted) {
               removePersistedConsoleAction(submit.id, 'delivered');
               releasePersistedConsoleActions([submit.id]);

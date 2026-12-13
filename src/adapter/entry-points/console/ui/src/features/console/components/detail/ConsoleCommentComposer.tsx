@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_UPLOAD_BROWSER_ABORT_MS } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
+import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 
 export type ConsoleCommentSubmitResult = ConsoleComment | 'held_offline';
@@ -16,6 +17,7 @@ export type ConsoleCommentComposerProps = {
   onOkAndAwaitingWorkspace?: () => void;
   onUploadFile?: (files: File | File[]) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
+  clearDraftRevision?: number;
 };
 
 type ComposerStatus =
@@ -63,9 +65,16 @@ export const replacePlaceholderWithMarkdown = (
   );
 };
 
-export const removePlaceholder = (draft: string, fileName: string): string => {
+export const removePlaceholder = (
+  draft: string,
+  fileName: string,
+  occurrence: 'first' | 'last' = 'first',
+): string => {
   const placeholder = `![uploading ${fileName}]()`;
-  const index = draft.indexOf(placeholder);
+  const index =
+    occurrence === 'last'
+      ? draft.lastIndexOf(placeholder)
+      : draft.indexOf(placeholder);
   if (index === -1) {
     return draft;
   }
@@ -89,17 +98,29 @@ export const ConsoleCommentComposer = ({
   onOkAndAwaitingWorkspace,
   onUploadFile,
   onOpenChange,
+  clearDraftRevision,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
   const initialDisplayDraft = initialDraftValue;
   const [draft, setDraft] = useState<string>(initialDisplayDraft);
   const draftRef = useRef<string>(initialDisplayDraft);
+  const lastClearDraftRevisionRef = useRef(clearDraftRevision);
   const pendingSubmittedBodyRef = useRef<string | null>(null);
   const lastSubmittedBodyRef = useRef<string | null>(null);
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
   draftRef.current = draft;
+  useEffect(() => {
+    if (
+      clearDraftRevision !== undefined &&
+      clearDraftRevision !== lastClearDraftRevisionRef.current
+    ) {
+      lastClearDraftRevisionRef.current = clearDraftRevision;
+      draftRef.current = '';
+      setDraft('');
+    }
+  }, [clearDraftRevision]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -132,7 +153,6 @@ export const ConsoleCommentComposer = ({
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
   });
-  const hasUploadPlaceholder = draft.includes('![uploading ');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
@@ -159,16 +179,14 @@ export const ConsoleCommentComposer = ({
   };
 
   const submit = async (action: 'comment' | 'move'): Promise<void> => {
-    if (hasUploadPlaceholder) {
+    const body = draft.trim();
+    if (body.length === 0 || status.kind === 'posting') {
       return;
     }
-    const body = draft.trim();
-    if (
-      body.length === 0 ||
-      status.kind === 'posting' ||
-      uploadStatus.kind === 'uploading'
-    ) {
-      return;
+    const hasUnresolvedUpload = body.includes('![uploading ');
+    if (hasUnresolvedUpload) {
+      draftRef.current = '';
+      setDraft('');
     }
     setStatus({ kind: 'posting' });
     pendingSubmittedBodyRef.current = body;
@@ -182,17 +200,28 @@ export const ConsoleCommentComposer = ({
       } else {
         await onSubmit(body);
       }
-      const draftUnchanged = draftRef.current.trim() === body;
-      if (draftUnchanged) {
-        draftRef.current = '';
-        setDraft('');
-      } else {
-        preserveLocalDraftRef.current = true;
+      if (!hasUnresolvedUpload) {
+        const draftUnchanged = draftRef.current.trim() === body;
+        if (draftUnchanged) {
+          draftRef.current = '';
+          setDraft('');
+        } else {
+          preserveLocalDraftRef.current = true;
+        }
       }
       pendingSubmittedBodyRef.current = null;
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
+      if (hasUnresolvedUpload) {
+        const restoredText = body;
+        const restoredDraft =
+          draftRef.current.trim().length === 0
+            ? restoredText
+            : `${restoredText}\n\n${draftRef.current}`;
+        draftRef.current = restoredDraft;
+        setDraft(restoredDraft);
+      }
       setStatus({
         kind: 'error',
         message: error instanceof Error ? error.message : 'failed to post',
@@ -247,11 +276,17 @@ export const ConsoleCommentComposer = ({
       const failedUploads: { fileName: string; error: string }[] = [];
       files.forEach((file, index) => {
         const result = results[index];
-        saveCursorPosition();
+        const isStillInDraft = draftRef.current.includes(
+          `![uploading ${file.name}]()`,
+        );
         if (
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
+          if (!isStillInDraft) {
+            return;
+          }
+          saveCursorPosition();
           const nextDraft = replacePlaceholderWithMarkdown(
             draftRef.current,
             file.name,
@@ -265,6 +300,10 @@ export const ConsoleCommentComposer = ({
         } else {
           const error = result?.error ?? 'failed to upload file';
           failedUploads.push({ fileName: file.name, error });
+          if (!isStillInDraft) {
+            return;
+          }
+          saveCursorPosition();
           const nextDraft = removePlaceholder(draftRef.current, file.name);
           draftRef.current = nextDraft;
           setDraft(nextDraft);
@@ -288,8 +327,12 @@ export const ConsoleCommentComposer = ({
       );
     } catch (error) {
       saveCursorPosition();
+      const occurrence =
+        error instanceof PendingUploadRefusedError ? 'last' : 'first';
       for (const file of files) {
-        setDraft((previous) => removePlaceholder(previous, file.name));
+        setDraft((previous) =>
+          removePlaceholder(previous, file.name, occurrence),
+        );
       }
       setUploadStatus({
         kind: 'error',
@@ -426,12 +469,7 @@ export const ConsoleCommentComposer = ({
             <button
               type="button"
               className="console-composer-submit"
-              disabled={
-                status.kind === 'posting' ||
-                isDraftEmpty ||
-                uploadStatus.kind === 'uploading' ||
-                hasUploadPlaceholder
-              }
+              disabled={status.kind === 'posting' || isDraftEmpty}
               onClick={() => {
                 void submit('comment');
               }}
@@ -452,12 +490,7 @@ export const ConsoleCommentComposer = ({
               <button
                 type="button"
                 className="console-composer-submit"
-                disabled={
-                  status.kind === 'posting' ||
-                  isDraftEmpty ||
-                  uploadStatus.kind === 'uploading' ||
-                  hasUploadPlaceholder
-                }
+                disabled={status.kind === 'posting' || isDraftEmpty}
                 onClick={() => {
                   void submit('move');
                 }}

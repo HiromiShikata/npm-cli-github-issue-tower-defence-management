@@ -1,16 +1,9 @@
 const STORAGE_KEY = 'console-comment-drafts';
 
-const removeUploadPlaceholders = (draft: string): string =>
+export const removeUploadPlaceholders = (draft: string): string =>
   draft.replace(
-    /(\n{0,3})(!\[uploading .*?\]\(\))(\n?)/g,
-    (
-      match: string,
-      _leading: string,
-      _placeholder: string,
-      _trailing: string,
-      offset: number,
-      source: string,
-    ) => {
+    /(?:^|\n{1,3})!\[uploading [^\n]+?\]\(\)\n{0,3}/g,
+    (match: string, offset: number, source: string) => {
       const hasTextBefore = source.slice(0, offset).trim().length > 0;
       const hasTextAfter =
         source.slice(offset + match.length).trim().length > 0;
@@ -50,11 +43,13 @@ export const loadCommentDrafts = (options?: {
   }
 };
 
-export const saveCommentDrafts = (drafts: Map<string, string>): void => {
+export const saveCommentDrafts = (drafts: Map<string, string>): boolean => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...drafts]));
+    return true;
   } catch (e) {
     console.error('Failed to save comment drafts to storage:', e);
+    return false;
   }
 };
 

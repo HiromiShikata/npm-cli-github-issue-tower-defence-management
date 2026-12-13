@@ -28,6 +28,7 @@ import {
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
 import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
 import {
@@ -55,6 +56,24 @@ import {
   ConsoleItemDetailContainer,
   type ConsoleItemDetailContainerProps,
 } from './ConsoleItemDetailContainer';
+
+jest.mock(
+  '../logic/unsentCommentSendStorage',
+  () => ({
+    recordUnsentCommentSend: jest.fn(() => 'unsent-send-id'),
+    restoreUnsentCommentSend: jest.fn(),
+    settleUnsentCommentSend: jest.fn(),
+  }),
+  { virtual: true },
+);
+
+const unsentCommentSendStorage = jest.requireMock(
+  '../logic/unsentCommentSendStorage',
+) as {
+  recordUnsentCommentSend: jest.Mock;
+  restoreUnsentCommentSend: jest.Mock;
+  settleUnsentCommentSend: jest.Mock;
+};
 
 const prItem = consoleListItemsFixture[0];
 const issueItem = consoleListItemsFixture[2];
@@ -232,6 +251,37 @@ const DurableSubmitQueueHarness = ({
 };
 
 describe('ConsoleItemDetailContainer', () => {
+  it('records a pending-upload Comment before claim or draft clearing can fail', () => {
+    unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
+    const { getByPlaceholderText, getByText } = render(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={issueItem}
+        caches={buildCaches()}
+        operations={buildOperations()}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={jest.fn()}
+      />,
+    );
+
+    const body = 'Keep this text\n\n![uploading screenshot.png]()';
+    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+      target: { value: body },
+    });
+    fireEvent.click(getByText('Comment'));
+
+    expect(
+      unsentCommentSendStorage.recordUnsentCommentSend,
+    ).toHaveBeenCalledWith(issueItem.projectItemId, body);
+  });
+
   it.each([
     [
       'Comment & Close',
@@ -3811,6 +3861,129 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     expect(onQueueAction).not.toHaveBeenCalled();
   });
 
+  it.each(['Comment', 'Comment & Awaiting Workspace', 'Comment & Close'])(
+    'does not hand off %s while its upload is unresolved',
+    async (buttonLabel) => {
+      let resolveUpload!: (result: string) => void;
+      const upload = new Promise<string>((resolve) => {
+        resolveUpload = resolve;
+      });
+      const releasePendingUpload = registerPendingUploadBatch(
+        issueItem.projectItemId,
+        ['screenshot.png'],
+        upload,
+      );
+      const operations = buildOperations();
+      const onQueueAction = jest.fn();
+      try {
+        const { getByPlaceholderText, getByText } =
+          renderIssueDetailForCommentDelivery({ operations, onQueueAction });
+        fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+          target: {
+            value: 'Keep this text\n\n![uploading screenshot.png]()',
+          },
+        });
+        fireEvent.click(getByText(buttonLabel));
+
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(onQueueAction).not.toHaveBeenCalled();
+        expect(await readDurableSubmits()).toEqual([]);
+        expect(operations.addComment).not.toHaveBeenCalled();
+        expect(
+          (
+            document.querySelector(
+              '.console-composer-input',
+            ) as HTMLTextAreaElement
+          ).value,
+        ).toBe('');
+        expect(
+          unsentCommentSendStorage.recordUnsentCommentSend,
+        ).toHaveBeenCalledWith(
+          issueItem.projectItemId,
+          'Keep this text\n\n![uploading screenshot.png]()',
+        );
+      } finally {
+        releasePendingUpload();
+        resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
+      }
+    },
+  );
+
+  it('hands a resolved pending-upload Comment & Close to the normal queue payload', async () => {
+    let resolveUpload!: (result: string) => void;
+    const upload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    const releasePendingUpload = registerPendingUploadBatch(
+      issueItem.projectItemId,
+      ['screenshot.png'],
+      upload,
+    );
+    const operations = buildOperations();
+    const onQueueAction = jest.fn();
+    try {
+      const { getByPlaceholderText, getByText } =
+        renderIssueDetailForCommentDelivery({ operations, onQueueAction });
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+      });
+      fireEvent.click(getByText('Comment & Awaiting Workspace'));
+
+      resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
+      releasePendingUpload();
+      await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+      const queuedAction = onQueueAction.mock.calls[0]?.[0] as {
+        offline: Array<{ requestBody: { body?: string } }>;
+      };
+
+      expect(queuedAction.offline[0]?.requestBody.body).toContain(
+        '![screenshot.png](https://example.com/screenshot.png)',
+      );
+      expect(queuedAction.offline[0]?.requestBody.body).not.toContain(
+        '![uploading screenshot.png]()',
+      );
+      expect(
+        unsentCommentSendStorage.settleUnsentCommentSend,
+      ).toHaveBeenCalled();
+    } finally {
+      releasePendingUpload();
+    }
+  });
+
+  it('restores a pending-upload Comment when resolving the upload fails before hand-off', async () => {
+    let rejectUpload!: (cause: Error) => void;
+    const upload = new Promise<string>((_resolve, reject) => {
+      rejectUpload = reject;
+    });
+    const releasePendingUpload = registerPendingUploadBatch(
+      issueItem.projectItemId,
+      ['screenshot.png'],
+      upload,
+    );
+    const operations = buildOperations();
+    try {
+      const { getByPlaceholderText, getByText, findByRole } =
+        renderIssueDetailForCommentDelivery({ operations });
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+      });
+      fireEvent.click(getByText('Comment'));
+      rejectUpload(new Error('upload failed'));
+
+      const alert = await findByRole('alert');
+      expect(alert.textContent).toContain('upload failed');
+      expect(
+        unsentCommentSendStorage.restoreUnsentCommentSend,
+      ).toHaveBeenCalledWith('unsent-send-id');
+      expect(operations.addComment).not.toHaveBeenCalled();
+      expect(await readDurableSubmits()).toEqual([]);
+    } finally {
+      releasePendingUpload();
+    }
+  });
+
   it('shows a host rejection from operations.addComment as a composer failure and keeps the draft', async () => {
     const operations = buildOperations();
     operations.addComment = jest.fn(async () => {
@@ -4126,6 +4299,28 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     });
     return onQueueAction.mock.calls[0][0].commit;
   };
+
+  it('settles the unsent record when a comment was posted before the status step failed', async () => {
+    const partialFailure = new ConsoleActionPartiallySentError(
+      1,
+      new Error('status update failed'),
+    );
+    const operations = buildOperationsWithAtomicAwaitingWorkspace(
+      jest.fn(async () => {
+        throw partialFailure;
+      }),
+    );
+    const commit = await queuedCommitFor(
+      'Comment & Awaiting Workspace',
+      operations,
+    );
+
+    await expect(commit()).rejects.toBe(partialFailure);
+
+    expect(
+      unsentCommentSendStorage.settleUnsentCommentSend,
+    ).toHaveBeenCalledWith('unsent-send-id');
+  });
 
   it('queues Comment & Close with the composer text so a failed delivery hands it back', async () => {
     const onQueueAction = jest.fn();

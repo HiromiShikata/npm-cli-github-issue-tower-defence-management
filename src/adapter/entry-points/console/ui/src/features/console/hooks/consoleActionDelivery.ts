@@ -19,6 +19,7 @@ import {
   durableSubmitQueueStore,
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
+import { assertNoUnfinishedUploadPlaceholderInRequest } from '../lib/pendingUploads';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
@@ -736,6 +737,7 @@ export const deliverConsoleAction = async (
   const existingDelivery = inFlightDeliveries.get(action.id);
   if (existingDelivery !== undefined) return existingDelivery;
   const delivery = (async (): Promise<unknown> => {
+    assertNoUnfinishedUploadPlaceholderInRequest(action.requestBody);
     if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
       await deliverAttachmentTask(action);
       return undefined;

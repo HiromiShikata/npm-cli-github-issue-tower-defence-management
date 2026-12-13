@@ -105,6 +105,12 @@ import {
 import { createIssueWithRetry } from '../lib/createIssueWithRetry';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
+  hasPendingUploadNamed,
+  PendingUploadRefusedError,
+  registerPendingUploadBatch,
+  uploadingPlaceholderFor,
+} from '../lib/pendingUploads';
+import {
   actionAdvances,
   actionToastColor,
   formatActionToast,
@@ -196,6 +202,7 @@ import type {
   ConsoleTabName,
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
+import { recoverUnsentCommentSends } from '../logic/unsentCommentSendStorage';
 import {
   ConsoleItemDetailContainer,
   type ConsoleQueueActionInput,
@@ -991,13 +998,27 @@ export const ConsolePage = () => {
     [refreshSingleTab],
   );
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
-  const [initialCommentDrafts] = useState(() => {
-    const drafts = loadCommentDrafts({ discardInterruptedUploads: true });
-    saveCommentDrafts(drafts);
-    return drafts;
+  const [{ initialCommentDrafts, recovery }] = useState(() => {
+    const recovery = recoverUnsentCommentSends();
+    const initialCommentDrafts = loadCommentDrafts({
+      discardInterruptedUploads: true,
+    });
+    saveCommentDrafts(initialCommentDrafts);
+    return { initialCommentDrafts, recovery };
   });
   const commentDrafts = useRef(initialCommentDrafts);
   const [commentDraftRevision, setCommentDraftRevision] = useState(0);
+  useEffect(() => {
+    let mounted = true;
+    void Promise.resolve(recovery).then(() => {
+      if (!mounted) return;
+      commentDrafts.current = loadCommentDrafts();
+      setCommentDraftRevision((previous) => previous + 1);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [recovery]);
   const persistCommentDrafts = useCallback(() => {
     saveCommentDrafts(commentDrafts.current);
     window.dispatchEvent(new Event('console-comment-drafts-updated'));
@@ -1052,6 +1073,15 @@ export const ConsolePage = () => {
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
+      const selectedFileNames = selectedFiles.map((file) => file.name);
+      if (hasPendingUploadNamed(item.projectItemId, selectedFileNames)) {
+        const message = `An image named ${selectedFileNames.join(', ')} is still uploading`;
+        actionQueue.showError(
+          message,
+          'Wait for it to finish, then attach the image again.',
+        );
+        throw new PendingUploadRefusedError(selectedFileNames[0], message);
+      }
       let draftWithPlaceholders =
         commentDrafts.current.get(item.projectItemId) ?? '';
       for (const file of selectedFiles) {
@@ -1070,16 +1100,22 @@ export const ConsolePage = () => {
       }
       commentDrafts.current.set(item.projectItemId, draftWithPlaceholders);
       saveCommentDrafts(commentDrafts.current);
+      const uploadResult = uploadOrHoldAttachments({
+        files,
+        online: actionQueue.consoleOnline,
+        uploadFiles: (selected) => operations.uploadAttachment(item, selected),
+        store: attachmentBlobStore,
+        createId: generateActionId,
+      });
+      const releasePendingUploads = registerPendingUploadBatch(
+        item.projectItemId,
+        selectedFiles.map((file) => file.name),
+        uploadResult,
+      );
+      void uploadResult.then(releasePendingUploads, releasePendingUploads);
       let rawResult: string;
       try {
-        rawResult = await uploadOrHoldAttachments({
-          files,
-          online: actionQueue.consoleOnline,
-          uploadFiles: (selected) =>
-            operations.uploadAttachment(item, selected),
-          store: attachmentBlobStore,
-          createId: generateActionId,
-        });
+        rawResult = await uploadResult;
       } catch (error) {
         let draft = commentDrafts.current.get(item.projectItemId) ?? '';
         for (const file of selectedFiles) {
@@ -1110,6 +1146,9 @@ export const ConsolePage = () => {
                 result?.error ?? 'failed to upload file',
               );
             }
+            if (!draft.includes(uploadingPlaceholderFor(file.name))) {
+              return;
+            }
             draft =
               (result?.status === 'uploaded' || result?.status === 'held') &&
               typeof result.markdown === 'string'
@@ -1125,9 +1164,14 @@ export const ConsolePage = () => {
           persistCommentDrafts();
         }
       } catch {
-        if (selectedFiles.length === 1) {
+        const currentDraft =
+          commentDrafts.current.get(item.projectItemId) ?? '';
+        if (
+          selectedFiles.length === 1 &&
+          currentDraft.includes(uploadingPlaceholderFor(selectedFiles[0].name))
+        ) {
           const draft = replacePlaceholderWithMarkdown(
-            commentDrafts.current.get(item.projectItemId) ?? '',
+            currentDraft,
             selectedFiles[0].name,
             rawResult,
           );
@@ -1777,6 +1821,7 @@ export const ConsolePage = () => {
                 commitWithActionId(sentStepCount, actionId),
         offline: input.offline,
         composerDraft: input.composerDraft,
+        onPersistenceFailed: input.onPersistenceFailed,
         revertAdvance:
           dependedIssueSubmission === null
             ? input.revertAdvance
@@ -3498,9 +3543,21 @@ export const ConsolePage = () => {
             onCommentDraftChange={handleCommentDraftChange}
             onUploadFile={(files) => handleUploadFile(selectedItem, files)}
             onQueueAction={handleQueueAction}
+            onPendingUploadActionStarted={(kind, overlayPatch) => {
+              const actedKey = overlayKeyForItem(selectedItem);
+              if (actionAdvances(kind, activeTab)) {
+                advanceToNext(actedKey);
+              }
+              overlayState.patchOverlay(actedKey, overlayPatch, activeTab);
+            }}
+            onPendingUploadActionReverted={() => {
+              const actedKey = overlayKeyForItem(selectedItem);
+              overlayState.revertOverlayEntry(actedKey);
+            }}
             onCommentError={(message, reason) =>
               actionQueue.showError(message, reason)
             }
+            onRestoreCommentDraft={restoreCommentDraft}
             onDeleteStory={
               selectedItemStoryEntry !== null
                 ? async () => {

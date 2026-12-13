@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 import {
   appendAttachmentMarkdown,
@@ -847,7 +848,7 @@ describe('ConsoleCommentComposer', () => {
     expect(getByText('Comment & Awaiting Workspace')).toBeDisabled();
   });
 
-  it('disables the Comment button while a file upload is in flight and does not submit on click', async () => {
+  it('keeps the Comment button enabled while a file upload is in flight and posts the placeholder body without waiting', async () => {
     let resolveUpload!: (markdown: string) => void;
     const onUploadFile = jest.fn(
       () =>
@@ -879,16 +880,16 @@ describe('ConsoleCommentComposer', () => {
     await waitFor(() => {
       expect(textarea.value).toContain('![uploading shot.png]()');
     });
-    expect(getByText('Comment')).toBeDisabled();
+    expect(getByText('Comment')).toBeEnabled();
     fireEvent.click(getByText('Comment'));
-    expect(onSubmit).not.toHaveBeenCalled();
-    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
     await waitFor(() => {
-      expect(textarea.value).not.toContain('![uploading shot.png]()');
+      expect(onSubmit).toHaveBeenCalledTimes(1);
     });
+    expect(onSubmit.mock.calls[0][0]).toContain('![uploading shot.png]()');
+    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
   });
 
-  it('disables the Comment & Awaiting Workspace button while a file upload is in flight and does not submit on click', async () => {
+  it('keeps the Comment & Awaiting Workspace button enabled while a file upload is in flight and hands the placeholder body over at once', async () => {
     let resolveUpload!: (markdown: string) => void;
     const onUploadFile = jest.fn(
       () =>
@@ -923,16 +924,18 @@ describe('ConsoleCommentComposer', () => {
     await waitFor(() => {
       expect(textarea.value).toContain('![uploading shot.png]()');
     });
-    expect(getByText('Comment & Awaiting Workspace')).toBeDisabled();
+    expect(getByText('Comment & Awaiting Workspace')).toBeEnabled();
     fireEvent.click(getByText('Comment & Awaiting Workspace'));
-    expect(onSubmitAndMoveToAwaitingWorkspace).not.toHaveBeenCalled();
-    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
     await waitFor(() => {
-      expect(textarea.value).not.toContain('![uploading shot.png]()');
+      expect(onSubmitAndMoveToAwaitingWorkspace).toHaveBeenCalledTimes(1);
     });
+    expect(onSubmitAndMoveToAwaitingWorkspace.mock.calls[0][0]).toContain(
+      '![uploading shot.png]()',
+    );
+    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
   });
 
-  it('re-enables both Comment and Comment & Awaiting Workspace once the in-flight upload resolves and the draft is still non-empty', async () => {
+  it('keeps both Comment and Comment & Awaiting Workspace enabled across the in-flight upload and after it resolves', async () => {
     let resolveUpload!: (markdown: string) => void;
     const onUploadFile = jest.fn(
       () =>
@@ -959,14 +962,14 @@ describe('ConsoleCommentComposer', () => {
     await waitFor(() => {
       expect(textarea.value).toContain('![uploading shot.png]()');
     });
-    expect(getByText('Comment')).toBeDisabled();
-    expect(getByText('Comment & Awaiting Workspace')).toBeDisabled();
+    expect(getByText('Comment')).toBeEnabled();
+    expect(getByText('Comment & Awaiting Workspace')).toBeEnabled();
     resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
     await waitFor(() => {
       expect(textarea.value).not.toContain('![uploading shot.png]()');
     });
-    expect(getByText('Comment')).not.toBeDisabled();
-    expect(getByText('Comment & Awaiting Workspace')).not.toBeDisabled();
+    expect(getByText('Comment')).toBeEnabled();
+    expect(getByText('Comment & Awaiting Workspace')).toBeEnabled();
   });
 
   it('does not disable the ok & Awaiting Workspace button while a file upload is in flight', async () => {
@@ -1163,5 +1166,167 @@ describe('appendAttachmentMarkdown', () => {
     expect(appendAttachmentMarkdown('hello\n', '![a](b)')).toBe(
       'hello\n![a](b)\n',
     );
+  });
+
+  it('keeps Comment enabled and submits the placeholder body while an upload is in flight', async () => {
+    const onSubmit = jest.fn(stubSubmit);
+    const onUploadFile = jest.fn(() => new Promise<string>(() => undefined));
+    const { getByPlaceholderText, getByLabelText, getByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+    const textarea = getByPlaceholderText(
+      'Leave a comment…',
+    ) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'The fix works:' } });
+    const file = new File(['binary'], 'shot.png', { type: 'image/png' });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await waitFor(() => {
+      expect(textarea.value).toContain('![uploading shot.png]()');
+    });
+    const commentButton = getByRole('button', { name: 'Comment' });
+    expect(commentButton).toBeEnabled();
+    fireEvent.click(commentButton);
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect(onSubmit.mock.calls[0][0]).toContain('![uploading shot.png]()');
+  });
+
+  it('clears the composer when a comment waiting on an upload is handed over, and does not re-post its text after the upload lands', async () => {
+    let resolveUpload!: (markdown: string) => void;
+    const onUploadFile = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    const onSubmit = jest.fn(stubSubmit);
+    const { getByPlaceholderText, getByLabelText, getByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+    const textarea = getByPlaceholderText(
+      'Leave a comment…',
+    ) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'The fix works:' } });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: {
+        files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => {
+      expect(textarea.value).toContain('![uploading shot.png]()');
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+    await waitFor(() => {
+      expect(textarea.value).toBe('');
+    });
+    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect(textarea.value).toBe('');
+    expect(onSubmit.mock.calls[0][0]).toContain('![uploading shot.png]()');
+  });
+
+  it('restores the typed text and shows the failure when a comment waiting on an upload fails to post', async () => {
+    let resolveUpload!: (markdown: string) => void;
+    const onUploadFile = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    const onSubmit = jest.fn(async (): Promise<ConsoleComment> => {
+      throw new Error(
+        'Image upload failed for shot.png; the comment was not posted.',
+      );
+    });
+    const { getByPlaceholderText, getByLabelText, getByRole, findByText } =
+      render(
+        <ConsoleCommentComposer
+          initiallyOpen
+          onSubmit={onSubmit}
+          onUploadFile={onUploadFile}
+        />,
+      );
+    const textarea = getByPlaceholderText(
+      'Leave a comment…',
+    ) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'The fix works:' } });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: {
+        files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => {
+      expect(textarea.value).toContain('![uploading shot.png]()');
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+    await findByText(/Failed: Image upload failed for shot.png/);
+    expect(textarea.value).toContain('The fix works:');
+    expect(textarea.value).toContain('![uploading shot.png]()');
+    resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
+  });
+
+  it('removes the refused placeholder and keeps the in-flight upload intact when a second same-name attach is refused', async () => {
+    let resolveFirst!: (markdown: string) => void;
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.reject(
+          new PendingUploadRefusedError(
+            'shot.png',
+            'An image named shot.png is still uploading',
+          ),
+        ),
+      );
+    const { getByPlaceholderText, getByLabelText, findByText } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={stubSubmit}
+        onUploadFile={onUploadFile}
+      />,
+    );
+    const textarea = getByPlaceholderText(
+      'Leave a comment…',
+    ) as HTMLTextAreaElement;
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: {
+          files: [new File(['binary'], 'shot.png', { type: 'image/png' })],
+        },
+      });
+    };
+    attach();
+    await waitFor(() => {
+      expect(textarea.value).toContain('![uploading shot.png]()');
+    });
+    attach();
+    await findByText(/still uploading/);
+    expect(textarea.value.split('![uploading shot.png]()')).toHaveLength(2);
+    resolveFirst('![shot](https://github.com/user-attachments/assets/abc)');
+    await waitFor(() => {
+      expect(textarea.value).not.toContain('![uploading shot.png]()');
+    });
+    expect(textarea.value).toContain(
+      '![shot](https://github.com/user-attachments/assets/abc)',
+    );
+    expect(textarea.value.match(/!\[shot\]/g)).toHaveLength(1);
   });
 });

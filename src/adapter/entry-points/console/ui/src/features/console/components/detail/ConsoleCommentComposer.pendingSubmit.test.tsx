@@ -23,6 +23,24 @@ const submittedComment = (body: string): ConsoleComment => ({
 });
 
 describe('ConsoleCommentComposer pending comment submission', () => {
+  it('keeps the typed placeholder body available to the send boundary before clearing the draft', async () => {
+    const onSubmit = jest.fn(async (body: string) => {
+      expect(body).toBe('Keep this text\n\n![uploading screenshot.png]()');
+      return submittedComment(body);
+    });
+    const { getByPlaceholderText, getByRole } = render(
+      <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
+    );
+    const textarea = getByPlaceholderText('Leave a comment…');
+
+    fireEvent.change(textarea, {
+      target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
   it.each([
     ['leading spaces', '  a comment with leading spaces'],
     ['trailing spaces', 'a comment with trailing spaces  '],
