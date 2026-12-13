@@ -1,3 +1,10 @@
+## [2.251.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.8...v2.251.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* **console-ui:** make the intermittent reuseInMemoryCopy cross-reference test deterministic ([#4029](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4029)) ([0f0d1dd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0f0d1ddb827c5a75216a57a7d8791e346943fb40))
+
 ## [2.251.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.251.7...v2.251.8) (2026-12-13)
 
 
