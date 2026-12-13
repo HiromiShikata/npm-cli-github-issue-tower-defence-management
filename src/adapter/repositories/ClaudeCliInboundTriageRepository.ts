@@ -1,0 +1,63 @@
+import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from '../../domain/usecases/adapter-interfaces/InboundTriageRepository';
+
+const CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS = 120000;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const numberOrZero = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+export const parseClaudeCliJsonOutput = (
+  stdout: string,
+): InboundTriageRunResult => {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!isRecord(parsed) || parsed.is_error === true) {
+    throw new Error('claude print mode returned an error result');
+  }
+  if (typeof parsed.result !== 'string') {
+    throw new Error('claude print mode result has no text');
+  }
+  const usage = isRecord(parsed.usage) ? parsed.usage : {};
+  return {
+    rawText: parsed.result,
+    inputTokens:
+      numberOrZero(usage.input_tokens) +
+      numberOrZero(usage.cache_creation_input_tokens) +
+      numberOrZero(usage.cache_read_input_tokens),
+    outputTokens: numberOrZero(usage.output_tokens),
+  };
+};
+
+export class ClaudeCliInboundTriageRepository implements InboundTriageRepository {
+  constructor(private readonly commandRunner: LocalCommandRunner) {}
+
+  async runTriage(input: {
+    model: string;
+    prompt: string;
+  }): Promise<InboundTriageRunResult> {
+    const result = await this.commandRunner.runCommand(
+      'claude',
+      [
+        '-p',
+        input.prompt,
+        '--model',
+        input.model,
+        '--tools',
+        '',
+        '--no-session-persistence',
+        '--output-format',
+        'json',
+      ],
+      { timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS },
+    );
+    if (result.exitCode !== 0) {
+      throw new Error(`claude print mode exited with ${result.exitCode}`);
+    }
+    return parseClaudeCliJsonOutput(result.stdout);
+  }
+}

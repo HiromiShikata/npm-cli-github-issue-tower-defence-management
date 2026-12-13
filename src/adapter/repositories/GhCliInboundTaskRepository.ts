@@ -1,0 +1,121 @@
+import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
+import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+
+export const GH_SEARCH_RESULT_LIMIT = 100;
+
+const issueUrlPattern =
+  /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
+
+const issueRepositoryAndNumberOf = (
+  issueUrl: string,
+): { repository: string; number: string } => {
+  const match = issueUrlPattern.exec(issueUrl);
+  if (match === null) {
+    throw new Error(
+      'issue URL must be https://github.com/{owner}/{repo}/issues/{number}',
+    );
+  }
+  return { repository: match[1], number: match[2] };
+};
+
+export const searchTermOf = (text: string): string =>
+  text.replace(/["\\\r\n]/g, ' ').trim();
+
+export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  constructor(private readonly commandRunner: LocalCommandRunner) {}
+
+  async searchOpenTasksMentioning(
+    taskRepository: string,
+    searchText: string,
+  ): Promise<CandidateTask[]> {
+    const term = searchTermOf(searchText);
+    if (term === '') return [];
+    const query = `repo:${taskRepository} is:issue is:open "${term}" in:body,comments`;
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      `q=${query}`,
+      '-f',
+      `per_page=${GH_SEARCH_RESULT_LIMIT}`,
+    ]);
+    if (result.exitCode !== 0) {
+      throw new Error(`gh search failed with exit code ${result.exitCode}`);
+    }
+    const parsed: unknown = JSON.parse(result.stdout);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('items' in parsed) ||
+      !Array.isArray(parsed.items) ||
+      !('total_count' in parsed) ||
+      typeof parsed.total_count !== 'number'
+    ) {
+      throw new Error('gh search returned an unexpected shape');
+    }
+    if (parsed.total_count > parsed.items.length) {
+      throw new Error(
+        `gh search has more than ${GH_SEARCH_RESULT_LIMIT} matches; narrow the search`,
+      );
+    }
+    return parsed.items.map((item: unknown) => {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        !('html_url' in item) ||
+        typeof item.html_url !== 'string' ||
+        !('title' in item) ||
+        typeof item.title !== 'string'
+      ) {
+        throw new Error('gh search item has an unexpected shape');
+      }
+      return { issueUrl: item.html_url, title: item.title };
+    });
+  }
+
+  async commentOnTask(issueUrl: string, body: string): Promise<void> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '-X',
+      'POST',
+      `repos/${repository}/issues/${number}/comments`,
+      '-f',
+      `body=${body}`,
+    ]);
+    if (result.exitCode !== 0) {
+      throw new Error(`gh comment failed with exit code ${result.exitCode}`);
+    }
+  }
+
+  async createTask(input: {
+    taskRepository: string;
+    title: string;
+    body: string;
+    labelNames: string[];
+  }): Promise<CandidateTask> {
+    const labelArgs = input.labelNames.flatMap((label) => ['--label', label]);
+    const result = await this.commandRunner.runCommand('gh', [
+      'issue',
+      'create',
+      '-R',
+      input.taskRepository,
+      '--title',
+      input.title,
+      '--body',
+      input.body,
+      ...labelArgs,
+    ]);
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `gh issue create failed with exit code ${result.exitCode}`,
+      );
+    }
+    const issueUrl = result.stdout.trim().split('\n').pop() ?? '';
+    issueRepositoryAndNumberOf(issueUrl);
+    return { issueUrl, title: input.title };
+  }
+}
