@@ -17,7 +17,7 @@ export class WorkerHostCredentialRejectedError extends Error {
 
   constructor(rejection: WorkerHostCredentialRejection) {
     const redactedAwStdoutLine = redactSecrets(rejection.awStdoutLine);
-    const stableMessage = `Worker host ${rejection.hostName} rejected the GitHub credential in aw preflight:aw-exit-${rejection.exitCode};worker-launch-skipped`;
+    const stableMessage = `GitHub credential was rejected by GitHub during aw preflight and no worker was launched on host ${rejection.hostName} (aw exit ${rejection.exitCode})`;
     super(
       `${stableMessage} aw stdout: ${redactedAwStdoutLine}; occurred at ${rejection.occurredAt}`,
     );
