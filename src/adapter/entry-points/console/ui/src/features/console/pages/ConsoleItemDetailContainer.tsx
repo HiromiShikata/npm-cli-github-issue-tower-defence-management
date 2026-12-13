@@ -1297,6 +1297,7 @@ export const ConsoleItemDetailContainer = ({
         commentComposer={
           <ConsoleCommentComposer
             key={commentDraftRevision}
+            pendingUploadScope={item.projectItemId}
             initiallyOpen
             initialDraft={initialCommentDraft}
             onSubmit={addComment}

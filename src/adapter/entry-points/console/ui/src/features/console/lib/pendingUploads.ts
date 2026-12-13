@@ -1,4 +1,4 @@
-const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\]\n]+)\]\(\)/g;
+const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\n]+?)\]\(\)/g;
 
 export class PendingUploadFailedError extends Error {
   readonly fileName: string;
@@ -111,9 +111,14 @@ export const hasPendingUploadNamed = (
       (pendingUploads.get(pendingUploadKey(scope, fileName)) ?? []).length > 0,
   );
 
-export const removeUploadPlaceholders = (body: string): string =>
+export const removeUploadPlaceholders = (
+  body: string,
+  keepsPlaceholderFor: (fileName: string) => boolean = () => false,
+): string =>
   body
-    .replace(UPLOAD_PLACEHOLDER_PATTERN, '')
+    .replace(UPLOAD_PLACEHOLDER_PATTERN, (placeholder, fileName: string) =>
+      keepsPlaceholderFor(fileName) ? placeholder : '',
+    )
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 

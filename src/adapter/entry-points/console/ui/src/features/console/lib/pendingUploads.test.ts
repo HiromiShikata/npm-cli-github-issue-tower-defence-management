@@ -366,3 +366,17 @@ describe('assertNoUnfinishedUploadPlaceholderInRequest', () => {
     ).not.toThrow();
   });
 });
+
+describe('removeUploadPlaceholders keeps the placeholder of an upload still in progress', () => {
+  it('strips stale placeholders and keeps the in-flight one', () => {
+    const body = `Keep\n\n\n${uploadingPlaceholderFor('b.png')}\n\n\n${uploadingPlaceholderFor('a.png')}\n`;
+    expect(
+      removeUploadPlaceholders(body, (fileName) => fileName === 'b.png'),
+    ).toBe(`Keep\n\n${uploadingPlaceholderFor('b.png')}`);
+  });
+
+  it('matches a file name that contains a closing bracket', () => {
+    const placeholder = uploadingPlaceholderFor('a]b.png');
+    expect(removeUploadPlaceholders(`x ${placeholder} y`)).toBe('x  y');
+  });
+});
