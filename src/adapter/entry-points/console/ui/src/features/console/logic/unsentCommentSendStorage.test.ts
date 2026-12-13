@@ -23,7 +23,10 @@ const unsentStorageKey = (): string => {
 };
 
 const setNavigatorLocks = (locks: unknown): (() => void) => {
-  const previousDescriptor = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  const previousDescriptor = Object.getOwnPropertyDescriptor(
+    navigator,
+    'locks',
+  );
   Object.defineProperty(navigator, 'locks', {
     configurable: true,
     value: locks,
@@ -264,9 +267,11 @@ describe('unsent comment send storage', () => {
       expect(query).toHaveBeenCalled();
       expect(loadCommentDrafts().get('issue-1')).toBe('dead body');
       expect(restoreUnsentCommentSend(id)).toBeNull();
-      expect(unsentStorageEntries().some(([key]) => key.includes('unsent-comment-send'))).toBe(
-        false,
-      );
+      expect(
+        unsentStorageEntries().some(([key]) =>
+          key.includes('unsent-comment-send'),
+        ),
+      ).toBe(false);
     } finally {
       restoreLocks();
     }
