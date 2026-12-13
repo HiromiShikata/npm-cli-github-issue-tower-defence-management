@@ -1,9 +1,152 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { hashToken, writeFiveHourRejection } from './RateLimitCache';
+import { cacheDir, hashToken, writeFiveHourRejection } from './RateLimitCache';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+type WorkerLogScanIndexEntry = {
+  inode: number;
+  size: number;
+  offset: number;
+  fingerprintPrefix: string | null;
+  resetsAt: number;
+};
+
+const workerLogPattern = /^.+_\d+_\d{8}_\d{6}\.log$/;
+const workerLogScanChunkSize = 1024 * 1024;
+const pendingWorkerLogLines = new Map<string, Buffer>();
+
+const isWorkerLogScanIndexEntry = (
+  value: unknown,
+): value is WorkerLogScanIndexEntry => {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.inode === 'number' &&
+    typeof value.size === 'number' &&
+    typeof value.offset === 'number' &&
+    (typeof value.fingerprintPrefix === 'string' ||
+      value.fingerprintPrefix === null) &&
+    typeof value.resetsAt === 'number'
+  );
+};
+
+const loadWorkerLogScanIndex = (
+  indexPath: string,
+): Record<string, WorkerLogScanIndexEntry> => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    if (!isRecord(parsed)) return {};
+    const index: Record<string, WorkerLogScanIndexEntry> = {};
+    for (const [filePath, value] of Object.entries(parsed)) {
+      if (isWorkerLogScanIndexEntry(value)) index[filePath] = value;
+    }
+    return index;
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') return {};
+    console.error(`Unable to parse worker log scan index ${indexPath}.`, error);
+    return {};
+  }
+};
+
+const saveWorkerLogScanIndex = (
+  indexPath: string,
+  index: Record<string, WorkerLogScanIndexEntry>,
+): void => {
+  const temporaryPath = `${indexPath}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+    fs.writeFileSync(temporaryPath, JSON.stringify(index));
+    fs.renameSync(temporaryPath, indexPath);
+  } catch (error) {
+    console.error(`Unable to write worker log scan index ${indexPath}.`, error);
+  }
+};
+
+const scanWorkerLog = (
+  filePath: string,
+  entry: WorkerLogScanIndexEntry,
+  fileSize: number,
+): void => {
+  let fileDescriptor: number | null = null;
+  let pending = pendingWorkerLogLines.get(filePath) ?? Buffer.alloc(0);
+  pendingWorkerLogLines.delete(filePath);
+  const readBuffer = Buffer.alloc(workerLogScanChunkSize);
+  let committedOffset = entry.offset;
+  try {
+    fileDescriptor = fs.openSync(filePath, 'r');
+    while (committedOffset + pending.length < fileSize) {
+      const readOffset = committedOffset + pending.length;
+      const bytesToRead = Math.min(
+        workerLogScanChunkSize,
+        fileSize - readOffset,
+      );
+      const bytesRead = fs.readSync(
+        fileDescriptor,
+        readBuffer,
+        0,
+        bytesToRead,
+        readOffset,
+      );
+      if (bytesRead === 0) break;
+      pending = Buffer.concat([pending, readBuffer.subarray(0, bytesRead)]);
+      let newlineIndex = pending.indexOf(0x0a);
+      while (newlineIndex !== -1) {
+        const line = pending.subarray(0, newlineIndex).toString('utf8');
+        if (entry.fingerprintPrefix === null) {
+          const fingerprintMatch = line.match(/sha256_prefix=([0-9a-f]{8})/);
+          if (fingerprintMatch !== null) {
+            entry.fingerprintPrefix = fingerprintMatch[1];
+          }
+        }
+        if (line.includes('rate_limit_event')) {
+          try {
+            const parsed: unknown = JSON.parse(line);
+            if (isRecord(parsed) && parsed.type === 'rate_limit_event') {
+              const info = parsed.rate_limit_info;
+              if (
+                isRecord(info) &&
+                info.rateLimitType === 'five_hour' &&
+                info.status === 'rejected' &&
+                typeof info.resetsAt === 'number'
+              ) {
+                entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
+              }
+            }
+          } catch {}
+        }
+        const lineLength = newlineIndex + 1;
+        committedOffset += lineLength;
+        pending = pending.subarray(lineLength);
+        newlineIndex = pending.indexOf(0x0a);
+      }
+    }
+    entry.offset = committedOffset;
+    entry.size = fileSize;
+    if (pending.length > 0) {
+      pendingWorkerLogLines.set(filePath, pending);
+    }
+    if (pending.length > 0 && pending.includes('rate_limit_event')) {
+      const line = pending.toString('utf8');
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (isRecord(parsed) && parsed.type === 'rate_limit_event') {
+          const info = parsed.rate_limit_info;
+          if (
+            isRecord(info) &&
+            info.rateLimitType === 'five_hour' &&
+            info.status === 'rejected' &&
+            typeof info.resetsAt === 'number'
+          ) {
+            entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
+          }
+        }
+      } catch {}
+    }
+  } finally {
+    if (fileDescriptor !== null) fs.closeSync(fileDescriptor);
+  }
+};
 
 export const parseFiveHourRejectionFromWorkerLog = (
   logText: string,
@@ -45,8 +188,8 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
   try {
     files = fs
       .readdirSync(input.logsDirectory)
-      .filter((fileName) => fileName.endsWith('.log'))
-      .map((fileName) => path.join(input.logsDirectory, fileName));
+      .filter((fileName) => workerLogPattern.test(fileName))
+      .map((fileName) => path.resolve(input.logsDirectory, fileName));
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') return;
     console.error(
@@ -55,36 +198,66 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
     );
     return;
   }
+  const baseDir = input.cacheBaseDirectory ?? cacheDir();
+  const indexPath = path.join(baseDir, 'worker-log-scan-index.json');
+  const indexExists = fs.existsSync(indexPath);
+  const index = loadWorkerLogScanIndex(indexPath);
+  const nextIndex: Record<string, WorkerLogScanIndexEntry> = {};
   for (const filePath of files) {
-    let logText: string;
+    let stat: fs.Stats;
     try {
-      const stat = fs.statSync(filePath);
-      if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 5 * 3600) continue;
-      logText = fs.readFileSync(filePath, 'utf8');
+      stat = fs.statSync(filePath);
     } catch (error) {
       if (isRecord(error) && error.code === 'ENOENT') continue;
       console.error(`Unable to read worker log file ${filePath}.`, error);
       continue;
     }
-    const parsed = parseFiveHourRejectionFromWorkerLog(logText);
-    if (parsed === null || parsed.resetsAt <= input.nowEpochSeconds) continue;
-    const token = input.tokens.find(
-      (candidate) =>
-        hashToken(candidate).slice(0, 8) === parsed.fingerprintPrefix,
-    );
-    if (token !== undefined) {
-      try {
-        writeFiveHourRejection(
-          token,
-          parsed.resetsAt,
-          input.cacheBaseDirectory,
-        );
-      } catch (error) {
-        console.error(
-          `Unable to record worker log rejection for ${filePath}.`,
-          error,
-        );
+    if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 5 * 3600) continue;
+    const existingEntry = index[filePath];
+    const entry =
+      existingEntry !== undefined &&
+      existingEntry.inode === stat.ino &&
+      stat.size >= existingEntry.offset &&
+      stat.size >= existingEntry.size
+        ? { ...existingEntry }
+        : {
+            inode: stat.ino,
+            size: 0,
+            offset: 0,
+            fingerprintPrefix: null,
+            resetsAt: 0,
+          };
+    if (entry.offset === 0) pendingWorkerLogLines.delete(filePath);
+    try {
+      scanWorkerLog(filePath, entry, stat.size);
+    } catch (error) {
+      if (isRecord(error) && error.code === 'ENOENT') continue;
+      nextIndex[filePath] = entry;
+      console.error(`Unable to read worker log file ${filePath}.`, error);
+      continue;
+    }
+    nextIndex[filePath] = entry;
+    if (
+      entry.fingerprintPrefix !== null &&
+      entry.resetsAt > input.nowEpochSeconds
+    ) {
+      const token = input.tokens.find(
+        (candidate) =>
+          hashToken(candidate).slice(0, 8) === entry.fingerprintPrefix,
+      );
+      if (token !== undefined) {
+        try {
+          writeFiveHourRejection(token, entry.resetsAt, baseDir);
+        } catch (error) {
+          console.error(
+            `Unable to record worker log rejection for ${filePath}.`,
+            error,
+          );
+        }
       }
     }
+  }
+  if (indexExists || Object.keys(nextIndex).length > 0) {
+    saveWorkerLogScanIndex(indexPath, nextIndex);
   }
 };
