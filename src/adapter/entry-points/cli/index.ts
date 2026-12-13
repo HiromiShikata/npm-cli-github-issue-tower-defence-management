@@ -66,6 +66,8 @@ import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCa
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
+import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
@@ -2415,6 +2417,13 @@ program
     'JSON file holding an array of inbound messages',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
+    const ingestConfig = readInboundOperationsConfig(
+      options.configFilePath,
+    ).ingest;
+    const deferredProcessedStateRepository =
+      new DeferredInboundProcessedStateRepository(
+        new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
+      );
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -2422,6 +2431,7 @@ program
         messagesFilePath: options.messagesFilePath,
       },
       new NodeLocalCommandRunner(),
+      deferredProcessedStateRepository,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
@@ -2433,6 +2443,7 @@ program
       outcomes: result.outcomes,
       nowIso: new Date().toISOString(),
     });
+    await deferredProcessedStateRepository.flush();
     process.exitCode = result.failedCount > 0 ? 1 : 0;
   });
 

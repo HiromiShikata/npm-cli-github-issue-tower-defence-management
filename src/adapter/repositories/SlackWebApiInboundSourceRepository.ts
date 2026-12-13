@@ -59,6 +59,10 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
         if (channel.is_member === true) ids.push(channel.id);
       cursor = body.response_metadata?.next_cursor ?? '';
       if (!cursor) break;
+      if (page === 19)
+        throw new Error(
+          'Slack conversations.list has more than 20 pages; narrow the channel list',
+        );
     }
     return ids;
   }

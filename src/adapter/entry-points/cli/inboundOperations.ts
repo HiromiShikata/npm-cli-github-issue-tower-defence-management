@@ -36,6 +36,7 @@ import { NodeFileInboundOpusCheckStateRepository } from '../../repositories/Node
 import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFileInboundSlackCursorRepository';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
+import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -198,6 +199,11 @@ export const runIngestSlackInboundMessages = async (
   });
   const intendedActions: string[] = [];
   const taskReader = new GhCliInboundTaskRepository(deps.commandRunner);
+  const processedStateRepository = new NodeFileInboundProcessedStateRepository(
+    config.ingest.stateFilePath,
+  );
+  const deferredProcessedStateRepository =
+    new DeferredInboundProcessedStateRepository(processedStateRepository);
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
@@ -205,14 +211,8 @@ export const runIngestSlackInboundMessages = async (
     triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
     taskRepository: tasks,
     processedStateRepository: options.dryRun
-      ? new ReadOnlyInboundProcessedStateRepository(
-          new NodeFileInboundProcessedStateRepository(
-            config.ingest.stateFilePath,
-          ),
-        )
-      : new NodeFileInboundProcessedStateRepository(
-          config.ingest.stateFilePath,
-        ),
+      ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)
+      : deferredProcessedStateRepository,
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,
@@ -257,6 +257,7 @@ export const runIngestSlackInboundMessages = async (
         },
       }),
     );
+    await deferredProcessedStateRepository.flush();
   }
   return {
     entries: polled.entries.length,

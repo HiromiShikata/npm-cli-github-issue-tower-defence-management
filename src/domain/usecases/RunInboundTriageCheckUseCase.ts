@@ -97,20 +97,19 @@ export class RunInboundTriageCheckUseCase {
       if (batch !== undefined) {
         sentRecords = batch;
         const firstLeftoverRecord = orderedRecords[batch.length];
-        if (
-          firstLeftoverRecord !== undefined &&
-          sentRecords.some(
-            (record) =>
-              record.recordedAtIso === firstLeftoverRecord.recordedAtIso,
-          )
-        ) {
-          const firstKeptRecordIndex = sentRecords.findIndex(
-            (record) =>
-              record.recordedAtIso !== firstLeftoverRecord.recordedAtIso,
-          );
-          sentRecords = sentRecords.slice(0, Math.max(firstKeptRecordIndex, 0));
-          if (sentRecords.length === 0)
-            throw new Error('A recordedAt group does not fit in one prompt');
+        if (firstLeftoverRecord !== undefined) {
+          const leftoverTs = firstLeftoverRecord.recordedAtIso;
+          while (
+            sentRecords.length > 0 &&
+            sentRecords[sentRecords.length - 1]?.recordedAtIso === leftoverTs
+          ) {
+            sentRecords.pop();
+          }
+          if (sentRecords.length === 0) {
+            throw new Error(
+              'A recordedAt group does not fit in one prompt; recordedAt cannot be split',
+            );
+          }
         }
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
@@ -227,13 +226,15 @@ export class RunInboundTriageCheckUseCase {
     if (leftoverRecordCount > 0) {
       next = {
         ...next,
+        checksCompleted:
+          errors.length === 0 ? state.checksCompleted : next.checksCompleted,
+        stable: errors.length === 0 ? state.stable : false,
         lastCheckedAtIso:
           sentRecords[sentRecords.length - 1]?.recordedAtIso ??
           state.lastCheckedAtIso,
         nextDueAtIso: new Date(
           Date.parse(input.nowIso) + 3600000,
         ).toISOString(),
-        stable: false,
       };
     }
     if (!input.dryRun)
