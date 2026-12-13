@@ -219,9 +219,9 @@ describe('HandleScheduledEventUseCase', () => {
         ['LastExecutionDateTime'],
         ['2024-01-01T00:00:00Z'],
       ]);
-      mockStartPreparationUseCase.run.mockResolvedValue({
-        rotationOrder: null,
-      });
+      mockStartPreparationUseCase.run.mockImplementation(async () =>
+        Object.assign({ rotationOrder: null }, { launchedWorkerCount: 0 }),
+      );
       mockNonPreparationWorkerScopeStopUseCase.run.mockResolvedValue({
         stoppedScopeUnitNames: [],
       });
@@ -3235,6 +3235,25 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
+      it('returns the launched worker count from start preparation', async () => {
+        mockStartPreparationUseCase.run.mockImplementationOnce(async () =>
+          Object.assign({ rotationOrder: null }, { launchedWorkerCount: 2 }),
+        );
+
+        await expect(
+          useCase.runEachUseCases(
+            baseInput,
+            project,
+            issues,
+            false,
+            [],
+            storyObjectMap,
+            false,
+            now,
+          ),
+        ).resolves.toEqual(expect.objectContaining({ launchedWorkerCount: 2 }));
+      });
+
       it('invokes updateIssueStatusByLabelUseCase.run before issueNoStatusUpdateUseCase.run and startPreparationUseCase.run whether runSlowSweep is true or false', async () => {
         const runSlowSweepValues: boolean[] = [true, false];
         for (const runSlowSweep of runSlowSweepValues) {
@@ -3323,7 +3342,7 @@ describe('HandleScheduledEventUseCase', () => {
               false,
               now,
             ),
-          ).resolves.toEqual({ rotationOrder: null });
+          ).resolves.toEqual({ rotationOrder: null, launchedWorkerCount: 0 });
 
           expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
           expect(
