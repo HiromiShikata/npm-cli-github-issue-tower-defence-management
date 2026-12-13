@@ -4,7 +4,10 @@ import {
   type SelectionRandom,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
-import { resolveCacheDirectory, selectOauthTokenFromTokenList } from '../../repositories/selectOauthTokenFromTokenList';
+import {
+  resolveCacheDirectory,
+  selectOauthTokenFromTokenList,
+} from '../../repositories/selectOauthTokenFromTokenList';
 export { resolveCacheDirectory } from '../../repositories/selectOauthTokenFromTokenList';
 
 export type OauthTokenSelectHandlerInput = {
@@ -75,7 +78,9 @@ export class OauthTokenSelectHandler {
       random: this.random,
     });
     if (result === null) {
-      throw new Error(`No usable token entries loaded from ${tokenListJsonPath}.`);
+      throw new Error(
+        `No usable token entries loaded from ${tokenListJsonPath}.`,
+      );
     }
 
     return {

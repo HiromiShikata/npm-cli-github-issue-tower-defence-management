@@ -1,5 +1,8 @@
 import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
-import { resolveCacheDirectory, selectOauthTokenFromTokenList } from './selectOauthTokenFromTokenList';
+import {
+  resolveCacheDirectory,
+  selectOauthTokenFromTokenList,
+} from './selectOauthTokenFromTokenList';
 
 export class OauthTokenSelectForTriage implements InboundTriageOauthTokenProvider {
   constructor(

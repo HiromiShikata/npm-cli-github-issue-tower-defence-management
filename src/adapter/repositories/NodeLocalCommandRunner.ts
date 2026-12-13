@@ -9,7 +9,9 @@ const execFileAsync = promisify(execFile);
 
 const MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024 * 256;
 
-const environmentFor = (options?: LocalCommandRunnerOptions): NodeJS.ProcessEnv => {
+const environmentFor = (
+  options?: LocalCommandRunnerOptions,
+): NodeJS.ProcessEnv => {
   const environment = { ...process.env, ...options?.env };
   for (const name of options?.unsetEnvNames ?? []) delete environment[name];
   return environment;

@@ -391,9 +391,20 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
       message(`b${index}`),
     );
     const result = await run(fakes, messages);
-    const prompts = fakes.triage.mock.calls.map((_call, index) => triagePromptAt(fakes.triage, index));
-    expect(prompts.filter((prompt) => !prompt.startsWith('Your previous reply could not be parsed.'))).toHaveLength(3);
-    expect(prompts.filter((prompt) => prompt.startsWith('Your previous reply could not be parsed.'))).toHaveLength(3);
+    const prompts = fakes.triage.mock.calls.map((_call, index) =>
+      triagePromptAt(fakes.triage, index),
+    );
+    expect(
+      prompts.filter(
+        (prompt) =>
+          !prompt.startsWith('Your previous reply could not be parsed.'),
+      ),
+    ).toHaveLength(3);
+    expect(
+      prompts.filter((prompt) =>
+        prompt.startsWith('Your previous reply could not be parsed.'),
+      ),
+    ).toHaveLength(3);
     expect(fakes.triage).toHaveBeenCalledTimes(6);
     expect(
       result.outcomes.filter((o) => o.outcome === 'unjudged'),
