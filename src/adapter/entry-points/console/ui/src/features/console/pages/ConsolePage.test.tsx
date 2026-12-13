@@ -3158,6 +3158,7 @@ describe('ConsolePage', () => {
         pjcode: 'acme',
         storyOptionId: 'st-blue',
         direction: 'up',
+        targetStoryOptionId: 'st-red',
       });
     });
     await waitFor(() => {

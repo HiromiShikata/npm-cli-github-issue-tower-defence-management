@@ -115,8 +115,6 @@ const moveButtons = (row: HTMLElement) => ({
   down: within(row).getByRole('button', { name: 'Move down' }),
 });
 
-const LOCK_TITLE = 'Clear the status filter to reorder stories';
-
 describe('ConsoleStoryList when the status selection is the default', () => {
   it.each([
     {
@@ -165,7 +163,7 @@ describe('ConsoleStoryList when the status selection is the default', () => {
     });
   });
 
-  it('an explicit selection still locks reorder buttons', () => {
+  it('an explicit selection keeps edge-based reorder buttons enabled', () => {
     const { container } = render(
       <ConsoleStoryList
         {...baseProps}
@@ -175,14 +173,19 @@ describe('ConsoleStoryList when the status selection is the default', () => {
     );
     const rows = storyRows(container);
     expect(rows.length).toBeGreaterThan(1);
-    rows.forEach((row) => {
+    rows.forEach((row, index) => {
       const { up, down } = moveButtons(row);
-      for (const button of [up, down]) {
-        expect({
-          disabled: button.hasAttribute('disabled'),
-          title: button.getAttribute('title'),
-        }).toEqual({ disabled: true, title: LOCK_TITLE });
-      }
+      expect({
+        upDisabled: up.hasAttribute('disabled'),
+        downDisabled: down.hasAttribute('disabled'),
+        upTitle: up.getAttribute('title'),
+        downTitle: down.getAttribute('title'),
+      }).toEqual({
+        upDisabled: index === 0,
+        downDisabled: index === rows.length - 1,
+        upTitle: null,
+        downTitle: null,
+      });
     });
   });
 
@@ -219,7 +222,7 @@ describe('ConsoleStoryList when the status selection is the default', () => {
         expect({
           disabled: button.hasAttribute('disabled'),
           title: button.getAttribute('title'),
-        }).toEqual({ disabled: true, title: LOCK_TITLE });
+        }).toEqual({ disabled: true, title: null });
       }
     }
   });
@@ -250,6 +253,6 @@ describe('ConsoleStoryList when the status selection is the default', () => {
       />,
     );
     fireEvent.click(getAllByRole('button', { name: 'Move down' })[0]);
-    expect(onReorderStory).toHaveBeenCalledWith('alpha', 'down');
+    expect(onReorderStory).toHaveBeenCalledWith('alpha', 'down', 'beta');
   });
 });
