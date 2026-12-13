@@ -4,6 +4,7 @@ import type {
   InboundTriageRepository,
   InboundTriageRunResult,
 } from '../../domain/usecases/adapter-interfaces/InboundTriageRepository';
+import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
 
 const CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS = 120000;
 
@@ -38,7 +39,10 @@ export const parseClaudeCliJsonOutput = (
 };
 
 export class ClaudeCliInboundTriageRepository implements InboundTriageRepository {
-  constructor(private readonly commandRunner: LocalCommandRunner) {}
+  constructor(
+    private readonly commandRunner: LocalCommandRunner,
+    private readonly tokenProvider: InboundTriageOauthTokenProvider,
+  ) {}
 
   async runTriage(input: {
     model: string;
@@ -49,6 +53,15 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
     ) {
       throw new Error('triage prompt exceeds the single-argument size limit');
     }
+    let token: string;
+    try {
+      token = this.tokenProvider.selectToken();
+    } catch {
+      throw new Error('inbound triage OAuth token could not be selected');
+    }
+    const environment = { ...process.env };
+    delete environment.ANTHROPIC_API_KEY;
+    delete environment.ANTHROPIC_AUTH_TOKEN;
     const result = await this.commandRunner
       .runCommand(
         'claude',
@@ -69,7 +82,10 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
           '--disable-slash-commands',
           '--strict-mcp-config',
         ],
-        { timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS },
+        {
+          timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS,
+          env: { ...environment, CLAUDE_CODE_OAUTH_TOKEN: token },
+        },
       )
       .catch(() => {
         throw new Error(

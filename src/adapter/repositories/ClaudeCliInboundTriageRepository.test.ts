@@ -1,19 +1,34 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
 import * as fs from 'fs';
+
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return {
+    ...actual,
+    writeFileSync: jest.fn(actual.writeFileSync),
+    appendFileSync: jest.fn(actual.appendFileSync),
+  };
+});
+
 import {
   ClaudeCliInboundTriageRepository,
   parseClaudeCliJsonOutput,
 } from './ClaudeCliInboundTriageRepository';
+
+afterEach(() => {
+  jest.clearAllMocks();
+});
 
 const runnerReturning = (result: {
   stdout: string;
   stderr: string;
   exitCode: number;
 }) => {
-  const runCommand = jest.fn(
-    async (_program: string, _args: string[], _options?: unknown) => result,
-  );
+  const runCommand = jest.fn<
+    ReturnType<LocalCommandRunner['runCommand']>,
+    Parameters<LocalCommandRunner['runCommand']>
+  >(async (_program, _args, _options) => result);
   const runner: LocalCommandRunner = {
     runCommand,
     spawnInteractive: () => undefined,
@@ -83,10 +98,7 @@ describe('ClaudeCliInboundTriageRepository', () => {
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
     expect(options).toEqual({
       timeout: 120000,
-      env: expect.objectContaining({
-        ...process.env,
-        CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN',
-      }),
+      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
@@ -124,9 +136,7 @@ describe('ClaudeCliInboundTriageRepository', () => {
         tokenProvider,
       ).runTriage({ model: 'm', prompt: 'p' });
       expect(selectToken).toHaveBeenCalledTimes(1);
-      const options = runCommand.mock.calls[0][2] as {
-        env?: Record<string, string>;
-      };
+      const options = runCommand.mock.calls[0][2];
       expect(options?.env).not.toHaveProperty('ANTHROPIC_API_KEY');
       expect(options?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
       expect(options?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('TEST-OAUTH-TOKEN');
@@ -181,8 +191,6 @@ describe('ClaudeCliInboundTriageRepository', () => {
 
   it('does not write the selected token to disk', async () => {
     const writeFile = jest.spyOn(fs.promises, 'writeFile');
-    const writeFileSync = jest.spyOn(fs, 'writeFileSync');
-    const appendFileSync = jest.spyOn(fs, 'appendFileSync');
     try {
       const { runner } = runnerReturning({
         stdout: JSON.stringify({ result: '{"judgements":[]}' }),
@@ -191,12 +199,10 @@ describe('ClaudeCliInboundTriageRepository', () => {
       });
       await repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' });
       expect(writeFile).not.toHaveBeenCalled();
-      expect(writeFileSync).not.toHaveBeenCalled();
-      expect(appendFileSync).not.toHaveBeenCalled();
+      expect(fs.writeFileSync).not.toHaveBeenCalled();
+      expect(fs.appendFileSync).not.toHaveBeenCalled();
     } finally {
       writeFile.mockRestore();
-      writeFileSync.mockRestore();
-      appendFileSync.mockRestore();
     }
   });
 });

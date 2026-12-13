@@ -24,6 +24,8 @@ import {
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { loadConfigFile } from './projectConfig';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
@@ -36,6 +38,7 @@ export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
   projectCode: string;
   dryRun: boolean;
+  tokenConfigFilePath?: string;
 };
 type ServeAdapters = {
   pushSubscription: InboundPushSubscription;
@@ -54,6 +57,7 @@ export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
   processedStateFilePath: string;
   runner: LocalCommandRunner;
+  tokenListJsonPath: string | null;
 }) => Promise<ServeAdapters>;
 const dryTaskRepository = (
   logWriter: InboundLogWriter,
@@ -112,6 +116,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   processedStateFilePath,
   runner,
+  tokenListJsonPath,
 }) => {
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
@@ -148,7 +153,10 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),
-    triageRepository: new ClaudeCliInboundTriageRepository(runner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      runner,
+      new OauthTokenSelectForTriage(tokenListJsonPath ?? ''),
+    ),
     clock: { nowIso: () => new Date().toISOString() },
     logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
   };
@@ -163,6 +171,17 @@ export const serveInboundMessageIngest = async (
   );
   if (!record(doc) || !record(doc.inboundMessageIngest))
     throw new Error('config file must have an inboundMessageIngest section');
+  const tokenListJsonPath = options.tokenConfigFilePath
+    ? loadConfigFile(options.tokenConfigFilePath)
+        .claudeCodeOauthTokenListJsonPath
+    : null;
+  if (
+    options.tokenConfigFilePath !== undefined &&
+    tokenListJsonPath === undefined
+  )
+    throw new Error(
+      'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
   const ingest = parseInboundIngestConfig(doc.inboundMessageIngest);
   const config = parseInboundServeConfig(doc.inboundMessageIngest.serve);
   const project = ingest.projects.find(
@@ -177,6 +196,7 @@ export const serveInboundMessageIngest = async (
     config,
     processedStateFilePath: ingest.stateFilePath,
     runner,
+    tokenListJsonPath: tokenListJsonPath ?? null,
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)

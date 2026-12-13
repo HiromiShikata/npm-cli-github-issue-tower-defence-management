@@ -2,20 +2,15 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   CL_SCRIPT_OAUTH_TOKEN_SELECTION_THRESHOLDS,
-  DEFAULT_SELECTION_WEIGHT,
   type OauthTokenCandidate,
   type OauthTokenSelectResult,
   OauthTokenSelectUseCase,
   type SelectionRandom,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import {
-  cacheDir,
-  FABLE_LIMIT_TYPE,
-  isFiveHourRejectionActive,
-  readRateLimit,
-} from '../../proxy/RateLimitCache';
+import { cacheDir } from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
+import { buildOauthTokenCandidates } from '../../repositories/buildOauthTokenCandidates';
 
 export type OauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
@@ -98,37 +93,10 @@ export class OauthTokenSelectHandler {
       cacheBaseDirectory: cacheDirectory,
     });
 
-    const candidates: OauthTokenCandidate[] = entries.map(
-      ({ name, token, selectionWeight }) => {
-        const snapshot = readRateLimit(token, cacheDirectory);
-        const fableLimit = snapshot?.modelWeeklyLimits[FABLE_LIMIT_TYPE];
-        const fableRejected =
-          fableLimit !== undefined &&
-          fableLimit.rejected &&
-          input.nowEpochSeconds <= fableLimit.resetsAt;
-        return {
-          name,
-          token,
-          snapshot:
-            snapshot === null
-              ? null
-              : {
-                  fiveHourUtilization: snapshot.fiveHourUtilization,
-                  fiveHourReset: snapshot.fiveHourReset,
-                  sevenDayUtilization: snapshot.sevenDayUtilization,
-                  sevenDayReset: snapshot.sevenDayReset,
-                },
-          subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
-          unifiedRejected: snapshot?.unifiedRejected ?? false,
-          fiveHourRejected:
-            snapshot === null
-              ? false
-              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
-          fableRejected,
-          blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
-          selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
-        };
-      },
+    const candidates: OauthTokenCandidate[] = buildOauthTokenCandidates(
+      entries,
+      cacheDirectory,
+      input.nowEpochSeconds,
     );
 
     const result = this.useCase.run(

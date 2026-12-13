@@ -9,6 +9,8 @@ import {
   type ProcessInboundMessagesResult,
 } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { loadConfigFile } from './projectConfig';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 
@@ -16,6 +18,7 @@ export type IngestInboundMessagesOptions = {
   configFilePath: string;
   projectCode: string;
   messagesFilePath: string;
+  tokenConfigFilePath?: string;
 };
 
 export const ingestInboundMessages = async (
@@ -25,6 +28,17 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
+  const tokenListJsonPath = options.tokenConfigFilePath
+    ? loadConfigFile(options.tokenConfigFilePath)
+        .claudeCodeOauthTokenListJsonPath
+    : null;
+  if (
+    options.tokenConfigFilePath !== undefined &&
+    tokenListJsonPath === undefined
+  )
+    throw new Error(
+      'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
   if (
     typeof configDocument !== 'object' ||
     configDocument === null ||
@@ -54,7 +68,10 @@ export const ingestInboundMessages = async (
   );
   const messages = parseInboundMessages(messagesDocument);
   const useCase = new ProcessInboundMessagesUseCase({
-    triageRepository: new ClaudeCliInboundTriageRepository(commandRunner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      commandRunner,
+      new OauthTokenSelectForTriage(tokenListJsonPath ?? ''),
+    ),
     taskRepository: new GhCliInboundTaskRepository(commandRunner),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       config.stateFilePath,
