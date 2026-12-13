@@ -3892,6 +3892,48 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     }
   });
 
+  it('marks a queued pending-upload comment and posts it once after the upload resolves', async () => {
+    let resolveUpload!: (result: string) => void;
+    const upload = new Promise<string>((resolve) => {
+      resolveUpload = resolve;
+    });
+    const releasePendingUpload = registerPendingUploadBatch(
+      issueItem.projectItemId,
+      ['screenshot.png'],
+      upload,
+    );
+    const operations = buildOperations();
+    const onQueueAction = jest.fn();
+    try {
+      const { getByPlaceholderText, getByText } =
+        renderIssueDetailForCommentDelivery({ operations, onQueueAction });
+      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+        target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+      });
+      fireEvent.click(getByText('Comment & Awaiting Workspace'));
+
+      await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+      const queuedAction = onQueueAction.mock.calls[0]?.[0] as {
+        commit: (sentStepCount: number) => Promise<void>;
+        offline?: Array<{ awaitsUpload?: boolean }>;
+      };
+      expect(queuedAction.offline?.[0]?.awaitsUpload).toBe(true);
+
+      resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
+      releasePendingUpload();
+      await queuedAction.commit(0);
+
+      expect(
+        operations.addCommentAndMoveToAwaitingWorkspace,
+      ).toHaveBeenCalledTimes(1);
+      expect(unsentCommentSendStorage.settleUnsentCommentSend).toHaveBeenCalledTimes(
+        1,
+      );
+    } finally {
+      releasePendingUpload();
+    }
+  });
+
   it('shows a host rejection from operations.addComment as a composer failure and keeps the draft', async () => {
     const operations = buildOperations();
     operations.addComment = jest.fn(async () => {
