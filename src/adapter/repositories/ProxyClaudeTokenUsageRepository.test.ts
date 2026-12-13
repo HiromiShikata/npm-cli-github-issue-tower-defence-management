@@ -7,6 +7,9 @@ jest.mock('../proxy/ensureProxyRunning', () => ({
 }));
 
 jest.mock('../proxy/RateLimitCache', () => ({
+  ...jest.requireActual<typeof import('../proxy/RateLimitCache')>(
+    '../proxy/RateLimitCache',
+  ),
   PROXY_PORT: 8787,
   readRateLimit: mockReadRateLimit,
 }));
@@ -370,6 +373,79 @@ describe('ProxyClaudeTokenUsageRepository', () => {
           },
         },
       ]);
+    });
+
+    it('releases a header-only 5h rejection after its reset even when the cache was not written after it', async () => {
+      mockLoadTokenEntries.mockReturnValue([
+        { name: 'alice', token: 'token-a' },
+      ]);
+      mockReadRateLimit.mockReturnValue({
+        fiveHourUtilization: 100,
+        fiveHourReset: pastReset,
+        lastUpdatedEpoch: pastReset - 60,
+        sevenDayUtilization: 0,
+        sevenDayReset: futureReset,
+        blocked: false,
+        rejected: true,
+        unifiedRejected: false,
+        fiveHourRejected: true,
+        sevenDayRejected: false,
+        modelWeeklyLimits: {},
+      });
+      const repository = new ProxyClaudeTokenUsageRepository('/tokens.json');
+
+      const result = await repository.getAvailableTokenUsages();
+
+      expect(result).toEqual([
+        {
+          name: 'alice',
+          token: 'token-a',
+          fiveHourUtilization: 100,
+          sevenDayUtilization: 0,
+          blocked: false,
+          rejected: false,
+          fiveHourRejected: false,
+          blockedUntilEpoch: 0,
+          modelWeeklyLimits: {
+            seven_day: { rejected: false, resetsAt: futureReset },
+          },
+        },
+      ]);
+    });
+
+    it('should keep a worker-log rejection active until its stored reset', async () => {
+      const rejectionReset = Math.floor(Date.now() / 1000) + 3600;
+      mockLoadTokenEntries.mockReturnValue([
+        { name: 'alice', token: 'token-a' },
+      ]);
+      mockReadRateLimit.mockReturnValue({
+        fiveHourUtilization: 0,
+        fiveHourReset: 0,
+        fiveHourRejectedUntilEpoch: rejectionReset,
+        sevenDayUtilization: 0,
+        sevenDayReset: 0,
+        blocked: false,
+        rejected: false,
+        unifiedRejected: false,
+        fiveHourRejected: false,
+        sevenDayRejected: false,
+        modelWeeklyLimits: {},
+      });
+      const repository = new ProxyClaudeTokenUsageRepository('/tokens.json');
+
+      const nowSpy = jest.spyOn(Date, 'now');
+      try {
+        const activeResult = await repository.getAvailableTokenUsages();
+        expect(activeResult[0].fiveHourRejected).toBe(true);
+        expect(activeResult[0].rejected).toBe(true);
+
+        nowSpy.mockReturnValue((rejectionReset + 1) * 1000);
+        const expiredResult = await repository.getAvailableTokenUsages();
+        expect(expiredResult[0].fiveHourRejected).toBe(false);
+        expect(expiredResult[0].rejected).toBe(false);
+      } finally {
+        nowSpy.mockRestore();
+      }
     });
 
     it('should clear a 7d-origin rejection once the 7d reset has passed', async () => {

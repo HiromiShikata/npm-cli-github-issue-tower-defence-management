@@ -9,6 +9,7 @@ import {
   HEADERLESS_429_DEFAULT_COOLDOWN_SECONDS,
   HEADERLESS_429_MAX_COOLDOWN_SECONDS,
   hashToken,
+  isFiveHourRejectionActive,
   isFableModel,
   PERMISSION_DISABLED_COOLDOWN_SECONDS,
   parseModelRateLimitsFromBody,
@@ -45,6 +46,7 @@ describe('RateLimitCache', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     if (originalXdg === undefined) {
       delete process.env.XDG_CACHE_HOME;
     } else {
@@ -148,6 +150,7 @@ describe('RateLimitCache', () => {
     });
 
     it('should mark snapshot as rejected when 5h status header is rejected', () => {
+      jest.spyOn(Date, 'now').mockReturnValue(1699990000000);
       const token = 'rejected-5h-token';
       writeRateLimit(token, {
         'anthropic-ratelimit-unified-status': 'allowed',
@@ -163,6 +166,49 @@ describe('RateLimitCache', () => {
       expect(snapshot?.fiveHourRejected).toBe(true);
       expect(snapshot?.sevenDayRejected).toBe(false);
       expect(snapshot?.unifiedRejected).toBe(false);
+    });
+
+    it('does not treat a 5h rejection as active without a reset', () => {
+      const token = 'unknown-reset-5h-header-token';
+      const nowSpy = jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(1_800_000_000 * 1000);
+      try {
+        writeRateLimit(token, {
+          'anthropic-ratelimit-unified-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-status': 'rejected',
+        });
+
+        const snapshot = readRateLimit(token);
+        if (snapshot === null)
+          throw new Error('Expected a rate limit snapshot');
+        expect(snapshot?.fiveHourRejected).toBe(true);
+        expect(snapshot?.fiveHourRejectedUntilEpoch).toBe(0);
+        expect(isFiveHourRejectionActive(snapshot, 1_800_000_000)).toBe(false);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it('expires a 5h rejection at the header reset, not at the cache write', () => {
+      const token = 'expired-5h-header-token';
+      const reset = 1_700_000_000;
+      fs.mkdirSync(cacheDir(), { recursive: true });
+      fs.writeFileSync(
+        cachePathForToken(token),
+        JSON.stringify({
+          ts: reset - 60,
+          headers: {
+            'anthropic-ratelimit-unified-5h-status': 'rejected',
+            'anthropic-ratelimit-unified-5h-reset': String(reset),
+          },
+        }),
+      );
+
+      const snapshot = readRateLimit(token);
+      if (snapshot === null) throw new Error('Expected a rate limit snapshot');
+      expect(snapshot?.fiveHourRejected).toBe(true);
+      expect(isFiveHourRejectionActive(snapshot, reset + 1)).toBe(false);
     });
 
     it('should mark snapshot as rejected when 7d status header is rejected', () => {
@@ -420,6 +466,7 @@ describe('RateLimitCache', () => {
     });
 
     it('should overwrite the previous cache when the response carries anthropic-ratelimit-* headers regardless of status code (429 with headers)', () => {
+      jest.spyOn(Date, 'now').mockReturnValue(1699990000000);
       const token = '429-with-headers-token';
       writeRateLimit(token, {
         'anthropic-ratelimit-unified-status': 'allowed',

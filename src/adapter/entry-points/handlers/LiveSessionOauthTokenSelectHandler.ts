@@ -1,3 +1,5 @@
+import * as os from 'os';
+import * as path from 'path';
 import type { ClaudeLiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/ClaudeLiveSessionRepository';
 import {
   type LiveSessionOauthTokenSelectionSettings,
@@ -10,8 +12,13 @@ import {
   type OauthTokenCandidate,
   SEVEN_DAY_SPEND_DEADLINE_HOURS,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import { FABLE_LIMIT_TYPE, readRateLimit } from '../../proxy/RateLimitCache';
+import {
+  FABLE_LIMIT_TYPE,
+  isFiveHourRejectionActive,
+  readRateLimit,
+} from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
+import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
 import {
   resolveCacheDirectory,
@@ -27,6 +34,7 @@ import {
 export type LiveSessionOauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
   cacheDirectory: string | null;
+  logsDirectory?: string;
   nowEpochSeconds: number;
   selectionSettings: LiveSessionOauthTokenSelectionSettings;
   sessionName?: string | null;
@@ -70,6 +78,12 @@ export class LiveSessionOauthTokenSelectHandler {
     }
 
     const cacheDirectory = resolveCacheDirectory(input.cacheDirectory);
+    ingestFiveHourRejectionsFromWorkerLogs({
+      tokens: entries.map(({ token }) => token),
+      logsDirectory: input.logsDirectory ?? path.join(os.homedir(), 'logs-aw'),
+      nowEpochSeconds: input.nowEpochSeconds,
+      cacheBaseDirectory: cacheDirectory,
+    });
 
     const candidates: OauthTokenCandidate[] = entries.map(
       ({ name, token, selectionWeight }) => {
@@ -93,6 +107,10 @@ export class LiveSessionOauthTokenSelectHandler {
                 },
           subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
           unifiedRejected: snapshot?.unifiedRejected ?? false,
+          fiveHourRejected:
+            snapshot === null
+              ? false
+              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
           fableRejected,
           blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
           selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
