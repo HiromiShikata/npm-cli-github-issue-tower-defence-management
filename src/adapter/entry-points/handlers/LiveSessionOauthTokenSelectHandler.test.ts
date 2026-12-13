@@ -39,6 +39,7 @@ class FakeClaudeLiveSessionRepository implements ClaudeLiveSessionRepository {
 describe('LiveSessionOauthTokenSelectHandler', () => {
   let tempDir: string;
   let cacheDirectory: string;
+  let logsDirectory: string;
   let tokenListPath: string;
   const originalTokenListEnv =
     process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -48,6 +49,8 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'select-live-token-'));
     cacheDirectory = path.join(tempDir, 'cache');
     fs.mkdirSync(cacheDirectory, { recursive: true });
+    logsDirectory = path.join(tempDir, 'logs');
+    fs.mkdirSync(logsDirectory, { recursive: true });
     tokenListPath = path.join(tempDir, 'tokens.json');
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     delete process.env.TDPM_RATELIMIT_CACHE_DIR;
@@ -135,6 +138,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     buildHandler([]).handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
       sessionName,
@@ -187,6 +191,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -221,6 +226,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -257,6 +263,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -291,6 +298,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -322,6 +330,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -342,6 +351,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -367,6 +377,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -394,6 +405,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -416,6 +428,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -445,6 +458,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -467,6 +481,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -480,6 +495,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: null,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -495,6 +511,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -522,6 +539,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -559,6 +577,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -587,6 +606,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -616,6 +636,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
     });
@@ -706,6 +727,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
       const output = buildHandler(sessions).handle({
         tokenListJsonPath: tokenListPath,
         cacheDirectory,
+        logsDirectory,
         nowEpochSeconds: NOW,
         selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
         sessionName: 'session',
@@ -847,6 +869,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     ).handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
       sessionName: 'session',
@@ -863,6 +886,7 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     const secondOutput = buildHandler([]).handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW + 100,
       selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
       sessionName: 'session',

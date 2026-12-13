@@ -23,6 +23,7 @@ type FakeHeaders = {
 describe('OauthTokenSelectHandler', () => {
   let tempDir: string;
   let cacheDirectory: string;
+  let logsDirectory: string;
   let tokenListPath: string;
   const originalTokenListEnv =
     process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -32,6 +33,8 @@ describe('OauthTokenSelectHandler', () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'select-token-'));
     cacheDirectory = path.join(tempDir, 'cache');
     fs.mkdirSync(cacheDirectory, { recursive: true });
+    logsDirectory = path.join(tempDir, 'logs');
+    fs.mkdirSync(logsDirectory, { recursive: true });
     tokenListPath = path.join(tempDir, 'tokens.json');
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     delete process.env.TDPM_RATELIMIT_CACHE_DIR;
@@ -148,6 +151,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -162,6 +166,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -181,6 +186,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -195,6 +201,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: null,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -209,6 +216,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -233,6 +241,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -267,6 +276,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -291,6 +301,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -310,6 +321,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -333,6 +345,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -360,6 +373,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -383,6 +397,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -407,6 +422,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -427,6 +443,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -446,6 +463,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
@@ -466,6 +484,7 @@ describe('OauthTokenSelectHandler', () => {
     const output = handler.handle({
       tokenListJsonPath: tokenListPath,
       cacheDirectory,
+      logsDirectory,
       nowEpochSeconds: NOW,
     });
 
