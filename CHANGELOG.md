@@ -1,3 +1,10 @@
+# [2.253.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.2...v2.253.0) (2026-12-13)
+
+
+### Features
+
+* **console:** mark story task rows whose reactivation trigger is pending ([#4036](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4036)) ([ace3a47](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ace3a4704ca4cfe99185db587eda79001f5be64d))
+
 ## [2.252.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.1...v2.252.2) (2026-12-13)
 
 
