@@ -45,6 +45,55 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(store.putAttachments).toHaveBeenCalledWith('held-image', [file]);
   });
 
+  it("holds a rate-limited file reported inside a successful upload result, keeping the uploaded files", async () => {
+    const files = ['a.png', 'b.png'].map(
+      (fileName) => new File(['image'], fileName, { type: 'image/png' }),
+    );
+    const store = heldStore();
+    const uploadFiles = jest.fn(async () =>
+      JSON.stringify([
+        {
+          fileName: 'a.png',
+          status: 'uploaded',
+          markdown:
+            '![a.png](https://github.com/user-attachments/assets/1)',
+        },
+        {
+          fileName: 'b.png',
+          status: 'failed',
+          rateLimited: true,
+          retryNotBeforeEpochMs,
+          error: 'HTTP 429',
+        },
+      ]),
+    );
+
+    const result = await uploadOrHoldAttachments({
+      files,
+      online: true,
+      uploadFiles,
+      store,
+      createId: () => 'held-b',
+    });
+
+    expect(JSON.parse(result)).toEqual([
+      {
+        fileName: 'a.png',
+        status: 'uploaded',
+        markdown: '![a.png](https://github.com/user-attachments/assets/1)',
+      },
+      {
+        fileName: 'b.png',
+        status: 'held',
+        markdown: '![held upload b.png](held-attachment:held-b)',
+        retryNotBeforeEpochMs,
+      },
+    ]);
+    expect(store.putAttachments).toHaveBeenCalledWith('held-b', [files[1]]);
+    expect(store.putAttachments).not.toHaveBeenCalledWith('held-b', [files[0]]);
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+  });
+
   it('rethrows a transient failure that is not rate limited', async () => {
     const failure = new ConsoleAttachmentTransientFailureError('temporary', {
       rateLimited: false,

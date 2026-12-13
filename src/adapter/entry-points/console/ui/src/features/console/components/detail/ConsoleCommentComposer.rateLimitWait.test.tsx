@@ -119,7 +119,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
-  it('does not re-upload a first batch after a second rate-limited batch was scheduled', async () => {
+  it('retries every rate-limited batch at its own time', async () => {
     jest.useFakeTimers();
     const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
     const firstRetryEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
@@ -175,7 +175,74 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
     });
-    expect(onUploadFile.mock.calls[2]?.[0]).not.toBe(firstFile);
+    expect(onUploadFile).toHaveBeenCalledWith(firstFile);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(secondRetryEpochMs - firstRetryEpochMs);
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledWith(secondFile);
+    jest.useRealTimers();
+  });
+
+  it('keeps a first batch retry when a second rate-limited batch is scheduled', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const firstRetryEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    const secondRetryEpochMs = Date.UTC(2026, 11, 13, 16, 41, 0);
+    jest.setSystemTime(nowEpochMs);
+    const firstFile = new File(['image'], 'c.png', { type: 'image/png' });
+    const secondFile = new File(['image'], 'd.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: firstFile.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: firstRetryEpochMs,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: secondFile.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: secondRetryEpochMs,
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [firstFile] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [secondFile] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledWith(firstFile);
 
     await act(async () => {
       await jest.advanceTimersByTimeAsync(secondRetryEpochMs - firstRetryEpochMs);
