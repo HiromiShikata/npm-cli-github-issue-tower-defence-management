@@ -18,6 +18,9 @@ export class WakeInboundRecordedIssuesUseCase {
         writePending(
           entries: { issueUrl: string; recordedAtIso: string }[],
         ): Promise<void>;
+        removePending?(
+          entries: { issueUrl: string; recordedAtIso: string }[],
+        ): Promise<void>;
       };
       projectRepository: {
         findProjectIdByUrl(projectUrl: string): Promise<string | null>;
@@ -142,15 +145,24 @@ export class WakeInboundRecordedIssuesUseCase {
         });
       }
     }
-    if (!input.dryRun)
-      await this.dependencies.wakeStateRepository.writePending([
+    if (!input.dryRun) {
+      const retained = [
         ...split.notDue,
         ...split.due.filter(
           (entry) =>
             failedUrls.has(entry.issueUrl) ||
             preparationUrls.has(entry.issueUrl),
         ),
-      ]);
+      ];
+      const removed = split.due.filter(
+        (entry) =>
+          !failedUrls.has(entry.issueUrl) &&
+          !preparationUrls.has(entry.issueUrl),
+      );
+      if (this.dependencies.wakeStateRepository.removePending)
+        await this.dependencies.wakeStateRepository.removePending(removed);
+      else await this.dependencies.wakeStateRepository.writePending(retained);
+    }
     return result;
   }
 }

@@ -3,10 +3,11 @@ import type { SlackPolledEntry } from './inboundSlackMessage';
 export type SlackCursorMap = Record<string, string>;
 export const slackCursorsAfter = (input: {
   previous: SlackCursorMap;
+  initial?: SlackCursorMap;
   entries: SlackPolledEntry[];
   isFullyProcessed: (message: InboundMessage) => boolean;
 }): SlackCursorMap => {
-  const result = { ...input.previous };
+  const result = { ...(input.initial ?? {}), ...input.previous };
   const channels = new Set(input.entries.map((entry) => entry.channelId));
   for (const channelId of channels) {
     const entries = input.entries

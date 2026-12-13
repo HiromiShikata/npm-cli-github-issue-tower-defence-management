@@ -16,16 +16,19 @@ export class PollSlackInboundMessagesUseCase {
   async execute(input: { nowIso: string; botUserId: string }): Promise<{
     entries: SlackPolledEntry[];
     cursorsBefore: SlackCursorMap;
+    initialCursors: SlackCursorMap;
     channelFailures: { channelId: string; reason: string }[];
   }> {
     const cursorsBefore = await this.dependencies.cursorRepository.read();
     const entries: SlackPolledEntry[] = [];
+    const initialCursors: SlackCursorMap = {};
     const channelFailures: { channelId: string; reason: string }[] = [];
     const nowSeconds = Date.parse(input.nowIso) / 1000;
     for (const channelId of await this.dependencies.slackSource.listMemberChannelIds()) {
       const cursor = cursorsBefore[channelId];
       const oldestTs =
         cursor ?? String(nowSeconds - SLACK_INITIAL_LOOKBACK_SECONDS);
+      if (cursor === undefined) initialCursors[channelId] = oldestTs;
       try {
         for (const raw of await this.dependencies.slackSource.readChannelHistorySince(
           channelId,
@@ -50,6 +53,6 @@ export class PollSlackInboundMessagesUseCase {
         });
       }
     }
-    return { entries, cursorsBefore, channelFailures };
+    return { entries, cursorsBefore, initialCursors, channelFailures };
   }
 }

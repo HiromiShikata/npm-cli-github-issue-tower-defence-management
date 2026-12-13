@@ -12,7 +12,7 @@ export type OpusCheckState = {
   totalOutputTokens: number;
   consumedRecordCount: number;
   consecutiveFailedChecks?: number;
-  pendingFollowUps?: Array<PendingFollowUp & { correctIssueUrl: string }>;
+  pendingFollowUps?: PendingFollowUp[];
   pendingRuleFixTask?: { title: string; body: string } | null;
 };
 const addHours = (iso: string, hours: number): string =>
@@ -35,8 +35,12 @@ export const isOpusCheckDue = (
   state: OpusCheckState,
   nowIso: string,
 ): boolean =>
-  !state.stable &&
   state.nextDueAtIso !== null &&
+  (!state.stable ||
+    (state.pendingFollowUps !== undefined &&
+      state.pendingFollowUps.length > 0) ||
+    (state.pendingRuleFixTask !== undefined &&
+      state.pendingRuleFixTask !== null)) &&
   Date.parse(nowIso) >= Date.parse(state.nextDueAtIso);
 export type OpusCheckOutcome =
   | { kind: 'zeroErrors' }

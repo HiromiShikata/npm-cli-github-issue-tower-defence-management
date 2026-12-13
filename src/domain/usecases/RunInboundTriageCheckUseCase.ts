@@ -118,6 +118,9 @@ const appendRuleFixTaskBody = (
   title: task.title,
   body: `${task.body}\n\n${body}`,
 });
+const hasPendingFollowUps = (state: OpusCheckState): boolean =>
+  (state.pendingFollowUps?.length ?? 0) > 0 ||
+  (state.pendingRuleFixTask !== undefined && state.pendingRuleFixTask !== null);
 export class RunInboundTriageCheckUseCase {
   constructor(
     private readonly dependencies: {
@@ -147,7 +150,7 @@ export class RunInboundTriageCheckUseCase {
         throw new Error('inbound Opus state has an unexpected shape');
       state = persistedState;
     }
-    if (state.stable) return { kind: 'stable' };
+    if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
     const window = (
@@ -199,6 +202,29 @@ export class RunInboundTriageCheckUseCase {
         });
         pendingFollowUps.push(pending);
       }
+    }
+    if (state.stable && hasPendingFollowUps(state)) {
+      const next = stateWithPendingFollowUps({ ...state }, pendingFollowUps);
+      next.pendingRuleFixTask = pendingRuleFixTask;
+      next.nextDueAtIso = hasPendingFollowUps(next)
+        ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
+        : null;
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(next);
+      return {
+        kind: 'checked',
+        checkedAtIso: input.nowIso,
+        recordsChecked: 0,
+        leftoverRecordCount: 0,
+        errors: [],
+        followUps: [],
+        ruleFixTaskTitle: null,
+        failedFollowUps,
+        inputTokens: 0,
+        outputTokens: 0,
+        nextDueAtIso: next.nextDueAtIso,
+        dryRun: input.dryRun,
+      };
     }
     let sentRecords: InboundTriageRecord[] = [];
     let outputReceived = false;
@@ -348,6 +374,10 @@ export class RunInboundTriageCheckUseCase {
     });
     stateWithPendingFollowUps(next, pendingFollowUps);
     next.pendingRuleFixTask = pendingRuleFixTask;
+    if (next.stable)
+      next.nextDueAtIso = hasPendingFollowUps(next)
+        ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
+        : null;
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {

@@ -249,6 +249,7 @@ export const runIngestSlackInboundMessages = async (
     await cursors.write(
       slackCursorsAfter({
         previous: polled.cursorsBefore,
+        initial: polled.initialCursors,
         entries: polled.entries,
         isFullyProcessed: (message) => {
           const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
