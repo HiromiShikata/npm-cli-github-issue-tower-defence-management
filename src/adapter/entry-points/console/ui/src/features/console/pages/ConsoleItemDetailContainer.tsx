@@ -957,7 +957,8 @@ export const ConsoleItemDetailContainer = ({
                   const resolvedBody = await claimedUploads
                     .resolve()
                     .catch((cause: unknown) => {
-                      if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+                      if (unsentSendId !== null)
+                        restoreUnsentCommentSend(unsentSendId);
                       rejectWithMessage(
                         `Comment not posted: ${String(cause)}`,
                         cause,
@@ -974,7 +975,8 @@ export const ConsoleItemDetailContainer = ({
                         timing.openedToActionMs,
                         timing.actionRecord,
                       );
-                    if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                    if (unsentSendId !== null)
+                      settleUnsentCommentSend(unsentSendId);
                     setPostedComments((previous) => [...previous, comment]);
                     resolve(comment);
                   } catch (cause) {
@@ -984,7 +986,8 @@ export const ConsoleItemDetailContainer = ({
                       ? cause.cause
                       : cause;
                     if (isNetworkError(unsentRequestFailure)) {
-                      if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                      if (unsentSendId !== null)
+                        settleUnsentCommentSend(unsentSendId);
                       resolve('held_offline');
                       throw cause;
                     }
@@ -993,7 +996,8 @@ export const ConsoleItemDetailContainer = ({
                       reject(cause);
                       throw cause;
                     }
-                    if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+                    if (unsentSendId !== null)
+                      restoreUnsentCommentSend(unsentSendId);
                     rejectWithMessage(
                       `Comment may already be posted; moving to Awaiting Workspace status failed: ${String(cause)}`,
                       cause,
@@ -1017,7 +1021,8 @@ export const ConsoleItemDetailContainer = ({
                     timing.openedToActionMs,
                     timing.actionRecord,
                   );
-                  if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                  if (unsentSendId !== null)
+                    settleUnsentCommentSend(unsentSendId);
                 },
                 offline: [
                   withConsoleActionTiming(
@@ -1049,7 +1054,8 @@ export const ConsoleItemDetailContainer = ({
                 },
                 composerDraft: { projectItemId: item.projectItemId, body },
                 onPersisted: () => {
-                  if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                  if (unsentSendId !== null)
+                    settleUnsentCommentSend(unsentSendId);
                 },
               });
             },
@@ -1108,10 +1114,12 @@ export const ConsoleItemDetailContainer = ({
                   timing.openedToActionMs,
                   timing.actionRecord,
                 );
-                if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                if (unsentSendId !== null)
+                  settleUnsentCommentSend(unsentSendId);
                 setPostedComments((previous) => [...previous, comment]);
               } catch (cause) {
-                if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+                if (unsentSendId !== null)
+                  restoreUnsentCommentSend(unsentSendId);
                 throw cause;
               }
             },

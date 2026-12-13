@@ -37,11 +37,12 @@ const newId = (): string =>
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 const removeUploadPlaceholders = (body: string): string =>
-  body
-    .replace(/\n{0,3}!\[uploading [^\n]+?\]\(\)\n?/g, '\n\n')
-    .trim();
+  body.replace(/\n{0,3}!\[uploading [^\n]+?\]\(\)\n?/g, '\n\n').trim();
 
-export const recordUnsentCommentSend = (itemKey: string, body: string): string => {
+export const recordUnsentCommentSend = (
+  itemKey: string,
+  body: string,
+): string => {
   const id = newId();
   write([...read(), { id, itemKey, body }]);
   return id;
