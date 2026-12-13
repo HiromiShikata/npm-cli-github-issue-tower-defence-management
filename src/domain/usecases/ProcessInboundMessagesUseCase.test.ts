@@ -273,3 +273,43 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([]);
   });
 });
+
+describe('ProcessInboundMessagesUseCase batching limits', () => {
+  it('splits many unmatched messages into batches of at most 5 per model call', async () => {
+    const fakes = fakesWith();
+    const messages = Array.from({ length: 7 }, (_unused, index) =>
+      message(`b${index}`),
+    );
+    const result = await run(fakes, messages);
+    expect(fakes.triage).toHaveBeenCalledTimes(2);
+    expect(
+      result.outcomes.filter((o) => o.outcome === 'unjudged'),
+    ).toHaveLength(7);
+  });
+
+  it('shows the model at most 20 candidate tasks for one message', async () => {
+    const senderTasks = Array.from({ length: 25 }, (_unused, index) => ({
+      issueUrl: `https://github.com/o/r/issues/${index + 100}`,
+      title: `Task ${index}`,
+    }));
+    const prompts: string[] = [];
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'sender@example.com' ? senderTasks : [],
+      ),
+      triage: jest.fn(async (input: { prompt: string }) => {
+        prompts.push(input.prompt);
+        return {
+          rawText: '{"judgements":[]}',
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
+    });
+    await run(fakes, [message('m1')]);
+    const candidateLines = prompts[0]
+      .split('\n')
+      .filter((line) => line.startsWith('  - https://'));
+    expect(candidateLines).toHaveLength(20);
+  });
+});

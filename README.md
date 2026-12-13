@@ -1024,7 +1024,7 @@ inboundMessageIngest:
       newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
 ```
 
-Per message, the command first skips messages that were sent by the mailbox or carry a skip label. It then records a message whose conversation id appears in exactly one open task without calling the model. Other messages go to one model call per run, with no tools and no session persistence. The model answers with `action`, `record` or `ignore` and the target task. Invalid or missing judgements leave the message unprocessed. Message bodies are truncated to 2000 characters before they are sent to the model.
+Per message, the command first skips messages that were sent by the mailbox or carry a skip label. It then records a message whose conversation id appears in exactly one open task without calling the model. Other messages go to one model call per run, with no tools and no session persistence. The model answers with `action`, `record` or `ignore` and the target task. Invalid or missing judgements leave the message unprocessed. Each model call carries at most 5 messages, at most 20 candidate tasks per message, a message body truncated to 2000 characters, and a criteria file of at most 40000 characters, so the prompt stays within the operating system's single-argument size limit.
 
 This command does not yet receive messages from Gmail, Google Chat or Slack, and it does not yet wake existing tasks or run the scheduled re-check of the triage criteria. Those are separate changes.
 

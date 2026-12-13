@@ -1,6 +1,7 @@
 import fs from 'fs';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { INBOUND_TRIAGE_CRITERIA_MAX_CHARACTERS } from '../../../domain/services/inboundMessage/inboundTriage';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import {
@@ -41,6 +42,11 @@ export const ingestInboundMessages = async (
     );
   }
   const criteriaText = fs.readFileSync(project.criteriaFilePath, 'utf8');
+  if (criteriaText.length > INBOUND_TRIAGE_CRITERIA_MAX_CHARACTERS) {
+    throw new Error(
+      `criteria file is longer than ${INBOUND_TRIAGE_CRITERIA_MAX_CHARACTERS} characters and cannot be passed as one argument`,
+    );
+  }
   const messagesDocument: unknown = JSON.parse(
     fs.readFileSync(options.messagesFilePath, 'utf8'),
   );

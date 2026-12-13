@@ -17,6 +17,9 @@ import {
 } from '../services/inboundMessage/inboundTaskComment';
 import {
   buildInboundTriagePrompt,
+  chunkInboundItems,
+  INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
+  INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
@@ -95,8 +98,11 @@ export class ProcessInboundMessagesUseCase {
         });
       }
     }
-    if (aiItems.length > 0) {
-      await this.triageAndAct(input, aiItems, outcomes, triageUsages);
+    for (const batch of chunkInboundItems(
+      aiItems,
+      INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
+    )) {
+      await this.triageAndAct(input, batch, outcomes, triageUsages);
     }
     return { outcomes, triageUsages };
   }
@@ -130,7 +136,10 @@ export class ProcessInboundMessagesUseCase {
       kind: 'needsTriage',
       item: {
         message,
-        candidates: mergeCandidateTasks(threadMatched, senderTasks),
+        candidates: mergeCandidateTasks(threadMatched, senderTasks).slice(
+          0,
+          INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+        ),
       },
     };
   }

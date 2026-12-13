@@ -70,6 +70,17 @@ describe('ingestInboundMessages', () => {
     });
   });
 
+  it('rejects a criteria file too long to pass as one argument', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures([]);
+    fs.writeFileSync(path.join(directory, 'criteria.md'), 'x'.repeat(40001));
+    await expect(
+      ingestInboundMessages(
+        { configFilePath, projectCode: 'example', messagesFilePath },
+        { runCommand: jest.fn(), spawnInteractive: () => undefined },
+      ),
+    ).rejects.toThrow('criteria file is longer than 40000 characters');
+  });
+
   it('rejects an unknown project code before reading any message', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([]);
     await expect(

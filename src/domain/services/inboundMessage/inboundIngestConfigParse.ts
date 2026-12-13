@@ -18,19 +18,26 @@ const requiredString = (
   return value;
 };
 
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
 const stringArray = (
   record: Record<string, unknown>,
   key: string,
   path: string,
 ): string[] => {
   const value = record[key];
-  if (
-    !Array.isArray(value) ||
-    !value.every((item) => typeof item === 'string' && item.trim() !== '')
-  ) {
+  const strings: string[] = [];
+  if (!isUnknownArray(value)) {
     throw new Error(`${path}.${key} must be an array of non-empty strings`);
   }
-  return value;
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') {
+      throw new Error(`${path}.${key} must be an array of non-empty strings`);
+    }
+    strings.push(item);
+  }
+  return strings;
 };
 
 const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {

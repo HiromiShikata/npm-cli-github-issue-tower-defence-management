@@ -7,6 +7,23 @@ import type {
 
 export const INBOUND_BODY_EXCERPT_MAX_CHARACTERS = 2000;
 
+export const INBOUND_TRIAGE_BATCH_MAX_MESSAGES = 5;
+
+export const INBOUND_TRIAGE_CRITERIA_MAX_CHARACTERS = 40000;
+
+export const INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE = 20;
+
+export const chunkInboundItems = <T>(
+  items: readonly T[],
+  chunkSize: number,
+): T[][] => {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += chunkSize) {
+    chunks.push(items.slice(index, index + chunkSize));
+  }
+  return chunks;
+};
+
 export type InboundTriageBatchItem = {
   message: InboundMessage;
   candidates: readonly CandidateTask[];

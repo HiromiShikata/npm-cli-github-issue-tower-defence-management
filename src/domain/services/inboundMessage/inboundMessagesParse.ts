@@ -5,6 +5,16 @@ import type {
 
 const CHANNEL_KINDS: readonly InboundChannelKind[] = ['gmail', 'chat', 'slack'];
 
+const stringArrayOf = (value: unknown): string[] | null => {
+  if (!Array.isArray(value)) return null;
+  const strings: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') return null;
+    strings.push(item);
+  }
+  return strings;
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -24,20 +34,14 @@ export const parseInboundMessages = (raw: unknown): InboundMessage[] => {
   return raw.map((item, index): InboundMessage => {
     const path = `messages[${index}]`;
     if (!isRecord(item)) throw new Error(`${path} must be an object`);
-    const channel = item.channel;
-    if (
-      typeof channel !== 'string' ||
-      !CHANNEL_KINDS.some((kind) => kind === channel)
-    ) {
+    const channel = CHANNEL_KINDS.find((kind) => kind === item.channel);
+    if (channel === undefined) {
       throw new Error(
         `${path}.channel must be one of ${CHANNEL_KINDS.join(', ')}`,
       );
     }
-    const labelIds = item.labelIds;
-    if (
-      !Array.isArray(labelIds) ||
-      !labelIds.every((label) => typeof label === 'string')
-    ) {
+    const labelIds = stringArrayOf(item.labelIds);
+    if (labelIds === null) {
       throw new Error(`${path}.labelIds must be an array of strings`);
     }
     if (typeof item.isSentByMailbox !== 'boolean') {
@@ -45,7 +49,7 @@ export const parseInboundMessages = (raw: unknown): InboundMessage[] => {
     }
     return {
       messageId: stringField(item, 'messageId', path),
-      channel: channel as InboundChannelKind,
+      channel,
       conversationId: stringField(item, 'conversationId', path),
       senderAddress: stringField(item, 'senderAddress', path),
       sentAtIso: stringField(item, 'sentAtIso', path),

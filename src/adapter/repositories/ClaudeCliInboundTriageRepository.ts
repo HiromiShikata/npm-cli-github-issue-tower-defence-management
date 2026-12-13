@@ -40,21 +40,27 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
     model: string;
     prompt: string;
   }): Promise<InboundTriageRunResult> {
-    const result = await this.commandRunner.runCommand(
-      'claude',
-      [
-        '-p',
-        input.prompt,
-        '--model',
-        input.model,
-        '--tools',
-        '',
-        '--no-session-persistence',
-        '--output-format',
-        'json',
-      ],
-      { timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS },
-    );
+    const result = await this.commandRunner
+      .runCommand(
+        'claude',
+        [
+          '-p',
+          input.prompt,
+          '--model',
+          input.model,
+          '--tools',
+          '',
+          '--no-session-persistence',
+          '--output-format',
+          'json',
+        ],
+        { timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS },
+      )
+      .catch(() => {
+        throw new Error(
+          'claude print mode did not finish; the error detail is withheld because it echoes the prompt',
+        );
+      });
     if (result.exitCode !== 0) {
       throw new Error(`claude print mode exited with ${result.exitCode}`);
     }

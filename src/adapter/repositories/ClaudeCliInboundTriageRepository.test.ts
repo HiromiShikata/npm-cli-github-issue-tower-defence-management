@@ -99,3 +99,20 @@ describe('parseClaudeCliJsonOutput', () => {
     });
   });
 });
+
+describe('ClaudeCliInboundTriageRepository error detail', () => {
+  it('does not carry the prompt text from a failed process into the thrown error', async () => {
+    const runner: LocalCommandRunner = {
+      runCommand: async () => {
+        throw new Error('Command failed: claude -p PROMPT-SECRET-TEXT');
+      },
+      spawnInteractive: () => undefined,
+    };
+    const attempt = new ClaudeCliInboundTriageRepository(runner).runTriage({
+      model: 'm',
+      prompt: 'PROMPT-SECRET-TEXT',
+    });
+    await expect(attempt).rejects.toThrow('claude print mode did not finish');
+    await expect(attempt).rejects.not.toThrow('PROMPT-SECRET-TEXT');
+  });
+});
