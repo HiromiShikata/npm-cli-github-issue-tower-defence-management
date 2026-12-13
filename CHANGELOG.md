@@ -1,3 +1,10 @@
+# [2.254.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.253.1...v2.254.0) (2026-12-13)
+
+
+### Features
+
+* **tdpm:** keep previous token when its concurrent slot is full ([#4034](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4034)) ([b6cb945](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b6cb94527da0f0ff5436af644537c7d6b3c5bcc8))
+
 ## [2.253.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.253.0...v2.253.1) (2026-12-13)
 
 
