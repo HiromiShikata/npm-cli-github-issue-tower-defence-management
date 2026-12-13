@@ -56,6 +56,16 @@ describe('RunInboundTriageCheckUseCase', () => {
         reason: 'category was judged incorrectly',
       },
     ]);
+  const commentBodyOf = (record: InboundTriageRecord): string =>
+    [
+      `Sender: ${record.message.senderAddress}`,
+      `Sent at (UTC): ${record.message.sentAtIso}`,
+      `Channel: ${record.message.channel}`,
+      `Conversation id: ${record.message.conversationId}`,
+      `Subject: ${record.message.subject}`,
+      '',
+      record.message.body,
+    ].join('\n');
   const tasks = {
     commentOnTask: jest.fn(),
     createTask: jest.fn(),
@@ -625,11 +635,11 @@ describe('RunInboundTriageCheckUseCase', () => {
   });
 
   it('does not restore successful follow-ups when Opus fails after retrying them', async () => {
-    const successfulComment = makeRecord(
+    const failedComment = makeRecord(
       'successful-comment',
       '2026-12-13T01:00:00.000Z',
     );
-    const failedComment = makeRecord(
+    const successfulComment = makeRecord(
       'failed-comment',
       '2026-12-13T02:00:00.000Z',
     );
@@ -637,14 +647,14 @@ describe('RunInboundTriageCheckUseCase', () => {
       ...initialState(),
       pendingFollowUps: [
         {
-          message: successfulComment.message,
+          message: failedComment.message,
           correctCategory: 'action',
           correctIssueUrl:
             'https://github.com/example-org/example-tasks/issues/1',
           reason: 'successful pending comment',
         },
         {
-          message: failedComment.message,
+          message: successfulComment.message,
           correctCategory: 'action',
           correctIssueUrl:
             'https://github.com/example-org/example-tasks/issues/2',
@@ -677,8 +687,9 @@ describe('RunInboundTriageCheckUseCase', () => {
       })),
       commentOnTask: jest
         .fn()
+        .mockRejectedValueOnce(new Error('comment unavailable'))
         .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('comment unavailable')),
+        .mockResolvedValueOnce(undefined),
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
@@ -697,6 +708,24 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(first).toEqual(
       expect.objectContaining({ kind: 'failed', reason: 'opus unavailable' }),
     );
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(taskRepository.createTask).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: 'pending rule fix',
+      body: 'rule fix body',
+      labelNames: project.newTaskLabelNames,
+    });
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      1,
+      'https://github.com/example-org/example-tasks/issues/1',
+      commentBodyOf(failedComment),
+    );
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      2,
+      'https://github.com/example-org/example-tasks/issues/2',
+      commentBodyOf(successfulComment),
+    );
     expect(currentState.pendingRuleFixTask).toBeNull();
     expect(currentState.pendingFollowUps).toEqual([
       expect.objectContaining({ message: failedComment.message }),
@@ -710,11 +739,245 @@ describe('RunInboundTriageCheckUseCase', () => {
       dryRun: false,
     });
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
-    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
-    expect(taskRepository.commentOnTask).not.toHaveBeenCalledWith(
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(3);
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      3,
       'https://github.com/example-org/example-tasks/issues/1',
-      expect.any(String),
+      commentBodyOf(failedComment),
     );
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      2,
+      'https://github.com/example-org/example-tasks/issues/2',
+      commentBodyOf(failedComment),
+    );
+    expect(currentState.pendingRuleFixTask).toBeNull();
+    expect(currentState.pendingFollowUps).toEqual([]);
+  });
+
+  it('retries every pending follow-up with a pending rule-fix task and keeps only failed follow-ups', async () => {
+    const firstComment = makeRecord(
+      'first-comment',
+      '2026-12-13T01:00:00.000Z',
+    );
+    const secondComment = makeRecord(
+      'second-comment',
+      '2026-12-13T02:00:00.000Z',
+    );
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      pendingFollowUps: [
+        {
+          message: firstComment.message,
+          correctCategory: 'action',
+          correctIssueUrl:
+            'https://github.com/example-org/example-tasks/issues/1',
+          reason: 'first comment',
+        },
+        {
+          message: secondComment.message,
+          correctCategory: 'action',
+          correctIssueUrl:
+            'https://github.com/example-org/example-tasks/issues/2',
+          reason: 'second comment',
+        },
+      ],
+      pendingRuleFixTask: { title: 'pending rule fix', body: 'rule fix body' },
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('opus unavailable'))
+        .mockResolvedValueOnce({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        }),
+    };
+    const taskRepository = {
+      ...tasks,
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+        title: 'pending rule fix',
+      })),
+      commentOnTask: jest.fn(async () => {}),
+    };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository,
+    });
+
+    await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(taskRepository.createTask).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: 'pending rule fix',
+      body: 'rule fix body',
+      labelNames: project.newTaskLabelNames,
+    });
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      1,
+      'https://github.com/example-org/example-tasks/issues/1',
+      commentBodyOf(firstComment),
+    );
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      2,
+      'https://github.com/example-org/example-tasks/issues/2',
+      commentBodyOf(secondComment),
+    );
+    expect(currentState.pendingRuleFixTask).toBeNull();
+    expect(currentState.pendingFollowUps).toEqual([]);
+
+    await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      1,
+      'https://github.com/example-org/example-tasks/issues/1',
+      commentBodyOf(firstComment),
+    );
+    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
+      2,
+      'https://github.com/example-org/example-tasks/issues/2',
+      commentBodyOf(secondComment),
+    );
+  });
+
+  it('appends new rule-fix errors to a pending task when its retry fails', async () => {
+    const record = makeRecord('new-error', '2026-12-13T01:00:00.000Z');
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      pendingRuleFixTask: { title: 'original rule fix', body: 'original body' },
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: errorOutput(record.message.messageId, null),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = {
+      ...tasks,
+      createTask: jest.fn(async () => {
+        throw new Error('rule fix unavailable');
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: triage,
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(taskRepository.createTask).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: 'original rule fix',
+      body: 'original body',
+      labelNames: project.newTaskLabelNames,
+    });
+    expect(currentState.pendingRuleFixTask).toEqual({
+      title: 'original rule fix',
+      body: expect.stringContaining('messageId: new-error'),
+    });
+    expect(currentState.pendingRuleFixTask?.body).toEqual(
+      expect.stringContaining('original body'),
+    );
+  });
+
+  it('creates a new rule-fix task after a pending rule-fix retry succeeds', async () => {
+    const record = makeRecord('new-error', '2026-12-13T01:00:00.000Z');
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      pendingRuleFixTask: { title: 'original rule fix', body: 'original body' },
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: errorOutput(record.message.messageId, null),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const taskRepository = {
+      ...tasks,
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        title: 'created rule fix',
+      })),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: triage,
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(taskRepository.createTask).toHaveBeenCalledTimes(2);
+    expect(taskRepository.createTask).toHaveBeenNthCalledWith(1, {
+      taskRepository: project.taskRepository,
+      title: 'original rule fix',
+      body: 'original body',
+      labelNames: project.newTaskLabelNames,
+    });
+    expect(taskRepository.createTask).toHaveBeenNthCalledWith(2, {
+      taskRepository: project.taskRepository,
+      title: expect.stringContaining('2026-12-13'),
+      body: expect.stringContaining('messageId: new-error'),
+      labelNames: project.newTaskLabelNames,
+    });
+    expect(currentState.pendingRuleFixTask).toBeNull();
   });
 
   it('skips an unparsable batch after three consecutive failures and resets the streak after success', async () => {
