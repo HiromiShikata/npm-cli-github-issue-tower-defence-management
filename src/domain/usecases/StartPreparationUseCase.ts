@@ -1168,7 +1168,11 @@ export class StartPreparationUseCase {
         (claudeSlotsExhausted || claudeRotationUnavailable) &&
         candidateModelName !== null &&
         candidateModelName !== undefined &&
-        modelRuntimeOf(candidateModelName) === 'claude'
+        modelRuntimeOf(candidateModelName) === 'claude' &&
+        !(
+          previousTokenDecision?.type === 'keep' &&
+          previousTokenCandidate !== null
+        )
       ) {
         continue;
       }
