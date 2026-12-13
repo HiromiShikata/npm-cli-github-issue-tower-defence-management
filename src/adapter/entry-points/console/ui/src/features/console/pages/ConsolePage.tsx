@@ -34,6 +34,7 @@ import {
 } from '../hooks/consoleActionDelivery';
 import {
   heldRetryFailureJson,
+  heldRetryTimeFor,
   uploadOrHoldAttachments,
 } from '../hooks/heldAttachments';
 import {
@@ -3615,13 +3616,16 @@ export const ConsolePage = () => {
                   'status' in firstResult &&
                   firstResult.status === 'failed' &&
                   'rateLimited' in firstResult &&
-                  firstResult.rateLimited === true &&
-                  'retryNotBeforeEpochMs' in firstResult &&
-                  typeof firstResult.retryNotBeforeEpochMs === 'number'
+                  firstResult.rateLimited === true
                 ) {
                   saveHeldAttachmentRetryTime(
                     heldId,
-                    firstResult.retryNotBeforeEpochMs,
+                    heldRetryTimeFor(
+                      'retryNotBeforeEpochMs' in firstResult
+                        ? firstResult.retryNotBeforeEpochMs
+                        : undefined,
+                      Date.now(),
+                    ),
                   );
                 }
                 if (

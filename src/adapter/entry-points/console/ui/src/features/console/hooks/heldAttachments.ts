@@ -38,6 +38,14 @@ export type HeldAttachmentResult = {
 
 export const HELD_ATTACHMENT_LINK_PREFIX = 'held-attachment:';
 
+export const heldRetryTimeFor = (
+  reported: unknown,
+  nowEpochMs: number,
+): number =>
+  typeof reported === 'number' && Number.isFinite(reported)
+    ? reported
+    : nowEpochMs + failedSubmitAutoRetryDelayMs(0);
+
 const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;
 
 const heldAttachmentMarkdownPattern = (heldId: string): RegExp =>
@@ -167,9 +175,10 @@ export const uploadOrHoldAttachments = async (options: {
           if (file === undefined) {
             return result;
           }
-          const retryNotBeforeEpochMs =
-            result.retryNotBeforeEpochMs ??
-            Date.now() + failedSubmitAutoRetryDelayMs(0);
+          const retryNotBeforeEpochMs = heldRetryTimeFor(
+            result.retryNotBeforeEpochMs,
+            Date.now(),
+          );
           const heldResult = JSON.parse(
             await holdAttachmentFiles(
               [file],
@@ -255,10 +264,10 @@ export const uploadHeldAttachmentsInText = async (options: {
         error instanceof ConsoleAttachmentTransientFailureError &&
         error.rateLimited
       ) {
-        const retryNotBeforeEpochMs =
-          typeof error.retryNotBeforeEpochMs === 'number'
-            ? error.retryNotBeforeEpochMs
-            : Date.now() + failedSubmitAutoRetryDelayMs(0);
+        const retryNotBeforeEpochMs = heldRetryTimeFor(
+          error.retryNotBeforeEpochMs,
+          Date.now(),
+        );
         saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
         throw new HeldUploadWaitingError(
           `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
