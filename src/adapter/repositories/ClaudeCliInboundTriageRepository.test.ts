@@ -98,7 +98,8 @@ describe('ClaudeCliInboundTriageRepository', () => {
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
     expect(options).toEqual({
       timeout: 120000,
-      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
+      unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
@@ -140,6 +141,10 @@ describe('ClaudeCliInboundTriageRepository', () => {
       expect(options?.env).not.toHaveProperty('ANTHROPIC_API_KEY');
       expect(options?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
       expect(options?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('TEST-OAUTH-TOKEN');
+      expect(options?.unsetEnvNames).toEqual([
+        'ANTHROPIC_API_KEY',
+        'ANTHROPIC_AUTH_TOKEN',
+      ]);
     } finally {
       if (originalApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
       else process.env.ANTHROPIC_API_KEY = originalApiKey;

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { hashToken } from '../proxy/RateLimitCache';
 import { OauthTokenSelectForTriage } from './OauthTokenSelectForTriage';
 
 describe('OauthTokenSelectForTriage', () => {
@@ -11,6 +12,7 @@ describe('OauthTokenSelectForTriage', () => {
     );
   });
   afterEach(() => {
+    delete process.env.TDPM_RATELIMIT_CACHE_DIR;
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
@@ -30,6 +32,43 @@ describe('OauthTokenSelectForTriage', () => {
       () => 1_800_000_000,
     ).selectToken();
     expect([tokenA, tokenB]).toContain(selectedToken);
+  });
+
+  it('honors the configured cache directory and rejects tokens recorded in worker logs', () => {
+    const token = 'TEST-TOKEN-REJECTED';
+    const activeToken = 'TEST-TOKEN-ACTIVE';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    const cacheDirectory = path.join(temporaryDirectory, 'configured-cache');
+    const logsDirectory = path.join(temporaryDirectory, 'logs-aw');
+    fs.mkdirSync(logsDirectory);
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([
+        { name: 'rejected', token },
+        { name: 'active', token: activeToken },
+      ]),
+    );
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    const logPath = path.join(logsDirectory, 'worker_1_20261213_000000.log');
+    fs.writeFileSync(
+      logPath,
+      JSON.stringify({
+        [`sha256_prefix=${hashToken(token).slice(0, 8)}`]: true,
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          rateLimitType: 'five_hour',
+          status: 'rejected',
+          resetsAt: 1_800_000_100,
+        },
+      }) + '\n',
+    );
+    fs.utimesSync(logPath, 1_800_000_000, 1_800_000_000);
+    const selected = new OauthTokenSelectForTriage(
+      tokenListPath,
+      () => 1_800_000_000,
+      logsDirectory,
+    ).selectToken();
+    expect(selected).toBe(activeToken);
   });
 
   it.each([

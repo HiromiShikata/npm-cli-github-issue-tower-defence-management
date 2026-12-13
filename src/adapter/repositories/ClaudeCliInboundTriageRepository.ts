@@ -59,9 +59,6 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
     } catch {
       throw new Error('inbound triage OAuth token could not be selected');
     }
-    const environment = { ...process.env };
-    delete environment.ANTHROPIC_API_KEY;
-    delete environment.ANTHROPIC_AUTH_TOKEN;
     const result = await this.commandRunner
       .runCommand(
         'claude',
@@ -84,7 +81,8 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
         ],
         {
           timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS,
-          env: { ...environment, CLAUDE_CODE_OAUTH_TOKEN: token },
+          env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+          unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
         },
       )
       .catch(() => {

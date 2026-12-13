@@ -1004,8 +1004,11 @@ and set the affected non-exempt project to `0`. Exempt projects are preserved.
 github-issue-tower-defence-management ingestInboundMessages \
   --configFilePath ./inbound-ingest.yaml \
   --projectCode example \
-  --messagesFilePath ./messages.json
+  --messagesFilePath ./messages.json \
+  --tokenConfigFilePath ./project.yaml
 ```
+
+`--tokenConfigFilePath` points to the TDPM project YAML containing the Claude OAuth token-list path.
 
 The messages file is a JSON array of objects with `messageId`, `channel` (`gmail`, `chat` or `slack`), `conversationId`, `senderAddress`, `sentAtIso` (UTC), `subject`, `body`, `labelIds` and `isSentByMailbox`.
 
@@ -1038,4 +1041,4 @@ MIT
 
 ## Serve inbound messages (`serveInboundMessageIngest`)
 
-Run `serveInboundMessageIngest --configFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.
+Run `serveInboundMessageIngest --configFilePath <yaml> --tokenConfigFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. `--tokenConfigFilePath` points to the TDPM project YAML containing the Claude OAuth token-list path. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.
