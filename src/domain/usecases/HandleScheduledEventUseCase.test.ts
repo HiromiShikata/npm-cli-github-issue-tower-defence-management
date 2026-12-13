@@ -3343,7 +3343,7 @@ describe('HandleScheduledEventUseCase', () => {
               false,
               now,
             ),
-          ).resolves.toEqual({ rotationOrder: null, launchedWorkerCount: 0 });
+          ).resolves.toEqual({ rotationOrder: null });
 
           expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
           expect(
