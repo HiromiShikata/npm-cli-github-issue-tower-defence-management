@@ -7,6 +7,9 @@ import type {
 
 const CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS = 120000;
 
+const TRIAGE_SYSTEM_PROMPT =
+  'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.';
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -59,6 +62,12 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
           '--no-session-persistence',
           '--output-format',
           'json',
+          '--system-prompt',
+          TRIAGE_SYSTEM_PROMPT,
+          '--setting-sources',
+          '',
+          '--disable-slash-commands',
+          '--strict-mcp-config',
         ],
         { timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS },
       )
