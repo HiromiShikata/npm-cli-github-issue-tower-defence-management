@@ -32,7 +32,7 @@ const NOW = new Date('2026-12-05T00:00:00.000Z');
 const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
 const SESSION_NAME = `${ISSUE_URL}/${AGENT_NAME}`;
 
-const createIssue = (): Issue => ({
+const createIssue = (overrides: Partial<Issue> = {}): Issue => ({
   nameWithOwner: 'user/repo',
   number: 1,
   title: 'Test Issue',
@@ -60,6 +60,7 @@ const createIssue = (): Issue => ({
   plainCrossRepoIssueReferenceUrls: [],
   agent: null,
   stateReason: null,
+  ...overrides,
 });
 
 const createProject = (): Project => ({
@@ -101,7 +102,7 @@ const rejectedUsage = (token: string, resetsAt: number): ClaudeTokenUsage => ({
   fiveHourRejected: true,
 });
 
-const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
+const createStoryObjectMap = (issues: Issue[]): StoryObjectMap => {
   const map: StoryObjectMap = new Map();
   map.set('Default Story', {
     story: {
@@ -111,27 +112,42 @@ const createStoryObjectMap = (issue: Issue): StoryObjectMap => {
       description: '',
     },
     storyIssue: null,
-    issues: [{ ...issue, story: 'Default Story' }],
+    issues: issues.map((issue) => ({ ...issue, story: 'Default Story' })),
   });
   return map;
 };
 
 const createHarness = ({
   previousRecord,
+  issues = [createIssue()],
+  previousRecordsBySessionName = {},
   inFlightCounts = {},
   reservationResults = [true],
   rejectedPreviousToken = false,
+  usageOverrides = {},
+  registeredTokens = [TOKEN_A, TOKEN_B],
 }: {
   previousRecord: {
     tokenFingerprint: string | null;
     lastDispatchEndedAtEpochSeconds: number | null;
     diagnostic: string | null;
   };
+  previousRecordsBySessionName?: Record<
+    string,
+    {
+      tokenFingerprint: string | null;
+      lastDispatchEndedAtEpochSeconds: number | null;
+      diagnostic: string | null;
+    }
+  >;
+  issues?: Issue[];
   inFlightCounts?: Record<string, number>;
   reservationResults?: boolean[];
   rejectedPreviousToken?: boolean;
+  usageOverrides?: Record<string, Partial<ClaudeTokenUsage>>;
+  registeredTokens?: string[];
 }) => {
-  const issue = createIssue();
+  const issue = issues[0] ?? createIssue();
   const projectRepository: Mocked<
     Pick<ProjectRepository, 'getByUrl' | 'createField' | 'updateAgentList'>
   > = {
@@ -141,7 +157,7 @@ const createHarness = ({
   };
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
   issueRepository.getStoryObjectMap.mockResolvedValue(
-    createStoryObjectMap(issue),
+    createStoryObjectMap(issues),
   );
   issueRepository.getAllOpened.mockResolvedValue([]);
   issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
@@ -172,14 +188,14 @@ const createHarness = ({
     .mockImplementation(async () => reservationResults.shift() ?? false);
   const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
     ensureObservable: jest.fn().mockResolvedValue(undefined),
-    getAvailableTokenUsages: jest
-      .fn()
-      .mockResolvedValue([
-        createUsage(TOKEN_A, NOW_EPOCH_SECONDS + 100),
-        rejectedPreviousToken
-          ? rejectedUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200)
-          : createUsage(TOKEN_B, NOW_EPOCH_SECONDS + 200),
-      ]),
+    getAvailableTokenUsages: jest.fn().mockResolvedValue(
+      registeredTokens.map((token, index) => ({
+        ...(rejectedPreviousToken && token === TOKEN_B
+          ? rejectedUsage(token, NOW_EPOCH_SECONDS + 100 + index)
+          : createUsage(token, NOW_EPOCH_SECONDS + 100 + index)),
+        ...usageOverrides[token],
+      })),
+    ),
     getTokenInFlightCounts: jest.fn().mockResolvedValue(inFlightCounts),
     proxyBaseUrl: jest.fn().mockReturnValue(PROXY_BASE_URL),
     reserveTokenLaunchSlot,
@@ -190,7 +206,10 @@ const createHarness = ({
       fingerprintOfToken: jest.fn(
         (token: string) => FINGERPRINT_BY_TOKEN[token],
       ),
-      readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
+      readPreviousDispatchRecord: jest.fn(
+        (sessionName: string) =>
+          previousRecordsBySessionName[sessionName] ?? previousRecord,
+      ),
       writeSelectedTokenFingerprint,
     };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
@@ -333,7 +352,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     );
   });
 
-  it('falls back when the previous token has no remaining slot', async () => {
+  it('keeps the previous token at its concurrent limit with one extra reservation slot', async () => {
     const harness = createHarness({
       previousRecord: {
         tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
@@ -346,8 +365,9 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     await runPreparation(harness.useCase);
 
     expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
-      expect.objectContaining({ token: TOKEN_A }),
+      expect.objectContaining({ token: TOKEN_B, concurrentLimit: 7 }),
     );
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledTimes(1);
   });
 
   it('falls back when reservation of the previous token is denied', async () => {
@@ -387,6 +407,252 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       expect.objectContaining({ token: TOKEN_A }),
     );
   });
+
+  it.each<{
+    title: string;
+    inFlightCounts: Record<string, number>;
+    usageOverrides: Record<string, Partial<ClaudeTokenUsage>>;
+    reason: string;
+    previousTokenFingerprint?: string;
+  }>([
+    {
+      title: 'running count exceeds the concurrent limit',
+      inFlightCounts: { [TOKEN_B]: 7 },
+      usageOverrides: {},
+      reason: 'concurrent limit exceeded',
+    },
+    {
+      title: 'the previous token is at its weekly limit',
+      inFlightCounts: {},
+      usageOverrides: {
+        [TOKEN_B]: {
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 200 },
+          },
+        },
+      },
+      reason: 'weekly limit reached',
+    },
+    {
+      title: 'the previous token is at its five-hour limit',
+      inFlightCounts: {},
+      usageOverrides: { [TOKEN_B]: { fiveHourRejected: true } },
+      reason: '5-hour limit reached',
+    },
+    {
+      title: 'the previous token is blocked',
+      inFlightCounts: {},
+      usageOverrides: { [TOKEN_B]: { blocked: true } },
+      reason: 'token blocked',
+    },
+    {
+      title: 'the previous token is in cooldown',
+      inFlightCounts: {},
+      usageOverrides: {
+        [TOKEN_B]: { blockedUntilEpoch: NOW_EPOCH_SECONDS + 1 },
+      },
+      reason: 'token in cooldown',
+    },
+    {
+      title: 'the previous token reservation is denied',
+      inFlightCounts: {},
+      usageOverrides: {},
+      reason: 'reservation denied',
+    },
+    {
+      title: 'the previous token is no longer registered',
+      inFlightCounts: {},
+      usageOverrides: {},
+      previousTokenFingerprint: 'fp-token-not-current',
+      reason: 'token no longer registered',
+    },
+    {
+      title: 'multiple conditions hold and the first precedence reason applies',
+      inFlightCounts: { [TOKEN_B]: 7 },
+      usageOverrides: {
+        [TOKEN_B]: {
+          blocked: true,
+          blockedUntilEpoch: NOW_EPOCH_SECONDS + 1,
+          fiveHourRejected: true,
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 200 },
+          },
+        },
+      },
+      reason: 'token blocked',
+    },
+  ])(
+    'logs the exact not-kept reason when $title',
+    async ({
+      inFlightCounts,
+      usageOverrides,
+      reason,
+      previousTokenFingerprint = FINGERPRINT_BY_TOKEN[TOKEN_B],
+      title,
+    }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: previousTokenFingerprint,
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+          diagnostic: null,
+        },
+        inFlightCounts,
+        usageOverrides,
+        reservationResults:
+          title === 'the previous token reservation is denied'
+            ? [false, true]
+            : [true],
+      });
+
+      await runPreparation(harness.useCase);
+
+      expect(
+        harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => ({
+          token: call.token,
+          concurrentLimit: call.concurrentLimit,
+        })),
+      ).toEqual(
+        title === 'the previous token is no longer registered'
+          ? [{ token: TOKEN_A, concurrentLimit: 6 }]
+          : title === 'the previous token reservation is denied'
+            ? [
+                { token: TOKEN_B, concurrentLimit: 6 },
+                { token: TOKEN_A, concurrentLimit: 6 },
+              ]
+            : [{ token: TOKEN_A, concurrentLimit: 6 }],
+      );
+      const notKeptLog = `Did not keep previous dispatch token for ${SESSION_NAME} (${previousTokenFingerprint}): ${reason}.`;
+      expect(consoleLog).toHaveBeenCalledWith(notKeptLog);
+      expect(
+        consoleLog.mock.calls.filter(([line]) => line === notKeptLog),
+      ).toHaveLength(1);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(
+        consoleLog.mock.calls
+          .flat()
+          .some((value) => String(value).includes(TOKEN_B)),
+      ).toBe(false);
+    },
+  );
+
+  it.each<{
+    title: string;
+    registeredTokens: string[];
+    usageOverrides: Record<string, Partial<ClaudeTokenUsage>>;
+    previousTokenFingerprint: string;
+    reason: string;
+  }>([
+    {
+      title: 'the only registered token is blocked',
+      registeredTokens: [TOKEN_A],
+      usageOverrides: { [TOKEN_A]: { blocked: true } },
+      previousTokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+      reason: 'token blocked',
+    },
+    {
+      title: 'the only registered token is in cooldown',
+      registeredTokens: [TOKEN_A],
+      usageOverrides: {
+        [TOKEN_A]: { blockedUntilEpoch: NOW_EPOCH_SECONDS + 1 },
+      },
+      previousTokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+      reason: 'token in cooldown',
+    },
+    {
+      title: 'the only registered token has reached its five-hour limit',
+      registeredTokens: [TOKEN_A],
+      usageOverrides: { [TOKEN_A]: { fiveHourRejected: true } },
+      previousTokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+      reason: '5-hour limit reached',
+    },
+    {
+      title: 'the only registered token has reached its weekly limit',
+      registeredTokens: [TOKEN_A],
+      usageOverrides: {
+        [TOKEN_A]: {
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 100 },
+          },
+        },
+      },
+      previousTokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+      reason: 'weekly limit reached',
+    },
+    {
+      title: 'no token is registered',
+      registeredTokens: [],
+      usageOverrides: {},
+      previousTokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+      reason: 'token no longer registered',
+    },
+  ])(
+    'logs the criterion 4 not-kept reason when $title and no Claude token is selectable',
+    async ({
+      registeredTokens,
+      usageOverrides,
+      previousTokenFingerprint,
+      reason,
+    }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: previousTokenFingerprint,
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+          diagnostic: null,
+        },
+        registeredTokens,
+        usageOverrides,
+      });
+
+      await runPreparation(harness.useCase);
+
+      const notKeptLog = `Did not keep previous dispatch token for ${SESSION_NAME} (${previousTokenFingerprint}): ${reason}.`;
+      expect(consoleLog).toHaveBeenCalledWith(notKeptLog);
+      expect(
+        consoleLog.mock.calls.filter(([line]) => line === notKeptLog),
+      ).toHaveLength(1);
+      expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(
+        [...consoleLog.mock.calls, ...consoleError.mock.calls]
+          .flat()
+          .some((value) =>
+            registeredTokens
+              .concat([TOKEN_A, TOKEN_B])
+              .some((token) => String(value).includes(token)),
+          ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    {
+      title: 'no previous record',
+      previousRecord: {
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic: null,
+      },
+    },
+    {
+      title: 'a previous dispatch older than 60 minutes',
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3601,
+        diagnostic: null,
+      },
+    },
+  ])(
+    'does not log a not-kept reason for $title',
+    async ({ previousRecord }) => {
+      const harness = createHarness({ previousRecord });
+
+      await runPreparation(harness.useCase);
+
+      expect(consoleLog).not.toHaveBeenCalledWith(
+        expect.stringContaining('Did not keep previous dispatch token'),
+      );
+    },
+  );
 
   it('writes the selected token fingerprint after selection', async () => {
     const harness = createHarness({
@@ -472,6 +738,62 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       expect.anything(),
       TOKEN_B,
       expect.anything(),
+    );
+  });
+
+  it('keeps a resumed token after an earlier issue exhausts Claude slots', async () => {
+    const normalConcurrentLimit = 6;
+    const keptConcurrentLimit = normalConcurrentLimit + 1;
+    const issueOneUrl = 'https://github.com/user/repo/issues/1';
+    const issueTwoUrl = 'https://github.com/user/repo/issues/2';
+    const issueTwoSessionName = `${issueTwoUrl}/${AGENT_NAME}`;
+    const issueOne = createIssue({
+      url: issueOneUrl,
+      number: 1,
+      createdAt: new Date('2020-01-01T00:00:00Z'),
+    });
+    const issueTwo = createIssue({
+      url: issueTwoUrl,
+      number: 2,
+      itemId: 'item-2',
+      createdAt: new Date('2020-01-01T00:01:00Z'),
+    });
+    const harness = createHarness({
+      issues: [issueOne, issueTwo],
+      previousRecord: {
+        tokenFingerprint: null,
+        lastDispatchEndedAtEpochSeconds: null,
+        diagnostic: null,
+      },
+      previousRecordsBySessionName: {
+        [issueTwoSessionName]: {
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+          diagnostic: null,
+        },
+      },
+      inFlightCounts: {
+        [TOKEN_A]: normalConcurrentLimit - 1,
+        [TOKEN_B]: normalConcurrentLimit,
+      },
+      reservationResults: [false, true],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: TOKEN_B,
+        concurrentLimit: keptConcurrentLimit,
+      }),
+    );
+    expect(consoleLog).toHaveBeenCalledWith(
+      `Kept previous dispatch token for ${issueTwoSessionName} (${FINGERPRINT_BY_TOKEN[TOKEN_B]}).`,
+    );
+    expect(consoleLog).not.toHaveBeenCalledWith(
+      expect.stringContaining(
+        `Did not keep previous dispatch token for ${issueTwoSessionName}`,
+      ),
     );
   });
 });
