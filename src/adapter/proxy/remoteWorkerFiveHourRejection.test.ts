@@ -404,6 +404,54 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
+  it('rescans a worker log that was truncated and then grew past the stored offset', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 't_1_20261213_100000.log');
+    try {
+      const oldFiller = Array.from(
+        { length: 40 },
+        (_, index) => `old filler ${index} ${'x'.repeat(40)}\n`,
+      ).join('');
+      fs.writeFileSync(logPath, `${logText('')}${oldFiller}`);
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      const rewrittenHeader = logText('').replace(
+        'aw_resolve_oauth_token',
+        'rewritten_aw_resolve_oauth_token',
+      );
+      const newFiller = 'new filler '.repeat(400);
+      fs.writeFileSync(
+        logPath,
+        `${rewrittenHeader}${rejectionLine(NOW + 400)}\n${newFiller}`,
+      );
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 400,
+      });
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
   it('rescans from the start when the file is replaced by a new inode', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
