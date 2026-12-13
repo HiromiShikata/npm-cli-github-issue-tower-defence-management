@@ -1,6 +1,7 @@
 import {
   ConsoleAttachmentTransientFailureError,
   ConsoleNetworkError,
+  isNetworkError,
 } from '../lib/consoleApi';
 import {
   loadHeldAttachmentRetryTime,
@@ -8,6 +9,7 @@ import {
 } from '../lib/heldAttachmentRetryStorage';
 import {
   assertHeldUploadsDue,
+  HeldUploadWaitingError,
   heldRetryFailureJson,
   uploadHeldAttachmentsInText,
   uploadOrHoldAttachments,
@@ -34,7 +36,7 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     jest.useRealTimers();
   });
 
-  it('classifies a failed held retry by its cause', () => {
+  it('marks only server-permanent failed held retries as permanent', () => {
     const cases = [
       {
         cause: new ConsoleNetworkError('offline'),
@@ -55,7 +57,6 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
             fileName: 'b.png',
             status: 'failed',
             error: 'file type is not accepted',
-            permanent: true,
           },
         ],
       },
@@ -178,6 +179,34 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
     expect(result.text).toContain(
       '![a.png](https://github.com/user-attachments/assets/1)',
     );
+  });
+
+  it('turns a rate-limited held upload into a held-waiting network error', async () => {
+    const retryNotBeforeEpochMs = Date.now() + 10 * 60 * 1000;
+    const store = heldStore();
+    store.loadAttachments.mockResolvedValue([
+      new File(['image'], 'a.png', { type: 'image/png' }),
+    ]);
+    const uploadFile = jest.fn(async () => {
+      throw new ConsoleAttachmentTransientFailureError('HTTP 429', {
+        rateLimited: true,
+        retryNotBeforeEpochMs,
+      });
+    });
+
+    let caught: unknown;
+    try {
+      await uploadHeldAttachmentsInText({
+        text: '![held upload a.png](held-attachment:h-8)',
+        store,
+        uploadFile,
+      });
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(HeldUploadWaitingError);
+    expect(isNetworkError(caught)).toBe(true);
   });
 
   it('keeps a network failure held for later delivery', async () => {
