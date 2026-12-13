@@ -361,6 +361,7 @@ describe('ServeInboundMessagesUseCase', () => {
         }),
     );
     const slow = useCase.sweepGmail();
+    await new Promise((resolve) => setImmediate(resolve));
     state.state = { ...state.state, gmailHistoryId: '9' };
     release();
     await slow;
@@ -421,5 +422,103 @@ describe('ServeInboundMessagesUseCase', () => {
     );
     await useCase.checkStalls();
     expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not list Gmail history for an idle pull', async () => {
+    const { deps } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([]);
+    expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
+  });
+
+  it('serializes a pull batch and an overlapping sweep so a message is triaged once', async () => {
+    const { deps, processMessages } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const processed = new Set<string>();
+    let active = 0;
+    let maxActive = 0;
+    processMessages.execute.mockImplementation(
+      async (input: { messages: InboundMessage[] }) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        const fresh = input.messages.filter((m) => !processed.has(m.messageId));
+        await new Promise((resolve) => setImmediate(resolve));
+        fresh.forEach((m) => processed.add(m.messageId));
+        active -= 1;
+        return {
+          outcomes: fresh.map((m) => ({
+            messageKey: `gmail:${m.messageId}`,
+            outcome: 'ignored',
+          })),
+          triageUsages: [],
+        };
+      },
+    );
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await Promise.all([
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: '5' }),
+      ]),
+      useCase.sweepGmail(),
+    ]);
+    expect(maxActive).toBe(1);
+    expect(processed.size).toBe(1);
+  });
+
+  it('acknowledges and reports a message whose triage never reaches a terminal outcome after bounded attempts', async () => {
+    const { deps, acked } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'unjudged' }],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    for (let attempt = 1; attempt < 5; attempt += 1) {
+      await expect(
+        useCase.handleGmailDeliveries([
+          delivery({ emailAddress: 'u', historyId: '5' }),
+        ]),
+      ).rejects.toThrow();
+    }
+    expect(acked).toEqual([]);
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '5' }),
+    ]);
+    expect(acked).toEqual(['ack-1']);
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports unjudged messages in dry run without failing the command', async () => {
+    const { deps, logs } = dependencies({
+      dryRun: true,
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'unjudged' }],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: '5' }),
+      ]),
+    ).resolves.toBeUndefined();
+    expect(logs.join('\n')).toContain('"outcome":"unjudged"');
   });
 });

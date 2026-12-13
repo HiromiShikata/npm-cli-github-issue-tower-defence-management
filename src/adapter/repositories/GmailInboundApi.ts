@@ -91,10 +91,17 @@ export class GmailInboundApi implements InboundGmailApi {
       throw new Error('invalid Gmail message response');
     return r.data;
   }
+  private readonly labelIds = new Map<string, string>();
   async ensureLabelIds(names: string[]) {
-    const r = await this.client.users.labels.list({ userId: 'me' });
     const out: Record<string, string> = {};
+    const missing = names.filter((n) => !this.labelIds.has(n));
     for (const n of names) {
+      const cached = this.labelIds.get(n);
+      if (cached !== undefined) out[n] = cached;
+    }
+    if (missing.length === 0) return out;
+    const r = await this.client.users.labels.list({ userId: 'me' });
+    for (const n of missing) {
       const x = (r.data.labels ?? []).find((l) => l.name === n);
       if (x?.id) out[n] = x.id;
       else {
@@ -106,15 +113,21 @@ export class GmailInboundApi implements InboundGmailApi {
           throw new Error('Gmail label response did not include an id');
         out[n] = c.data.id;
       }
+      this.labelIds.set(n, out[n]);
     }
     return out;
   }
   async addLabel(id: string, labelId: string) {
-    await this.client.users.messages.modify({
-      userId: 'me',
-      id,
-      requestBody: { addLabelIds: [labelId] },
-    });
+    try {
+      await this.client.users.messages.modify({
+        userId: 'me',
+        id,
+        requestBody: { addLabelIds: [labelId] },
+      });
+    } catch (e) {
+      this.labelIds.clear();
+      throw e;
+    }
   }
   async renewWatch(topic: string) {
     const r = await this.watchClient.users.watch({

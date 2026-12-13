@@ -2313,21 +2313,34 @@ program
   .command('serveInboundMessageIngest')
   .requiredOption('--configFilePath <path>', 'YAML config file')
   .requiredOption('--projectCode <code>', 'project code')
-  .option('--dryRun', 'read-only execution', false)
+  .option(
+    '--dryRun',
+    'run one read-only cycle (this is the default unless --live is given)',
+    false,
+  )
+  .option(
+    '--live',
+    'acknowledge deliveries and write tasks, labels, state and subscriptions',
+    false,
+  )
   .action(
     (options: {
       configFilePath: string;
       projectCode: string;
       dryRun?: boolean;
-    }) =>
-      serveInboundMessageIngest(
+      live?: boolean;
+    }) => {
+      if (options.dryRun === true && options.live === true)
+        throw new Error('--dryRun and --live cannot be used together');
+      return serveInboundMessageIngest(
         {
           configFilePath: options.configFilePath,
           projectCode: options.projectCode,
-          dryRun: options.dryRun === true,
+          dryRun: options.live !== true,
         },
         new NodeLocalCommandRunner(),
-      ),
+      );
+    },
   );
 
 program

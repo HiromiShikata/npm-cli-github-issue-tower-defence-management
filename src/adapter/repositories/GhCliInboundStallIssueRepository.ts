@@ -5,6 +5,8 @@ export class GhCliInboundStallIssueRepository implements InboundStallIssueReposi
   async findOpenStallIssueUrl(repo: string, title: string) {
     const r = await this.runner.runCommand('gh', [
       'api',
+      '--method',
+      'GET',
       'search/issues',
       '-f',
       `q=repo:${repo} is:issue is:open in:title "${title}"`,

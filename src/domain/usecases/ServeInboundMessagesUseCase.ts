@@ -97,6 +97,8 @@ export class ServeInboundMessagesUseCase {
         return emptyGmailCycle(baseline, true);
       }
     }
+    if (notifications.length === 0 && !sweep)
+      return emptyGmailCycle(null, false);
     const h = await this.d.gmailApi.listHistoryMessageIds(start);
     let ids: string[];
     let cursor: string;
@@ -147,10 +149,26 @@ export class ServeInboundMessagesUseCase {
       };
     });
   }
-  private async process(
+  private readonly locks: Record<'gmail' | 'chat', Promise<unknown>> = {
+    gmail: Promise.resolve(),
+    chat: Promise.resolve(),
+  };
+  private readonly failedAttempts = new Map<string, number>();
+  private process(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep = false,
+  ): Promise<void> {
+    const next = this.locks[source].then(() =>
+      this.processExclusive(deliveries, source, sweep),
+    );
+    this.locks[source] = next.catch(() => undefined);
+    return next;
+  }
+  private async processExclusive(
+    deliveries: InboundPushDelivery[],
+    source: 'gmail' | 'chat',
+    sweep: boolean,
   ): Promise<void> {
     const s = this.d.stateRepository.load();
     let units: Unit[];
@@ -166,6 +184,7 @@ export class ServeInboundMessagesUseCase {
     }
     let all = true;
     const ack: string[] = [];
+    const gaveUp: string[] = [];
     for (const unit of units) {
       const processable = unit.messages.filter(
         (m) => !isSkippedInboundMessage(m, this.d.project.skipLabelIds),
@@ -184,9 +203,19 @@ export class ServeInboundMessagesUseCase {
       });
       let unitOk = true;
       for (const o of result.outcomes) {
+        const attemptKey = o.messageKey;
         if (o.outcome === 'failed' || o.outcome === 'unjudged') {
-          all = false;
-          unitOk = false;
+          const attempts = (this.failedAttempts.get(attemptKey) ?? 0) + 1;
+          if (attempts >= MAX_FAILED_ATTEMPTS) {
+            this.failedAttempts.delete(attemptKey);
+            gaveUp.push(attemptKey);
+          } else {
+            this.failedAttempts.set(attemptKey, attempts);
+            all = false;
+            unitOk = false;
+          }
+        } else {
+          this.failedAttempts.delete(attemptKey);
         }
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
@@ -220,6 +249,7 @@ export class ServeInboundMessagesUseCase {
       }
       if (unitOk) ack.push(...unit.ackIds);
     }
+    if (gaveUp.length > 0 && !this.d.dryRun) await this.reportGivenUp(gaveUp);
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await this.d.pushSubscription.acknowledge(
@@ -242,12 +272,23 @@ export class ServeInboundMessagesUseCase {
       );
       this.lastErrors[source] = null;
     }
-    if (!all) {
-      const failed = this.d.dryRun
-        ? 'inbound message processing failed'
-        : 'triage failed';
-      throw new Error(failed);
-    }
+    if (!all && !this.d.dryRun) throw new Error('triage failed');
+  }
+  private async reportGivenUp(messageKeys: string[]): Promise<void> {
+    const title = 'inbound-message ingest gave up on messages';
+    const open = await this.d.stallIssueRepository.findOpenStallIssueUrl(
+      this.d.project.taskRepository,
+      title,
+    );
+    if (open === null)
+      await this.d.stallIssueRepository.createStallIssue({
+        taskRepository: this.d.project.taskRepository,
+        title,
+        body: [
+          `Triage did not reach a terminal outcome after ${MAX_FAILED_ATTEMPTS} attempts, so these messages were acknowledged without a task or comment:`,
+          ...messageKeys.map((key) => `- ${key}`),
+        ].join('\n'),
+      });
   }
   handleGmailDeliveries(d: InboundPushDelivery[]) {
     return this.process(d, 'gmail');
@@ -286,6 +327,9 @@ export class ServeInboundMessagesUseCase {
         expiresAtIso: s.chatSubscriptionExpiresAtIso,
         nowIso: this.d.clock.nowIso(),
         marginMinutes: this.d.config.renewalMarginMinutes,
+        targetResource: this.d.config.chat.targetResource,
+        eventType: this.d.config.chat.eventType,
+        notificationTopicName: this.d.config.chat.notificationTopicName,
       });
     this.d.stateRepository.update(() => ({
       chatSubscriptionName: r.name,
@@ -330,6 +374,7 @@ export class ServeInboundMessagesUseCase {
       });
   }
 }
+const MAX_FAILED_ATTEMPTS = 5;
 type Unit = {
   ackIds: string[];
   publishTimeIso: string;

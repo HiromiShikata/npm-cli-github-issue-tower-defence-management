@@ -82,4 +82,30 @@ describe('GmailInboundApi', () => {
     const api = new GmailInboundApi(client, {});
     await expect(api.getMessage('m1')).resolves.toBeNull();
   });
+
+  it('caches label ids after the first lookup and drops the cache when labelling fails', async () => {
+    const client = {
+      users: {
+        history: { list: jest.fn() },
+        messages: {
+          get: jest.fn(),
+          modify: jest.fn().mockRejectedValueOnce(new Error('gone')),
+        },
+        labels: {
+          list: jest.fn().mockResolvedValue({
+            data: { labels: [{ id: 'l1', name: 'recorded' }] },
+          }),
+          create: jest.fn(),
+        },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+    await api.ensureLabelIds(['recorded']);
+    await api.ensureLabelIds(['recorded']);
+    expect(client.users.labels.list).toHaveBeenCalledTimes(1);
+    await expect(api.addLabel('m1', 'l1')).rejects.toThrow('gone');
+    await api.ensureLabelIds(['recorded']);
+    expect(client.users.labels.list).toHaveBeenCalledTimes(2);
+  });
 });
