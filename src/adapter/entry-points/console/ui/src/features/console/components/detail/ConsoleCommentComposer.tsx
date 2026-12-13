@@ -89,7 +89,7 @@ const replaceAttachmentMarkdown = (
 ): string => {
   const index = draft.indexOf(currentMarkdown);
   if (index === -1) {
-    return appendAttachmentMarkdown(draft, markdown);
+    return draft;
   }
   return (
     draft.slice(0, index) +
@@ -532,14 +532,11 @@ export const ConsoleCommentComposer = ({
           typeof result.markdown === 'string'
         ) {
           saveCursorPosition();
-          const nextDraft =
-            draftGenerationRef.current !== uploadGeneration && !isStillInDraft
-              ? result.markdown
-              : replaceAttachmentMarkdown(
-                  draftRef.current,
-                  currentMarkdown,
-                  result.markdown as string,
-                );
+          const nextDraft = replaceAttachmentMarkdown(
+            draftRef.current,
+            currentMarkdown,
+            result.markdown as string,
+          );
           const normalizedNextDraft =
             result.status === 'held'
               ? nextDraft.replace(/^\n+/, '')

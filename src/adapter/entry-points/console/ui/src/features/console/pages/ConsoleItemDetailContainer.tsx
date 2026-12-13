@@ -104,6 +104,7 @@ import {
   recordUnsentCommentSend,
   restoreUnsentCommentSend,
   settleUnsentCommentSend,
+  updateUnsentCommentSendBody,
 } from '../logic/unsentCommentSendStorage';
 import { ConsoleReferenceLinkContainer } from './ConsoleReferenceLinkContainer';
 
@@ -501,6 +502,9 @@ export const ConsoleItemDetailContainer = ({
             throw cause;
           })
         : rawBody;
+      if (unsentSendId !== null) {
+        updateUnsentCommentSendBody(unsentSendId, body);
+      }
       const actionId = generateCommentActionId();
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
@@ -973,6 +977,9 @@ export const ConsoleItemDetailContainer = ({
                   );
                   throw cause;
                 });
+          if (unsentSendId !== null) {
+            updateUnsentCommentSendBody(unsentSendId, resolvedBody);
+          }
           onCommentDraftChange?.('');
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
