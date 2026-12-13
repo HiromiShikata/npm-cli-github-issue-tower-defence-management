@@ -32,7 +32,10 @@ import {
   subscribeConsoleActionDelivered,
   updatePersistedRequestBody,
 } from '../hooks/consoleActionDelivery';
-import { uploadOrHoldAttachments } from '../hooks/heldAttachments';
+import {
+  heldRetryFailureJson,
+  uploadOrHoldAttachments,
+} from '../hooks/heldAttachments';
 import {
   type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
@@ -3626,31 +3629,9 @@ export const ConsolePage = () => {
                       error.retryNotBeforeEpochMs,
                     );
                   }
-                  return JSON.stringify([
-                    {
-                      fileName: file.name,
-                      status: 'failed',
-                      rateLimited: error.rateLimited,
-                      ...(error.retryNotBeforeEpochMs === null
-                        ? {}
-                        : {
-                            retryNotBeforeEpochMs: error.retryNotBeforeEpochMs,
-                          }),
-                      error: error.message,
-                    },
-                  ]);
+                  return heldRetryFailureJson(file.name, error);
                 }
-                return JSON.stringify([
-                  {
-                    fileName: file.name,
-                    status: 'failed',
-                    permanent: true,
-                    error:
-                      error instanceof Error
-                        ? error.message
-                        : 'held attachment is unavailable',
-                  },
-                ]);
+                return heldRetryFailureJson(file.name, error);
               }
             }}
             onQueueAction={handleQueueAction}

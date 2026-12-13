@@ -1070,7 +1070,12 @@ export const ConsoleItemDetailContainer = ({
                     const unsentRequestFailure = isCommentPosted
                       ? cause.cause
                       : cause;
-                    if (isNetworkError(unsentRequestFailure)) {
+                    if (
+                      isNetworkError(unsentRequestFailure) ||
+                      (unsentRequestFailure instanceof
+                        ConsoleAttachmentTransientFailureError &&
+                        unsentRequestFailure.rateLimited)
+                    ) {
                       resolve('held_offline');
                       throw cause;
                     }

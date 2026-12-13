@@ -37,6 +37,39 @@ export const heldAttachmentMarkdown = (
 ): string =>
   `![held upload ${fileName}](${HELD_ATTACHMENT_LINK_PREFIX}${heldId})`;
 
+export const heldRetryFailureJson = (
+  fileName: string,
+  cause: unknown,
+): string => {
+  const result: {
+    fileName: string;
+    status: 'failed';
+    error: string;
+    rateLimited?: true;
+    retryNotBeforeEpochMs?: number;
+    permanent?: true;
+  } = {
+    fileName,
+    status: 'failed',
+    error: cause instanceof Error ? cause.message : String(cause),
+  };
+  if (
+    cause instanceof ConsoleAttachmentTransientFailureError &&
+    cause.rateLimited
+  ) {
+    result.rateLimited = true;
+    if (typeof cause.retryNotBeforeEpochMs === 'number') {
+      result.retryNotBeforeEpochMs = cause.retryNotBeforeEpochMs;
+    }
+  } else if (
+    !(cause instanceof ConsoleAttachmentTransientFailureError) &&
+    !isNetworkError(cause)
+  ) {
+    result.permanent = true;
+  }
+  return JSON.stringify([result]);
+};
+
 export const heldAttachmentIdsIn = (text: string): string[] => [
   ...new Set(
     [...text.matchAll(HELD_ATTACHMENT_ID_PATTERN)].flatMap((match) =>
