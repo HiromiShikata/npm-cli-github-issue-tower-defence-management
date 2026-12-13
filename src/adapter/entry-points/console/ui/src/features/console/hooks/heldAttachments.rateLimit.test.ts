@@ -7,6 +7,7 @@ import {
   saveHeldAttachmentRetryTime,
 } from '../lib/heldAttachmentRetryStorage';
 import {
+  heldRetryFailureJson,
   uploadHeldAttachmentsInText,
   uploadOrHoldAttachments,
 } from './heldAttachments';
@@ -30,6 +31,70 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   afterEach(() => {
     localStorage.clear();
     jest.useRealTimers();
+  });
+
+  it('classifies a failed held retry by its cause', () => {
+    const cases = [
+      {
+        cause: new ConsoleNetworkError('offline'),
+        fileName: 'a.png',
+        expected: [
+          {
+            fileName: 'a.png',
+            status: 'failed',
+            error: 'offline',
+          },
+        ],
+      },
+      {
+        cause: new Error('file type is not accepted'),
+        fileName: 'b.png',
+        expected: [
+          {
+            fileName: 'b.png',
+            status: 'failed',
+            error: 'file type is not accepted',
+            permanent: true,
+          },
+        ],
+      },
+      {
+        cause: new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs: 123,
+        }),
+        fileName: 'c.png',
+        expected: [
+          {
+            fileName: 'c.png',
+            status: 'failed',
+            error: 'HTTP 429',
+            rateLimited: true,
+            retryNotBeforeEpochMs: 123,
+          },
+        ],
+      },
+      {
+        cause: new ConsoleAttachmentTransientFailureError('temporary', {
+          rateLimited: false,
+          retryNotBeforeEpochMs: null,
+        }),
+        fileName: 'd.png',
+        expected: [
+          {
+            fileName: 'd.png',
+            status: 'failed',
+            error: 'temporary',
+          },
+        ],
+      },
+    ];
+
+    for (const { cause, fileName, expected } of cases) {
+      expect(JSON.parse(heldRetryFailureJson(fileName, cause))).toEqual(
+        expected,
+      );
+    }
   });
 
   it('does not upload a held image before its stored retry time when it is sent', async () => {
