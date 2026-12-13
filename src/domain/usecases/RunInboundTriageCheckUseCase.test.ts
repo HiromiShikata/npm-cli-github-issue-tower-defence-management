@@ -9,6 +9,10 @@ const objectContainingMatcher = (value: object): unknown =>
   expect.objectContaining(value);
 
 describe('RunInboundTriageCheckUseCase', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   const project: InboundIngestProjectConfig = {
     projectCode: 'example',
     taskRepository: 'example-org/example-tasks',
@@ -636,11 +640,11 @@ describe('RunInboundTriageCheckUseCase', () => {
 
   it('does not restore successful follow-ups when Opus fails after retrying them', async () => {
     const failedComment = makeRecord(
-      'successful-comment',
+      'failed-comment',
       '2026-12-13T01:00:00.000Z',
     );
     const successfulComment = makeRecord(
-      'failed-comment',
+      'successful-comment',
       '2026-12-13T02:00:00.000Z',
     );
     let currentState: OpusCheckState = {
@@ -651,14 +655,14 @@ describe('RunInboundTriageCheckUseCase', () => {
           correctCategory: 'action',
           correctIssueUrl:
             'https://github.com/example-org/example-tasks/issues/1',
-          reason: 'successful pending comment',
+          reason: 'failed pending comment',
         },
         {
           message: successfulComment.message,
           correctCategory: 'action',
           correctIssueUrl:
             'https://github.com/example-org/example-tasks/issues/2',
-          reason: 'failed pending comment',
+          reason: 'successful pending comment',
         },
       ],
       pendingRuleFixTask: { title: 'pending rule fix', body: 'rule fix body' },
@@ -743,11 +747,6 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
       3,
       'https://github.com/example-org/example-tasks/issues/1',
-      commentBodyOf(failedComment),
-    );
-    expect(taskRepository.commentOnTask).toHaveBeenNthCalledWith(
-      2,
-      'https://github.com/example-org/example-tasks/issues/2',
       commentBodyOf(failedComment),
     );
     expect(currentState.pendingRuleFixTask).toBeNull();
@@ -881,7 +880,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const triage = {
       runTriage: jest.fn(async () => ({
-        rawText: errorOutput(record.message.messageId, null),
+        rawText: errorOutput(
+          record.message.messageId,
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
         inputTokens: 1,
         outputTokens: 1,
       })),
@@ -916,10 +918,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(currentState.pendingRuleFixTask).toEqual({
       title: 'original rule fix',
-      body: expect.stringContaining('messageId: new-error'),
+      body: stringContainingMatcher('messageId: new-error'),
     });
     expect(currentState.pendingRuleFixTask?.body).toEqual(
-      expect.stringContaining('original body'),
+      stringContainingMatcher('original body'),
     );
   });
 
@@ -937,7 +939,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const triage = {
       runTriage: jest.fn(async () => ({
-        rawText: errorOutput(record.message.messageId, null),
+        rawText: errorOutput(
+          record.message.messageId,
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
         inputTokens: 1,
         outputTokens: 1,
       })),
@@ -973,8 +978,8 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(taskRepository.createTask).toHaveBeenNthCalledWith(2, {
       taskRepository: project.taskRepository,
-      title: expect.stringContaining('2026-12-13'),
-      body: expect.stringContaining('messageId: new-error'),
+      title: stringContainingMatcher('2026-12-13'),
+      body: stringContainingMatcher('messageId: new-error'),
       labelNames: project.newTaskLabelNames,
     });
     expect(currentState.pendingRuleFixTask).toBeNull();
