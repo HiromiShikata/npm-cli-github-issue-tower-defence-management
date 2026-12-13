@@ -3864,47 +3864,50 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
   it.each(['Comment', 'Comment & Awaiting Workspace', 'Comment & Close'])(
     'does not hand off %s while its upload is unresolved',
     async (buttonLabel) => {
-    let resolveUpload!: (result: string) => void;
-    const upload = new Promise<string>((resolve) => {
-      resolveUpload = resolve;
-    });
-    const releasePendingUpload = registerPendingUploadBatch(
-      issueItem.projectItemId,
-      ['screenshot.png'],
-      upload,
-    );
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    try {
-      const { getByPlaceholderText, getByText } =
-        renderIssueDetailForCommentDelivery({ operations, onQueueAction });
-      fireEvent.change(getByPlaceholderText('Leave a comment…'), {
-        target: {
-          value: 'Keep this text\n\n![uploading screenshot.png]()',
-        },
+      let resolveUpload!: (result: string) => void;
+      const upload = new Promise<string>((resolve) => {
+        resolveUpload = resolve;
       });
-      fireEvent.click(getByText(buttonLabel));
-
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(onQueueAction).not.toHaveBeenCalled();
-      expect(await readDurableSubmits()).toEqual([]);
-      expect(operations.addComment).not.toHaveBeenCalled();
-      expect(
-        (document.querySelector('.console-composer-input') as HTMLTextAreaElement)
-          .value,
-      ).toBe('');
-      expect(
-        unsentCommentSendStorage.recordUnsentCommentSend,
-      ).toHaveBeenCalledWith(
+      const releasePendingUpload = registerPendingUploadBatch(
         issueItem.projectItemId,
-        'Keep this text\n\n![uploading screenshot.png]()',
+        ['screenshot.png'],
+        upload,
       );
-    } finally {
-      releasePendingUpload();
-      resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
-    }
+      const operations = buildOperations();
+      const onQueueAction = jest.fn();
+      try {
+        const { getByPlaceholderText, getByText } =
+          renderIssueDetailForCommentDelivery({ operations, onQueueAction });
+        fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+          target: {
+            value: 'Keep this text\n\n![uploading screenshot.png]()',
+          },
+        });
+        fireEvent.click(getByText(buttonLabel));
+
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(onQueueAction).not.toHaveBeenCalled();
+        expect(await readDurableSubmits()).toEqual([]);
+        expect(operations.addComment).not.toHaveBeenCalled();
+        expect(
+          (
+            document.querySelector(
+              '.console-composer-input',
+            ) as HTMLTextAreaElement
+          ).value,
+        ).toBe('');
+        expect(
+          unsentCommentSendStorage.recordUnsentCommentSend,
+        ).toHaveBeenCalledWith(
+          issueItem.projectItemId,
+          'Keep this text\n\n![uploading screenshot.png]()',
+        );
+      } finally {
+        releasePendingUpload();
+        resolveUpload('![screenshot.png](https://example.com/screenshot.png)');
+      }
     },
   );
 
@@ -3941,7 +3944,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       expect(queuedAction.offline[0]?.requestBody.body).not.toContain(
         '![uploading screenshot.png]()',
       );
-      expect(unsentCommentSendStorage.settleUnsentCommentSend).toHaveBeenCalled();
+      expect(
+        unsentCommentSendStorage.settleUnsentCommentSend,
+      ).toHaveBeenCalled();
     } finally {
       releasePendingUpload();
     }
