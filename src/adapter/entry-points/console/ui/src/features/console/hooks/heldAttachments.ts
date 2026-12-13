@@ -50,7 +50,6 @@ export const heldRetryFailureJson = (
     error: string;
     rateLimited?: true;
     retryNotBeforeEpochMs?: number;
-    permanent?: true;
   } = {
     fileName,
     status: 'failed',
@@ -64,11 +63,6 @@ export const heldRetryFailureJson = (
     if (typeof cause.retryNotBeforeEpochMs === 'number') {
       result.retryNotBeforeEpochMs = cause.retryNotBeforeEpochMs;
     }
-  } else if (
-    !(cause instanceof ConsoleAttachmentTransientFailureError) &&
-    !isNetworkError(cause)
-  ) {
-    result.permanent = true;
   }
   return JSON.stringify([result]);
 };
@@ -240,9 +234,26 @@ export const uploadHeldAttachmentsInText = async (options: {
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }
-    const markdown = attachmentMarkdownFromResult(
-      await options.uploadFile(file),
-    );
+    let uploadedAttachment: string;
+    try {
+      uploadedAttachment = await options.uploadFile(file);
+    } catch (error: unknown) {
+      if (
+        error instanceof ConsoleAttachmentTransientFailureError &&
+        error.rateLimited
+      ) {
+        const retryNotBeforeEpochMs =
+          typeof error.retryNotBeforeEpochMs === 'number'
+            ? error.retryNotBeforeEpochMs
+            : Date.now() + failedSubmitAutoRetryDelayMs(0);
+        saveHeldAttachmentRetryTime(heldId, retryNotBeforeEpochMs);
+        throw new HeldUploadWaitingError(
+          `Held attachment ${heldId} waits until ${new Date(retryNotBeforeEpochMs).toISOString()}`,
+        );
+      }
+      throw error;
+    }
+    const markdown = attachmentMarkdownFromResult(uploadedAttachment);
     text = text.replace(heldAttachmentMarkdownPattern(heldId), () => markdown);
   }
   return { text, heldIds };
