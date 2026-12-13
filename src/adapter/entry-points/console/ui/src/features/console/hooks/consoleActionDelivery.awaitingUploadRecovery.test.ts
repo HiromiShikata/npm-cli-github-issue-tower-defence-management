@@ -61,10 +61,14 @@ describe('awaiting-upload queue recovery', () => {
     expect(loadPersistedConsoleActions()).toEqual([]);
     expect(await flushPersistedConsoleActions()).toBe('drained');
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(loadCommentDrafts().get(action.projectItemId)).toBe('Keep this text');
+    expect(loadCommentDrafts().get(action.projectItemId)).toBe(
+      'Keep this text',
+    );
 
     recoverUnsentCommentSends();
-    expect(loadCommentDrafts().get(action.projectItemId)).toBe('Keep this text');
+    expect(loadCommentDrafts().get(action.projectItemId)).toBe(
+      'Keep this text',
+    );
     expect(loadPersistedConsoleActions()).toEqual([]);
     saveCommentDrafts(new Map());
   });

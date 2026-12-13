@@ -3926,9 +3926,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       expect(
         operations.addCommentAndMoveToAwaitingWorkspace,
       ).toHaveBeenCalledTimes(1);
-      expect(unsentCommentSendStorage.settleUnsentCommentSend).toHaveBeenCalledTimes(
-        1,
-      );
+      expect(
+        unsentCommentSendStorage.settleUnsentCommentSend,
+      ).toHaveBeenCalledTimes(1);
     } finally {
       releasePendingUpload();
     }
