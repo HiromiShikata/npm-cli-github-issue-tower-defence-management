@@ -51,6 +51,22 @@ import {
   consoleStoryColorsFixture,
   consoleStoryOptionsFixture,
 } from '../testing/fixtures';
+
+jest.mock(
+  '../logic/unsentCommentSendStorage',
+  () => ({
+    recordUnsentCommentSend: jest.fn(() => 'unsent-send-id'),
+    restoreUnsentCommentSend: jest.fn(),
+    settleUnsentCommentSend: jest.fn(),
+  }),
+  { virtual: true },
+);
+
+const unsentCommentSendStorage = jest.requireMock(
+  '../logic/unsentCommentSendStorage',
+) as {
+  recordUnsentCommentSend: jest.Mock;
+};
 import {
   ConsoleItemDetailContainer,
   type ConsoleItemDetailContainerProps,
@@ -232,6 +248,37 @@ const DurableSubmitQueueHarness = ({
 };
 
 describe('ConsoleItemDetailContainer', () => {
+  it('records a pending-upload Comment before claim or draft clearing can fail', () => {
+    unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
+    const { getByPlaceholderText, getByText } = render(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={issueItem}
+        caches={buildCaches()}
+        operations={buildOperations()}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={jest.fn()}
+      />,
+    );
+
+    const body = 'Keep this text\n\n![uploading screenshot.png]()';
+    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+      target: { value: body },
+    });
+    fireEvent.click(getByText('Comment'));
+
+    expect(
+      unsentCommentSendStorage.recordUnsentCommentSend,
+    ).toHaveBeenCalledWith(issueItem.projectItemId, body);
+  });
+
   it.each([
     [
       'Comment & Close',

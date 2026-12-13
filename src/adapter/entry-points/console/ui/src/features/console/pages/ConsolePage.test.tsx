@@ -24,6 +24,18 @@ import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { publishConsoleCreateTaskDelivered } from '../logic/consoleCreateTaskDelivered';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
+
+jest.mock(
+  '../logic/unsentCommentSendStorage',
+  () => ({
+    recoverUnsentCommentSends: jest.fn(),
+  }),
+  { virtual: true },
+);
+
+const unsentCommentSendStorage = jest.requireMock(
+  '../logic/unsentCommentSendStorage',
+) as { recoverUnsentCommentSends: jest.Mock };
 import {
   type AttachmentSubmissionProgress,
   attachmentSubmissionParamsChanged,
@@ -167,6 +179,12 @@ jest.mock('../lib/attachmentBlobStore', () => {
 });
 
 describe('ConsolePage story-list create recovery', () => {
+  it('recovers unsent comment sends before loading comment drafts at startup', () => {
+    render(<ConsolePage />);
+    expect(
+      unsentCommentSendStorage.recoverUnsentCommentSends,
+    ).toHaveBeenCalled();
+  });
   const createStoryListFetch = (
     createResponse: (attempt: number) => Record<string, unknown>,
     onRequest?: (url: string, body: Record<string, unknown>) => void,
