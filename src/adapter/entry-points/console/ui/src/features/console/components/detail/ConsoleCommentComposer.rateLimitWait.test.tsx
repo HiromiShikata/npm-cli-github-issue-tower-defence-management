@@ -283,7 +283,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
     });
-    expect(onUploadFile).toHaveBeenCalledWith(firstFile);
+    expect(onUploadFile.mock.calls[2]?.[0]).toBe(firstFile);
 
     await act(async () => {
       await jest.advanceTimersByTimeAsync(
@@ -291,7 +291,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       );
       await Promise.resolve();
     });
-    expect(onUploadFile).toHaveBeenCalledWith(secondFile);
+    expect(onUploadFile.mock.calls[3]?.[0]).toBe(secondFile);
     jest.useRealTimers();
   });
 
@@ -352,7 +352,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await jest.advanceTimersByTimeAsync(firstRetryEpochMs - nowEpochMs);
       await Promise.resolve();
     });
-    expect(onUploadFile).toHaveBeenCalledWith(firstFile);
+    expect(onUploadFile.mock.calls[2]?.[0]).toBe(firstFile);
 
     await act(async () => {
       await jest.advanceTimersByTimeAsync(
@@ -360,7 +360,7 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       );
       await Promise.resolve();
     });
-    expect(onUploadFile).toHaveBeenCalledWith(secondFile);
+    expect(onUploadFile.mock.calls[3]?.[0]).toBe(secondFile);
     jest.useRealTimers();
   });
 
@@ -427,7 +427,9 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
       await Promise.resolve();
     });
     expect(onUploadFile).toHaveBeenCalledTimes(2);
-    expect(onUploadFile).toHaveBeenLastCalledWith(file);
+    expect(
+      onUploadFile.mock.calls[onUploadFile.mock.calls.length - 1]?.[0],
+    ).toBe(file);
     expect(view.getByRole('textbox')).toHaveValue(
       '![a.png](https://github.com/user-attachments/assets/1)\n',
     );
