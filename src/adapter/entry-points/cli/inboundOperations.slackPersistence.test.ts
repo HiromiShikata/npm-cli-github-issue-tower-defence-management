@@ -275,6 +275,50 @@ test('does not advance the Slack cursor when strict triage parsing fails', async
   ).toHaveLength(2);
 });
 
+test('processes successful Slack channels and preserves the failing channel cursor', async () => {
+  const paths = await createTestPaths();
+  const message: SlackRawMessage = { ...slackMessage, ts: '1700000001.000000' };
+  const { runner } = createCommandRunner(
+    JSON.stringify({
+      judgements: [
+        {
+          messageId: 'C2EXAMPLE/1700000001.000000',
+          category: 'ignore',
+          candidateIssueUrl: null,
+        },
+      ],
+    }),
+  );
+  const result = await runIngestSlackInboundMessages(
+    {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      dryRun: false,
+      nowIso: '2026-12-13T16:00:00.000Z',
+    },
+    {
+      commandRunner: runner,
+      slackSource: {
+        listMemberChannelIds: async () => ['C1EXAMPLE', 'C2EXAMPLE'],
+        readChannelHistorySince: async (channelId) => {
+          if (channelId === 'C1EXAMPLE')
+            throw new Error('C1 history unavailable');
+          return [message];
+        },
+      },
+    },
+  );
+  expect(result.entries).toBe(1);
+  expect(result.channelFailures).toEqual([
+    { channelId: 'C1EXAMPLE', reason: 'C1 history unavailable' },
+  ]);
+  expect(
+    await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json')),
+  ).toEqual({
+    C2EXAMPLE: '1700000001.000000',
+  });
+});
+
 test('advances the Slack cursor for an ignored message', async () => {
   const paths = await createTestPaths();
   const { runner } = createCommandRunner(
