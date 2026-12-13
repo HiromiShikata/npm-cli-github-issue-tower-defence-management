@@ -39,7 +39,17 @@ describe('NodeFileInboundWakeStateRepository', () => {
         recordedAtIso: '2026-12-13T00:00:00.000Z',
       }));
       await Promise.all(entries.map((entry) => r.appendPending([entry])));
-      expect(await r.readPending()).toEqual(entries);
+      const pendingEntries = await r.readPending();
+      expect(pendingEntries).toHaveLength(entries.length);
+      expect(
+        [...pendingEntries].sort((left, right) =>
+          left.issueUrl.localeCompare(right.issueUrl),
+        ),
+      ).toEqual(
+        [...entries].sort((left, right) =>
+          left.issueUrl.localeCompare(right.issueUrl),
+        ),
+      );
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }

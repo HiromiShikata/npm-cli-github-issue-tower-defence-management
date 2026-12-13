@@ -531,7 +531,7 @@ describe('RunInboundTriageCheckUseCase', () => {
   it('retries a pending comment before judging the next window and removes it after success', async () => {
     const firstRecord = makeRecord('first', '2026-12-13T01:00:00.000Z');
     const secondRecord = makeRecord('second', '2026-12-13T02:00:00.000Z');
-    let currentState = {
+    let currentState: OpusCheckState = {
       ...initialState(),
       pendingFollowUps: [
         {
@@ -546,7 +546,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     const state = {
       read: jest.fn(async () => currentState),
       write: jest.fn(async (next: OpusCheckState) => {
-        currentState = { ...currentState, ...next };
+        currentState = next;
       }),
     };
     const triage = {

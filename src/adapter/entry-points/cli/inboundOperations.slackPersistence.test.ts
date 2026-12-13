@@ -363,12 +363,16 @@ test('persists the first Slack lookback window when a channel has no messages', 
 
 test('processes successful Slack channels and preserves the failing channel cursor', async () => {
   const paths = await createTestPaths();
-  const message: SlackRawMessage = { ...slackMessage, ts: '1700000001.000000' };
+  const nowIso = '2026-12-13T16:00:00.000Z';
+  const firstPollWindowStartSeconds =
+    Math.floor(Date.parse(nowIso) / 1000) - 3600;
+  const messageTimestamp = `${firstPollWindowStartSeconds + 1}.000000`;
+  const message: SlackRawMessage = { ...slackMessage, ts: messageTimestamp };
   const { runner } = createCommandRunner(
     JSON.stringify({
       judgements: [
         {
-          messageId: 'C2EXAMPLE/1700000001.000000',
+          messageId: `C2EXAMPLE/${messageTimestamp}`,
           category: 'ignore',
           candidateIssueUrl: null,
         },
@@ -380,7 +384,7 @@ test('processes successful Slack channels and preserves the failing channel curs
       configFilePath: paths.configFilePath,
       projectCode: 'example',
       dryRun: false,
-      nowIso: '2026-12-13T16:00:00.000Z',
+      nowIso,
     },
     {
       commandRunner: runner,
@@ -401,7 +405,8 @@ test('processes successful Slack channels and preserves the failing channel curs
   expect(
     await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json')),
   ).toEqual({
-    C2EXAMPLE: '1700000001.000000',
+    C1EXAMPLE: String(firstPollWindowStartSeconds),
+    C2EXAMPLE: messageTimestamp,
   });
 });
 
