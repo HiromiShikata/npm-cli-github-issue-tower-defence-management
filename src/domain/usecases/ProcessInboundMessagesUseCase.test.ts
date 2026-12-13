@@ -374,7 +374,7 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
       message(`b${index}`),
     );
     const result = await run(fakes, messages);
-    expect(fakes.triage).toHaveBeenCalledTimes(3);
+    expect(fakes.triage).toHaveBeenCalledTimes(6);
     expect(
       result.outcomes.filter((o) => o.outcome === 'unjudged'),
     ).toHaveLength(7);

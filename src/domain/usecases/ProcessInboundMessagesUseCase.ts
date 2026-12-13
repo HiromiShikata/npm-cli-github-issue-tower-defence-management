@@ -192,7 +192,7 @@ export class ProcessInboundMessagesUseCase {
       }
       return;
     }
-    if (judgements.length > 0 && unjudgedMessageIds.length > 0) {
+    if (unjudgedMessageIds.length > 0) {
       const unjudgedItems = aiItems.filter((item) =>
         unjudgedMessageIds.includes(item.message.messageId),
       );
