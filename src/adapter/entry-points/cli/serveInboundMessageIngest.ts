@@ -25,6 +25,7 @@ import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessI
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
@@ -155,7 +156,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     ),
     triageRepository: new ClaudeCliInboundTriageRepository(
       runner,
-      new OauthTokenSelectForTriage(tokenListJsonPath ?? ''),
+      new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
     clock: { nowIso: () => new Date().toISOString() },
     logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
@@ -171,16 +172,22 @@ export const serveInboundMessageIngest = async (
   );
   if (!record(doc) || !record(doc.inboundMessageIngest))
     throw new Error('config file must have an inboundMessageIngest section');
-  const tokenListJsonPath = options.tokenConfigFilePath
+  const configuredTokenListJsonPath = options.tokenConfigFilePath
     ? loadConfigFile(options.tokenConfigFilePath)
         .claudeCodeOauthTokenListJsonPath
-    : null;
+    : undefined;
   if (
     options.tokenConfigFilePath !== undefined &&
-    tokenListJsonPath === undefined
+    configuredTokenListJsonPath === undefined
   )
     throw new Error(
       'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
+  const tokenListJsonPath =
+    configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
+  if (tokenListJsonPath === null)
+    process.stderr.write(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
     );
   const ingest = parseInboundIngestConfig(doc.inboundMessageIngest);
   const config = parseInboundServeConfig(doc.inboundMessageIngest.serve);
@@ -196,7 +203,7 @@ export const serveInboundMessageIngest = async (
     config,
     processedStateFilePath: ingest.stateFilePath,
     runner,
-    tokenListJsonPath: tokenListJsonPath ?? null,
+    tokenListJsonPath,
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)

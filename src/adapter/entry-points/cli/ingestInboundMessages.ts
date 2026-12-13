@@ -10,6 +10,7 @@ import {
 } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
@@ -28,16 +29,22 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
-  const tokenListJsonPath = options.tokenConfigFilePath
+  const configuredTokenListJsonPath = options.tokenConfigFilePath
     ? loadConfigFile(options.tokenConfigFilePath)
         .claudeCodeOauthTokenListJsonPath
-    : null;
+    : undefined;
   if (
     options.tokenConfigFilePath !== undefined &&
-    tokenListJsonPath === undefined
+    configuredTokenListJsonPath === undefined
   )
     throw new Error(
       'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
+  const tokenListJsonPath =
+    configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
+  if (tokenListJsonPath === null)
+    process.stderr.write(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
     );
   if (
     typeof configDocument !== 'object' ||
@@ -70,7 +77,7 @@ export const ingestInboundMessages = async (
   const useCase = new ProcessInboundMessagesUseCase({
     triageRepository: new ClaudeCliInboundTriageRepository(
       commandRunner,
-      new OauthTokenSelectForTriage(tokenListJsonPath ?? ''),
+      new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
     taskRepository: new GhCliInboundTaskRepository(commandRunner),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(

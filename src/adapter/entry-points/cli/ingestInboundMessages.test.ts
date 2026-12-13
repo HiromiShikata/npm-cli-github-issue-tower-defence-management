@@ -12,6 +12,7 @@ describe('ingestInboundMessages', () => {
   });
 
   afterEach(() => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -68,6 +69,24 @@ describe('ingestInboundMessages', () => {
       triageUsages: [],
       failedCount: 0,
     });
+  });
+
+  it('starts without a token source and writes one startup warning', async () => {
+    const stderrWrite = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    const { configFilePath, messagesFilePath } = writeFixtures([]);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand: jest.fn(), spawnInteractive: () => undefined },
+    );
+
+    expect(stderrWrite).toHaveBeenCalledTimes(1);
+    expect(stderrWrite).toHaveBeenCalledWith(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+    );
+    stderrWrite.mockRestore();
   });
 
   it('rejects a criteria file too long to pass as one argument', async () => {

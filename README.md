@@ -1008,7 +1008,7 @@ github-issue-tower-defence-management ingestInboundMessages \
   --tokenConfigFilePath ./project.yaml
 ```
 
-`--tokenConfigFilePath` points to the TDPM project YAML containing the Claude OAuth token-list path.
+`--tokenConfigFilePath` is optional and points to the TDPM project YAML containing the Claude OAuth token-list path; when omitted, the command uses `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`.
 
 The messages file is a JSON array of objects with `messageId`, `channel` (`gmail`, `chat` or `slack`), `conversationId`, `senderAddress`, `sentAtIso` (UTC), `subject`, `body`, `labelIds` and `isSentByMailbox`.
 
@@ -1041,4 +1041,4 @@ MIT
 
 ## Serve inbound messages (`serveInboundMessageIngest`)
 
-Run `serveInboundMessageIngest --configFilePath <yaml> --tokenConfigFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. `--tokenConfigFilePath` points to the TDPM project YAML containing the Claude OAuth token-list path. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.
+Run `serveInboundMessageIngest --configFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. `--tokenConfigFilePath` is optional and points to the TDPM project YAML containing the Claude OAuth token-list path; when omitted, the command uses `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.

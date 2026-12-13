@@ -13,7 +13,25 @@ describe('OauthTokenSelectForTriage', () => {
   });
   afterEach(() => {
     delete process.env.TDPM_RATELIMIT_CACHE_DIR;
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  });
+
+  it('throws the fixed error when no token source is configured', () => {
+    expect(() => new OauthTokenSelectForTriage(null).selectToken()).toThrow(
+      'inbound triage OAuth token source is not configured',
+    );
+  });
+
+  it('selects a token from the environment token list path', () => {
+    const token = 'TEST-TOKEN-FROM-ENV';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'env', token }]));
+    process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = tokenListPath;
+
+    expect(
+      new OauthTokenSelectForTriage(null, () => 1_800_000_000).selectToken(),
+    ).toBe(token);
   });
 
   it('returns a token selected from the token list', () => {
