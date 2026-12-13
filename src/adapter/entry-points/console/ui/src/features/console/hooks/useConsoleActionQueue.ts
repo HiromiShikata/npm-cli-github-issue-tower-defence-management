@@ -114,6 +114,7 @@ export type ConsoleQueuedAction = {
   revertOptimistic?: () => void;
   offline?: (ConsoleOfflinePayload | ConsoleOfflineQueuedAction)[];
   composerDraft?: { projectItemId: string; body: string };
+  onPersisted?: () => void;
   staysOnCurrentProject?: boolean;
 };
 
@@ -834,6 +835,7 @@ export const useConsoleActionQueue = (
         void persistence.then(
           () => {
             persistenceSettled = true;
+            action.onPersisted?.();
             if (undoneEntryIdsRef.current.delete(id)) return;
             action.advance();
             action.optimistic?.();

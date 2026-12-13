@@ -51,6 +51,7 @@ import {
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
 import {
+  type ClaimedPendingUploads,
   claimPendingUploads,
   hasPendingUploadNamed,
   PendingUploadRefusedError,
@@ -96,6 +97,11 @@ import type {
   ConsoleStoryEntry,
   ConsoleTabName,
 } from '../logic/types';
+import {
+  recordUnsentCommentSend,
+  restoreUnsentCommentSend,
+  settleUnsentCommentSend,
+} from '../logic/unsentCommentSendStorage';
 import { ConsoleReferenceLinkContainer } from './ConsoleReferenceLinkContainer';
 
 export type ConsoleCommentErrorHandler = (
@@ -107,6 +113,7 @@ export type ConsoleQueueActionInput = {
   kind: ConsoleActionKind;
   item: ConsoleListItem;
   composerDraft?: { projectItemId: string; body: string };
+  onPersisted?: () => void;
   commit: (sentStepCount: number) => Promise<void>;
   onUncommitted?: (outcome: ConsoleUncommittedOutcome) => void;
   commitWithActionId?: (
@@ -365,7 +372,6 @@ export const ConsoleItemDetailContainer = ({
   commentDraftRevision,
   onQueueAction,
   onCommentError,
-  onRestoreCommentDraft,
   onDeleteStory,
   storyNameForDeletion,
   storyEntries,
@@ -423,6 +429,22 @@ export const ConsoleItemDetailContainer = ({
   >({});
   const bodyCheckboxConfirmedRef = useRef<Record<number, boolean>>({});
   const commentCheckboxConfirmedRef = useRef<Record<string, boolean>>({});
+  const recordPendingUploadComment = useCallback(
+    (body: string): string | null => {
+      if (!body.includes('![uploading ')) return null;
+      try {
+        return recordUnsentCommentSend(item.projectItemId, body);
+      } catch (cause) {
+        notifyCommentError(
+          onCommentError,
+          'Comment not posted; the typed text was kept in the draft',
+          cause,
+        );
+        throw cause;
+      }
+    },
+    [item.projectItemId, onCommentError],
+  );
   const addComment = useCallback(
     async (
       rawBody: string,
@@ -431,11 +453,12 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
+      const unsentSendId = recordPendingUploadComment(rawBody);
       const restoreUnsentComment = (cause: unknown): void => {
-        if (!rawBody.includes('![uploading ')) {
+        if (unsentSendId === null) {
           return;
         }
-        onRestoreCommentDraft?.(item.projectItemId, rawBody);
+        restoreUnsentCommentSend(unsentSendId);
         notifyCommentError(
           onCommentError,
           'Comment not posted; the typed text was restored to the draft',
@@ -455,6 +478,7 @@ export const ConsoleItemDetailContainer = ({
       const commentHoldOffline = (
         held: ConsoleOfflineQueuedAction,
       ): ConsoleCommentSubmitResult => {
+        if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
         diagnoseSubmitHeldOffline(actionDiagnosticFields(held));
         onSubmitNetworkFailure?.();
         return 'held_offline';
@@ -472,7 +496,13 @@ export const ConsoleItemDetailContainer = ({
         ),
         composerDraftBody: body,
       };
-      await persistConsoleActionAndWait(descriptor, 'direct_comment');
+      try {
+        await persistConsoleActionAndWait(descriptor, 'direct_comment');
+      } catch (cause) {
+        restoreUnsentComment(cause);
+        throw cause;
+      }
+      if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
       if (hasPendingPersistedConsoleActionsAhead([actionId])) {
         return commentHoldOffline(descriptor);
       }
@@ -502,10 +532,10 @@ export const ConsoleItemDetailContainer = ({
     [
       item,
       onCommentError,
-      onRestoreCommentDraft,
       onSubmitNetworkFailure,
       operations,
       pjcode,
+      recordPendingUploadComment,
     ],
   );
   const handlers: ConsoleOperationHandlers = {
@@ -864,7 +894,19 @@ export const ConsoleItemDetailContainer = ({
   const addCommentAndMoveToAwaitingWorkspace =
     awaitingWorkspaceOption !== null
       ? async (body: string): Promise<ConsoleCommentSubmitResult> => {
-          const claimedUploads = claimPendingUploads(item.projectItemId, body);
+          const unsentSendId = recordPendingUploadComment(body);
+          let claimedUploads: ClaimedPendingUploads;
+          try {
+            claimedUploads = claimPendingUploads(item.projectItemId, body);
+          } catch (cause) {
+            if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+            notifyCommentError(
+              onCommentError,
+              'Comment not posted; the typed text was restored to the draft',
+              cause,
+            );
+            throw cause;
+          }
           onCommentDraftChange?.('');
           return await new Promise<ConsoleCommentSubmitResult>(
             (resolve, reject) => {
@@ -915,6 +957,7 @@ export const ConsoleItemDetailContainer = ({
                   const resolvedBody = await claimedUploads
                     .resolve()
                     .catch((cause: unknown) => {
+                      if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
                       rejectWithMessage(
                         `Comment not posted: ${String(cause)}`,
                         cause,
@@ -931,6 +974,7 @@ export const ConsoleItemDetailContainer = ({
                         timing.openedToActionMs,
                         timing.actionRecord,
                       );
+                    if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
                     setPostedComments((previous) => [...previous, comment]);
                     resolve(comment);
                   } catch (cause) {
@@ -940,6 +984,7 @@ export const ConsoleItemDetailContainer = ({
                       ? cause.cause
                       : cause;
                     if (isNetworkError(unsentRequestFailure)) {
+                      if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
                       resolve('held_offline');
                       throw cause;
                     }
@@ -948,6 +993,7 @@ export const ConsoleItemDetailContainer = ({
                       reject(cause);
                       throw cause;
                     }
+                    if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
                     rejectWithMessage(
                       `Comment may already be posted; moving to Awaiting Workspace status failed: ${String(cause)}`,
                       cause,
@@ -971,6 +1017,7 @@ export const ConsoleItemDetailContainer = ({
                     timing.openedToActionMs,
                     timing.actionRecord,
                   );
+                  if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
                 },
                 offline: [
                   withConsoleActionTiming(
@@ -1001,6 +1048,9 @@ export const ConsoleItemDetailContainer = ({
                   },
                 },
                 composerDraft: { projectItemId: item.projectItemId, body },
+                onPersisted: () => {
+                  if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                },
               });
             },
           );
@@ -1027,7 +1077,19 @@ export const ConsoleItemDetailContainer = ({
     const timing = consoleItemActionTiming(item, {
       action: 'comment_and_close',
     });
-    const claimedUploads = claimPendingUploads(item.projectItemId, body);
+    const unsentSendId = recordPendingUploadComment(body);
+    let claimedUploads: ClaimedPendingUploads;
+    try {
+      claimedUploads = claimPendingUploads(item.projectItemId, body);
+    } catch (cause) {
+      if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+      notifyCommentError(
+        onCommentError,
+        'Comment not posted; the typed text was restored to the draft',
+        cause,
+      );
+      throw cause;
+    }
 
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
@@ -1038,14 +1100,20 @@ export const ConsoleItemDetailContainer = ({
         consoleActionStepsRun(
           [
             async () => {
-              const comment = await operations.addComment(
-                item,
-                await claimedUploads.resolve(),
-                commentActionId,
-                timing.openedToActionMs,
-                timing.actionRecord,
-              );
-              setPostedComments((previous) => [...previous, comment]);
+              try {
+                const comment = await operations.addComment(
+                  item,
+                  await claimedUploads.resolve(),
+                  commentActionId,
+                  timing.openedToActionMs,
+                  timing.actionRecord,
+                );
+                if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+                setPostedComments((previous) => [...previous, comment]);
+              } catch (cause) {
+                if (unsentSendId !== null) restoreUnsentCommentSend(unsentSendId);
+                throw cause;
+              }
             },
             () =>
               operations.closeIssue(
@@ -1072,6 +1140,9 @@ export const ConsoleItemDetailContainer = ({
       ],
       overlayPatch: { done: true, closed: true },
       composerDraft: { projectItemId: item.projectItemId, body },
+      onPersisted: () => {
+        if (unsentSendId !== null) settleUnsentCommentSend(unsentSendId);
+      },
     });
   };
 

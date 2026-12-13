@@ -202,6 +202,7 @@ import type {
   ConsoleTabName,
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
+import { recoverUnsentCommentSends } from '../logic/unsentCommentSendStorage';
 import {
   ConsoleItemDetailContainer,
   type ConsoleQueueActionInput,
@@ -998,6 +999,7 @@ export const ConsolePage = () => {
   );
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
   const [initialCommentDrafts] = useState(() => {
+    recoverUnsentCommentSends();
     const drafts = loadCommentDrafts({ discardInterruptedUploads: true });
     saveCommentDrafts(drafts);
     return drafts;
