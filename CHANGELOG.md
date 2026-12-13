@@ -1,3 +1,10 @@
+## [2.253.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.253.0...v2.253.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **worker-logs:** skip missing worker log files silently ([#4037](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4037)) ([47c77e1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/47c77e1854a9c7c3cb007e93c333b79ba5dc37aa))
+
 # [2.253.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.252.2...v2.253.0) (2026-12-13)
 
 
