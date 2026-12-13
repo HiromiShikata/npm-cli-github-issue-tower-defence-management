@@ -50,4 +50,58 @@ describe('SlackWebApiInboundSourceRepository', () => {
     });
     await expect(httpFailure.listMemberChannelIds()).rejects.toThrow('503');
   });
+
+  it('reads history that finishes within ten pages', async () => {
+    let page = 0;
+    const repository = new SlackWebApiInboundSourceRepository({
+      botToken: 'SECRET',
+      fetchFunction: jest.fn(async () => {
+        page += 1;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            messages: [
+              { ts: `170000000${page}.000000`, text: 'message', user: 'U1' },
+            ],
+            response_metadata: { next_cursor: page === 2 ? '' : 'next' },
+          }),
+          { status: 200 },
+        );
+      }),
+    });
+    await expect(
+      repository.readChannelHistorySince('C1', '1700000000.000000'),
+    ).resolves.toHaveLength(2);
+  });
+
+  it('fails loudly when history has more than ten pages', async () => {
+    const fetchFunction = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            messages: [],
+            response_metadata: { next_cursor: 'secret-cursor' },
+          }),
+          { status: 200 },
+        ),
+    );
+    const repository = new SlackWebApiInboundSourceRepository({
+      botToken: 'SECRET',
+      fetchFunction,
+    });
+    let rejection: unknown = null;
+    try {
+      await repository.readChannelHistorySince('C1', '1700000000.000000');
+    } catch (error) {
+      rejection = error;
+    }
+    expect(rejection).toBeInstanceOf(Error);
+    if (rejection instanceof Error) {
+      expect(rejection.message).toContain('conversations.history');
+      expect(rejection.message).toContain('more than 10 pages');
+      expect(rejection.message).not.toContain('secret-cursor');
+    }
+    expect(fetchFunction).toHaveBeenCalledTimes(10);
+  });
 });

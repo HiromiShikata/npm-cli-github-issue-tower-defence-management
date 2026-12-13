@@ -1,6 +1,6 @@
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 describe('WakeInboundRecordedIssuesUseCase', () => {
-  it('deduplicates due URLs, wakes eligible issues, removes skips, and retains failures', async () => {
+  it('defers Preparation and removes other skipped due entries', async () => {
     const issue = {
       url: 'https://github.com/example-org/example-tasks/issues/1',
       status: 'Preparation',
@@ -9,14 +9,47 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nextActionHour: 3,
       nextActionDate: new Date('2026-12-13T00:00:00.000Z'),
     };
-    const pending = [
-      { issueUrl: issue.url, recordedAtIso: '2026-12-13T15:00:00.000Z' },
-      { issueUrl: issue.url, recordedAtIso: '2026-12-13T15:30:00.000Z' },
+    const skippedIssues = [
       {
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
-        recordedAtIso: '2026-12-13T15:00:00.000Z',
+        url: 'https://github.com/example-org/example-tasks/issues/2',
+        status: 'Todo by human',
+        isClosed: false,
+        isPr: false,
       },
-    ];
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/3',
+        status: 'In Tmux by human',
+        isClosed: false,
+        isPr: false,
+      },
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/4',
+        status: 'Done',
+        isClosed: false,
+        isPr: false,
+      },
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/5',
+        status: 'Todo by human',
+        isClosed: true,
+        isPr: false,
+      },
+      {
+        url: 'https://github.com/example-org/example-tasks/issues/6',
+        status: 'Todo by human',
+        isClosed: false,
+        isPr: true,
+      },
+    ].map((skippedIssue) => ({
+      ...skippedIssue,
+      nextActionHour: null,
+      nextActionDate: null,
+    }));
+    const allIssues = [issue, ...skippedIssues];
+    const pending = allIssues.map((pendingIssue) => ({
+      issueUrl: pendingIssue.url,
+      recordedAtIso: '2026-12-13T15:00:00.000Z',
+    }));
     const wakeState = {
       readPending: jest.fn(async () => pending),
       writePending: jest.fn(),
@@ -43,7 +76,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       getProject: jest.fn(async () => project),
     };
     const issues = {
-      getAllIssues: jest.fn(async () => ({ issues: [issue] })),
+      getAllIssues: jest.fn(async () => ({ issues: allIssues })),
       updateStatus: jest.fn(async () => undefined),
       clearProjectField: jest.fn(async () => undefined),
     };
@@ -56,10 +89,17 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T16:00:00.000Z',
       dryRun: false,
     });
-    expect(result.woken).toEqual([issue.url]);
-    expect(result.skipped[0].reason).toBe('notFound');
-    expect(issues.updateStatus).toHaveBeenCalledWith(project, issue, 'A');
-    expect(issues.clearProjectField).toHaveBeenCalledTimes(2);
-    expect(wakeState.writePending).toHaveBeenCalledWith([]);
+    expect(result.woken).toEqual([]);
+    expect(result.skipped).toEqual([
+      { issueUrl: issue.url, reason: 'preparation' },
+      { issueUrl: skippedIssues[0].url, reason: 'todoByHuman' },
+      { issueUrl: skippedIssues[1].url, reason: 'inTmuxByHuman' },
+      { issueUrl: skippedIssues[2].url, reason: 'done' },
+      { issueUrl: skippedIssues[3].url, reason: 'closed' },
+      { issueUrl: skippedIssues[4].url, reason: 'pullRequest' },
+    ]);
+    expect(issues.updateStatus).not.toHaveBeenCalled();
+    expect(issues.clearProjectField).not.toHaveBeenCalled();
+    expect(wakeState.writePending).toHaveBeenCalledWith([pending[0]]);
   });
 });

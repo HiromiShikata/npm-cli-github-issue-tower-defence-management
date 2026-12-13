@@ -81,7 +81,17 @@ const createSlackSource = (): InboundSlackSourceRepository => ({
   readChannelHistorySince: async () => [slackMessage],
 });
 
-const createCommandRunner = () => {
+const createCommandRunner = (
+  claudeResult = JSON.stringify({
+    judgements: [
+      {
+        messageId: 'C1EXAMPLE/1700000000.000000',
+        category: 'action',
+        candidateIssueUrl: issueUrl,
+      },
+    ],
+  }),
+) => {
   const runCommand = jest.fn(async (program: string, args: string[]) => {
     if (
       program === 'gh' &&
@@ -103,15 +113,7 @@ const createCommandRunner = () => {
     if (program === 'claude') {
       return {
         stdout: JSON.stringify({
-          result: JSON.stringify({
-            judgements: [
-              {
-                messageId: 'C1EXAMPLE/1700000000.000000',
-                category: 'action',
-                candidateIssueUrl: issueUrl,
-              },
-            ],
-          }),
+          result: claudeResult,
           usage: { input_tokens: 4, output_tokens: 2 },
         }),
         stderr: '',
@@ -236,6 +238,69 @@ describe('runIngestSlackInboundMessages persistence', () => {
         args.some((argument) => argument.endsWith('/comments')),
       ),
     ).toHaveLength(1);
+  });
+});
+
+test('does not advance the Slack cursor when strict triage parsing fails', async () => {
+  const paths = await createTestPaths();
+  const { runner, runCommand } = createCommandRunner('not a strict JSON array');
+
+  const firstRun = await runIngestSlackInboundMessages(
+    {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      dryRun: false,
+      nowIso: '2026-12-13T16:00:00.000Z',
+    },
+    { commandRunner: runner, slackSource: createSlackSource() },
+  );
+  expect(firstRun.outcomes[0]?.outcome).toBe('unjudged');
+  const cursorPath = path.join(paths.stateDirectoryPath, 'slack-cursors.json');
+  expect(fs.existsSync(cursorPath) ? await readJson(cursorPath) : {}).toEqual(
+    {},
+  );
+
+  const secondRun = await runIngestSlackInboundMessages(
+    {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      dryRun: false,
+      nowIso: '2026-12-13T16:01:00.000Z',
+    },
+    { commandRunner: runner, slackSource: createSlackSource() },
+  );
+  expect(secondRun.outcomes[0]?.outcome).toBe('unjudged');
+  expect(
+    runCommand.mock.calls.filter(([program]) => program === 'claude'),
+  ).toHaveLength(2);
+});
+
+test('advances the Slack cursor for an ignored message', async () => {
+  const paths = await createTestPaths();
+  const { runner } = createCommandRunner(
+    JSON.stringify({
+      judgements: [
+        {
+          messageId: 'C1EXAMPLE/1700000000.000000',
+          category: 'ignore',
+          candidateIssueUrl: null,
+        },
+      ],
+    }),
+  );
+  await runIngestSlackInboundMessages(
+    {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      dryRun: false,
+      nowIso: '2026-12-13T16:00:00.000Z',
+    },
+    { commandRunner: runner, slackSource: createSlackSource() },
+  );
+  expect(
+    await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json')),
+  ).toEqual({
+    C1EXAMPLE: '1700000000.000000',
   });
 });
 

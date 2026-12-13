@@ -48,13 +48,13 @@ describe('inbound wake selection', () => {
       [{ url: 'u', status: 'Done', isClosed: false, isPr: false }, 'done'],
       [
         { url: 'u', status: 'Preparation', isClosed: false, isPr: false },
-        'wake',
+        'preparation',
       ],
     ];
     for (const [snapshot, kind] of cases)
       expect(wakeDecisionOf(snapshot)).toEqual({
         kind,
-        ...(kind === 'wake' ? {} : { reason: kind }),
+        reason: kind,
       });
   });
 });

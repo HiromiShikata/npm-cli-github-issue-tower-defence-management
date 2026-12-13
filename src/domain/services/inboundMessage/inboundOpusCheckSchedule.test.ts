@@ -36,16 +36,24 @@ describe('inbound Opus check schedule', () => {
       outcome: { kind: 'zeroErrors' },
       usage: { inputTokens: 1, outputTokens: 1 },
     });
-    const failed = opusCheckStateAfter({
+    state = opusCheckStateAfter({
       state,
       checkedAtIso: '2026-12-13T02:00:00.000Z',
+      outcome: { kind: 'zeroErrors' },
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    const failed = opusCheckStateAfter({
+      state,
+      checkedAtIso: '2026-12-13T03:00:00.000Z',
       outcome: { kind: 'failed', reason: 'parser' },
       usage: { inputTokens: 4, outputTokens: 5 },
     });
-    expect(failed.checksCompleted).toBe(1);
-    expect(failed.lastCheckedAtIso).toBe('2026-12-13T01:00:00.000Z');
-    expect(failed.lastFailureAtIso).toBe('2026-12-13T02:00:00.000Z');
-    expect(failed.nextDueAtIso).toBe('2026-12-13T03:00:00.000Z');
+    expect(failed.checksCompleted).toBe(0);
+    expect(failed.lastCheckedAtIso).toBe('2026-12-13T02:00:00.000Z');
+    expect(failed.lastFailureAtIso).toBe('2026-12-13T03:00:00.000Z');
+    expect(failed.nextDueAtIso).toBe('2026-12-13T04:00:00.000Z');
+    expect(failed.totalInputTokens).toBe(6);
+    expect(failed.totalOutputTokens).toBe(7);
     const reset = opusCheckStateAfter({
       state: failed,
       checkedAtIso: '2026-12-13T03:00:00.000Z',
