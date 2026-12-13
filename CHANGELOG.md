@@ -1,3 +1,10 @@
+## [2.255.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.0...v2.255.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **console:** redact GitHub credentials from console error logs ([#4042](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4042)) ([5ee54be](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ee54beb02d13826262f2d5b30b62621347e2ba6))
+
 # [2.255.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.254.1...v2.255.0) (2026-12-13)
 
 
