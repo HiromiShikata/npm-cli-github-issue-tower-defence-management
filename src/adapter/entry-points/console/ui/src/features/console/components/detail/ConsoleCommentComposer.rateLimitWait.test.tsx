@@ -72,6 +72,79 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('shows a neutral waiting status for a held image with its retry time and uploads it again at that time', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const retryNotBeforeEpochMs = Date.UTC(2026, 11, 13, 16, 40, 0);
+    jest.setSystemTime(nowEpochMs);
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'held',
+            markdown: '![held upload a.png](held-attachment:h-1)',
+            retryNotBeforeEpochMs,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'uploaded',
+            markdown:
+              '![a.png](https://github.com/user-attachments/assets/1)',
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.getByRole('status')).toHaveTextContent('16:40');
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(view.getByRole('textbox')).toHaveValue(
+      '![held upload a.png](held-attachment:h-1)\n',
+    );
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(retryNotBeforeEpochMs - nowEpochMs - 1);
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(2);
+    expect(onUploadFile).toHaveBeenLastCalledWith(file);
+    expect(view.getByRole('textbox')).toHaveValue(
+      '![a.png](https://github.com/user-attachments/assets/1)\n',
+    );
+    expect(view.getByRole('textbox')).not.toHaveValue(
+      expect.stringContaining('held-attachment:h-1'),
+    );
+    expect(view.queryByRole('alert')).toBeNull();
+    jest.useRealTimers();
+  });
+
   it('keeps a permanent upload failure as an alert with the file and reason', async () => {
     const files = ['blocked.png', 'another-blocked.png'].map(
       (fileName) => new File(['image'], fileName, { type: 'image/png' }),
