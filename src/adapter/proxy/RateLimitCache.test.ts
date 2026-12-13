@@ -165,6 +165,24 @@ describe('RateLimitCache', () => {
       expect(snapshot?.unifiedRejected).toBe(false);
     });
 
+    it('does not keep a 5h rejection when the header reset is past and the cache was written before that reset', () => {
+      const token = 'expired-5h-header-token';
+      const reset = 1_700_000_000;
+      fs.mkdirSync(cacheDir(), { recursive: true });
+      fs.writeFileSync(
+        cachePathForToken(token),
+        JSON.stringify({
+          ts: reset - 60,
+          headers: {
+            'anthropic-ratelimit-unified-5h-status': 'rejected',
+            'anthropic-ratelimit-unified-5h-reset': String(reset),
+          },
+        }),
+      );
+
+      expect(readRateLimit(token)?.fiveHourRejected).toBe(false);
+    });
+
     it('should mark snapshot as rejected when 7d status header is rejected', () => {
       const token = 'rejected-7d-token';
       writeRateLimit(token, {

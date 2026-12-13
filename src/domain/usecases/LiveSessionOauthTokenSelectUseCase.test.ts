@@ -62,6 +62,11 @@ const candidate = (
   blockedUntilEpoch: 0,
 });
 
+const rejectedFiveHourCandidate = (): OauthTokenCandidate =>
+  Object.assign(candidate('rejected', snapshot({})), {
+    fiveHourRejected: true,
+  });
+
 const session = (name: string, sessionKey: string): ClaudeLiveSession => ({
   token: `fake-token-${name}`,
   sessionKey,
@@ -79,6 +84,17 @@ const withSelectionWeight = (
 
 describe('LiveSessionOauthTokenSelectUseCase', () => {
   const useCase = new LiveSessionOauthTokenSelectUseCase();
+
+  it('does not select a token whose five-hour window was rejected', () => {
+    const result = useCase.run(
+      [rejectedFiveHourCandidate(), candidate('fallback', snapshot({}))],
+      [],
+      NOW,
+      SETTINGS,
+    );
+
+    expect(result.selected?.name).toBe('fallback');
+  });
 
   it('prefers a near-expiry token over a fresh token even when the near-expiry token has little remaining seven day capacity', () => {
     const result = useCase.run(
