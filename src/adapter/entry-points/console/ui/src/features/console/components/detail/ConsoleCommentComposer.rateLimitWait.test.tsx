@@ -919,6 +919,98 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     jest.useRealTimers();
   });
 
+  it('keeps retrying a held image while the server keeps rate limiting it, without an error', async () => {
+    jest.useFakeTimers();
+    const nowEpochMs = Date.UTC(2026, 11, 13, 16, 39, 0);
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    jest.setSystemTime(nowEpochMs);
+    const onUploadFile = jest
+      .fn<Promise<string>, [File | File[]]>()
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'held',
+            markdown: '![held upload a.png](held-attachment:h-1)',
+            retryNotBeforeEpochMs: nowEpochMs + 60 * 1000,
+          },
+        ]),
+      )
+      .mockImplementation(async () =>
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            rateLimited: true,
+            retryNotBeforeEpochMs: Date.now() + 60 * 1000,
+          },
+        ]),
+      );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.queryByRole('alert')).toBeNull();
+    for (let retry = 0; retry < 8; retry += 1) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60 * 1000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(view.queryByRole('alert')).toBeNull();
+    }
+    expect(onUploadFile.mock.calls.length).toBeGreaterThanOrEqual(7);
+    jest.useRealTimers();
+  });
+
+  it('shows a permanent upload failure at once and does not retry it', async () => {
+    jest.useFakeTimers();
+    const file = new File(['image'], 'a.png', { type: 'image/png' });
+    const onUploadFile = jest.fn<Promise<string>, [File | File[]]>(() =>
+      Promise.resolve(
+        JSON.stringify([
+          {
+            fileName: file.name,
+            status: 'failed',
+            permanent: true,
+            error: 'file type is not accepted',
+          },
+        ]),
+      ),
+    );
+    const view = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={onUploadFile}
+      />,
+    );
+
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await expect(view.findByRole('alert')).resolves.toHaveTextContent(
+      'file type is not accepted',
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60 * 60 * 1000);
+    });
+    expect(onUploadFile).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
   it('retries a held image found in the draft after the composer is mounted again', async () => {
     jest.useFakeTimers();
     const initialDraft = '![held upload a.png](held-attachment:h-1)';

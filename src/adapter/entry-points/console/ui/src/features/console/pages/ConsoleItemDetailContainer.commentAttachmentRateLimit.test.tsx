@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import type { ConsoleOperationsApi } from '../hooks/useConsoleOperations';
 import {
@@ -218,7 +218,6 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
       },
     });
     fireEvent.click(view.getByText('Comment'));
-
     await waitFor(() => {
       const raw = globalThis.localStorage.getItem('console-client-diagnostics');
       const events: Array<{ type?: string }> =
@@ -232,6 +231,68 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     expect(onCommentError).not.toHaveBeenCalledWith(
       expect.stringContaining('Comment not posted'),
       expect.anything(),
+    );
+  });
+
+  it('hands a submit-and-move comment whose held image is rate limited to the offline hold, not a failure notice', async () => {
+    const operations = buildOperations();
+    operations.addCommentAndMoveToAwaitingWorkspace = jest
+      .fn()
+      .mockRejectedValue(
+        new ConsoleAttachmentTransientFailureError('HTTP 429', {
+          rateLimited: true,
+          retryNotBeforeEpochMs: Date.now() + 600_000,
+        }),
+      ) as typeof operations.addCommentAndMoveToAwaitingWorkspace;
+    const onQueueAction = jest.fn();
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={operations}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={onQueueAction}
+        onCommentError={onCommentError}
+      />,
+    );
+    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+      target: {
+        value:
+          'Move this held text\n\n![held upload a.png](held-attachment:h-1)',
+      },
+    });
+    fireEvent.click(view.getByText('Comment & Awaiting Workspace'));
+
+    await waitFor(() => expect(onQueueAction).toHaveBeenCalledTimes(1));
+    await expect(
+      onQueueAction.mock.calls[0][0].commit(),
+    ).rejects.toBeInstanceOf(ConsoleAttachmentTransientFailureError);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+    const events: Array<{ type?: string }> =
+      raw === null ? [] : JSON.parse(raw);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'submit_held_offline' }),
+      ]),
+    );
+    expect(onCommentError.mock.calls.flat().join(' ')).not.toContain(
+      'may already be posted',
+    );
+    expect(onCommentError.mock.calls.flat().join(' ')).not.toContain(
+      'Comment not posted',
     );
   });
 
