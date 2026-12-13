@@ -95,8 +95,11 @@ export const claimPendingUploads = (
   const claimed: { fileName: string; entry: PendingUpload }[] = [];
   const nextIndexByName = new Map<string, number>();
   for (const fileName of fileNamesInBody) {
-    const registered = pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
-    const occurrences = fileNamesInBody.filter((name) => name === fileName).length;
+    const registered =
+      pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
+    const occurrences = fileNamesInBody.filter(
+      (name) => name === fileName,
+    ).length;
     if (registered.length === 0) {
       throw new PendingUploadFailedError(
         fileName,
