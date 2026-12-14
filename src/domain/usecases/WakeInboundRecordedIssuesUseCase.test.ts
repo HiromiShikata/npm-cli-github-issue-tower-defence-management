@@ -4,6 +4,62 @@ import path from 'path';
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/NodeFileInboundWakeStateRepository';
 describe('WakeInboundRecordedIssuesUseCase', () => {
+  it('wakes a task once when several pending entries share its hour', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const wakeState = {
+      readPending: jest.fn(async () => [
+        { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
+        { issueUrl, recordedAtIso: '2026-12-13T11:49:00.000Z' },
+      ]),
+      removePending: jest.fn(async () => undefined),
+      writePending: jest.fn(),
+    };
+    const issueRepository = {
+      getAllIssues: jest.fn(async () => ({
+        issues: [
+          {
+            url: issueUrl,
+            status: 'Icebox',
+            isClosed: false,
+            isPr: false,
+            nextActionHour: null,
+            nextActionDate: null,
+          },
+        ],
+      })),
+      updateStatus: jest.fn(async () => undefined),
+      clearProjectField: jest.fn(async () => undefined),
+    };
+    const useCase = new WakeInboundRecordedIssuesUseCase({
+      wakeStateRepository: wakeState,
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'P1'),
+        getProject: jest.fn(async () => ({
+          id: 'P1',
+          status: {
+            statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+          },
+          nextActionHour: null,
+          nextActionDate: null,
+        })),
+      },
+      issueRepository,
+    });
+
+    const result = await useCase.execute({
+      projectUrl: 'https://github.com/orgs/example/projects/1',
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(result.woken).toEqual([issueUrl]);
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeState.removePending).toHaveBeenCalledWith([
+      { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
+      { issueUrl, recordedAtIso: '2026-12-13T11:49:00.000Z' },
+    ]);
+  });
+
   it('defers Preparation and removes other skipped due entries', async () => {
     const issue = {
       url: 'https://github.com/example-org/example-tasks/issues/1',

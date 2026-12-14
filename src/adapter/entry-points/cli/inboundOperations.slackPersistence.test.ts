@@ -12,6 +12,7 @@ import type { SlackRawMessage } from '../../../domain/services/inboundMessage/in
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import {
+  persistInboundRecords,
   persistInboundIngestRecords,
   runIngestSlackInboundMessages,
 } from './inboundOperations';
@@ -527,6 +528,90 @@ describe('persistInboundIngestRecords', () => {
       await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
     ).toEqual({
       pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
+    });
+  });
+});
+
+describe('persistInboundRecords', () => {
+  it('writes terminal triage records and only wakeable records', async () => {
+    const paths = await createTestPaths();
+    const messages = [
+      'task-created',
+      'existing-task',
+      'operation-result',
+      'ignored',
+      'thread-matched',
+      'failed',
+    ].map((id) => ({
+      messageId: id,
+      channel: 'slack' as const,
+      conversationId: id,
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: id,
+      body: id,
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    }));
+    const issueUrls = messages.map(
+      (_, index) =>
+        `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+    );
+    const outcomes: InboundMessageOutcome[] = [
+      {
+        messageKey: inboundMessageKeyOf(messages[0]),
+        outcome: 'taskCreated',
+        issueUrl: issueUrls[0],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[1]),
+        outcome: 'actionOnExistingTask',
+        issueUrl: issueUrls[1],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[2]),
+        outcome: 'recorded',
+        issueUrl: issueUrls[2],
+      },
+      { messageKey: inboundMessageKeyOf(messages[3]), outcome: 'ignored' },
+      {
+        messageKey: inboundMessageKeyOf(messages[4]),
+        outcome: 'recordedWithoutTriage',
+        issueUrl: issueUrls[4],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[5]),
+        outcome: 'failed',
+        reason: 'triage failed',
+      },
+    ];
+    const recordedAtIso = '2026-12-13T16:00:00.000Z';
+
+    await persistInboundRecords({
+      stateDirectoryPath: paths.stateDirectoryPath,
+      messages,
+      outcomes,
+      nowIso: recordedAtIso,
+    });
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({
+      records: [
+        expect.objectContaining({ category: 'action', issueUrl: issueUrls[0] }),
+        expect.objectContaining({ category: 'action', issueUrl: issueUrls[1] }),
+        expect.objectContaining({ category: 'record', issueUrl: issueUrls[2] }),
+        expect.objectContaining({ category: 'ignore', issueUrl: null }),
+      ],
+    });
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({
+      pending: [
+        { issueUrl: issueUrls[1], recordedAtIso },
+        { issueUrl: issueUrls[4], recordedAtIso },
+      ],
     });
   });
 });

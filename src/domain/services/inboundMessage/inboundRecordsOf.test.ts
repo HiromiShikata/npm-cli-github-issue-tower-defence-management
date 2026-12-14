@@ -70,7 +70,7 @@ describe('inbound records', () => {
     );
     expect(records[0].message.body).toHaveLength(4000);
   });
-  it('wakes only existing-task action outcomes and never task creation', () => {
+  it('wakes existing-task actions and thread-matched records, but not operation results', () => {
     const outcomes: InboundMessageOutcome[] = [
       {
         messageKey: 'slack:m1',
@@ -79,8 +79,13 @@ describe('inbound records', () => {
       },
       {
         messageKey: 'slack:m2',
-        outcome: 'taskCreated',
+        outcome: 'recordedWithoutTriage',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      },
+      {
+        messageKey: 'slack:m3',
+        outcome: 'recorded',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
       },
     ];
     expect(
@@ -91,6 +96,10 @@ describe('inbound records', () => {
     ).toEqual([
       {
         issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+      },
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
         recordedAtIso: '2026-12-13T01:00:00.000Z',
       },
     ]);
