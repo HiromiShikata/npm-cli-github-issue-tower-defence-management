@@ -66,4 +66,34 @@ describe('createImagePrefetcher retry behavior', () => {
     expect(cache.get(proxyUrl)).toBe('stored');
     warning.mockRestore();
   });
+
+  it('fetches the same image once for each repository and dedupes the same item', async () => {
+    const imageSource = 'https://github.com/user-attachments/assets/shared';
+    const fetchImage = jest.fn(async (requestedProxyUrl: string) => {
+      expect(requestedProxyUrl).toContain(imageSource);
+    });
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (source, itemUrl) => `${source}?repository=${itemUrl}`,
+      fetchImage,
+    });
+
+    prefetcher.enqueue('https://github.com/owner/repository-x/issues/1', [
+      `![shared](${imageSource})`,
+    ]);
+    prefetcher.enqueue('https://github.com/owner/repository-y/issues/1', [
+      `![shared](${imageSource})`,
+    ]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    prefetcher.enqueue('https://github.com/owner/repository-y/issues/1', [
+      `![shared](${imageSource})`,
+    ]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(fetchImage.mock.calls.map(([proxyUrl]) => proxyUrl)).toEqual([
+      `${imageSource}?repository=https://github.com/owner/repository-x/issues/1`,
+      `${imageSource}?repository=https://github.com/owner/repository-y/issues/1`,
+    ]);
+  });
 });

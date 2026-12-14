@@ -53,8 +53,13 @@ const imageUrl = (host: string, name: string): string =>
 const proxyUrl = (source: string, requestedItemUrl = itemUrl): string =>
   `${origin}/api/img?url=${encodeURIComponent(source)}&itemUrl=${encodeURIComponent(requestedItemUrl)}`;
 
-const cacheKey = (source: string): string =>
-  `${origin}/api/img?url=${encodeURIComponent(source)}`;
+const cacheKey = (source: string, requestedItemUrl = itemUrl): string => {
+  const repository = new URL(requestedItemUrl).pathname
+    .split('/')
+    .slice(1, 3)
+    .join('/');
+  return `${origin}/api/img?url=${encodeURIComponent(source)}&repo=${encodeURIComponent(repository)}`;
+};
 
 const createHarness = (
   clientIds: string[],
@@ -390,7 +395,7 @@ describe('offline image cache retention', () => {
     ).rejects.toThrow('offline');
   });
 
-  it('shares and protects one image key across repositories', async () => {
+  it('shares and protects separate image keys across repositories', async () => {
     const source = imageUrl('raw.githubusercontent.com', 'shared');
     const repositoryA = itemUrlForRepository('owner/repository-a');
     const repositoryB = itemUrlForRepository('owner/repository-b');
@@ -398,16 +403,15 @@ describe('offline image cache retention', () => {
     await sendProtection(harness, 'tab-a', [source], repositoryA);
     await sendProtection(harness, 'tab-b', [source], repositoryB);
 
-    const pins = harness.stores.get('console-image-pins-v1');
-    const protectedKeys = [...(pins?.keys() ?? [])].map((key) =>
-      key.replace(/&pinClient=.*$/, ''),
-    );
-    const sharedKey = protectedKeys[0] ?? cacheKey(source);
+    const repositoryAKey = cacheKey(source, repositoryA);
+    const repositoryBKey = cacheKey(source, repositoryB);
     const sharedResponse = new UndiciResponse('shared', {
       headers: { 'content-type': 'image/png' },
     });
 
-    const imageCache = new Map<string, unknown>([[sharedKey, sharedResponse]]);
+    const imageCache = new Map<string, unknown>([
+      [repositoryAKey, sharedResponse],
+    ]);
     for (let index = 0; index < 300; index += 1) {
       imageCache.set(
         `${origin}/api/img?url=unprotected-${index}`,
@@ -418,12 +422,10 @@ describe('offline image cache retention', () => {
     }
     harness.stores.set('console-image-v1', imageCache);
     harness.mockFetch.mockRejectedValueOnce(new Error('offline'));
-    let response: unknown;
-    try {
-      response = await fetchImage(harness, source, repositoryB);
-    } catch {
-      response = undefined;
-    }
+    await expect(fetchImage(harness, source, repositoryB)).rejects.toThrow(
+      'offline',
+    );
+    imageCache.set(repositoryBKey, sharedResponse);
     await sendProtection(harness, 'tab-a', [], repositoryA);
     harness.mockFetch.mockResolvedValueOnce(
       new UndiciResponse('new', { headers: { 'content-type': 'image/png' } }),
@@ -433,8 +435,13 @@ describe('offline image cache retention', () => {
       imageUrl('user-images.githubusercontent.com', 'new'),
     );
 
-    expect(new Set(protectedKeys).size).toBe(1);
-    expect(response).toBe(sharedResponse);
-    expect(imageCache.has(sharedKey)).toBe(true);
+    expect(repositoryAKey).not.toBe(repositoryBKey);
+    const pins = harness.stores.get('console-image-pins-v1');
+    const protectedKeys = [...(pins?.keys() ?? [])].map((key) =>
+      key.replace(/&pinClient=.*$/, ''),
+    );
+    expect(new Set(protectedKeys)).toEqual(new Set([repositoryBKey]));
+    expect(imageCache.has(repositoryAKey)).toBe(false);
+    expect(imageCache.has(repositoryBKey)).toBe(true);
   });
 });
