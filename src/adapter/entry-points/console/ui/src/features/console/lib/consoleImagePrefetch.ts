@@ -52,9 +52,6 @@ export const extractProxyableImageUrlsFromMarkdown = (
 export const createImagePrefetcher = (options: {
   fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;
   buildProxyUrl: (src: string, itemUrl: string) => string;
-  // Key that decides whether two queued images are the same fetch. Defaults to the
-  // image source; the shared prefetcher keys by proxy URL so an image shared by items of
-  // two repositories is fetched once per repository, matching the per-repository cache key.
   dedupeKeyOf?: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
