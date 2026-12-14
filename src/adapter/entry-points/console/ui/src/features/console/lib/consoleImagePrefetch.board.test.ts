@@ -1,49 +1,177 @@
-import * as imagePrefetch from './consoleImagePrefetch';
+import {
+  buildBoardItemUrls,
+  createImagePrefetcher,
+} from './consoleImagePrefetch';
+import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
+import {
+  CONSOLE_TABS,
+  type ConsoleListItem,
+  type ConsoleStoryEntry,
+  type ConsoleTabName,
+} from '../logic/types';
 
-describe('buildBoardImageUrls', () => {
-  it('collects body and comment images from every project and tab snapshot', () => {
-    const buildBoardImageUrls = (imagePrefetch as Record<string, unknown>)
-      .buildBoardImageUrls;
-    expect(typeof buildBoardImageUrls).toBe('function');
-    if (typeof buildBoardImageUrls !== 'function') return;
+type BoardSnapshots = Record<
+  string,
+  Record<ConsoleTabName, ConsoleTabSnapshot | null>
+>;
 
-    expect(
-      (buildBoardImageUrls as (snapshots: unknown) => string[])({
-        projects: [
-          {
-            tabs: [
-              {
-                items: [
-                  {
-                    url: 'https://github.com/o/r/issues/1',
-                    body: '![body](https://github.com/user-attachments/assets/body)',
-                    comments: [
-                      '![comment](https://team.githubusercontent.com/comment)',
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            tabs: [
-              {
-                items: [
-                  {
-                    url: 'https://github.com/o/r/issues/2',
-                    body: '![other](https://private-user-images.githubusercontent.com/other)',
-                    comments: [],
-                  },
-                ],
-              },
-            ],
-          },
+const item = (url: string): ConsoleListItem => ({
+  number: 1,
+  title: url,
+  url,
+  repo: 'repo',
+  nameWithOwner: 'owner/repo',
+  projectItemId: `project-item-${url}`,
+  itemId: `item-${url}`,
+  isPr: false,
+  story: '',
+  status: null,
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  dependedIssueUrls: [],
+  labels: [],
+  createdAt: '2026-01-01T00:00:00Z',
+  relatedOpenPullRequestUrls: [],
+});
+
+const snapshot = (
+  items: ConsoleListItem[] = [],
+  stories: ConsoleStoryEntry[] = [],
+): ConsoleTabSnapshot => ({
+  items,
+  generatedAt: '2026-01-01T00:00:00Z',
+  statusOptions: [],
+  agentOptions: [],
+  storyOptions: [],
+  storyColors: {},
+  stories,
+  defaultNameWithOwner: null,
+  fromCache: false,
+  storyOrder: [],
+  timerEndsAt: null,
+  timerTotalSeconds: null,
+});
+
+const boardSnapshots = (
+  entries: Partial<Record<ConsoleTabName, ConsoleTabSnapshot | null>>,
+): Record<ConsoleTabName, ConsoleTabSnapshot | null> =>
+  Object.fromEntries(
+    CONSOLE_TABS.map(({ name }) => [name, entries[name] ?? null]),
+  ) as Record<ConsoleTabName, ConsoleTabSnapshot | null>;
+
+const story = (items: ConsoleListItem[]): ConsoleStoryEntry => ({
+  storyName: 'Story',
+  storyOptionId: 'story-option',
+  color: 'BLUE',
+  description: '',
+  openItemCount: items.length,
+  storyViewUrl: null,
+  items,
+});
+
+describe('buildBoardItemUrls', () => {
+  it('collects every board item URL across projects, tabs, and stories', () => {
+    const cases: Array<{
+      name: string;
+      snapshotsByProject: BoardSnapshots;
+      expected: string[];
+    }> = [
+      {
+        name: 'items from several tabs in two projects',
+        snapshotsByProject: {
+          alpha: boardSnapshots({
+            prs: snapshot([item('item-alpha-pr')]),
+            queued: snapshot([item('item-alpha-queued')]),
+          }),
+          beta: boardSnapshots({
+            'todo-by-human': snapshot([item('item-beta-todo')]),
+            'failed-preparation': snapshot([item('item-beta-failed')]),
+          }),
+        },
+        expected: [
+          'item-alpha-pr',
+          'item-alpha-queued',
+          'item-beta-todo',
+          'item-beta-failed',
         ],
-      }),
-    ).toEqual([
-      'https://github.com/user-attachments/assets/body',
-      'https://team.githubusercontent.com/comment',
-      'https://private-user-images.githubusercontent.com/other',
+      },
+      {
+        name: 'duplicate URL across tabs',
+        snapshotsByProject: {
+          alpha: boardSnapshots({
+            prs: snapshot([item('duplicate-item')]),
+            queued: snapshot([item('duplicate-item')]),
+          }),
+        },
+        expected: ['duplicate-item'],
+      },
+      {
+        name: 'null tab snapshot',
+        snapshotsByProject: {
+          alpha: boardSnapshots({
+            prs: null,
+            queued: snapshot([item('non-null-item')]),
+          }),
+        },
+        expected: ['non-null-item'],
+      },
+      {
+        name: 'story items',
+        snapshotsByProject: {
+          alpha: boardSnapshots({
+            stories: snapshot([], [story([item('story-item')])]),
+          }),
+        },
+        expected: ['story-item'],
+      },
+      {
+        name: 'empty board',
+        snapshotsByProject: {},
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(buildBoardItemUrls(testCase.snapshotsByProject)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+});
+
+describe('board item image protection', () => {
+  it('protects another project and releases an item removed from the board', () => {
+    const protectImages = jest.fn();
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const buildProxyUrl = (src: string, itemUrl: string): string =>
+      `${itemUrl}:${src}`;
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    const snapshotsByProject: BoardSnapshots = {
+      current: boardSnapshots({ prs: snapshot([item('current-item')]) }),
+      other: boardSnapshots({ prs: snapshot([item('other-item')]) }),
+      removed: boardSnapshots({ prs: snapshot([item('removed-item')]) }),
+    };
+
+    prefetcher.protectItems(buildBoardItemUrls(snapshotsByProject));
+    prefetcher.enqueue('other-item', [`![other](${asset('other')})`]);
+    prefetcher.enqueue('removed-item', [`![removed](${asset('removed')})`]);
+
+    const nextSnapshotsByProject: BoardSnapshots = {
+      current: snapshotsByProject.current,
+      other: snapshotsByProject.other,
+      removed: boardSnapshots({ prs: null }),
+    };
+    prefetcher.protectItems(buildBoardItemUrls(nextSnapshotsByProject));
+
+    expect(protectImages).toHaveBeenLastCalledWith([
+      `other-item:${asset('other')}`,
     ]);
   });
 });
