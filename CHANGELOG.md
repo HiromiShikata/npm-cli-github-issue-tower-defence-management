@@ -1,3 +1,10 @@
+## [2.258.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.0...v2.258.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **redaction:** redact Slack and Google OAuth tokens in error text ([#4052](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4052)) ([7c82714](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c82714767074569e63e6ff5637c92723807522d))
+
 # [2.258.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.3...v2.258.0) (2026-12-14)
 
 
