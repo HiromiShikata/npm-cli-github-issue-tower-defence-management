@@ -20,6 +20,7 @@ const message = (messageId: string, body = 'hello'): InboundMessage => ({
   body,
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
 });
 
 const taskA: CandidateTask = {

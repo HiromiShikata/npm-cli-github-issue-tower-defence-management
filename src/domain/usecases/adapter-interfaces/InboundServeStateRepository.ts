@@ -8,6 +8,8 @@ export type InboundServeState = {
   chatSubscriptionName: string | null;
   chatSubscriptionExpiresAtIso: string | null;
   lastSweepAtIso: string | null;
+  chatBaselineAtIso: string | null;
+  recentNewTaskCreatedAtIso: string[];
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;

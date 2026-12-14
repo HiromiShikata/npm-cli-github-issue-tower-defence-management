@@ -21,6 +21,7 @@ const record = (id: string): InboundTriageRecord => ({
     body: 'body',
     labelIds: [],
     isSentByMailbox: false,
+    senderDisplayName: null,
   },
 });
 describe('inbound Opus check', () => {

@@ -4,6 +4,7 @@ export type InboundIngestProjectConfig = {
   criteriaFilePath: string;
   skipLabelIds: string[];
   newTaskLabelNames: string[];
+  maxNewTasksPer10Minutes?: number;
 };
 
 export type InboundIngestConfig = {

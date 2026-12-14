@@ -16,6 +16,7 @@ const message = (id: string, body = 'body'): InboundMessage => ({
   body,
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
 });
 describe('inbound records', () => {
   it('records only triaged outcomes and caps the received body', () => {

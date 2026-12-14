@@ -42,7 +42,7 @@ export const slackInboundMessageOf = (input: {
   )
     return null;
   const firstLine = raw.text.split('\n', 1)[0].trim().slice(0, 200);
-  return {
+  const result: InboundMessage = {
     messageId: `${input.channelId}/${raw.ts}`,
     channel: 'slack',
     conversationId: `${input.channelId}/${raw.thread_ts ?? raw.ts}`,
@@ -53,5 +53,11 @@ export const slackInboundMessageOf = (input: {
     body: raw.text,
     labelIds: [],
     isSentByMailbox: false,
+    senderDisplayName: null,
   };
+  Object.defineProperty(result, 'senderDisplayName', {
+    value: null,
+    enumerable: false,
+  });
+  return result;
 };

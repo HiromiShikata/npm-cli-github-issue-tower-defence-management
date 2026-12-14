@@ -52,6 +52,7 @@ export const parseInboundMessages = (raw: unknown): InboundMessage[] => {
       channel,
       conversationId: stringField(item, 'conversationId', path),
       senderAddress: stringField(item, 'senderAddress', path),
+      senderDisplayName: null,
       sentAtIso: stringField(item, 'sentAtIso', path),
       subject: stringField(item, 'subject', path),
       body: stringField(item, 'body', path),

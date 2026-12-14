@@ -22,7 +22,10 @@ import {
   MAX_CONSECUTIVE_AUTH_FAILURES,
 } from '../../../domain/services/inboundMessage/inboundAuthFailure';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
-import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
+import {
+  InboundRateLimitExceededError,
+  ServeInboundMessagesUseCase,
+} from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
@@ -66,7 +69,7 @@ const dryTaskRepository = (
   searchOpenTasksMentioning: async () => [],
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
   createTask: async (input) => {
-    logWriter.write('would create task');
+    logWriter.write(`would create task: ${input.title}`);
     return {
       issueUrl: `https://github.com/dry-run/issues/${input.title.length}`,
       title: input.title,
@@ -93,6 +96,8 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
     chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
+    chatBaselineAtIso: null,
+    recentNewTaskCreatedAtIso: [],
   };
   return { load: () => state, update: () => state };
 };
@@ -279,6 +284,10 @@ export const serveInboundMessageIngest = async (
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
+        if (error instanceof InboundRateLimitExceededError) {
+          fail(error);
+          return false;
+        }
         if (source !== null) serve.noteFailure(source, error);
         authFailures = isAuthFailure(error) ? authFailures + 1 : 0;
         if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)

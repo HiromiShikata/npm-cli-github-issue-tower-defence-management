@@ -24,6 +24,7 @@ describe('gmailMessageToInboundMessage', () => {
         channel: 'gmail',
         conversationId: 't1',
         senderAddress: 'sender@example.com',
+        senderDisplayName: 'Sender Name',
         sentAtIso: '2024-12-13T00:00:00.000Z',
         subject: 'Hello',
         body: 'plain body',
@@ -51,6 +52,7 @@ describe('gmailMessageToInboundMessage', () => {
         channel: 'gmail',
         conversationId: 't2',
         senderAddress: 'sender@example.com',
+        senderDisplayName: null,
         sentAtIso: '2024-12-13T00:00:00.000Z',
         subject: '',
         body: 'html body',
@@ -65,5 +67,42 @@ describe('gmailMessageToInboundMessage', () => {
   }[];
   it.each(cases)('$name', ({ message, expected }) => {
     expect(gmailMessageToInboundMessage(message)).toEqual(expected);
+  });
+
+  it('removes quoted display-name syntax while preserving the address', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'm3',
+      threadId: 't3',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: '"山田 太郎" <a@example.com>' }],
+      },
+    });
+    expect(result.senderAddress).toBe('a@example.com');
+    expect(result.senderDisplayName).toBe('山田 太郎');
+  });
+
+  it('unescapes quotes in a quoted sender display name', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'm4',
+      threadId: 't4',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: '"Foo \\"Bar\\"" <a@b.co>' }],
+      },
+    });
+    expect(result.senderDisplayName).toBe('Foo "Bar"');
+  });
+
+  it('unescapes backslashes in a quoted sender display name', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'm5',
+      threadId: 't5',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: '"Back\\\\slash" <a@b.co>' }],
+      },
+    });
+    expect(result.senderDisplayName).toBe('Back\\slash');
   });
 });

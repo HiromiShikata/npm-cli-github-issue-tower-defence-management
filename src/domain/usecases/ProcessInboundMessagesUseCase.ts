@@ -33,6 +33,7 @@ export type InboundOutcomeBody =
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
+  | { outcome: 'rateLimited' }
   | { outcome: 'ignored' }
   | { outcome: 'unjudged' }
   | { outcome: 'failed'; reason: string };
@@ -65,6 +66,8 @@ export class ProcessInboundMessagesUseCase {
     triageModel: string;
     criteriaText: string;
     messages: InboundMessage[];
+    reserveNewTask: () => boolean;
+    releaseNewTaskReservation?: () => void;
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -109,6 +112,8 @@ export class ProcessInboundMessagesUseCase {
         outcomes,
         triageUsages,
         createdBySameMatter,
+        input.reserveNewTask,
+        input.releaseNewTaskReservation,
       );
     }
     return { outcomes, triageUsages };
@@ -161,6 +166,8 @@ export class ProcessInboundMessagesUseCase {
     outcomes: InboundMessageOutcome[],
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
+    reserveNewTask: () => boolean,
+    releaseNewTaskReservation?: () => void,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -249,8 +256,11 @@ export class ProcessInboundMessagesUseCase {
           judgement,
           input.project,
           createdBySameMatter,
+          reserveNewTask,
+          releaseNewTaskReservation,
         );
-        await state.markProcessed([messageKey]);
+        if (body.outcome !== 'rateLimited')
+          await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, ...body });
       } catch (error) {
         outcomes.push({
@@ -267,6 +277,8 @@ export class ProcessInboundMessagesUseCase {
     judgement: InboundTriageJudgement,
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
+    reserveNewTask: () => boolean,
+    releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
@@ -291,12 +303,19 @@ export class ProcessInboundMessagesUseCase {
         issueUrl: alreadyCreated.issueUrl,
       };
     }
-    const created = await tasks.createTask({
-      taskRepository: project.taskRepository,
-      title: inboundNewTaskTitleOf(message),
-      body: inboundNewTaskBodyOf(message),
-      labelNames: project.newTaskLabelNames,
-    });
+    if (!reserveNewTask()) return { outcome: 'rateLimited' };
+    let created: CandidateTask;
+    try {
+      created = await tasks.createTask({
+        taskRepository: project.taskRepository,
+        title: inboundNewTaskTitleOf(message),
+        body: inboundNewTaskBodyOf(message),
+        labelNames: project.newTaskLabelNames,
+      });
+    } catch (error) {
+      releaseNewTaskReservation?.();
+      throw error;
+    }
     createdBySameMatter.set(matterKey, created);
     return { outcome: 'taskCreated', issueUrl: created.issueUrl };
   }

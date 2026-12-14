@@ -232,6 +232,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
           body: 'Please review this existing matter',
           labelIds: [],
           isSentByMailbox: false,
+          senderDisplayName: null,
         }),
       ],
     });
@@ -496,6 +497,7 @@ describe('persistInboundIngestRecords', () => {
       body: 'Please review this existing matter',
       labelIds: [],
       isSentByMailbox: false,
+      senderDisplayName: null,
     };
     await fs.promises.writeFile(
       paths.messagesFilePath,

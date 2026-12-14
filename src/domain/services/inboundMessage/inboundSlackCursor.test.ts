@@ -17,6 +17,7 @@ describe('slackCursorsAfter', () => {
           body: '3',
           labelIds: [],
           isSentByMailbox: false,
+          senderDisplayName: null,
         },
       },
       { channelId: 'C1', ts: '1', message: null },
@@ -33,6 +34,7 @@ describe('slackCursorsAfter', () => {
           body: '2',
           labelIds: [],
           isSentByMailbox: false,
+          senderDisplayName: null,
         },
       },
       {
@@ -48,6 +50,7 @@ describe('slackCursorsAfter', () => {
           body: '4',
           labelIds: [],
           isSentByMailbox: false,
+          senderDisplayName: null,
         },
       },
     ];

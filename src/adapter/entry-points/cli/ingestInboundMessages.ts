@@ -90,6 +90,7 @@ export const ingestInboundMessages = async (
     triageModel: config.triageModel,
     criteriaText,
     messages,
+    reserveNewTask: () => true,
   });
   return {
     ...result,

@@ -17,6 +17,7 @@ const message: InboundMessage = {
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
 };
 
 const taskA: CandidateTask = {

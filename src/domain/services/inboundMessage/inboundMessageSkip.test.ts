@@ -11,6 +11,7 @@ const baseMessage: InboundMessage = {
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
 };
 
 describe('isSkippedInboundMessage', () => {

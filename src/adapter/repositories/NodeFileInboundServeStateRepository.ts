@@ -43,6 +43,8 @@ const initialState = (startedAtIso: string): InboundServeState => ({
   chatSubscriptionName: null,
   chatSubscriptionExpiresAtIso: null,
   lastSweepAtIso: null,
+  chatBaselineAtIso: null,
+  recentNewTaskCreatedAtIso: [],
 });
 const isNodeError = (error: unknown): error is { code?: string } =>
   typeof error === 'object' && error !== null && 'code' in error;

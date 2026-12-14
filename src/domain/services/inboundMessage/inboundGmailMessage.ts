@@ -33,12 +33,21 @@ export const gmailMessageToInboundMessage = (
         .trim();
     return '';
   };
-  const from = header('From').match(/<([^>]+)>/)?.[1] ?? header('From');
+  const fromHeader = header('From');
+  const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
+  const displayNameMatch = fromHeader.match(
+    /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
+  );
+  const displayName =
+    displayNameMatch?.[1]?.replace(/\\(.)/g, '$1') ??
+    displayNameMatch?.[2]?.trim() ??
+    '';
   return {
     messageId: m.id,
     channel: 'gmail',
     conversationId: m.threadId,
-    senderAddress: from,
+    senderAddress: from.trim(),
+    senderDisplayName: displayName.trim() || null,
     sentAtIso: new Date(Number(m.internalDate) || 0).toISOString(),
     subject: header('Subject'),
     body: walk(m.payload),
