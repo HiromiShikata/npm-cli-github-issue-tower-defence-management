@@ -451,10 +451,12 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     expect(outcomeCount(output, `D_TEST_1/${tsAt(40)}`)).toBe(1);
   });
 
-  it('AC-C user token: mentions come from search.messages with the user token, deduplicated by channel and ts', async () => {
+  it('AC-C user token: a missing mentions cursor starts at now, so older search hits are not backfilled, even when channel cursors exist', async () => {
+    // The channel cursor is newer than both search hits, so only the mention
+    // path can ingest them.
     const fixture = createFixture({
       mode: 'botAndUser',
-      cursors: userCursors,
+      cursors: { C_TEST_1: tsAt(20), D_TEST_1: tsAt(600) },
     });
     slackAnswers = userTokenAnswers();
 
@@ -463,8 +465,9 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     const searchCall = callsOf('search.messages')[0];
     expect(searchCall?.authorization).toBe(`Bearer ${USER_TOKEN}`);
     expect(searchCall?.params.get('query')).toContain(`<@${USER_ID}>`);
-    expect(outcomeCount(output, `C_TEST_1/${tsAt(60)}`)).toBe(1);
-    expect(outcomeCount(output, `C_TEST_1/${tsAt(30)}`)).toBe(1);
+    expect(outcomeCount(output, `C_TEST_1/${tsAt(60)}`)).toBe(0);
+    expect(outcomeCount(output, `C_TEST_1/${tsAt(30)}`)).toBe(0);
+    expect(Number(cursorsOf(fixture).mentions)).toBe(NOW_SECONDS);
   });
 
   it('AC-D self skip: a message sent by the user themself is not ingested, while another sender in the same DM is', async () => {
