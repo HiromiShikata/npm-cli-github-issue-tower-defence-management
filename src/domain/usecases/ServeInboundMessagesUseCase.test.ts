@@ -649,6 +649,35 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow('Gmail label ensure (message m1) failed: label down');
   });
 
+  it('names the failing message and a redacted reason when triage fails', async () => {
+    const { deps } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'failed',
+              reason: 'model timed out with token=abc123',
+            },
+          ],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow(
+      'triage failed for message gmail:m1: model timed out with token=<redacted>',
+    );
+  });
+
   it('holds processing while the new-task cap is full', async () => {
     const { deps, state, processMessages, acked, logs } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
@@ -981,7 +1010,13 @@ describe('ServeInboundMessagesUseCase', () => {
       },
       processMessages: {
         execute: jest.fn().mockResolvedValue({
-          outcomes: [{ messageKey: 'gmail:m1', outcome: 'failed' }],
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'failed',
+              reason: 'triage down',
+            },
+          ],
           triageUsages: [],
         }),
       },

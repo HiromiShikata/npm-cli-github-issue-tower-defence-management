@@ -10,15 +10,18 @@ export const inboundServeLogLine = (input: {
   triageOutputTokens: number;
   dryRun: boolean;
 }): string => {
-  const reason = input.reason
-    ?.slice(0, 300)
+  const reason =
+    input.reason === undefined ? undefined : redactInboundReason(input.reason);
+  return `${JSON.stringify(
+    reason === undefined ? input : { ...input, reason },
+  )}\n`;
+};
+export const redactInboundReason = (reason: string): string =>
+  reason
+    .slice(0, 300)
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer <redacted>')
     .replace(/(?:ya29\.|sk-ant-|1\/\/)[A-Za-z0-9._~+/=-]+/g, '<redacted>')
     .replace(
       /(token|secret|password|key)(["']?\s*[:=]\s*["']?)([^\s"',}]+)/gi,
       '$1$2<redacted>',
     );
-  return `${JSON.stringify(
-    reason === undefined ? input : { ...input, reason },
-  )}\n`;
-};

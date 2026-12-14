@@ -16,7 +16,10 @@ import {
   stallIssueTitle,
   shouldOpenStallIssue,
 } from '../services/inboundMessage/inboundStallDetection';
-import { inboundServeLogLine } from '../services/inboundMessage/inboundServeLogLine';
+import {
+  inboundServeLogLine,
+  redactInboundReason,
+} from '../services/inboundMessage/inboundServeLogLine';
 import {
   withInboundOperation,
   withInboundOperationSync,
@@ -289,7 +292,8 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     const gaveUp: string[] = [];
     let rateLimited = false;
-    let triageFailed = false;
+    let firstTriageFailure: { messageKey: string; reason: string } | null =
+      null;
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
@@ -366,7 +370,13 @@ export class ServeInboundMessagesUseCase {
             this.failedAttempts.set(attemptKey, attempts);
             all = false;
             unitOk = false;
-            triageFailed = true;
+            firstTriageFailure ??= {
+              messageKey: attemptKey,
+              reason:
+                o.outcome === 'failed'
+                  ? o.reason
+                  : 'triage returned no judgement for this message',
+            };
           }
         } else {
           this.failedAttempts.delete(attemptKey);
@@ -448,7 +458,10 @@ export class ServeInboundMessagesUseCase {
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    if (triageFailed && !this.d.dryRun) throw new Error('triage failed');
+    if (firstTriageFailure !== null && !this.d.dryRun)
+      throw new Error(
+        `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
+      );
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;
