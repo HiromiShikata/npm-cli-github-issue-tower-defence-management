@@ -54,7 +54,8 @@ export const inboundWakePendingOf = (input: {
   recordedAtIso: string;
 }): InboundWakePending[] =>
   input.outcomes.flatMap((outcome) =>
-    outcome.outcome === 'actionOnExistingTask'
+    outcome.outcome === 'actionOnExistingTask' ||
+    outcome.outcome === 'recordedWithoutTriage'
       ? [{ issueUrl: outcome.issueUrl, recordedAtIso: input.recordedAtIso }]
       : [],
   );

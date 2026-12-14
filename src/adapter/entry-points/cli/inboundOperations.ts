@@ -5,6 +5,7 @@ import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interf
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
@@ -153,25 +154,48 @@ export const persistInboundIngestRecords = async (options: {
   const messages = parseInboundMessages(
     JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
   );
-  const directory = config.operations.stateDirectoryPath;
+  await persistInboundRecords({
+    stateDirectoryPath: config.operations.stateDirectoryPath,
+    messages,
+    outcomes: options.outcomes,
+    nowIso: options.nowIso,
+  });
+};
+export const persistInboundRecords = async (input: {
+  stateDirectoryPath: string;
+  messages: InboundMessage[];
+  outcomes: InboundMessageOutcome[];
+  nowIso: string;
+}): Promise<void> => {
   await new NodeFileInboundTriageLogRepository(
-    path.join(directory, 'triage-log.json'),
+    path.join(input.stateDirectoryPath, 'triage-log.json'),
   ).append(
     inboundTriageRecordsOf({
-      outcomes: options.outcomes,
-      messages,
-      recordedAtIso: options.nowIso,
+      outcomes: input.outcomes,
+      messages: input.messages,
+      recordedAtIso: input.nowIso,
     }),
   );
   await new NodeFileInboundWakeStateRepository(
-    path.join(directory, 'wake-pending.json'),
+    path.join(input.stateDirectoryPath, 'wake-pending.json'),
   ).appendPending(
     inboundWakePendingOf({
-      outcomes: options.outcomes,
-      recordedAtIso: options.nowIso,
+      outcomes: input.outcomes,
+      recordedAtIso: input.nowIso,
     }),
   );
 };
+export const createServeIngestRecorder =
+  (configFilePath: string) =>
+  async (input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }): Promise<void> => {
+    const stateDirectoryPath =
+      readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
+    await persistInboundRecords({ stateDirectoryPath, ...input });
+  };
 export const runIngestSlackInboundMessages = async (
   options: {
     configFilePath: string;
@@ -234,26 +258,14 @@ export const runIngestSlackInboundMessages = async (
     reserveNewTask: () => true,
   });
   if (!options.dryRun) {
-    const directory = config.operations.stateDirectoryPath;
-    await new NodeFileInboundTriageLogRepository(
-      path.join(directory, 'triage-log.json'),
-    ).append(
-      inboundTriageRecordsOf({
-        outcomes: result.outcomes,
-        messages: polled.entries.flatMap((entry) =>
-          entry.message === null ? [] : [entry.message],
-        ),
-        recordedAtIso: options.nowIso,
-      }),
-    );
-    await new NodeFileInboundWakeStateRepository(
-      path.join(directory, 'wake-pending.json'),
-    ).appendPending(
-      inboundWakePendingOf({
-        outcomes: result.outcomes,
-        recordedAtIso: options.nowIso,
-      }),
-    );
+    await persistInboundRecords({
+      stateDirectoryPath: config.operations.stateDirectoryPath,
+      outcomes: result.outcomes,
+      messages: polled.entries.flatMap((entry) =>
+        entry.message === null ? [] : [entry.message],
+      ),
+      nowIso: options.nowIso,
+    });
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
     );

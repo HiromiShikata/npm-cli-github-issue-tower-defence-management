@@ -28,6 +28,7 @@ import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
 } from './ProcessInboundMessagesUseCase';
+import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
@@ -67,6 +68,11 @@ export class ServeInboundMessagesUseCase {
       logWriter: InboundLogWriter;
       clock: Clock;
       dryRun: boolean;
+      recordIngestResult: (input: {
+        outcomes: InboundMessageOutcome[];
+        messages: InboundMessage[];
+        nowIso: string;
+      }) => Promise<void>;
       triageAvailability?: () => boolean;
     },
   ) {
@@ -370,6 +376,14 @@ export class ServeInboundMessagesUseCase {
         reserveNewTask,
         releaseNewTaskReservation,
       });
+      if (!this.d.dryRun)
+        await withInboundOperation('Ingest record persistence', null, () =>
+          this.d.recordIngestResult({
+            outcomes: result.outcomes,
+            messages: processable,
+            nowIso: this.d.clock.nowIso(),
+          }),
+        );
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
