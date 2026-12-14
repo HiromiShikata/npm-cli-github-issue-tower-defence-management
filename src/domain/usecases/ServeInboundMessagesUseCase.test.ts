@@ -258,6 +258,51 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(rejectingRecordIngestResult).toHaveBeenCalledTimes(1);
   });
 
+  it('retries records that failed to persist before the next Gmail cycle', async () => {
+    const recordIngestResult = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('record store unavailable'))
+      .mockResolvedValueOnce(undefined);
+    const listHistoryMessageIds = jest
+      .fn()
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h1',
+        messageIds: ['m1'],
+      })
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h2',
+        messageIds: [],
+      });
+    const { deps, processMessages } = dependencies({
+      recordIngestResult,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow(
+      'Ingest record persistence failed: record store unavailable',
+    );
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledTimes(2);
+    expect(recordIngestResult.mock.calls[1]).toEqual(
+      recordIngestResult.mock.calls[0],
+    );
+  });
+
   it('leaves pending messages untouched while triage is unavailable', async () => {
     const { deps, acked, state, processMessages, logs } = dependencies({
       triageAvailability: jest.fn().mockReturnValue(false),

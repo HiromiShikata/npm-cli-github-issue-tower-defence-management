@@ -614,4 +614,59 @@ describe('persistInboundRecords', () => {
       ],
     });
   });
+
+  it('keeps every record when concurrent calls persist distinct messages', async () => {
+    const paths = await createTestPaths();
+    const calls = Array.from({ length: 40 }, (_, index) => {
+      const messageId = `concurrent-${index}`;
+      const message: InboundMessage = {
+        messageId,
+        channel: 'slack',
+        conversationId: messageId,
+        senderAddress: 'slack:U1EXAMPLE',
+        sentAtIso: '2026-12-13T15:30:00.000Z',
+        subject: messageId,
+        body: messageId,
+        labelIds: [],
+        isSentByMailbox: false,
+        senderDisplayName: null,
+      };
+      const issueUrl = `https://github.com/example-org/example-tasks/issues/${index + 1}`;
+      return persistInboundRecords({
+        stateDirectoryPath: paths.stateDirectoryPath,
+        messages: [message],
+        outcomes: [
+          {
+            messageKey: inboundMessageKeyOf(message),
+            outcome: 'actionOnExistingTask',
+            issueUrl,
+          },
+        ],
+        nowIso: '2026-12-13T16:00:00.000Z',
+      });
+    });
+
+    await expect(Promise.all(calls)).resolves.toHaveLength(calls.length);
+
+    const triageLog = (await readJson(
+      path.join(paths.stateDirectoryPath, 'triage-log.json'),
+    )) as { records: Array<{ issueUrl: string }> };
+    const wakeState = (await readJson(
+      path.join(paths.stateDirectoryPath, 'wake-pending.json'),
+    )) as { pending: Array<{ issueUrl: string }> };
+    expect(triageLog.records.map((record) => record.issueUrl).sort()).toEqual(
+      Array.from(
+        { length: calls.length },
+        (_, index) =>
+          `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      ).sort(),
+    );
+    expect(wakeState.pending.map((entry) => entry.issueUrl).sort()).toEqual(
+      Array.from(
+        { length: calls.length },
+        (_, index) =>
+          `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      ).sort(),
+    );
+  });
 });
