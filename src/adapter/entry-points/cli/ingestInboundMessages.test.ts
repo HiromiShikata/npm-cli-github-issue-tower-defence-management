@@ -68,6 +68,42 @@ describe('ingestInboundMessages', () => {
     return fixtures;
   };
 
+  const addServeSection = (
+    configFilePath: string,
+    stateFilePath: string,
+  ): void => {
+    fs.appendFileSync(
+      configFilePath,
+      [
+        '\n',
+        '  serve:',
+        `    stateFilePath: ${stateFilePath}`,
+        '    sweepIntervalMinutes: 15',
+        '    stallThresholdMinutes: 15',
+        '    renewalMarginMinutes: 60',
+        '    gmail:',
+        '      mailboxAddress: user@example.com',
+        '      topicName: projects/example/topics/gmail',
+        '      subscriptionName: projects/example/subscriptions/gmail',
+        '      serviceAccountKeyFilePath: /tmp/key',
+        '      userOAuthCredentialsFilePath: /tmp/oauth',
+        '      receivedLabelNames:',
+        '        recorded: recorded',
+        '        newTask: new-task',
+        '        noAction: no-action',
+        '    chat:',
+        '      mailboxUserName: users/1',
+        '      subscriptionName: subscriptions/chat',
+        '      targetResource: //chat.googleapis.com/spaces/-',
+        '      eventType: google.workspace.chat.message.v1.created',
+        '      notificationTopicName: projects/example/topics/chat',
+        '      subscriptionPullName: projects/example/subscriptions/chat',
+        '      serviceAccountKeyFilePath: /tmp/key',
+        '      userOAuthCredentialsFilePath: /tmp/oauth',
+      ].join('\n') + '\n',
+    );
+  };
+
   it('runs skip-only messages end to end without calling any command', async () => {
     const runCommand = jest.fn();
     const runner: LocalCommandRunner = {
@@ -422,6 +458,57 @@ describe('ingestInboundMessages', () => {
     ]);
     expect(processed).toEqual(new Set(['gmail:m1']));
     expect(result.rateLimitedCount).toBe(1);
+  });
+
+  it('does not create a missing serve state file for a rate-limit-free message', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: ['Label_2'],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'missing-serve.json');
+    addServeSection(configFilePath, serveStateFilePath);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand: jest.fn(), spawnInteractive: () => undefined },
+    );
+
+    expect(fs.existsSync(serveStateFilePath)).toBe(false);
+  });
+
+  it('enforces the in-memory cap without creating a missing serve state file', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1'), newTaskMessage('m2')],
+      1,
+    );
+    const serveStateFilePath = path.join(directory, 'missing-serve.json');
+    addServeSection(configFilePath, serveStateFilePath);
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1', 'm2']),
+    );
+
+    expect(
+      result.outcomes.map(({ messageKey, outcome }) => ({
+        messageKey,
+        outcome,
+      })),
+    ).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'taskCreated' },
+      { messageKey: 'gmail:m2', outcome: 'rateLimited' },
+    ]);
+    expect(result.rateLimitedCount).toBe(1);
+    expect(fs.existsSync(serveStateFilePath)).toBe(false);
   });
 
   it('persists a new-task reservation to the supplied repository', async () => {
