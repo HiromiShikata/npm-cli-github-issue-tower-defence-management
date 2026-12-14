@@ -9,8 +9,8 @@ type MessageEventShape = {
     imageProxyUrls: string[];
     boardGroups?: Array<{
       boardKey: string;
-      settled: boolean;
       imageProxyUrls: string[];
+      releasedImageProxyUrls: string[];
     }>;
   };
   source: { id: string };
@@ -149,8 +149,8 @@ const sendProtection = async (
 const sendBoardProtection = async (
   harness: ReturnType<typeof createHarness>,
   boardKey: string,
-  settled: boolean,
   sources: string[],
+  releasedSources: string[] = [],
 ): Promise<void> => {
   const waitUntil = jest.fn((promise: Promise<unknown>) => {
     harness.waitUntilPromises.push(promise);
@@ -162,8 +162,10 @@ const sendBoardProtection = async (
       boardGroups: [
         {
           boardKey,
-          settled,
           imageProxyUrls: sources.map((source) => proxyUrl(source)),
+          releasedImageProxyUrls: releasedSources.map((source) =>
+            proxyUrl(source),
+          ),
         },
       ],
     },
@@ -281,12 +283,12 @@ describe('offline image cache retention', () => {
     );
     for (const clientId of ['tab-1', 'tab-2', 'tab-3']) {
       const harness = createHarness([clientId], { stores });
-      await sendBoardProtection(harness, 'project-a', true, boardSources);
+      await sendBoardProtection(harness, 'project-a', boardSources);
     }
     expect(stores.get('console-image-pins-v1')?.size).toBe(10);
   });
 
-  it('releases a board image that a later settled snapshot of the same board no longer lists', async () => {
+  it('releases a board image that the page reports as removed from its board', async () => {
     const stores = new Map<string, Map<string, unknown>>();
     const removed = imageUrl('user-images.githubusercontent.com', 'removed');
     const kept = imageUrl('user-images.githubusercontent.com', 'kept');
@@ -301,7 +303,7 @@ describe('offline image cache retention', () => {
       );
     }
     const before = createHarness(['tab-old'], { stores });
-    await sendBoardProtection(before, 'project-a', true, [removed, kept]);
+    await sendBoardProtection(before, 'project-a', [removed, kept]);
 
     for (let index = 0; index < 301; index += 1) {
       imageCache.set(
@@ -314,7 +316,7 @@ describe('offline image cache retention', () => {
       );
     }
     const after = createHarness(['tab-new'], { stores });
-    await sendBoardProtection(after, 'project-a', true, [kept]);
+    await sendBoardProtection(after, 'project-a', [kept], [removed]);
     after.mockFetch.mockResolvedValue(
       new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
     );
@@ -327,7 +329,7 @@ describe('offline image cache retention', () => {
     expect(imageCache.has(cacheKey(removed))).toBe(false);
   });
 
-  it('keeps every image of a board when a partial, unsettled snapshot arrives after a restart', async () => {
+  it('keeps every image of a board when a restarted page reports an empty or partial set', async () => {
     const stores = new Map<string, Map<string, unknown>>();
     const first = imageUrl('user-images.githubusercontent.com', 'first');
     const second = imageUrl('user-images.githubusercontent.com', 'second');
@@ -352,10 +354,11 @@ describe('offline image cache retention', () => {
       );
     }
     const before = createHarness(['tab-old'], { stores });
-    await sendBoardProtection(before, 'project-a', true, [first, second]);
+    await sendBoardProtection(before, 'project-a', [first, second]);
 
     const after = createHarness(['tab-new'], { stores });
-    await sendBoardProtection(after, 'project-a', false, [first]);
+    await sendBoardProtection(after, 'project-a', []);
+    await sendBoardProtection(after, 'project-a', [first]);
     after.mockFetch.mockResolvedValue(
       new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
     );

@@ -190,7 +190,7 @@ describe('createImagePrefetcher board image groups', () => {
   const markdownOf = (...names: string[]): string =>
     names.map((name) => `![${name}](${asset(name)})`).join('\n');
 
-  it('reports each board with its settled flag and the proxy URLs of its items', async () => {
+  it('reports each board with the proxy URLs of its items and nothing released on the first report', async () => {
     const protectImages = jest.fn();
     const prefetcher = createImagePrefetcher({
       concurrency: 2,
@@ -205,8 +205,8 @@ describe('createImagePrefetcher board image groups', () => {
     prefetcher.protectItems(
       ['item-a', 'item-b'],
       [
-        { boardKey: 'project-x', settled: true, itemUrls: ['item-a'] },
-        { boardKey: 'project-y', settled: false, itemUrls: ['item-b'] },
+        { boardKey: 'project-x', itemUrls: ['item-a'] },
+        { boardKey: 'project-y', itemUrls: ['item-b'] },
       ],
     );
 
@@ -214,13 +214,43 @@ describe('createImagePrefetcher board image groups', () => {
     expect(protectImages.mock.calls[0][1]).toEqual([
       {
         boardKey: 'project-x',
-        settled: true,
         imageProxyUrls: [`item-a:${asset('one')}`],
+        releasedImageProxyUrls: [],
       },
       {
         boardKey: 'project-y',
-        settled: false,
         imageProxyUrls: [`item-b:${asset('two')}`],
+        releasedImageProxyUrls: [],
+      },
+    ]);
+  });
+
+  it('releases the proxy URLs of an item that the next report no longer lists in its board', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('item-b', [markdownOf('two')]);
+    await settle();
+    prefetcher.protectItems(
+      ['item-a', 'item-b'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a', 'item-b'] }],
+    );
+
+    prefetcher.protectItems(
+      ['item-a'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a'] }],
+    );
+
+    expect(protectImages.mock.calls[1][1]).toEqual([
+      {
+        boardKey: 'project-x',
+        imageProxyUrls: [`item-a:${asset('one')}`],
+        releasedImageProxyUrls: [`item-b:${asset('two')}`],
       },
     ]);
   });

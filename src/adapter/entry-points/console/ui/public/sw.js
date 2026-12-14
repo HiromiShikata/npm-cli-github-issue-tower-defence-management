@@ -179,19 +179,17 @@ const isImageKeyProtected = (imageKey) => {
   return false;
 };
 
-const replaceClientImagePins = async (clientId, keys, settled) => {
+const replaceClientImagePins = async (clientId, keys) => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const ownPins = (await readImagePins(pins)).filter(
     (pin) => pin.clientId === clientId,
   );
   const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
-  if (settled) {
-    await Promise.all(
-      ownPins
-        .filter((pin) => !keys.has(pin.imageKey))
-        .map((pin) => pins.delete(pin.request)),
-    );
-  }
+  await Promise.all(
+    ownPins
+      .filter((pin) => !keys.has(pin.imageKey))
+      .map((pin) => pins.delete(pin.request)),
+  );
   await Promise.all(
     Array.from(keys)
       .filter((key) => !ownImageKeys.has(key))
@@ -201,12 +199,30 @@ const replaceClientImagePins = async (clientId, keys, settled) => {
   );
 };
 
+const writeBoardImagePins = async (pinGroupId, addKeys, releaseKeys) => {
+  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const groupPins = (await readImagePins(pins)).filter(
+    (pin) => pin.clientId === pinGroupId,
+  );
+  const groupImageKeys = new Set(groupPins.map((pin) => pin.imageKey));
+  await Promise.all(
+    groupPins
+      .filter((pin) => releaseKeys.has(pin.imageKey))
+      .map((pin) => pins.delete(pin.request)),
+  );
+  await Promise.all(
+    Array.from(addKeys)
+      .filter((key) => !groupImageKeys.has(key))
+      .map((key) =>
+        pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
+      ),
+  );
+};
+
 let protectedImageKeysWriteChain = Promise.resolve();
 
-const enqueueClientImagePinsWrite = (clientId, keys, settled) => {
-  const written = protectedImageKeysWriteChain.then(() =>
-    replaceClientImagePins(clientId, keys, settled),
-  );
+const enqueuePinsWrite = (write) => {
+  const written = protectedImageKeysWriteChain.then(write);
   protectedImageKeysWriteChain = written.catch(() => undefined);
   return written;
 };
@@ -364,16 +380,22 @@ const keysFromProxyUrls = (proxyUrls) =>
       .filter((key) => key !== null),
   );
 
-const applyProtectedKeys = (pinGroupId, keys, settled, event) => {
-  const next = settled
-    ? keys
-    : new Set([...(protectedKeysByClient.get(pinGroupId) ?? []), ...keys]);
+const BOARD_PIN_GROUP_PREFIX = 'board:';
+
+const applyBoardImagePins = (pinGroupId, addKeys, releaseKeys, event) => {
+  const next = new Set(
+    [...(protectedKeysByClient.get(pinGroupId) ?? []), ...addKeys].filter(
+      (key) => !releaseKeys.has(key),
+    ),
+  );
   protectedKeysByClient.set(pinGroupId, next);
   protectedKeysVersion += 1;
-  event.waitUntil(enqueueClientImagePinsWrite(pinGroupId, next, settled));
+  event.waitUntil(
+    enqueuePinsWrite(() =>
+      writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
+    ),
+  );
 };
-
-const BOARD_PIN_GROUP_PREFIX = 'board:';
 
 self.addEventListener('message', (event) => {
   const data = event.data;
@@ -385,15 +407,15 @@ self.addEventListener('message', (event) => {
       if (
         !group ||
         typeof group.boardKey !== 'string' ||
-        typeof group.settled !== 'boolean' ||
-        !Array.isArray(group.imageProxyUrls)
+        !Array.isArray(group.imageProxyUrls) ||
+        !Array.isArray(group.releasedImageProxyUrls)
       ) {
         continue;
       }
-      applyProtectedKeys(
+      applyBoardImagePins(
         `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
         keysFromProxyUrls(group.imageProxyUrls),
-        group.settled,
+        keysFromProxyUrls(group.releasedImageProxyUrls),
         event,
       );
     }
@@ -406,11 +428,11 @@ self.addEventListener('message', (event) => {
     event.source && typeof event.source.id === 'string'
       ? event.source.id
       : ANONYMOUS_CLIENT_ID;
-  applyProtectedKeys(
-    clientId,
-    keysFromProxyUrls(data.imageProxyUrls),
-    true,
-    event,
+  const keys = keysFromProxyUrls(data.imageProxyUrls);
+  protectedKeysByClient.set(clientId, keys);
+  protectedKeysVersion += 1;
+  event.waitUntil(
+    enqueuePinsWrite(() => replaceClientImagePins(clientId, keys)),
   );
 });
 

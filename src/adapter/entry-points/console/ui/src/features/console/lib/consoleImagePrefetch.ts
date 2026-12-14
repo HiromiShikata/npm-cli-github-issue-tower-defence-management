@@ -33,14 +33,13 @@ export const buildBoardItemUrls = (
 
 export type BoardImageGroup = {
   boardKey: string;
-  settled: boolean;
   itemUrls: string[];
 };
 
 export type BoardImageProtectionGroup = {
   boardKey: string;
-  settled: boolean;
   imageProxyUrls: string[];
+  releasedImageProxyUrls: string[];
 };
 
 export const buildBoardImageGroups = (
@@ -51,7 +50,6 @@ export const buildBoardImageGroups = (
 ): BoardImageGroup[] =>
   Object.entries(snapshotsByProject).map(([boardKey, snapshots]) => ({
     boardKey,
-    settled: Object.values(snapshots).every((snapshot) => snapshot !== null),
     itemUrls: buildBoardItemUrls({ [boardKey]: snapshots }),
   }));
 
@@ -102,6 +100,7 @@ export const createImagePrefetcher = (options: {
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
   let boardGroups: BoardImageGroup[] | undefined;
+  let proxyUrlsByBoardKey = new Map<string, Set<string>>();
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
   const running = new Set<{
@@ -205,14 +204,28 @@ export const createImagePrefetcher = (options: {
       options.protectImages?.(proxyUrls);
       return;
     }
-    options.protectImages?.(
-      proxyUrls,
-      boardGroups.map((group) => ({
-        boardKey: group.boardKey,
-        settled: group.settled,
-        imageProxyUrls: Array.from(proxyUrlsOf(group.itemUrls)),
-      })),
+    const nextProxyUrlsByBoardKey = new Map(
+      boardGroups.map((group) => [group.boardKey, proxyUrlsOf(group.itemUrls)]),
     );
+    const boardKeys = new Set([
+      ...proxyUrlsByBoardKey.keys(),
+      ...nextProxyUrlsByBoardKey.keys(),
+    ]);
+    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys).map(
+      (boardKey) => {
+        const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
+        const previous = proxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
+        return {
+          boardKey,
+          imageProxyUrls: Array.from(next),
+          releasedImageProxyUrls: Array.from(previous).filter(
+            (proxyUrl) => !next.has(proxyUrl),
+          ),
+        };
+      },
+    );
+    proxyUrlsByBoardKey = nextProxyUrlsByBoardKey;
+    options.protectImages?.(proxyUrls, payload);
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;

@@ -72,56 +72,21 @@ const story = (items: ConsoleListItem[]): ConsoleStoryEntry => ({
 });
 
 describe('buildBoardImageGroups', () => {
-  it('groups the items of each project and marks a project settled only when every tab has loaded', () => {
-    const cases: Array<{
-      name: string;
-      snapshotsByProject: BoardSnapshots;
-      expected: Array<{
-        boardKey: string;
-        settled: boolean;
-        itemUrls: string[];
-      }>;
-    }> = [
-      {
-        name: 'every tab of a project loaded',
-        snapshotsByProject: {
-          alpha: boardSnapshots(
-            Object.fromEntries(
-              CONSOLE_TABS.map((tab) => [
-                tab.name,
-                snapshot([item(`alpha-${tab.name}`)]),
-              ]),
-            ) as Partial<Record<ConsoleTabName, ConsoleTabSnapshot>>,
-          ),
-        },
-        expected: [
-          {
-            boardKey: 'alpha',
-            settled: true,
-            itemUrls: CONSOLE_TABS.map((tab) => `alpha-${tab.name}`),
-          },
-        ],
-      },
-      {
-        name: 'one tab still loading',
-        snapshotsByProject: {
-          alpha: boardSnapshots({ prs: snapshot([item('alpha-prs')]) }),
-          beta: boardSnapshots({
-            'todo-by-human': snapshot([item('beta-todo')]),
-          }),
-        },
-        expected: [
-          { boardKey: 'alpha', settled: false, itemUrls: ['alpha-prs'] },
-          { boardKey: 'beta', settled: false, itemUrls: ['beta-todo'] },
-        ],
-      },
-    ];
-    for (const testCase of cases) {
-      expect({
-        name: testCase.name,
-        groups: buildBoardImageGroups(testCase.snapshotsByProject),
-      }).toEqual({ name: testCase.name, groups: testCase.expected });
-    }
+  it('groups the item URLs of each project, across its tabs and stories', () => {
+    const groups = buildBoardImageGroups({
+      alpha: boardSnapshots({
+        prs: snapshot([item('alpha-prs')]),
+        'todo-by-human': snapshot([item('alpha-todo')]),
+      }),
+      beta: boardSnapshots({
+        'failed-preparation': snapshot([item('beta-failed')]),
+      }),
+    });
+
+    expect(groups).toEqual([
+      { boardKey: 'alpha', itemUrls: ['alpha-todo', 'alpha-prs'] },
+      { boardKey: 'beta', itemUrls: ['beta-failed'] },
+    ]);
   });
 });
 
