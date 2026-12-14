@@ -446,7 +446,7 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(state.state.gmailHistoryId).toBe('100');
   });
 
-  it('leaves a rate-limited delivery pending and creates one deduplicated fatal issue', async () => {
+  it('leaves a rate-limited delivery pending and creates one deduplicated issue', async () => {
     const rateLimited = {
       outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
       triageUsages: [],

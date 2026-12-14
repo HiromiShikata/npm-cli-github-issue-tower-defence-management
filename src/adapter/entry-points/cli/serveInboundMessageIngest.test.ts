@@ -318,6 +318,35 @@ describe('serveInboundMessageIngest', () => {
     expect(f.sleepCalls).toContain(541000);
   });
 
+  it('names the Pub/Sub pull as the failing operation in the pull failure line', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) {
+        gmailPulls += 1;
+        if (gmailPulls === 1)
+          throw new Error('Requested entity was not found.');
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      }
+      return [];
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.logs).toContain(
+      'inbound serve Gmail pull failed: Pub/Sub pull failed: Requested entity was not found.',
+    );
+  });
+
   it('uses the token path from --configFilePath when no token config file is given', async () => {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     const tokenListJsonPath = path.join(directory, 'config-tokens.json');
