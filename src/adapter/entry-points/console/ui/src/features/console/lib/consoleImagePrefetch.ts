@@ -52,6 +52,10 @@ export const extractProxyableImageUrlsFromMarkdown = (
 export const createImagePrefetcher = (options: {
   fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;
   buildProxyUrl: (src: string, itemUrl: string) => string;
+  // Key that decides whether two queued images are the same fetch. Defaults to the
+  // image source; the shared prefetcher keys by proxy URL so an image shared by items of
+  // two repositories is fetched once per repository, matching the per-repository cache key.
+  dedupeKeyOf?: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
   protectImages?: (proxyUrls: string[]) => void;
@@ -68,6 +72,8 @@ export const createImagePrefetcher = (options: {
   }> = [];
   const seen = new Set<string>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
+  const keyOf = (src: string, itemUrl: string): string =>
+    options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
@@ -89,7 +95,7 @@ export const createImagePrefetcher = (options: {
         release();
         return;
       }
-      queuedBySrc.delete(item.src);
+      queuedBySrc.delete(keyOf(item.src, item.itemUrl));
       inFlight += 1;
       const runningItem = {
         item,
@@ -116,7 +122,7 @@ export const createImagePrefetcher = (options: {
             running.delete(runningItem);
             inFlight -= 1;
             runningItem.release();
-            seen.delete(item.src);
+            seen.delete(keyOf(item.src, item.itemUrl));
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
@@ -132,7 +138,10 @@ export const createImagePrefetcher = (options: {
         runningItem.abortedByForeground = true;
         running.delete(runningItem);
         queue.unshift(runningItem.item);
-        queuedBySrc.set(runningItem.item.src, runningItem.item);
+        queuedBySrc.set(
+          keyOf(runningItem.item.src, runningItem.item.itemUrl),
+          runningItem.item,
+        );
         runningItem.controller.abort();
         runningItem.release();
         inFlight -= 1;
@@ -176,15 +185,16 @@ export const createImagePrefetcher = (options: {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
           itemSrcs.add(src);
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
-          if (seen.has(src)) {
-            const queuedItem = queuedBySrc.get(src);
+          const key = keyOf(src, itemUrl);
+          if (seen.has(key)) {
+            const queuedItem = queuedBySrc.get(key);
             queuedItem?.itemUrls.add(itemUrl);
             continue;
           }
-          seen.add(src);
+          seen.add(key);
           const item = { src, itemUrl, itemUrls: new Set([itemUrl]) };
           queue.push(item);
-          queuedBySrc.set(src, item);
+          queuedBySrc.set(key, item);
         }
       }
       reorderQueue();
@@ -199,13 +209,14 @@ export const createImagePrefetcher = (options: {
       const retainedImageSources = new Set<string>();
       nextProtectedItemUrls.forEach((itemUrl) => {
         imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-          retainedImageSources.add(src);
+          retainedImageSources.add(keyOf(src, itemUrl));
         });
       });
       protectedItemUrls.forEach((itemUrl) => {
         if (nextProtectedItemUrls.has(itemUrl)) return;
         imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-          if (!retainedImageSources.has(src)) seen.delete(src);
+          const key = keyOf(src, itemUrl);
+          if (!retainedImageSources.has(key)) seen.delete(key);
         });
       });
       protectedItemUrls = nextProtectedItemUrls;
@@ -222,6 +233,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
+  dedupeKeyOf: buildImageProxyUrl,
   protectImages: sendConsoleImageProtectionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
