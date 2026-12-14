@@ -192,6 +192,41 @@ export class ProcessInboundMessagesUseCase {
       }
       return;
     }
+    if (unjudgedMessageIds.length > 0) {
+      const unjudgedItems = aiItems.filter((item) =>
+        unjudgedMessageIds.includes(item.message.messageId),
+      );
+      try {
+        const retryRun = await this.dependencies.triageRepository.runTriage({
+          model: input.triageModel,
+          prompt: buildInboundTriagePrompt({
+            criteriaText: input.criteriaText,
+            items: unjudgedItems,
+            strict: true,
+          }),
+        });
+        triageUsages.push({
+          inputTokens: retryRun.inputTokens,
+          outputTokens: retryRun.outputTokens,
+        });
+        const retryResult = parseInboundTriageOutput(
+          retryRun.rawText,
+          unjudgedItems,
+        );
+        judgements = [...judgements, ...retryResult.judgements];
+        unjudgedMessageIds = retryResult.unjudgedMessageIds;
+      } catch (error) {
+        const reason = errorReasonOf(error);
+        for (const item of unjudgedItems) {
+          outcomes.push({
+            messageKey: inboundMessageKeyOf(item.message),
+            outcome: 'failed',
+            reason,
+          });
+        }
+        unjudgedMessageIds = [];
+      }
+    }
     const messageById = new Map(
       aiItems.map((item) => [item.message.messageId, item.message]),
     );

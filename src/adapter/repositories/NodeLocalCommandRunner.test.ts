@@ -27,6 +27,45 @@ describe('NodeLocalCommandRunner', () => {
   });
 
   describe('runCommand', () => {
+    it('unsets requested inherited environment names before spawning a child', async () => {
+      const originalApiKey = process.env.ANTHROPIC_API_KEY;
+      process.env.ANTHROPIC_API_KEY = 'dummy';
+      const actualChildProcess =
+        jest.requireActual<typeof import('child_process')>('child_process');
+      const actualUtil = jest.requireActual<typeof import('util')>('util');
+      const realExecFile = actualUtil.promisify(actualChildProcess.execFile);
+      mockExecFileAsync.mockImplementation(
+        (
+          program: string,
+          args: string[],
+          options: Parameters<typeof actualChildProcess.execFile>[2],
+        ) => realExecFile(program, args, options),
+      );
+      try {
+        const absent = await runner.runCommand(
+          process.execPath,
+          [
+            '-e',
+            'process.stdout.write(process.env.ANTHROPIC_API_KEY === undefined ? "absent" : "present")',
+          ],
+          { unsetEnvNames: ['ANTHROPIC_API_KEY'] },
+        );
+        const present = await runner.runCommand(
+          process.execPath,
+          [
+            '-e',
+            'process.stdout.write(process.env.ANTHROPIC_API_KEY === undefined ? "absent" : "present")',
+          ],
+          { env: { ANTHROPIC_API_KEY: 'dummy' } },
+        );
+        expect(absent.stdout).toBe('absent');
+        expect(present.stdout).toBe('present');
+      } finally {
+        if (originalApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+        else process.env.ANTHROPIC_API_KEY = originalApiKey;
+      }
+    });
+
     it('returns at the backstop timeout when a detached child holds stdout open', async () => {
       const resultPromise = runner.runCommand(
         'sh',

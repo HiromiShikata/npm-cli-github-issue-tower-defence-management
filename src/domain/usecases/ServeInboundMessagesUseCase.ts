@@ -56,6 +56,7 @@ export class ServeInboundMessagesUseCase {
       logWriter: InboundLogWriter;
       clock: Clock;
       dryRun: boolean;
+      triageAvailability?: () => boolean;
     },
   ) {}
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
@@ -170,6 +171,12 @@ export class ServeInboundMessagesUseCase {
     source: 'gmail' | 'chat',
     sweep: boolean,
   ): Promise<void> {
+    if (this.d.triageAvailability?.() === false) {
+      this.d.logWriter.write(
+        'inbound triage is unavailable; messages are left pending',
+      );
+      return;
+    }
     const s = this.d.stateRepository.load();
     let units: Unit[];
     let cursor: string | null = null;

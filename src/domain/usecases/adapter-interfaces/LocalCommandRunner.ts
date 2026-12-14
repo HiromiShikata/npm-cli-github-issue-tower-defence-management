@@ -1,5 +1,6 @@
 export interface LocalCommandRunnerOptions {
   env?: Record<string, string>;
+  unsetEnvNames?: readonly string[];
   timeout?: number;
   killSignal?: NodeJS.Signals;
   killProcessGroup?: boolean;

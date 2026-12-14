@@ -480,6 +480,7 @@ type IngestInboundMessagesCliOptions = {
   configFilePath: string;
   projectCode: string;
   messagesFilePath: string;
+  tokenConfigFilePath?: string;
 };
 
 type InboundOperationCliOptions = {
@@ -2368,6 +2369,10 @@ program
 program
   .command('serveInboundMessageIngest')
   .requiredOption('--configFilePath <path>', 'YAML config file')
+  .option(
+    '--tokenConfigFilePath <path>',
+    'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
+  )
   .requiredOption('--projectCode <code>', 'project code')
   .option(
     '--dryRun',
@@ -2382,6 +2387,7 @@ program
   .action(
     (options: {
       configFilePath: string;
+      tokenConfigFilePath?: string;
       projectCode: string;
       dryRun?: boolean;
       live?: boolean;
@@ -2393,6 +2399,7 @@ program
           configFilePath: options.configFilePath,
           projectCode: options.projectCode,
           dryRun: options.live !== true,
+          tokenConfigFilePath: options.tokenConfigFilePath,
         },
         new NodeLocalCommandRunner(),
       );
@@ -2416,6 +2423,10 @@ program
     '--messagesFilePath <path>',
     'JSON file holding an array of inbound messages',
   )
+  .option(
+    '--tokenConfigFilePath <path>',
+    'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
+  )
   .action(async (options: IngestInboundMessagesCliOptions) => {
     const ingestConfig = readInboundOperationsConfig(
       options.configFilePath,
@@ -2429,6 +2440,7 @@ program
         configFilePath: options.configFilePath,
         projectCode: options.projectCode,
         messagesFilePath: options.messagesFilePath,
+        tokenConfigFilePath: options.tokenConfigFilePath,
       },
       new NodeLocalCommandRunner(),
       deferredProcessedStateRepository,

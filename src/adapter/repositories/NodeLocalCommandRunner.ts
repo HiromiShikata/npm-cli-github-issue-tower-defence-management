@@ -9,6 +9,14 @@ const execFileAsync = promisify(execFile);
 
 const MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024 * 256;
 
+const environmentFor = (
+  options?: LocalCommandRunnerOptions,
+): NodeJS.ProcessEnv => {
+  const environment = { ...process.env, ...options?.env };
+  for (const name of options?.unsetEnvNames ?? []) delete environment[name];
+  return environment;
+};
+
 export class NodeLocalCommandRunner implements LocalCommandRunner {
   async runCommand(
     program: string,
@@ -34,7 +42,9 @@ export class NodeLocalCommandRunner implements LocalCommandRunner {
     if (options?.killSignal !== undefined)
       execOptions.killSignal = options.killSignal;
     if (options?.env) {
-      execOptions.env = { ...process.env, ...options.env };
+      execOptions.env = environmentFor(options);
+    } else if (options?.unsetEnvNames !== undefined) {
+      execOptions.env = environmentFor(options);
     }
     try {
       const { stdout, stderr } = await execFileAsync(
@@ -85,10 +95,7 @@ export class NodeLocalCommandRunner implements LocalCommandRunner {
     return new Promise((resolve, reject) => {
       const child = spawn(program, args, {
         detached: true,
-        env:
-          options.env === undefined
-            ? process.env
-            : { ...process.env, ...options.env },
+        env: environmentFor(options),
       });
       let stdout = '';
       let stderr = '';

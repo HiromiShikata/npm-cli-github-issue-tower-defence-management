@@ -1,21 +1,14 @@
-import * as os from 'os';
-import * as path from 'path';
 import {
-  CL_SCRIPT_OAUTH_TOKEN_SELECTION_THRESHOLDS,
-  DEFAULT_SELECTION_WEIGHT,
-  type OauthTokenCandidate,
   type OauthTokenSelectResult,
   OauthTokenSelectUseCase,
   type SelectionRandom,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import {
-  cacheDir,
-  FABLE_LIMIT_TYPE,
-  isFiveHourRejectionActive,
-  readRateLimit,
-} from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
-import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
+import {
+  resolveCacheDirectory,
+  selectOauthTokenFromTokenList,
+} from '../../repositories/selectOauthTokenFromTokenList';
+export { resolveCacheDirectory } from '../../repositories/selectOauthTokenFromTokenList';
 
 export type OauthTokenSelectHandlerInput = {
   tokenListJsonPath: string | null;
@@ -31,8 +24,6 @@ export type OauthTokenSelectHandlerOutput = {
 };
 
 const DEFAULT_TOKEN_LIST_PATH_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH';
-const DEFAULT_CACHE_DIRECTORY_ENV = 'TDPM_RATELIMIT_CACHE_DIR';
-
 export const resolveTokenListJsonPath = (
   explicitPath: string | null,
 ): string | null => {
@@ -44,19 +35,6 @@ export const resolveTokenListJsonPath = (
     return fromEnv;
   }
   return null;
-};
-
-export const resolveCacheDirectory = (
-  explicitDirectory: string | null,
-): string => {
-  if (explicitDirectory !== null && explicitDirectory.length > 0) {
-    return explicitDirectory;
-  }
-  const fromEnv = process.env[DEFAULT_CACHE_DIRECTORY_ENV];
-  if (fromEnv !== undefined && fromEnv.length > 0) {
-    return fromEnv;
-  }
-  return cacheDir();
 };
 
 export class OauthTokenSelectHandler {
@@ -91,52 +69,19 @@ export class OauthTokenSelectHandler {
     }
 
     const cacheDirectory = resolveCacheDirectory(input.cacheDirectory);
-    ingestFiveHourRejectionsFromWorkerLogs({
-      tokens: entries.map(({ token }) => token),
-      logsDirectory: input.logsDirectory ?? path.join(os.homedir(), 'logs-aw'),
+    const result = selectOauthTokenFromTokenList({
+      tokenListJsonPath,
+      cacheDirectory,
+      logsDirectory: input.logsDirectory,
       nowEpochSeconds: input.nowEpochSeconds,
-      cacheBaseDirectory: cacheDirectory,
+      useCase: this.useCase,
+      random: this.random,
     });
-
-    const candidates: OauthTokenCandidate[] = entries.map(
-      ({ name, token, selectionWeight }) => {
-        const snapshot = readRateLimit(token, cacheDirectory);
-        const fableLimit = snapshot?.modelWeeklyLimits[FABLE_LIMIT_TYPE];
-        const fableRejected =
-          fableLimit !== undefined &&
-          fableLimit.rejected &&
-          input.nowEpochSeconds <= fableLimit.resetsAt;
-        return {
-          name,
-          token,
-          snapshot:
-            snapshot === null
-              ? null
-              : {
-                  fiveHourUtilization: snapshot.fiveHourUtilization,
-                  fiveHourReset: snapshot.fiveHourReset,
-                  sevenDayUtilization: snapshot.sevenDayUtilization,
-                  sevenDayReset: snapshot.sevenDayReset,
-                },
-          subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
-          unifiedRejected: snapshot?.unifiedRejected ?? false,
-          fiveHourRejected:
-            snapshot === null
-              ? false
-              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
-          fableRejected,
-          blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
-          selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
-        };
-      },
-    );
-
-    const result = this.useCase.run(
-      candidates,
-      input.nowEpochSeconds,
-      this.random,
-      CL_SCRIPT_OAUTH_TOKEN_SELECTION_THRESHOLDS,
-    );
+    if (result === null) {
+      throw new Error(
+        `No usable token entries loaded from ${tokenListJsonPath}.`,
+      );
+    }
 
     return {
       selectedToken: result.selected?.token ?? null,

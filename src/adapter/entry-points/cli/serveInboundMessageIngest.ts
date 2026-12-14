@@ -24,6 +24,9 @@ import {
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
+import { loadConfigFile } from './projectConfig';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
@@ -36,6 +39,7 @@ export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
   projectCode: string;
   dryRun: boolean;
+  tokenConfigFilePath?: string;
 };
 type ServeAdapters = {
   pushSubscription: InboundPushSubscription;
@@ -54,6 +58,7 @@ export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
   processedStateFilePath: string;
   runner: LocalCommandRunner;
+  tokenListJsonPath: string | null;
 }) => Promise<ServeAdapters>;
 const dryTaskRepository = (
   logWriter: InboundLogWriter,
@@ -112,6 +117,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   processedStateFilePath,
   runner,
+  tokenListJsonPath,
 }) => {
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
@@ -148,7 +154,10 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),
-    triageRepository: new ClaudeCliInboundTriageRepository(runner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      runner,
+      new OauthTokenSelectForTriage(tokenListJsonPath),
+    ),
     clock: { nowIso: () => new Date().toISOString() },
     logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
   };
@@ -163,6 +172,22 @@ export const serveInboundMessageIngest = async (
   );
   if (!record(doc) || !record(doc.inboundMessageIngest))
     throw new Error('config file must have an inboundMessageIngest section');
+  const configuredTokenListJsonPath = loadConfigFile(
+    options.tokenConfigFilePath ?? options.configFilePath,
+  ).claudeCodeOauthTokenListJsonPath;
+  if (
+    options.tokenConfigFilePath !== undefined &&
+    configuredTokenListJsonPath === undefined
+  )
+    throw new Error(
+      'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
+  const tokenListJsonPath =
+    configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
+  if (tokenListJsonPath === null)
+    process.stderr.write(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+    );
   const ingest = parseInboundIngestConfig(doc.inboundMessageIngest);
   const config = parseInboundServeConfig(doc.inboundMessageIngest.serve);
   const project = ingest.projects.find(
@@ -177,6 +202,7 @@ export const serveInboundMessageIngest = async (
     config,
     processedStateFilePath: ingest.stateFilePath,
     runner,
+    tokenListJsonPath,
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)
@@ -204,6 +230,7 @@ export const serveInboundMessageIngest = async (
     logWriter: adapters.logWriter,
     clock: adapters.clock,
     dryRun: options.dryRun,
+    triageAvailability: () => tokenListJsonPath !== null,
   });
   const sleep =
     adapters.sleep ??
