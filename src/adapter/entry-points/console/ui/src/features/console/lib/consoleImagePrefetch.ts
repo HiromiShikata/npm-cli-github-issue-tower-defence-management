@@ -6,6 +6,46 @@ import {
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 import { renderMarkdownToSafeHtml } from './markdown';
 
+const BOARD_IMAGE_URL =
+  /https:\/\/(?:github\.com\/user-attachments\/|github\.com\/[^\s)"']+\/assets\/\d+\/|[a-z0-9][a-z0-9.-]*\.githubusercontent\.com\/)[^\s)"']+/g;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const markdownImageUrls = (value: unknown): string[] => {
+  if (typeof value !== 'string') return [];
+  return Array.from(value.matchAll(BOARD_IMAGE_URL), ([url]) => url);
+};
+
+export const buildBoardImageUrls = (snapshots: unknown): string[] => {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const addMarkdown = (value: unknown): void => {
+    for (const url of markdownImageUrls(value)) {
+      if (!seen.has(url)) {
+        seen.add(url);
+        urls.push(url);
+      }
+    }
+  };
+  const projects = isRecord(snapshots) ? snapshots.projects : undefined;
+  if (!Array.isArray(projects)) return urls;
+  for (const project of projects) {
+    if (!isRecord(project) || !Array.isArray(project.tabs)) continue;
+    for (const tab of project.tabs) {
+      if (!isRecord(tab) || !Array.isArray(tab.items)) continue;
+      for (const item of tab.items) {
+        if (!isRecord(item)) continue;
+        addMarkdown(item.body);
+        if (Array.isArray(item.comments)) {
+          item.comments.forEach(addMarkdown);
+        }
+      }
+    }
+  }
+  return urls;
+};
+
 export const extractProxyableImageUrlsFromMarkdown = (
   markdown: string,
 ): string[] => {

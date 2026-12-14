@@ -1464,6 +1464,18 @@ export const ConsolePage = () => {
       activeTab,
     );
   }, [activeSnapshot, effectiveOverlay, activeTab]);
+  const allBoardItems = useMemo(
+    () =>
+      Object.values(snapshots).flatMap((snapshot) =>
+        snapshot === null
+          ? []
+          : [
+              ...snapshot.items,
+              ...snapshot.stories.flatMap((story) => story.items),
+            ],
+      ),
+    [snapshots],
+  );
 
   const [prsAgentFilter, setPrsAgentFilter] = useState<string | null>(null);
 
@@ -1568,8 +1580,8 @@ export const ConsolePage = () => {
     selectedItem !== null,
   );
 
-  useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
-  useConsoleImageProtection(pendingItems, selectedItem);
+  useConsoleDetailPrefetch(caches, selectedItem, allBoardItems);
+  useConsoleImageProtection(allBoardItems, selectedItem);
 
   useEffect(() => {
     if (selectedItemKey === null) {

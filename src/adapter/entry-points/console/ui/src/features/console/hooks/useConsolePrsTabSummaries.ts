@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -65,6 +66,10 @@ export const useConsolePrsTabSummaries = (
         const item = itemsByKey.get(key);
         const comments = commentsCache.peek(key);
         if (item !== undefined && comments !== undefined) {
+          sharedConsoleImagePrefetcher.enqueue(
+            item.url,
+            comments.map((comment) => comment.body),
+          );
           summarize(item, comments);
         }
       },

@@ -53,8 +53,7 @@ const isImmutableImageUrl = (value) => {
     ((parsed.hostname === 'github.com' &&
       (parsed.pathname.startsWith('/user-attachments/') ||
         LEGACY_GITHUB_ASSETS_PATH.test(parsed.pathname))) ||
-      parsed.hostname === 'user-images.githubusercontent.com' ||
-      parsed.hostname === 'private-user-images.githubusercontent.com')
+      parsed.hostname.endsWith('.githubusercontent.com'))
   );
 };
 
