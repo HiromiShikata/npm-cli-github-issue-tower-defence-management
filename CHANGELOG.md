@@ -1,3 +1,10 @@
+# [2.258.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.3...v2.258.0) (2026-12-14)
+
+
+### Features
+
+* **slack-inbound:** read user DMs and mentions and start first runs at now ([#4051](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4051)) ([8c30b45](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8c30b45ee487a319c8d628a16b2bc8d581cfcd4b))
+
 ## [2.257.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.2...v2.257.3) (2026-12-14)
 
 
