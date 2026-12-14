@@ -112,6 +112,7 @@ export const createImagePrefetcher = (options: {
             running.delete(runningItem);
             inFlight -= 1;
             runningItem.release();
+            seen.delete(item.src);
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
