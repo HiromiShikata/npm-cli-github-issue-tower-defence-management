@@ -21,13 +21,16 @@ afterAll(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const writeConfig = (): string => {
+const writeConfig = (tokenListJsonPath?: string): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
   const file = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     file,
     YAML.stringify({
+      ...(tokenListJsonPath === undefined
+        ? {}
+        : { claudeCodeOauthTokenListJsonPath: tokenListJsonPath }),
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'processed.json'),
         triage: { model: 'model' },
@@ -267,6 +270,62 @@ describe('serveInboundMessageIngest', () => {
     );
   });
 
+  it('uses the token path from --configFilePath when no token config file is given', async () => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const tokenListJsonPath = path.join(directory, 'config-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, '{}');
+    const warning = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    const f = fakes(async () => []);
+    try {
+      await serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(tokenListJsonPath),
+          projectCode: 'example',
+          dryRun: true,
+        },
+        runner,
+        async (input) => {
+          expect(input.tokenListJsonPath).toBe(tokenListJsonPath);
+          return f.factory(input);
+        },
+      );
+      expect(warning).not.toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it('prefers --tokenConfigFilePath over the token path in --configFilePath', async () => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const configTokenListJsonPath = path.join(directory, 'config-tokens.json');
+    const optionTokenListJsonPath = path.join(directory, 'option-tokens.json');
+    const tokenConfigFilePath = path.join(directory, 'token-config.yaml');
+    fs.writeFileSync(configTokenListJsonPath, '{}');
+    fs.writeFileSync(optionTokenListJsonPath, '{}');
+    fs.writeFileSync(
+      tokenConfigFilePath,
+      YAML.stringify({
+        claudeCodeOauthTokenListJsonPath: optionTokenListJsonPath,
+      }),
+    );
+    const f = fakes(async () => []);
+    await serveInboundMessageIngest(
+      {
+        configFilePath: writeConfig(configTokenListJsonPath),
+        projectCode: 'example',
+        dryRun: true,
+        tokenConfigFilePath,
+      },
+      runner,
+      async (input) => {
+        expect(input.tokenListJsonPath).toBe(optionTokenListJsonPath);
+        return f.factory(input);
+      },
+    );
+  });
+
   it('starts with no token source, warns once, and leaves triage unavailable', async () => {
     const previousTokenPath =
       process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -300,8 +359,9 @@ describe('serveInboundMessageIngest', () => {
       expect(f.acked).toEqual([]);
       expect(f.triageRun).not.toHaveBeenCalled();
       expect(warning).toHaveBeenCalledWith(
-        'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+        'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
       );
+      expect(warning).toHaveBeenCalledTimes(1);
     } finally {
       warning.mockRestore();
       if (previousTokenPath === undefined)

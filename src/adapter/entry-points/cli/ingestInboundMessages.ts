@@ -29,10 +29,9 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
-  const configuredTokenListJsonPath = options.tokenConfigFilePath
-    ? loadConfigFile(options.tokenConfigFilePath)
-        .claudeCodeOauthTokenListJsonPath
-    : undefined;
+  const configuredTokenListJsonPath = loadConfigFile(
+    options.tokenConfigFilePath ?? options.configFilePath,
+  ).claudeCodeOauthTokenListJsonPath;
   if (
     options.tokenConfigFilePath !== undefined &&
     configuredTokenListJsonPath === undefined
@@ -44,7 +43,7 @@ export const ingestInboundMessages = async (
     configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
   if (tokenListJsonPath === null)
     process.stderr.write(
-      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
     );
   if (
     typeof configDocument !== 'object' ||

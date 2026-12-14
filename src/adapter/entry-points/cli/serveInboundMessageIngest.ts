@@ -172,10 +172,9 @@ export const serveInboundMessageIngest = async (
   );
   if (!record(doc) || !record(doc.inboundMessageIngest))
     throw new Error('config file must have an inboundMessageIngest section');
-  const configuredTokenListJsonPath = options.tokenConfigFilePath
-    ? loadConfigFile(options.tokenConfigFilePath)
-        .claudeCodeOauthTokenListJsonPath
-    : undefined;
+  const configuredTokenListJsonPath = loadConfigFile(
+    options.tokenConfigFilePath ?? options.configFilePath,
+  ).claudeCodeOauthTokenListJsonPath;
   if (
     options.tokenConfigFilePath !== undefined &&
     configuredTokenListJsonPath === undefined
@@ -187,7 +186,7 @@ export const serveInboundMessageIngest = async (
     configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
   if (tokenListJsonPath === null)
     process.stderr.write(
-      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
     );
   const ingest = parseInboundIngestConfig(doc.inboundMessageIngest);
   const config = parseInboundServeConfig(doc.inboundMessageIngest.serve);
