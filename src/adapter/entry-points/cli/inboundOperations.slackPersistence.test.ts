@@ -156,6 +156,40 @@ const createCommandRunner = (
 const readJson = async (filePath: string): Promise<unknown> =>
   JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
 
+const isIssueUrlRecord = (value: unknown): value is { issueUrl: string } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'issueUrl' in value &&
+  typeof value.issueUrl === 'string';
+
+const recordsWithIssueUrls = (
+  value: unknown,
+): { records: Array<{ issueUrl: string }> } => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('records' in value) ||
+    !Array.isArray(value.records) ||
+    !value.records.every(isIssueUrlRecord)
+  )
+    throw new Error('unexpected triage log shape');
+  return { records: value.records };
+};
+
+const pendingWithIssueUrls = (
+  value: unknown,
+): { pending: Array<{ issueUrl: string }> } => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('pending' in value) ||
+    !Array.isArray(value.pending) ||
+    !value.pending.every(isIssueUrlRecord)
+  )
+    throw new Error('unexpected wake state shape');
+  return { pending: value.pending };
+};
+
 describe('runIngestSlackInboundMessages persistence', () => {
   test.each([
     { name: 'non-dry run persists processed Slack state', dryRun: false },
@@ -648,12 +682,12 @@ describe('persistInboundRecords', () => {
 
     await expect(Promise.all(calls)).resolves.toHaveLength(calls.length);
 
-    const triageLog = (await readJson(
-      path.join(paths.stateDirectoryPath, 'triage-log.json'),
-    )) as { records: Array<{ issueUrl: string }> };
-    const wakeState = (await readJson(
-      path.join(paths.stateDirectoryPath, 'wake-pending.json'),
-    )) as { pending: Array<{ issueUrl: string }> };
+    const triageLog = recordsWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    );
+    const wakeState = pendingWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    );
     expect(triageLog.records.map((record) => record.issueUrl).sort()).toEqual(
       Array.from(
         { length: calls.length },

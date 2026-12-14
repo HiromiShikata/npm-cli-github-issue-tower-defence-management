@@ -4,7 +4,16 @@ import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscr
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
-import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import {
+  ProcessInboundMessagesUseCase,
+  type InboundMessageOutcome,
+} from './ProcessInboundMessagesUseCase';
+
+type PendingRecord = {
+  outcomes: InboundMessageOutcome[];
+  messages: InboundMessage[];
+  nowIso: string;
+};
 
 const config = {
   stateFilePath: '/tmp/state.json',
@@ -108,6 +117,14 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     }),
   };
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const pendingRecords: PendingRecord[] = [];
+  const pendingIngestRecordRepository = {
+    records: pendingRecords,
+    load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
+    save: jest.fn(async (records: PendingRecord[]): Promise<void> => {
+      pendingRecords.splice(0, pendingRecords.length, ...records);
+    }),
+  };
   const deps = {
     processMessages,
     project: {
@@ -159,6 +176,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     logWriter: { write: jest.fn((line: string) => logs.push(line)) },
     clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
     recordIngestResult,
+    pendingIngestRecordRepository,
     dryRun: false,
     ...overrides,
   };
@@ -170,6 +188,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     logs,
     processMessages,
     recordIngestResult,
+    pendingIngestRecordRepository,
   };
 };
 
@@ -301,6 +320,53 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(recordIngestResult.mock.calls[1]).toEqual(
       recordIngestResult.mock.calls[0],
     );
+  });
+
+  it('drains a persisted ingest retry queue after a restart', async () => {
+    const firstRecordIngestResult = jest
+      .fn()
+      .mockRejectedValue(new Error('record store unavailable'));
+    const sharedPendingIngestRecordRepository =
+      dependencies().pendingIngestRecordRepository;
+    const gmailApi = {
+      ...dependencies().deps.gmailApi,
+      getMessage: jest.fn().mockResolvedValue(gmailResource()),
+    };
+    const first = dependencies({
+      recordIngestResult: firstRecordIngestResult,
+      pendingIngestRecordRepository: sharedPendingIngestRecordRepository,
+      gmailApi,
+    });
+    const firstUseCase = new ServeInboundMessagesUseCase(first.deps);
+    await expect(
+      firstUseCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow(
+      'Ingest record persistence failed: record store unavailable',
+    );
+
+    const secondRecordIngestResult = jest.fn().mockResolvedValue(undefined);
+    const second = dependencies({
+      recordIngestResult: secondRecordIngestResult,
+      pendingIngestRecordRepository: sharedPendingIngestRecordRepository,
+      gmailApi,
+    });
+    const secondUseCase = new ServeInboundMessagesUseCase(second.deps);
+    await secondUseCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+    ]);
+
+    expect(secondRecordIngestResult).toHaveBeenCalledTimes(1);
+    expect(secondRecordIngestResult).toHaveBeenCalledWith({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      messages: [message()],
+      nowIso: '2026-12-13T00:01:00Z',
+    });
+    expect(sharedPendingIngestRecordRepository.save).toHaveBeenLastCalledWith(
+      [],
+    );
+    expect(second.processMessages.execute).not.toHaveBeenCalled();
   });
 
   it('leaves pending messages untouched while triage is unavailable', async () => {
