@@ -56,7 +56,10 @@ const proxyUrl = (source: string, requestedItemUrl = itemUrl): string =>
 const cacheKey = (source: string): string =>
   `${origin}/api/img?url=${encodeURIComponent(source)}`;
 
-const createHarness = (clientIds: string[]) => {
+const createHarness = (
+  clientIds: string[],
+  options: { imageCachePutError?: Error } = {},
+) => {
   const listeners: Record<string, Listener> = {};
   const stores = new Map<string, Map<string, unknown>>();
   const open = jest.fn(async (name: string) => {
@@ -67,6 +70,9 @@ const createHarness = (clientIds: string[]) => {
     }
     return {
       put: jest.fn(async (request: CacheRequest, response: unknown) => {
+        if (name === 'console-image-v1' && options.imageCachePutError) {
+          throw options.imageCachePutError;
+        }
         store?.set(getRequestUrl(request), response);
       }),
       match: jest.fn(async (request: CacheRequest) =>
@@ -256,6 +262,25 @@ describe('offline image cache retention', () => {
       expect(response).toHaveProperty('status', 200);
     },
   );
+
+  it('propagates a mutable image cache put failure instead of serving stale content', async () => {
+    const cachePutError = new Error('QuotaExceededError');
+    const harness = createHarness([], { imageCachePutError: cachePutError });
+    const source = imageUrl('raw.githubusercontent.com', 'asset');
+    const storedResponse = new UndiciResponse('stored', {
+      headers: { 'content-type': 'image/png' },
+    });
+    harness.stores.set(
+      'console-image-v1',
+      new Map([[cacheKey(source), storedResponse]]),
+    );
+    const networkResponse = new UndiciResponse('fresh', {
+      headers: { 'content-type': 'image/png' },
+    });
+    harness.mockFetch.mockResolvedValueOnce(networkResponse);
+
+    await expect(fetchImage(harness, source)).rejects.toBe(cachePutError);
+  });
 
   it('handles resolved network failures for mutable images', async () => {
     const cases = [
