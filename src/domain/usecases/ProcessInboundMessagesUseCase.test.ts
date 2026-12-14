@@ -270,6 +270,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toContainEqual({
       messageKey: 'gmail:m2',
       outcome: 'unjudged',
+      reason: 'triage returned no judgement for this message',
     });
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
@@ -374,7 +375,11 @@ describe('ProcessInboundMessagesUseCase', () => {
     const result = await run(fakes, [message('m1')]);
     expect(fakes.processed.size).toBe(0);
     expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:m1', outcome: 'unjudged' },
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
     ]);
   });
 

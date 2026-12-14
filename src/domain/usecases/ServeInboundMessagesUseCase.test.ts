@@ -1,8 +1,5 @@
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
-import {
-  InboundRateLimitExceededError,
-  ServeInboundMessagesUseCase,
-} from './ServeInboundMessagesUseCase';
+import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
@@ -258,6 +255,37 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'Gmail history list',
+      gmailApi: {
+        listHistoryMessageIds: jest
+          .fn()
+          .mockRejectedValue(new Error('Requested entity was not found.')),
+      },
+      expected: 'Gmail history list failed: Requested entity was not found.',
+    },
+    {
+      name: 'Gmail message get',
+      gmailApi: {
+        getMessage: jest
+          .fn()
+          .mockRejectedValue(new Error('Requested entity was not found.')),
+      },
+      expected: 'Gmail message get (message m1) failed: Requested entity was not found.',
+    },
+  ])('$name failures identify the operation', async ({ gmailApi, expected }) => {
+    const { deps } = dependencies({
+      gmailApi: { ...dependencies().deps.gmailApi, ...gmailApi },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow(expected);
+  });
+
   it('does not triage duplicate or SENT messages', async () => {
     const { deps, processMessages } = dependencies({
       gmailApi: {
@@ -431,7 +459,7 @@ describe('ServeInboundMessagesUseCase', () => {
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
-    ).rejects.toBeInstanceOf(InboundRateLimitExceededError);
+    ).resolves.toBeUndefined();
     expect(acked).toEqual([]);
     expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -445,7 +473,7 @@ describe('ServeInboundMessagesUseCase', () => {
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
-    ).rejects.toBeInstanceOf(InboundRateLimitExceededError);
+    ).resolves.toBeUndefined();
     expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
   });
 
@@ -471,6 +499,66 @@ describe('ServeInboundMessagesUseCase', () => {
     ).resolves.toBeUndefined();
     expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
     expect(logs.join('\n')).toContain('rate');
+  });
+
+  it('holds processing while the new-task cap is full', async () => {
+    const { deps, state, processMessages, acked, logs } = dependencies({
+      project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.recentNewTaskCreatedAtIso = [
+      '2026-12-12T23:59:00Z',
+      '2026-12-13T00:00:30Z',
+    ];
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
+    expect(useCase.newTaskCapWaitMilliseconds()).toBe(570000);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
+    expect(deps.gmailApi.getMessage).not.toHaveBeenCalled();
+    expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    expect(state.writes).toBe(0);
+    expect(logs).toContain(
+      'inbound-message ingest rate limit exceeded; processing is paused',
+    );
+    expect(acked).toEqual([]);
+  });
+
+  it('stops after a mid-cycle rate limit without rejecting or advancing the cursor', async () => {
+    const processMessages = {
+      execute: jest
+        .fn()
+        .mockResolvedValueOnce({
+          outcomes: [{ messageKey: 'chat:m1', outcome: 'rateLimited' }],
+          triageUsages: [],
+        })
+        .mockResolvedValueOnce({
+          outcomes: [{ messageKey: 'chat:m2', outcome: 'ignored' }],
+          triageUsages: [],
+        }),
+    };
+    const { deps, state, acked } = dependencies({ processMessages });
+    const chatDelivery = (id: string): InboundPushDelivery => ({
+      ...delivery({
+        message: {
+          name: id,
+          sender: { name: 'users/2' },
+          createTime: '2026-12-13T00:00:00Z',
+          text: 'message',
+        },
+      }),
+      ackId: `ack-${id}`,
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleChatDeliveries([chatDelivery('m1'), chatDelivery('m2')]);
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual([]);
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
   });
 
   it('records live task creation time and prunes entries older than ten minutes', async () => {
@@ -563,7 +651,7 @@ describe('ServeInboundMessagesUseCase', () => {
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
-    ).rejects.toThrow('triage failed');
+    ).resolves.toBeUndefined();
     await expect(
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
