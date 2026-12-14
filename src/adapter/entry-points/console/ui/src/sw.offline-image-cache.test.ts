@@ -44,12 +44,14 @@ const itemUrl = 'https://owner/repo/issues/1'.replace(
   'https://owner',
   'https://github.com/owner',
 );
+const itemUrlForRepository = (repository: string): string =>
+  `https://github.com/${repository}/issues/1`;
 
 const imageUrl = (host: string, name: string): string =>
   `https://${host}/assets/${name}`;
 
-const proxyUrl = (source: string): string =>
-  `${origin}/api/img?url=${encodeURIComponent(source)}&itemUrl=${encodeURIComponent(itemUrl)}`;
+const proxyUrl = (source: string, requestedItemUrl = itemUrl): string =>
+  `${origin}/api/img?url=${encodeURIComponent(source)}&itemUrl=${encodeURIComponent(requestedItemUrl)}`;
 
 const cacheKey = (source: string): string =>
   `${origin}/api/img?url=${encodeURIComponent(source)}&repo=owner%2Frepo`;
@@ -104,6 +106,7 @@ const sendProtection = async (
   harness: ReturnType<typeof createHarness>,
   clientId: string,
   sources: string[],
+  requestedItemUrl = itemUrl,
 ): Promise<void> => {
   const waitUntil = jest.fn((promise: Promise<unknown>) => {
     harness.waitUntilPromises.push(promise);
@@ -111,7 +114,9 @@ const sendProtection = async (
   harness.listeners.message({
     data: {
       type: 'console-image-protect',
-      imageProxyUrls: sources.map(proxyUrl),
+      imageProxyUrls: sources.map((source) =>
+        proxyUrl(source, requestedItemUrl),
+      ),
     },
     source: { id: clientId },
     waitUntil,
@@ -122,9 +127,14 @@ const sendProtection = async (
 const fetchImage = async (
   harness: ReturnType<typeof createHarness>,
   source: string,
+  requestedItemUrl = itemUrl,
 ): Promise<unknown> => {
   const event = {
-    request: { method: 'GET', mode: 'cors', url: proxyUrl(source) },
+    request: {
+      method: 'GET',
+      mode: 'cors',
+      url: proxyUrl(source, requestedItemUrl),
+    },
     respondWith: jest.fn(),
     waitUntil: jest.fn(),
   };
@@ -180,38 +190,121 @@ describe('offline image cache retention', () => {
     ).toHaveLength(302);
   });
 
-  it('caches only content-addressed GitHub image hosts using the page request cache key', async () => {
+  it('keeps content-addressed GitHub images cache-first and immutable', async () => {
     const cases = [
-      { host: 'user-images.githubusercontent.com', isContentAddressed: true },
-      {
-        host: 'private-user-images.githubusercontent.com',
-        isContentAddressed: true,
-      },
-      { host: 'raw.githubusercontent.com', isContentAddressed: false },
-      { host: 'avatars.githubusercontent.com', isContentAddressed: false },
+      'user-images.githubusercontent.com',
+      'private-user-images.githubusercontent.com',
     ];
 
-    for (const testCase of cases) {
+    for (const host of cases) {
       const harness = createHarness([]);
-      const source = imageUrl(testCase.host, 'asset');
-      const response = new UndiciResponse(testCase.host, {
+      const source = imageUrl(host, 'asset');
+      const response = new UndiciResponse(host, {
         headers: { 'content-type': 'image/png' },
       });
       harness.mockFetch.mockResolvedValueOnce(response);
 
       await expect(fetchImage(harness, source)).resolves.toBe(response);
-      const imageCache = harness.stores.get('console-image-v1');
-      expect(imageCache?.has(cacheKey(source)) ?? false).toBe(
-        testCase.isContentAddressed,
-      );
-
-      if (testCase.isContentAddressed) {
-        harness.mockFetch.mockClear();
-        await expect(fetchImage(harness, source)).resolves.toBeDefined();
-        expect(harness.mockFetch).not.toHaveBeenCalled();
-      } else {
-        expect(harness.mockFetch).toHaveBeenCalledTimes(1);
-      }
+      expect(
+        harness.stores.get('console-image-v1')?.has(cacheKey(source)),
+      ).toBe(true);
+      harness.mockFetch.mockClear();
+      await expect(fetchImage(harness, source)).resolves.toBeDefined();
+      expect(harness.mockFetch).not.toHaveBeenCalled();
     }
+  });
+
+  it.each(['raw.githubusercontent.com', 'avatars.githubusercontent.com'])(
+    'serves a fresh network response and stores mutable %s images under the page key',
+    async (host) => {
+      const harness = createHarness([]);
+      const source = imageUrl(host, 'asset');
+      const response = new UndiciResponse(host, {
+        headers: { 'content-type': 'image/png' },
+      });
+      harness.mockFetch.mockResolvedValueOnce(response);
+
+      await expect(fetchImage(harness, source)).resolves.toBe(response);
+      expect(
+        harness.stores.get('console-image-v1')?.get(cacheKey(source)),
+      ).toBe(response);
+    },
+  );
+
+  it.each(['raw.githubusercontent.com', 'avatars.githubusercontent.com'])(
+    'serves the stored response when mutable %s images go offline',
+    async (host) => {
+      const harness = createHarness([]);
+      const source = imageUrl(host, 'asset');
+      const storedResponse = new UndiciResponse('stored', {
+        headers: { 'content-type': 'image/png' },
+      });
+      harness.stores.set(
+        'console-image-v1',
+        new Map([[cacheKey(source), storedResponse]]),
+      );
+      harness.mockFetch.mockRejectedValueOnce(new Error('offline'));
+
+      const response = await fetchImage(harness, source);
+      expect(response).toBe(storedResponse);
+      expect(response).toHaveProperty('status', 200);
+    },
+  );
+
+  it('propagates the network error for an uncached mutable image offline', async () => {
+    const harness = createHarness([]);
+    harness.mockFetch.mockRejectedValueOnce(new Error('offline'));
+
+    await expect(
+      fetchImage(harness, imageUrl('raw.githubusercontent.com', 'asset')),
+    ).rejects.toThrow('offline');
+  });
+
+  it('shares and protects one image key across repositories', async () => {
+    const source = imageUrl('raw.githubusercontent.com', 'shared');
+    const repositoryA = itemUrlForRepository('owner/repository-a');
+    const repositoryB = itemUrlForRepository('owner/repository-b');
+    const harness = createHarness(['tab-a', 'tab-b']);
+    await sendProtection(harness, 'tab-a', [source], repositoryA);
+    await sendProtection(harness, 'tab-b', [source], repositoryB);
+
+    const pins = harness.stores.get('console-image-pins-v1');
+    const protectedKeys = [...(pins?.keys() ?? [])].map((key) =>
+      key.replace(/&pinClient=.*$/, ''),
+    );
+    const sharedKey = protectedKeys[0] ?? cacheKey(source);
+    const sharedResponse = new UndiciResponse('shared', {
+      headers: { 'content-type': 'image/png' },
+    });
+
+    const imageCache = new Map<string, unknown>([[sharedKey, sharedResponse]]);
+    for (let index = 0; index < 300; index += 1) {
+      imageCache.set(
+        `${origin}/api/img?url=unprotected-${index}`,
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
+      );
+    }
+    harness.stores.set('console-image-v1', imageCache);
+    harness.mockFetch.mockRejectedValueOnce(new Error('offline'));
+    let response: unknown;
+    try {
+      response = await fetchImage(harness, source, repositoryB);
+    } catch {
+      response = undefined;
+    }
+    await sendProtection(harness, 'tab-a', [], repositoryA);
+    harness.mockFetch.mockResolvedValueOnce(
+      new UndiciResponse('new', { headers: { 'content-type': 'image/png' } }),
+    );
+    await fetchImage(
+      harness,
+      imageUrl('user-images.githubusercontent.com', 'new'),
+    );
+
+    expect(new Set(protectedKeys).size).toBe(1);
+    expect(response).toBe(sharedResponse);
+    expect(imageCache.has(sharedKey)).toBe(true);
   });
 });
