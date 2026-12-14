@@ -4,7 +4,15 @@ import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
 
 type MessageEventShape = {
-  data: { type: string; imageProxyUrls: string[] };
+  data: {
+    type: string;
+    imageProxyUrls: string[];
+    boardGroups?: Array<{
+      boardKey: string;
+      settled: boolean;
+      imageProxyUrls: string[];
+    }>;
+  };
   source: { id: string };
   waitUntil: (promise: Promise<unknown>) => void;
 };
@@ -138,6 +146,33 @@ const sendProtection = async (
   await Promise.all(harness.waitUntilPromises.splice(0));
 };
 
+const sendBoardProtection = async (
+  harness: ReturnType<typeof createHarness>,
+  boardKey: string,
+  settled: boolean,
+  sources: string[],
+): Promise<void> => {
+  const waitUntil = jest.fn((promise: Promise<unknown>) => {
+    harness.waitUntilPromises.push(promise);
+  });
+  harness.listeners.message({
+    data: {
+      type: 'console-image-protect',
+      imageProxyUrls: [],
+      boardGroups: [
+        {
+          boardKey,
+          settled,
+          imageProxyUrls: sources.map((source) => proxyUrl(source)),
+        },
+      ],
+    },
+    source: { id: `window-${Math.random()}` },
+    waitUntil,
+  });
+  await Promise.all(harness.waitUntilPromises.splice(0));
+};
+
 const fetchImage = async (
   harness: ReturnType<typeof createHarness>,
   source: string,
@@ -237,6 +272,86 @@ describe('offline image cache retention', () => {
     );
     await fetchImage(afterRestart, added);
     expect(imageCache.has(cacheKey(boardImage))).toBe(true);
+  });
+
+  it('stores one pin per image of a board, not one per page load', async () => {
+    const stores = new Map<string, Map<string, unknown>>();
+    const boardSources = Array.from({ length: 10 }, (_, index) =>
+      imageUrl('user-images.githubusercontent.com', `board-${index}`),
+    );
+    for (const clientId of ['tab-1', 'tab-2', 'tab-3']) {
+      const harness = createHarness([clientId], { stores });
+      await sendBoardProtection(harness, 'project-a', true, boardSources);
+    }
+    expect(stores.get('console-image-pins-v1')?.size).toBe(10);
+  });
+
+  it('releases a board image that a later settled snapshot of the same board no longer lists', async () => {
+    const stores = new Map<string, Map<string, unknown>>();
+    const removed = imageUrl('user-images.githubusercontent.com', 'removed');
+    const kept = imageUrl('user-images.githubusercontent.com', 'kept');
+    const imageCache = new Map<string, unknown>();
+    stores.set('console-image-v1', imageCache);
+    for (const source of [removed, kept]) {
+      imageCache.set(
+        cacheKey(source),
+        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+      );
+    }
+    const before = createHarness(['tab-old'], { stores });
+    await sendBoardProtection(before, 'project-a', true, [removed, kept]);
+
+    for (let index = 0; index < 301; index += 1) {
+      imageCache.set(
+        cacheKey(
+          imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
+        ),
+        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+      );
+    }
+    const after = createHarness(['tab-new'], { stores });
+    await sendBoardProtection(after, 'project-a', true, [kept]);
+    after.mockFetch.mockResolvedValue(
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    await fetchImage(after, imageUrl('user-images.githubusercontent.com', 'added'));
+
+    expect(imageCache.has(cacheKey(kept))).toBe(true);
+    expect(imageCache.has(cacheKey(removed))).toBe(false);
+  });
+
+  it('keeps every image of a board when a partial, unsettled snapshot arrives after a restart', async () => {
+    const stores = new Map<string, Map<string, unknown>>();
+    const first = imageUrl('user-images.githubusercontent.com', 'first');
+    const second = imageUrl('user-images.githubusercontent.com', 'second');
+    const imageCache = new Map<string, unknown>();
+    stores.set('console-image-v1', imageCache);
+    for (const source of [first, second]) {
+      imageCache.set(
+        cacheKey(source),
+        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+      );
+    }
+    for (let index = 0; index < 301; index += 1) {
+      imageCache.set(
+        cacheKey(
+          imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
+        ),
+        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+      );
+    }
+    const before = createHarness(['tab-old'], { stores });
+    await sendBoardProtection(before, 'project-a', true, [first, second]);
+
+    const after = createHarness(['tab-new'], { stores });
+    await sendBoardProtection(after, 'project-a', false, [first]);
+    after.mockFetch.mockResolvedValue(
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    await fetchImage(after, imageUrl('user-images.githubusercontent.com', 'added'));
+
+    expect(imageCache.has(cacheKey(first))).toBe(true);
+    expect(imageCache.has(cacheKey(second))).toBe(true);
   });
 
   it('keeps content-addressed GitHub images cache-first and immutable', async () => {
