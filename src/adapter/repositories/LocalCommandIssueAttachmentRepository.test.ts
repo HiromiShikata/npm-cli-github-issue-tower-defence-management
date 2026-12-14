@@ -31,12 +31,98 @@ describe('sanitizeAttachmentFileName', () => {
 });
 
 describe('resolveAttachmentExtension', () => {
-  it('should return the matching allowed extension', () => {
-    expect(resolveAttachmentExtension('Screenshot 2026.PNG')).toBe('.png');
+  it.each([
+    ['Screenshot 2026.PNG', '.png'],
+    ['payload.exe', ''],
+    ['archive.zip', '.zip'],
+    ['video.mp4', '.mp4'],
+    ['video.mov', '.mov'],
+    ['data.json', '.json'],
+    ['notes.md', '.md'],
+    ['readme.txt', '.txt'],
+  ])('should preserve current behavior for %s', (fileName, expected) => {
+    expect(resolveAttachmentExtension(fileName)).toBe(expected);
   });
 
-  it('should return an empty extension for an unlisted one', () => {
-    expect(resolveAttachmentExtension('payload.sh')).toBe('');
+  it.each([
+    '.png',
+    '.gif',
+    '.jpg',
+    '.jpeg',
+    '.svg',
+    '.mp4',
+    '.mov',
+    '.webm',
+    '.pdf',
+    '.docx',
+    '.pptx',
+    '.xlsx',
+    '.xls',
+    '.xlsm',
+    '.odt',
+    '.fodt',
+    '.ods',
+    '.fods',
+    '.odp',
+    '.fodp',
+    '.odg',
+    '.fodg',
+    '.odf',
+    '.rtf',
+    '.doc',
+    '.txt',
+    '.md',
+    '.copilotmd',
+    '.csv',
+    '.tsv',
+    '.log',
+    '.json',
+    '.jsonc',
+    '.c',
+    '.cs',
+    '.cpp',
+    '.css',
+    '.drawio',
+    '.dmp',
+    '.html',
+    '.htm',
+    '.java',
+    '.js',
+    '.ipynb',
+    '.patch',
+    '.php',
+    '.cpuprofile',
+    '.pdb',
+    '.py',
+    '.sh',
+    '.sql',
+    '.ts',
+    '.tsx',
+    '.xml',
+    '.yaml',
+    '.yml',
+    '.debug',
+    '.msg',
+    '.eml',
+    '.bmp',
+    '.tif',
+    '.tiff',
+    '.mp3',
+    '.wav',
+    '.zip',
+    '.gz',
+    '.tgz',
+  ])('should resolve GitHub-supported extension %s', (extension) => {
+    expect(resolveAttachmentExtension(`file${extension}`)).toBe(extension);
+  });
+
+  it.each([
+    ['archive.gz', '.gz'],
+    ['archive.tgz', '.tgz'],
+    ['backup.tar.gz', '.gz'],
+    ['Archive.GZ', '.gz'],
+  ])('should resolve compressed file %s to %s', (fileName, expected) => {
+    expect(resolveAttachmentExtension(fileName)).toBe(expected);
   });
 });
 
@@ -142,6 +228,40 @@ describe('LocalCommandIssueAttachmentRepository', () => {
     expect(received).toHaveLength(1);
     expect(received[0].program).toBe(UPLOAD_COMMAND);
     expect(received[0].args[0].endsWith('/attachment.png')).toBe(true);
+    expect(received[0].args[1]).toBe('https://github.com/owner/repo/issues/1');
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('should stage a tarball with its supported gzip extension', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'attachment-test-root-'));
+    const received: { program: string; args: string[] }[] = [];
+    const runner: LocalCommandRunner = {
+      runCommand: async (program, args) => {
+        received.push({ program, args });
+        return {
+          stdout:
+            '![build.tar.gz](https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555)\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+      spawnInteractive: jest.fn(),
+    };
+    const repository = new LocalCommandIssueAttachmentRepository(
+      runner,
+      resolveGithubToken,
+      root,
+    );
+
+    await repository.uploadAttachment({
+      issueOrPullRequestUrl: 'https://github.com/owner/repo/issues/1',
+      fileName: 'build.tar.gz',
+      content: new Uint8Array([1, 2, 3]),
+    });
+
+    expect(received).toHaveLength(1);
+    expect(received[0].program).toBe(UPLOAD_COMMAND);
+    expect(received[0].args[0].endsWith('/attachment.gz')).toBe(true);
     expect(received[0].args[1]).toBe('https://github.com/owner/repo/issues/1');
     expect(await readdir(root)).toEqual([]);
   });
