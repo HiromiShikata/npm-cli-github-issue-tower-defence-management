@@ -99,7 +99,10 @@ import {
   postConsoleUpdateStoryDescription,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
-import { buildBoardItemUrls } from '../lib/consoleImagePrefetch';
+import {
+  buildBoardImageGroups,
+  buildBoardItemUrls,
+} from '../lib/consoleImagePrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
@@ -1470,6 +1473,10 @@ export const ConsolePage = () => {
     () => buildBoardItemUrls(snapshotsByProject),
     [snapshotsByProject],
   );
+  const allBoardImageGroups = useMemo(
+    () => buildBoardImageGroups(snapshotsByProject),
+    [snapshotsByProject],
+  );
 
   const [prsAgentFilter, setPrsAgentFilter] = useState<string | null>(null);
 
@@ -1575,7 +1582,11 @@ export const ConsolePage = () => {
   );
 
   useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
-  useConsoleImageProtection(allBoardItemUrls, selectedItem);
+  useConsoleImageProtection(
+    allBoardItemUrls,
+    selectedItem,
+    allBoardImageGroups,
+  );
 
   useEffect(() => {
     if (selectedItemKey === null) {

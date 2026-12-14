@@ -31,6 +31,30 @@ export const buildBoardItemUrls = (
   return Array.from(itemUrls);
 };
 
+export type BoardImageGroup = {
+  boardKey: string;
+  settled: boolean;
+  itemUrls: string[];
+};
+
+export type BoardImageProtectionGroup = {
+  boardKey: string;
+  settled: boolean;
+  imageProxyUrls: string[];
+};
+
+export const buildBoardImageGroups = (
+  snapshotsByProject: Record<
+    string,
+    Record<ConsoleTabName, ConsoleTabSnapshot | null>
+  >,
+): BoardImageGroup[] =>
+  Object.entries(snapshotsByProject).map(([boardKey, snapshots]) => ({
+    boardKey,
+    settled: Object.values(snapshots).every((snapshot) => snapshot !== null),
+    itemUrls: buildBoardItemUrls({ [boardKey]: snapshots }),
+  }));
+
 export const extractProxyableImageUrlsFromMarkdown = (
   markdown: string,
 ): string[] => {
@@ -55,11 +79,14 @@ export const createImagePrefetcher = (options: {
   dedupeKeyOf?: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
-  protectImages?: (proxyUrls: string[]) => void;
+  protectImages?: (
+    proxyUrls: string[],
+    boardGroups?: BoardImageProtectionGroup[],
+  ) => void;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
-  protectItems: (itemUrls: string[]) => void;
+  protectItems: (itemUrls: string[], boardGroups?: BoardImageGroup[]) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{
@@ -74,6 +101,7 @@ export const createImagePrefetcher = (options: {
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
+  let boardGroups: BoardImageGroup[] | undefined;
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
   const running = new Set<{
@@ -162,14 +190,29 @@ export const createImagePrefetcher = (options: {
     ranked.sort((left, right) => left.rank - right.rank);
     queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
   };
-  const reportProtectedImages = (): void => {
+  const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
-    protectedItemUrls.forEach((itemUrl) => {
+    for (const itemUrl of itemUrls) {
       imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
         proxyUrls.add(options.buildProxyUrl(src, itemUrl));
       });
-    });
-    options.protectImages?.(Array.from(proxyUrls));
+    }
+    return proxyUrls;
+  };
+  const reportProtectedImages = (): void => {
+    const proxyUrls = Array.from(proxyUrlsOf(protectedItemUrls));
+    if (boardGroups === undefined) {
+      options.protectImages?.(proxyUrls);
+      return;
+    }
+    options.protectImages?.(
+      proxyUrls,
+      boardGroups.map((group) => ({
+        boardKey: group.boardKey,
+        settled: group.settled,
+        imageProxyUrls: Array.from(proxyUrlsOf(group.itemUrls)),
+      })),
+    );
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
@@ -201,7 +244,8 @@ export const createImagePrefetcher = (options: {
       pump();
     },
     prioritize,
-    protectItems: (itemUrls) => {
+    protectItems: (itemUrls, nextBoardGroups) => {
+      boardGroups = nextBoardGroups;
       const nextProtectedItemUrls = new Set(itemUrls);
       const retainedImageSources = new Set<string>();
       nextProtectedItemUrls.forEach((itemUrl) => {

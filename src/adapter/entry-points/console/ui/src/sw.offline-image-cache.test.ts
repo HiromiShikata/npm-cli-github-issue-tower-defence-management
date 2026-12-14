@@ -295,7 +295,9 @@ describe('offline image cache retention', () => {
     for (const source of [removed, kept]) {
       imageCache.set(
         cacheKey(source),
-        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
       );
     }
     const before = createHarness(['tab-old'], { stores });
@@ -306,7 +308,9 @@ describe('offline image cache retention', () => {
         cacheKey(
           imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
         ),
-        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
       );
     }
     const after = createHarness(['tab-new'], { stores });
@@ -314,7 +318,10 @@ describe('offline image cache retention', () => {
     after.mockFetch.mockResolvedValue(
       new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
     );
-    await fetchImage(after, imageUrl('user-images.githubusercontent.com', 'added'));
+    await fetchImage(
+      after,
+      imageUrl('user-images.githubusercontent.com', 'added'),
+    );
 
     expect(imageCache.has(cacheKey(kept))).toBe(true);
     expect(imageCache.has(cacheKey(removed))).toBe(false);
@@ -329,7 +336,9 @@ describe('offline image cache retention', () => {
     for (const source of [first, second]) {
       imageCache.set(
         cacheKey(source),
-        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
       );
     }
     for (let index = 0; index < 301; index += 1) {
@@ -337,7 +346,9 @@ describe('offline image cache retention', () => {
         cacheKey(
           imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
         ),
-        new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
       );
     }
     const before = createHarness(['tab-old'], { stores });
@@ -348,7 +359,10 @@ describe('offline image cache retention', () => {
     after.mockFetch.mockResolvedValue(
       new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
     );
-    await fetchImage(after, imageUrl('user-images.githubusercontent.com', 'added'));
+    await fetchImage(
+      after,
+      imageUrl('user-images.githubusercontent.com', 'added'),
+    );
 
     expect(imageCache.has(cacheKey(first))).toBe(true);
     expect(imageCache.has(cacheKey(second))).toBe(true);

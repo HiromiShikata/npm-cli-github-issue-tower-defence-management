@@ -148,15 +148,7 @@ let protectedKeysVersion = 0;
 const hydrateProtectedKeysFromPinsOnce = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const storedPins = await readImagePins(pins);
-  const hydratedClientIds = new Set();
   for (const pin of storedPins) {
-    if (
-      protectedKeysByClient.has(pin.clientId) &&
-      !hydratedClientIds.has(pin.clientId)
-    ) {
-      continue;
-    }
-    hydratedClientIds.add(pin.clientId);
     if (!protectedKeysByClient.has(pin.clientId)) {
       protectedKeysByClient.set(pin.clientId, new Set());
     }
@@ -187,17 +179,19 @@ const isImageKeyProtected = (imageKey) => {
   return false;
 };
 
-const replaceClientImagePins = async (clientId, keys) => {
+const replaceClientImagePins = async (clientId, keys, settled) => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const ownPins = (await readImagePins(pins)).filter(
     (pin) => pin.clientId === clientId,
   );
   const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
-  await Promise.all(
-    ownPins
-      .filter((pin) => !keys.has(pin.imageKey))
-      .map((pin) => pins.delete(pin.request)),
-  );
+  if (settled) {
+    await Promise.all(
+      ownPins
+        .filter((pin) => !keys.has(pin.imageKey))
+        .map((pin) => pins.delete(pin.request)),
+    );
+  }
   await Promise.all(
     Array.from(keys)
       .filter((key) => !ownImageKeys.has(key))
@@ -209,9 +203,9 @@ const replaceClientImagePins = async (clientId, keys) => {
 
 let protectedImageKeysWriteChain = Promise.resolve();
 
-const enqueueClientImagePinsWrite = (clientId, keys) => {
+const enqueueClientImagePinsWrite = (clientId, keys, settled) => {
   const written = protectedImageKeysWriteChain.then(() =>
-    replaceClientImagePins(clientId, keys),
+    replaceClientImagePins(clientId, keys, settled),
   );
   protectedImageKeysWriteChain = written.catch(() => undefined);
   return written;
@@ -362,28 +356,62 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-self.addEventListener('message', (event) => {
-  const data = event.data;
-  if (
-    !data ||
-    data.type !== IMAGE_PROTECT_MESSAGE_TYPE ||
-    !Array.isArray(data.imageProxyUrls)
-  ) {
-    return;
-  }
-  const keys = new Set(
-    data.imageProxyUrls
+const keysFromProxyUrls = (proxyUrls) =>
+  new Set(
+    proxyUrls
       .filter((proxyUrl) => typeof proxyUrl === 'string')
       .map(buildImageCacheKeyFromProxyUrl)
       .filter((key) => key !== null),
   );
+
+const applyProtectedKeys = (pinGroupId, keys, settled, event) => {
+  const next = settled
+    ? keys
+    : new Set([...(protectedKeysByClient.get(pinGroupId) ?? []), ...keys]);
+  protectedKeysByClient.set(pinGroupId, next);
+  protectedKeysVersion += 1;
+  event.waitUntil(enqueueClientImagePinsWrite(pinGroupId, next, settled));
+};
+
+const BOARD_PIN_GROUP_PREFIX = 'board:';
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== IMAGE_PROTECT_MESSAGE_TYPE) {
+    return;
+  }
+  if (Array.isArray(data.boardGroups)) {
+    for (const group of data.boardGroups) {
+      if (
+        !group ||
+        typeof group.boardKey !== 'string' ||
+        typeof group.settled !== 'boolean' ||
+        !Array.isArray(group.imageProxyUrls)
+      ) {
+        continue;
+      }
+      applyProtectedKeys(
+        `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
+        keysFromProxyUrls(group.imageProxyUrls),
+        group.settled,
+        event,
+      );
+    }
+    return;
+  }
+  if (!Array.isArray(data.imageProxyUrls)) {
+    return;
+  }
   const clientId =
     event.source && typeof event.source.id === 'string'
       ? event.source.id
       : ANONYMOUS_CLIENT_ID;
-  protectedKeysByClient.set(clientId, keys);
-  protectedKeysVersion += 1;
-  event.waitUntil(enqueueClientImagePinsWrite(clientId, keys));
+  applyProtectedKeys(
+    clientId,
+    keysFromProxyUrls(data.imageProxyUrls),
+    true,
+    event,
+  );
 });
 
 self.addEventListener('fetch', (event) => {

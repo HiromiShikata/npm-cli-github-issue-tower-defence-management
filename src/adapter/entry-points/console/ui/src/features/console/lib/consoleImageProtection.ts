@@ -1,5 +1,8 @@
+import type { BoardImageProtectionGroup } from './consoleImagePrefetch';
+
 export const sendConsoleImageProtectionToServiceWorker = async (
   imageProxyUrls: string[],
+  boardGroups?: BoardImageProtectionGroup[],
 ): Promise<void> => {
   const container: ServiceWorkerContainer | undefined =
     typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
@@ -10,5 +13,6 @@ export const sendConsoleImageProtectionToServiceWorker = async (
   registration.active?.postMessage({
     type: 'console-image-protect',
     imageProxyUrls,
+    ...(boardGroups === undefined ? {} : { boardGroups }),
   });
 };

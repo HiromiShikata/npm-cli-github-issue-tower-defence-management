@@ -1,10 +1,14 @@
 import { useEffect } from 'react';
-import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
+import {
+  type BoardImageGroup,
+  sharedConsoleImagePrefetcher,
+} from '../lib/consoleImagePrefetch';
 import type { ConsoleListItem } from '../logic/types';
 
 export const useConsoleImageProtection = (
   displayedTabItems: ConsoleListItem[] | string[],
   selectedItem: ConsoleListItem | null,
+  boardGroups?: BoardImageGroup[],
 ): void => {
   useEffect(() => {
     const itemUrls = Array.from(
@@ -15,6 +19,10 @@ export const useConsoleImageProtection = (
         ),
       ]),
     );
-    sharedConsoleImagePrefetcher.protectItems(itemUrls);
-  }, [displayedTabItems, selectedItem]);
+    if (boardGroups === undefined) {
+      sharedConsoleImagePrefetcher.protectItems(itemUrls);
+      return;
+    }
+    sharedConsoleImagePrefetcher.protectItems(itemUrls, boardGroups);
+  }, [displayedTabItems, selectedItem, boardGroups]);
 };
