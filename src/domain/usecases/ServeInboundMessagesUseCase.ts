@@ -28,6 +28,7 @@ import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
 } from './ProcessInboundMessagesUseCase';
+import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
@@ -36,6 +37,10 @@ import type { InboundChatSubscriptionApi } from './adapter-interfaces/InboundCha
 import type { InboundServeStateRepository } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
+import type {
+  InboundPendingIngestRecordRepository,
+  PendingIngestRecord,
+} from './adapter-interfaces/InboundPendingIngestRecordRepository';
 import type { Clock } from './adapter-interfaces/Clock';
 import {
   newTaskCapWaitMilliseconds,
@@ -67,6 +72,12 @@ export class ServeInboundMessagesUseCase {
       logWriter: InboundLogWriter;
       clock: Clock;
       dryRun: boolean;
+      recordIngestResult: (input: {
+        outcomes: InboundMessageOutcome[];
+        messages: InboundMessage[];
+        nowIso: string;
+      }) => Promise<void>;
+      pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
       triageAvailability?: () => boolean;
     },
   ) {
@@ -155,7 +166,13 @@ export class ServeInboundMessagesUseCase {
       const raw = await withInboundOperation('Gmail message get', id, () =>
         this.d.gmailApi.getMessage(id),
       );
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+      if (raw === null) {
+        this.d.logWriter.write(
+          `skipped Gmail message ${id}: no longer in the mailbox`,
+        );
+      } else {
+        messages.push(gmailMessageToInboundMessage(raw));
+      }
     }
     const skipped =
       baseline === null
@@ -230,6 +247,8 @@ export class ServeInboundMessagesUseCase {
     chat: Promise.resolve(),
   };
   private readonly failedAttempts = new Map<string, number>();
+  private readonly pendingIngestRecords: PendingIngestRecord[] = [];
+  private pendingIngestRecordsLoaded = false;
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -346,6 +365,28 @@ export class ServeInboundMessagesUseCase {
           : { recentNewTaskCreatedAtIso: recent };
       });
     };
+    if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
+      this.pendingIngestRecords.push(
+        ...(await withInboundOperation('Ingest record persistence', null, () =>
+          this.d.pendingIngestRecordRepository.load(),
+        )),
+      );
+      this.pendingIngestRecordsLoaded = true;
+    }
+    if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
+      const pending = [...this.pendingIngestRecords];
+      this.pendingIngestRecords.length = 0;
+      for (let index = 0; index < pending.length; index += 1) {
+        try {
+          await this.persistIngestRecord(pending[index]);
+        } catch (error) {
+          this.pendingIngestRecords.push(...pending.slice(index));
+          await this.savePendingIngestRecords();
+          throw error;
+        }
+      }
+      await this.savePendingIngestRecords();
+    }
     for (const unit of units) {
       const processable = unit.messages.filter(
         (m) => !isSkippedInboundMessage(m, this.d.project.skipLabelIds),
@@ -364,6 +405,20 @@ export class ServeInboundMessagesUseCase {
         reserveNewTask,
         releaseNewTaskReservation,
       });
+      if (!this.d.dryRun) {
+        const ingestRecord = {
+          outcomes: result.outcomes,
+          messages: processable,
+          nowIso: this.d.clock.nowIso(),
+        };
+        try {
+          await this.persistIngestRecord(ingestRecord);
+        } catch (error) {
+          this.pendingIngestRecords.push(ingestRecord);
+          await this.savePendingIngestRecords();
+          throw error;
+        }
+      }
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
@@ -472,6 +527,20 @@ export class ServeInboundMessagesUseCase {
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );
+  }
+  private persistIngestRecord(input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }): Promise<void> {
+    return withInboundOperation('Ingest record persistence', null, () =>
+      this.d.recordIngestResult(input),
+    );
+  }
+  private async savePendingIngestRecords(): Promise<void> {
+    await withInboundOperation('Ingest record persistence', null, () =>
+      this.d.pendingIngestRecordRepository.save([...this.pendingIngestRecords]),
+    );
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;

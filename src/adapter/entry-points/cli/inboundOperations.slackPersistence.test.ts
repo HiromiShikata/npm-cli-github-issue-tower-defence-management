@@ -12,6 +12,7 @@ import type { SlackRawMessage } from '../../../domain/services/inboundMessage/in
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import {
+  persistInboundRecords,
   persistInboundIngestRecords,
   runIngestSlackInboundMessages,
 } from './inboundOperations';
@@ -154,6 +155,40 @@ const createCommandRunner = (
 
 const readJson = async (filePath: string): Promise<unknown> =>
   JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
+
+const isIssueUrlRecord = (value: unknown): value is { issueUrl: string } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'issueUrl' in value &&
+  typeof value.issueUrl === 'string';
+
+const recordsWithIssueUrls = (
+  value: unknown,
+): { records: Array<{ issueUrl: string }> } => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('records' in value) ||
+    !Array.isArray(value.records) ||
+    !value.records.every(isIssueUrlRecord)
+  )
+    throw new Error('unexpected triage log shape');
+  return { records: value.records };
+};
+
+const pendingWithIssueUrls = (
+  value: unknown,
+): { pending: Array<{ issueUrl: string }> } => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('pending' in value) ||
+    !Array.isArray(value.pending) ||
+    !value.pending.every(isIssueUrlRecord)
+  )
+    throw new Error('unexpected wake state shape');
+  return { pending: value.pending };
+};
 
 describe('runIngestSlackInboundMessages persistence', () => {
   test.each([
@@ -528,5 +563,144 @@ describe('persistInboundIngestRecords', () => {
     ).toEqual({
       pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
     });
+  });
+});
+
+describe('persistInboundRecords', () => {
+  it('writes terminal triage records and only wakeable records', async () => {
+    const paths = await createTestPaths();
+    const messages = [
+      'task-created',
+      'existing-task',
+      'operation-result',
+      'ignored',
+      'thread-matched',
+      'failed',
+    ].map((id) => ({
+      messageId: id,
+      channel: 'slack' as const,
+      conversationId: id,
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: id,
+      body: id,
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    }));
+    const issueUrls = messages.map(
+      (_, index) =>
+        `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+    );
+    const outcomes: InboundMessageOutcome[] = [
+      {
+        messageKey: inboundMessageKeyOf(messages[0]),
+        outcome: 'taskCreated',
+        issueUrl: issueUrls[0],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[1]),
+        outcome: 'actionOnExistingTask',
+        issueUrl: issueUrls[1],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[2]),
+        outcome: 'recorded',
+        issueUrl: issueUrls[2],
+      },
+      { messageKey: inboundMessageKeyOf(messages[3]), outcome: 'ignored' },
+      {
+        messageKey: inboundMessageKeyOf(messages[4]),
+        outcome: 'recordedWithoutTriage',
+        issueUrl: issueUrls[4],
+      },
+      {
+        messageKey: inboundMessageKeyOf(messages[5]),
+        outcome: 'failed',
+        reason: 'triage failed',
+      },
+    ];
+    const recordedAtIso = '2026-12-13T16:00:00.000Z';
+
+    await persistInboundRecords({
+      stateDirectoryPath: paths.stateDirectoryPath,
+      messages,
+      outcomes,
+      nowIso: recordedAtIso,
+    });
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({
+      records: [
+        expect.objectContaining({ category: 'action', issueUrl: issueUrls[0] }),
+        expect.objectContaining({ category: 'action', issueUrl: issueUrls[1] }),
+        expect.objectContaining({ category: 'record', issueUrl: issueUrls[2] }),
+        expect.objectContaining({ category: 'ignore', issueUrl: null }),
+      ],
+    });
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({
+      pending: [
+        { issueUrl: issueUrls[1], recordedAtIso },
+        { issueUrl: issueUrls[4], recordedAtIso },
+      ],
+    });
+  });
+
+  it('keeps every record when concurrent calls persist distinct messages', async () => {
+    const paths = await createTestPaths();
+    const calls = Array.from({ length: 40 }, (_, index) => {
+      const messageId = `concurrent-${index}`;
+      const message: InboundMessage = {
+        messageId,
+        channel: 'slack',
+        conversationId: messageId,
+        senderAddress: 'slack:U1EXAMPLE',
+        sentAtIso: '2026-12-13T15:30:00.000Z',
+        subject: messageId,
+        body: messageId,
+        labelIds: [],
+        isSentByMailbox: false,
+        senderDisplayName: null,
+      };
+      const issueUrl = `https://github.com/example-org/example-tasks/issues/${index + 1}`;
+      return persistInboundRecords({
+        stateDirectoryPath: paths.stateDirectoryPath,
+        messages: [message],
+        outcomes: [
+          {
+            messageKey: inboundMessageKeyOf(message),
+            outcome: 'actionOnExistingTask',
+            issueUrl,
+          },
+        ],
+        nowIso: '2026-12-13T16:00:00.000Z',
+      });
+    });
+
+    await expect(Promise.all(calls)).resolves.toHaveLength(calls.length);
+
+    const triageLog = recordsWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    );
+    const wakeState = pendingWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    );
+    expect(triageLog.records.map((record) => record.issueUrl).sort()).toEqual(
+      Array.from(
+        { length: calls.length },
+        (_, index) =>
+          `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      ).sort(),
+    );
+    expect(wakeState.pending.map((entry) => entry.issueUrl).sort()).toEqual(
+      Array.from(
+        { length: calls.length },
+        (_, index) =>
+          `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      ).sort(),
+    );
   });
 });

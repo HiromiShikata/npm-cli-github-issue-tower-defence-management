@@ -4,6 +4,7 @@ import {
   readJsonFileOrNull,
   writeJsonFileAtomically,
 } from './inboundStateJsonFile';
+import { withInboundStateFileLock } from './inboundStateFileLock';
 const isRecords = (
   value: unknown,
 ): value is { records: InboundTriageRecord[] } =>
@@ -23,8 +24,14 @@ export class NodeFileInboundTriageLogRepository implements InboundTriageLogRepos
     return recordsOf(await readJsonFileOrNull(this.filePath), this.filePath);
   }
   async append(records: InboundTriageRecord[]): Promise<void> {
-    await writeJsonFileAtomically(this.filePath, {
-      records: [...(await this.readAll()), ...records],
-    });
+    await withInboundStateFileLock(
+      this.filePath,
+      async () => {
+        await writeJsonFileAtomically(this.filePath, {
+          records: [...(await this.readAll()), ...records],
+        });
+      },
+      'inbound triage log lock',
+    );
   }
 }

@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
+import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { Project } from '../../../domain/entities/Project';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -10,6 +11,7 @@ import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interf
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import {
   readInboundOperationsConfig,
+  createServeIngestRecorder,
   runInboundTriageCheck,
   runWakeInboundRecordedIssues,
 } from './inboundOperations';
@@ -206,6 +208,58 @@ const readOpusCheckState = (statePath: string): OpusCheckState => {
 };
 
 describe('inbound operation command wrappers', () => {
+  test('serve ingest recorder persists recorded-without-triage outcomes', async () => {
+    const fixture = createFixture();
+    const message: InboundMessage = {
+      messageId: 'message-1',
+      channel: 'gmail',
+      conversationId: 'conversation-1',
+      senderAddress: 'sender@example.invalid',
+      senderDisplayName: null,
+      sentAtIso: '2026-12-13T01:29:00.000Z',
+      subject: 'Subject',
+      body: 'Body',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+
+    await createServeIngestRecorder(fixture.configFilePath)({
+      outcomes: [
+        {
+          messageKey: 'gmail:message-1',
+          outcome: 'recordedWithoutTriage',
+          issueUrl: issue.url,
+        },
+      ],
+      messages: [message],
+      nowIso: '2026-12-13T01:30:00.000Z',
+    });
+
+    expect(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(fixture.stateDirectoryPath, 'wake-pending.json'),
+          'utf8',
+        ),
+      ),
+    ).toEqual({
+      pending: [
+        {
+          issueUrl: issue.url,
+          recordedAtIso: '2026-12-13T01:30:00.000Z',
+        },
+      ],
+    });
+    expect(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(fixture.stateDirectoryPath, 'triage-log.json'),
+          'utf8',
+        ),
+      ),
+    ).toEqual({ records: [] });
+  });
+
   test.each([
     [
       'missing inboundMessageIngest',

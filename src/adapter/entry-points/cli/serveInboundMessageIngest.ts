@@ -1,7 +1,10 @@
 import fs from 'fs';
+import path from 'path';
 import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
@@ -38,6 +41,12 @@ import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatI
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
+import {
+  createServeIngestRecorder,
+  readInboundOperationsConfig,
+} from './inboundOperations';
+import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
 
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
@@ -56,10 +65,17 @@ type ServeAdapters = {
   triageRepository: InboundTriageRepository;
   clock: Clock;
   logWriter: InboundLogWriter;
+  recordIngestResult: (input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }) => Promise<void>;
+  pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
+  configFilePath: string;
   processedStateFilePath: string;
   runner: LocalCommandRunner;
   tokenListJsonPath: string | null;
@@ -121,6 +137,7 @@ const userOAuthClient = (
 };
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
+  configFilePath,
   processedStateFilePath,
   runner,
   tokenListJsonPath,
@@ -166,6 +183,15 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     ),
     clock: { nowIso: () => new Date().toISOString() },
     logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
+    recordIngestResult: createServeIngestRecorder(configFilePath),
+    pendingIngestRecordRepository:
+      new NodeFileInboundPendingIngestRecordRepository(
+        path.join(
+          readInboundOperationsConfig(configFilePath).operations
+            .stateDirectoryPath,
+          'ingest-record-retry.json',
+        ),
+      ),
   };
 };
 export const serveInboundMessageIngest = async (
@@ -206,6 +232,7 @@ export const serveInboundMessageIngest = async (
   const criteriaText = fs.readFileSync(project.criteriaFilePath, 'utf8');
   const adapters = await factory({
     config,
+    configFilePath: options.configFilePath,
     processedStateFilePath: ingest.stateFilePath,
     runner,
     tokenListJsonPath,
@@ -236,6 +263,8 @@ export const serveInboundMessageIngest = async (
     logWriter: adapters.logWriter,
     clock: adapters.clock,
     dryRun: options.dryRun,
+    recordIngestResult: adapters.recordIngestResult,
+    pendingIngestRecordRepository: adapters.pendingIngestRecordRepository,
     triageAvailability: () => tokenListJsonPath !== null,
   });
   const sleep =

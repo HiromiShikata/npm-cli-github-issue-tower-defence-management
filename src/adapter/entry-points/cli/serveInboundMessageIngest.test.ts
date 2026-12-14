@@ -4,6 +4,8 @@ import path from 'path';
 import YAML from 'yaml';
 import type { InboundPushDelivery } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
 import type { InboundServeState } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
@@ -104,6 +106,12 @@ const notification = (historyId: string): InboundPushDelivery => ({
 const nextTurn = (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
 
+type PendingRecord = {
+  outcomes: InboundMessageOutcome[];
+  messages: InboundMessage[];
+  nowIso: string;
+};
+
 const fakes = (
   pull: (name: string) => Promise<InboundPushDelivery[]>,
   recentNewTaskCreatedAtIso: string[] = [],
@@ -137,6 +145,14 @@ const fakes = (
   };
   const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
+  const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const pendingRecords: PendingRecord[] = [];
+  const pendingIngestRecordRepository = {
+    load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
+    save: jest.fn(async (records: PendingRecord[]): Promise<void> => {
+      pendingRecords.splice(0, pendingRecords.length, ...records);
+    }),
+  };
   const factory: ServeInboundMessageAdapterFactory = async (input) => {
     expect(input.processedStateFilePath).toBe(
       path.join(directory, 'processed.json'),
@@ -209,6 +225,8 @@ const fakes = (
       },
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
+      recordIngestResult,
+      pendingIngestRecordRepository,
       sleep: async (milliseconds) => {
         sleepCalls.push(milliseconds);
         await nextTurn();
@@ -221,6 +239,7 @@ const fakes = (
     acked,
     labels,
     triageRun,
+    recordIngestResult,
     sleepCalls,
     state: () => serveState,
   };
@@ -268,6 +287,13 @@ describe('serveInboundMessageIngest', () => {
     expect(f.state().gmailHistoryId).toBe('h2');
     expect(f.state().chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
     expect(f.logs.join('\n')).toContain('m1');
+    expect(f.recordIngestResult).toHaveBeenCalledWith({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      messages: [
+        expect.objectContaining({ messageId: 'm1', channel: 'gmail' }),
+      ],
+      nowIso: '2026-12-13T00:01:00Z',
+    });
   });
 
   it('performs one read-only cycle in dry run without acking or writing state', async () => {

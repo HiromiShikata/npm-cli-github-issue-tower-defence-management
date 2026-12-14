@@ -6,6 +6,7 @@ import {
   buildInboundTriagePrompt,
   inboundBodyExcerptOf,
   INBOUND_BODY_EXCERPT_MAX_CHARACTERS,
+  INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from './inboundTriage';
@@ -203,6 +204,16 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('explains the bounded candidate list and how to handle older matches', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain(
+      `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
+    );
+  });
+
   it('states that record requires a listed candidate task', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
