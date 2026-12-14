@@ -13,7 +13,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
-    "eslint-plugin-import-x": "^4.18.1",
+    "eslint-plugin-import-x": "^4.19.0",
     "eslint-plugin-unused-imports": "^4.4.1",
     "jest": "^30.5.2",
     "jest-html-reporter": "^4.4.3",
@@ -28,23 +28,23 @@
   },
   "overrides": {
     "@jest/reporters": {
-      "glob": "14.0.6"
+      "glob": "15.0.0"
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.10"
     },
     "handlebars": "4.7.10",
     "jest-config": {
-      "glob": "14.0.6"
+      "glob": "15.0.0"
     },
     "jest-runtime": {
-      "glob": "14.0.6"
+      "glob": "15.0.0"
     },
     "js-yaml": {
       "argparse": "2.0.1"
     },
     "test-exclude": {
-      "glob": "14.0.6",
+      "glob": "15.0.0",
       "minimatch": "11.0.10"
     },
     "eslint-plugin-import-x": {
@@ -55,6 +55,30 @@
     },
     "eslint": {
       "minimatch": "11.0.10"
-    }
+    },
+    "@babel/core": "7.29.17",
+    "@babel/plugin-syntax-import-attributes": "7.29.17",
+    "@jest/react-is-19": "npm:react-is@19.3.1",
+    "@sinonjs/fake-timers": "15.5.0",
+    "babel-plugin-istanbul": "8.0.2",
+    "baseline-browser-mapping": "2.11.42",
+    "brace-expansion": "5.1.2",
+    "caniuse-lite": "1.0.30001830",
+    "electron-to-chromium": "1.5.501",
+    "fb-watchman": "2.0.4",
+    "glob": {
+      "path-scurry": "4.1.0"
+    },
+    "json-with-bigint": "3.5.13",
+    "node-releases": "2.0.67",
+    "path-scurry": {
+      ".": "4.1.0",
+      "lru-cache": "11.5.4"
+    },
+    "@babel/generator": "7.29.17",
+    "@babel/helpers": "7.29.17",
+    "@babel/parser": "7.29.17",
+    "@babel/traverse": "7.29.17",
+    "@babel/types": "7.29.17"
   }
 }
