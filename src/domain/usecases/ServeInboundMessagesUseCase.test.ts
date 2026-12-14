@@ -323,8 +323,8 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(logs.join('\n')).toContain('dryRun');
   });
 
-  it('skips a listed message that was deleted before it could be fetched', async () => {
-    const { deps, acked, processMessages } = dependencies({
+  it('logs and skips a listed message that was deleted before it could be fetched', async () => {
+    const { deps, acked, logs, processMessages } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(null),
@@ -336,6 +336,9 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
     expect(processMessages.execute).not.toHaveBeenCalled();
     expect(acked).toEqual(['ack-1']);
+    expect(logs).toContain(
+      'skipped Gmail message m1: no longer in the mailbox',
+    );
   });
 
   it('never sends an empty ack id for idle pulls or sweeps', async () => {

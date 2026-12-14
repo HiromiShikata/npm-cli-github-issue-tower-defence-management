@@ -137,6 +137,18 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1', 'gmail:m2']);
   });
 
+  it('skips a draft message without triaging it and marks it processed', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('draft-1', { labelIds: ['DRAFT'] }),
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:draft-1', outcome: 'skipped' },
+    ]);
+    expect([...fakes.processed]).toEqual(['gmail:draft-1']);
+  });
+
   it('records a single thread match on that task without calling triage', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repo: string, text: string) =>

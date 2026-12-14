@@ -37,6 +37,16 @@ describe('isSkippedInboundMessage', () => {
       message: { ...baseMessage, labelIds: ['INBOX', 'Label_9'] },
       expected: false,
     },
+    {
+      name: 'draft message is skipped',
+      message: { ...baseMessage, labelIds: ['DRAFT'] },
+      expected: true,
+    },
+    {
+      name: 'inbox message is not skipped',
+      message: { ...baseMessage, labelIds: ['INBOX'] },
+      expected: false,
+    },
   ])('$name', ({ message, expected }) => {
     expect(isSkippedInboundMessage(message, skipLabelIds)).toBe(expected);
   });

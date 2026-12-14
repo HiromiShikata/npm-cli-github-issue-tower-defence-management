@@ -51,16 +51,25 @@ describe('GhCliInboundTaskRepository', () => {
     );
   });
 
-  it('fails instead of silently truncating when there are more matches than one page', async () => {
-    const { runner } = runnerReturning(
-      JSON.stringify({ total_count: 500, items: [] }),
+  it('returns the most recently updated bounded candidates when many matches exist', async () => {
+    const items = Array.from({ length: 10 }, (_unused, index) => ({
+      html_url: `https://github.com/o/r/issues/${index + 1}`,
+      title: `Task ${index + 1}`,
+    }));
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 500, items }),
     );
     await expect(
       new GhCliInboundTaskRepository(runner).searchOpenTasksMentioning(
         'o/r',
         'x',
       ),
-    ).rejects.toThrow('more than 100 matches');
+    ).resolves.toEqual(
+      items.map(({ html_url: issueUrl, title }) => ({ issueUrl, title })),
+    );
+    expect(runCommand.mock.calls[0][1]).toEqual(
+      expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=10']),
+    );
   });
 
   it('does not search for an empty term', async () => {
