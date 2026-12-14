@@ -39,6 +39,12 @@ import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileI
 import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
 import { NodeFileInboundOpusCheckStateRepository } from '../../repositories/NodeFileInboundOpusCheckStateRepository';
 import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFileInboundSlackCursorRepository';
+import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import {
+  releaseNewTaskSlot,
+  reserveNewTaskSlot,
+} from '../../../domain/services/inboundMessage/newTaskReservation';
+import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
@@ -237,6 +243,28 @@ const baselineIsoByChannelOf = (
       ]),
   );
 
+// Same reservation file as the ingest and serve commands: the serve state file
+// when serve is configured, otherwise a sibling of the processed state file.
+// When serve is configured but its state file does not exist yet, ingest must
+// not create it, so reservations stay in memory for that run.
+const newTaskReservationRepositoryOf = (
+  configFilePath: string,
+  ingestStateFilePath: string,
+): NodeFileInboundServeStateRepository | null => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  const section = isRecord(document)
+    ? document.inboundMessageIngest
+    : undefined;
+  const serve =
+    isRecord(section) && section.serve !== undefined
+      ? parseInboundServeConfig(section.serve)
+      : null;
+  const filePath =
+    serve?.stateFilePath ?? `${ingestStateFilePath}.new-task-reservations.json`;
+  if (serve !== null && !fs.existsSync(filePath)) return null;
+  return new NodeFileInboundServeStateRepository(filePath);
+};
+
 export const runIngestSlackInboundMessages = async (
   options: {
     configFilePath: string;
@@ -283,6 +311,56 @@ export const runIngestSlackInboundMessages = async (
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
+  const reservationRepository = newTaskReservationRepositoryOf(
+    options.configFilePath,
+    config.ingest.stateFilePath,
+  );
+  // A dry run reads the persisted reservations but never writes them.
+  const persistReservations = reservationRepository !== null && !options.dryRun;
+  const maximumNewTasks = ingest.maxNewTasksPer10Minutes ?? 5;
+  let reservationState =
+    reservationRepository?.load().recentNewTaskCreatedAtIso ?? [];
+  const reservations: string[] = [];
+  const reserveNewTask = (): boolean => {
+    if (reservationRepository === null || !persistReservations) {
+      const result = reserveNewTaskSlot(
+        reservationState,
+        options.nowIso,
+        maximumNewTasks,
+      );
+      reservationState = result.reservations;
+      if (result.reserved) reservations.push(options.nowIso);
+      return result.reserved;
+    }
+    let reserved = false;
+    const nextState = reservationRepository.update((current) => {
+      const result = reserveNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        options.nowIso,
+        maximumNewTasks,
+      );
+      reserved = result.reserved;
+      return { recentNewTaskCreatedAtIso: result.reservations };
+    });
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+    if (reserved) reservations.push(options.nowIso);
+    return reserved;
+  };
+  const releaseNewTaskReservation = (): void => {
+    const reservationIso = reservations.pop();
+    if (reservationIso === undefined) return;
+    if (reservationRepository === null || !persistReservations) {
+      reservationState = releaseNewTaskSlot(reservationState, reservationIso);
+      return;
+    }
+    const nextState = reservationRepository.update((current) => ({
+      recentNewTaskCreatedAtIso: releaseNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        reservationIso,
+      ),
+    }));
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+  };
   const result = await new ProcessInboundMessagesUseCase({
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
@@ -299,7 +377,8 @@ export const runIngestSlackInboundMessages = async (
     messages: polled.entries.flatMap((entry) =>
       entry.message === null ? [] : [entry.message],
     ),
-    reserveNewTask: () => true,
+    reserveNewTask,
+    releaseNewTaskReservation,
   });
   if (!options.dryRun) {
     await persistInboundRecords({
