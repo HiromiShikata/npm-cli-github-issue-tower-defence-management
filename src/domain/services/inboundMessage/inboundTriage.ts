@@ -75,6 +75,7 @@ export const buildInboundTriagePrompt = (input: {
     'Output only a JSON object, with no prose and no code fence, shaped as:',
     '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for ignore>"}]}',
     'Give exactly one judgement per messageId listed.',
+    `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
     '',
     '## Criteria',

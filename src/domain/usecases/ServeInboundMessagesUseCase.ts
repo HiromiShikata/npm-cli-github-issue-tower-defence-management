@@ -386,7 +386,6 @@ export class ServeInboundMessagesUseCase {
         }
       }
       await this.savePendingIngestRecords();
-      return;
     }
     for (const unit of units) {
       const processable = unit.messages.filter(
