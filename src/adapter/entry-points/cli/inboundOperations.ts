@@ -314,7 +314,13 @@ export const runIngestSlackInboundMessages = async (
   const persistReservations = reservationRepository !== null && !options.dryRun;
   const maximumNewTasks = ingest.maxNewTasksPer10Minutes ?? 5;
   let reservationState =
-    reservationRepository?.load().recentNewTaskCreatedAtIso ?? [];
+    reservationRepository === null ||
+    (options.dryRun &&
+      !fs.existsSync(
+        `${config.ingest.stateFilePath}.new-task-reservations.json`,
+      ))
+      ? []
+      : reservationRepository.load().recentNewTaskCreatedAtIso;
   const reservations: string[] = [];
   const reserveNewTask = (): boolean => {
     if (reservationRepository === null || !persistReservations) {
@@ -395,7 +401,8 @@ export const runIngestSlackInboundMessages = async (
         isFullyProcessed: (message) => {
           const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
           return (
-            kind === undefined || (kind !== 'failed' && kind !== 'unjudged')
+            kind === undefined ||
+            (kind !== 'failed' && kind !== 'unjudged' && kind !== 'rateLimited')
           );
         },
       }),

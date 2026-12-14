@@ -100,7 +100,7 @@ export class PollSlackInboundMessagesUseCase {
         channelId,
         (id, oldestTs) =>
           this.dependencies.slackSource.readChannelHistorySince(id, oldestTs),
-        selfUserId,
+        null,
       );
 
     const mentionEntries: SlackPolledEntry[] = [];

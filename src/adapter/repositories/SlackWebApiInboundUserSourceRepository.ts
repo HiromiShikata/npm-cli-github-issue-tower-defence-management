@@ -14,7 +14,6 @@ import {
 } from './SlackWebApiRequest';
 
 const SEARCH_PAGE_SIZE = '100';
-const SEARCH_MAX_PAGES = 5;
 
 export class SlackWebApiInboundUserSourceRepository implements InboundUserSlackSourceRepository {
   constructor(
@@ -67,7 +66,7 @@ export class SlackWebApiInboundUserSourceRepository implements InboundUserSlackS
     oldestTs: string | null,
   ): Promise<SlackMentionHit[]> {
     const hits: SlackMentionHit[] = [];
-    for (let page = 1; page <= SEARCH_MAX_PAGES; page += 1) {
+    for (let page = 1; ; page += 1) {
       const body = await this.request('search.messages', {
         query: `<@${userId}>`,
         sort: 'timestamp',
@@ -85,10 +84,10 @@ export class SlackWebApiInboundUserSourceRepository implements InboundUserSlackS
         }
         hits.push(hit);
       }
-      if (reachedOldestTs || page >= pages) return hits;
+      if (reachedOldestTs || page >= pages)
+        return hits.sort(
+          (left, right) => Number(left.raw.ts) - Number(right.raw.ts),
+        );
     }
-    throw new Error(
-      `Slack search.messages has more than ${SEARCH_MAX_PAGES} pages; narrow the mention window`,
-    );
   }
 }
