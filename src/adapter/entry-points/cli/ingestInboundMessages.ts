@@ -132,41 +132,51 @@ export const ingestInboundMessages = async (
   const reservations: string[] = [];
   const reserveNewTask = (): boolean => {
     const nowIso = new Date().toISOString();
-    const currentReservationCount = reservationState.length;
-    const reservation = reserveNewTaskSlot(
-      reservationState,
-      nowIso,
-      project.maxNewTasksPer10Minutes ?? 5,
-    );
-    reservationState = reservation.reservations;
-    if (!reservation.reserved) {
-      if (
-        stateRepository !== null &&
-        reservation.reservations.length !== currentReservationCount
-      )
-        stateRepository.update(() => ({
-          recentNewTaskCreatedAtIso: reservation.reservations,
-        }));
-      return false;
+    const maximum = project.maxNewTasksPer10Minutes ?? 5;
+    if (stateRepository === null) {
+      const reservation = reserveNewTaskSlot(reservationState, nowIso, maximum);
+      reservationState = reservation.reservations;
+      if (reservation.reserved) reservations.push(nowIso);
+      return reservation.reserved;
     }
-    reservations.push(nowIso);
-    stateRepository?.update(() => ({
-      recentNewTaskCreatedAtIso: reservation.reservations,
-    }));
-    return true;
+    let reservation: ReturnType<typeof reserveNewTaskSlot> | undefined;
+    const nextState = stateRepository.update((current) => {
+      const result = reserveNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        nowIso,
+        maximum,
+      );
+      reservation = result;
+      if (
+        result.reservations.length !== current.recentNewTaskCreatedAtIso.length
+      )
+        return { recentNewTaskCreatedAtIso: result.reservations };
+      return {};
+    });
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+    if (reservation === undefined) throw new Error('reservation is missing');
+    if (reservation.reserved) reservations.push(nowIso);
+    return reservation.reserved;
   };
   const releaseNewTaskReservation = (): void => {
     const reservationIso = reservations.pop();
     if (reservationIso === undefined) return;
-    const nextReservations = releaseNewTaskSlot(
-      reservationState,
-      reservationIso,
-    );
-    if (nextReservations === reservationState) return;
-    reservationState = nextReservations;
-    stateRepository?.update(() => ({
-      recentNewTaskCreatedAtIso: nextReservations,
+    if (stateRepository === null) {
+      const nextReservations = releaseNewTaskSlot(
+        reservationState,
+        reservationIso,
+      );
+      if (nextReservations === reservationState) return;
+      reservationState = nextReservations;
+      return;
+    }
+    const nextState = stateRepository.update((current) => ({
+      recentNewTaskCreatedAtIso: releaseNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        reservationIso,
+      ),
     }));
+    reservationState = nextState.recentNewTaskCreatedAtIso;
   };
   const result = await useCase.execute({
     project,
