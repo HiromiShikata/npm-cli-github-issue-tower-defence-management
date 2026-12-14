@@ -46,12 +46,17 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!/^[^/\s]+\/[^/\s]+$/.test(taskRepository)) {
     throw new Error(`${path}.taskRepository must be owner/repo`);
   }
+  const rate = raw.maxNewTasksPer10Minutes;
+  if (rate !== undefined && (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0)) {
+    throw new Error(`${path}.maxNewTasksPer10Minutes must be a positive safe integer`);
+  }
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
     criteriaFilePath: requiredString(raw, 'criteriaFilePath', path),
     skipLabelIds: stringArray(raw, 'skipLabelIds', path),
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
+    maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
   };
 };
 

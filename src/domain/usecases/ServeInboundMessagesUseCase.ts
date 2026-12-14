@@ -9,10 +9,7 @@ import {
   GMAIL_WATCH_RENEWAL_MARGIN_MINUTES,
   needsRenewal,
 } from '../services/inboundMessage/inboundRenewal';
-import {
-  advanceHistoryId,
-  startHistoryIdBefore,
-} from '../services/inboundMessage/inboundHistoryId';
+import { advanceHistoryId } from '../services/inboundMessage/inboundHistoryId';
 import {
   isSourceStalled,
   stallIssueBody,
@@ -33,6 +30,12 @@ import type { InboundServeStateRepository } from './adapter-interfaces/InboundSe
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
 import type { Clock } from './adapter-interfaces/Clock';
+export class InboundRateLimitExceededError extends Error {
+  constructor() {
+    super('inbound-message ingest rate limit exceeded');
+    this.name = 'InboundRateLimitExceededError';
+  }
+}
 export class ServeInboundMessagesUseCase {
   constructor(
     private readonly d: {
@@ -58,7 +61,10 @@ export class ServeInboundMessagesUseCase {
       dryRun: boolean;
       triageAvailability?: () => boolean;
     },
-  ) {}
+  ) {
+    this.chatConstructionTimeIso = d.clock.nowIso();
+  }
+  private readonly chatConstructionTimeIso: string;
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
     gmail: null,
     chat: null,
@@ -83,23 +89,18 @@ export class ServeInboundMessagesUseCase {
           `dryRun Gmail notification historyId=${n.notification.historyId} publishTime=${n.delivery.publishTimeIso}`,
         );
     let start = s.gmailHistoryId;
+    let baseline: string | null = null;
     if (start === null) {
-      if (notifications.length > 0) {
-        start = startHistoryIdBefore(
-          notifications.map((n) => n.notification.historyId),
-        );
-        this.d.logWriter.write(
-          `Gmail history baseline from pending notifications: ${start}`,
-        );
-      } else {
-        if (sweep) return emptyGmailCycle(null, false);
-        const baseline = await this.d.gmailApi.currentHistoryId();
-        this.d.logWriter.write(`Gmail history baseline: ${baseline}`);
-        return emptyGmailCycle(baseline, true);
-      }
+      if (sweep) return emptyGmailCycle(null, false);
+      baseline = await this.d.gmailApi.currentHistoryId();
+      start = baseline;
+      this.d.logWriter.write(`Gmail history baseline: ${baseline}`);
+      const baselineValue = baseline;
+      const skipped = notifications.filter((n) => historyAtOrBefore(n.notification.historyId, baselineValue)).length;
+      if (skipped > 0) this.d.logWriter.write(`skipped ${skipped} Gmail notification(s)`);
     }
     if (notifications.length === 0 && !sweep)
-      return emptyGmailCycle(null, false);
+      return { ...emptyGmailCycle(baseline ?? null, baseline !== null), baseline };
     const h = await this.d.gmailApi.listHistoryMessageIds(start);
     let ids: string[];
     let cursor: string;
@@ -121,21 +122,34 @@ export class ServeInboundMessagesUseCase {
       const raw = await this.d.gmailApi.getMessage(id);
       if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
     }
+    const skipped = baseline === null ? [] : notifications.filter((n) => historyAtOrBefore(n.notification.historyId, baseline));
+    const processableDeliveries = baseline === null ? deliveries : notifications.filter((n) => !historyAtOrBefore(n.notification.historyId, baseline)).map((n) => n.delivery);
     return {
       units: [
         {
-          ackIds: deliveries.map((delivery) => delivery.ackId),
+          ackIds: skipped.map((n) => n.delivery.ackId),
+          publishTimeIso: skipped[0]?.delivery.publishTimeIso ?? this.d.clock.nowIso(),
+          messages: [],
+        },
+        {
+          ackIds: processableDeliveries.map((delivery) => delivery.ackId),
           publishTimeIso:
-            deliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
-          messages,
+            processableDeliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
+          messages:
+            processableDeliveries.length === 0 ||
+            (baseline !== null && this.d.dryRun)
+              ? []
+              : messages,
         },
       ],
       cursor,
       listed: true,
+      baseline,
     };
   }
-  private chatCycle(deliveries: InboundPushDelivery[]): Unit[] {
-    return deliveries.map((delivery) => {
+  private chatCycle(deliveries: InboundPushDelivery[], baseline: string | null): Unit[] {
+    let skippedCount = 0;
+    const units = deliveries.map((delivery) => {
       const data: unknown = JSON.parse(
         Buffer.from(delivery.dataBase64, 'base64').toString('utf8'),
       );
@@ -143,12 +157,17 @@ export class ServeInboundMessagesUseCase {
         { ceType: delivery.attributes['ce-type'] ?? '', data },
         this.d.config.chat.mailboxUserName,
       );
+      const skipped = baseline !== null && m !== null && m.sentAtIso < baseline;
+      if (skipped) skippedCount += 1;
       return {
         ackIds: [delivery.ackId],
         publishTimeIso: delivery.publishTimeIso,
-        messages: m ? [m] : [],
+        messages: skipped || m === null ? [] : [m],
       };
     });
+    if (skippedCount > 0)
+      this.d.logWriter.write(`skipped ${skippedCount} Chat notification(s)`);
+    return units;
   }
   private readonly locks: Record<'gmail' | 'chat', Promise<unknown>> = {
     gmail: Promise.resolve(),
@@ -178,20 +197,36 @@ export class ServeInboundMessagesUseCase {
       return;
     }
     const s = this.d.stateRepository.load();
+    let chatBaseline = s.chatBaselineAtIso;
+    if (source === 'chat' && chatBaseline === null) {
+      chatBaseline = this.chatConstructionTimeIso;
+      if (!this.d.dryRun) this.d.stateRepository.update(() => ({ chatBaselineAtIso: chatBaseline }));
+    }
     let units: Unit[];
     let cursor: string | null = null;
     let listed = false;
+    let gmailBaseline: string | null = null;
     if (source === 'gmail') {
       const cycle = await this.gmailCycle(s, deliveries, sweep);
       units = cycle.units;
       cursor = cycle.cursor;
       listed = cycle.listed;
+      gmailBaseline = cycle.baseline;
+      if (gmailBaseline !== null && !this.d.dryRun)
+        this.d.stateRepository.update(() => ({ gmailHistoryId: gmailBaseline }));
     } else {
-      units = this.chatCycle(deliveries);
+      units = this.chatCycle(deliveries, chatBaseline);
     }
     let all = true;
     const ack: string[] = [];
     const gaveUp: string[] = [];
+    let rateLimited = false;
+    let createdTaskCount = 0;
+    const taskRateLimit = {
+      maxNewTasks: this.d.project.maxNewTasksPer10Minutes ?? 5,
+      recentCreatedAtIso: [...s.recentNewTaskCreatedAtIso],
+      nowIso: this.d.clock.nowIso(),
+    };
     for (const unit of units) {
       const processable = unit.messages.filter(
         (m) => !isSkippedInboundMessage(m, this.d.project.skipLabelIds),
@@ -207,11 +242,19 @@ export class ServeInboundMessagesUseCase {
         triageModel: this.d.triageModel,
         criteriaText: this.d.criteriaText,
         messages: processable,
+        rateLimit: taskRateLimit,
       });
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
-        if (o.outcome === 'failed' || o.outcome === 'unjudged') {
+        if (o.outcome === 'rateLimited') {
+          all = false;
+          unitOk = false;
+          rateLimited = true;
+        } else if (o.outcome === 'taskCreated') {
+          createdTaskCount += 1;
+          taskRateLimit.recentCreatedAtIso.push(taskRateLimit.nowIso);
+        } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           const attempts = (this.failedAttempts.get(attemptKey) ?? 0) + 1;
           if (attempts >= MAX_FAILED_ATTEMPTS) {
             this.failedAttempts.delete(attemptKey);
@@ -229,7 +272,7 @@ export class ServeInboundMessagesUseCase {
         );
         if (!msg) continue;
         const name =
-          source === 'gmail'
+          o.outcome !== 'rateLimited' && source === 'gmail'
             ? labelNameForOutcome(
                 o.outcome,
                 this.d.config.gmail.receivedLabelNames,
@@ -274,10 +317,29 @@ export class ServeInboundMessagesUseCase {
               gmailLastSuccessAtIso: n,
               ...(listed ? { gmailMessagesListedAtIso: n } : {}),
               ...(sweep ? { lastSweepAtIso: n } : {}),
+              recentNewTaskCreatedAtIso: recentTaskTimes(current.recentNewTaskCreatedAtIso, n, createdTaskCount),
             }
-          : { chatLastSuccessAtIso: n },
+          : {
+              chatLastSuccessAtIso: n,
+              recentNewTaskCreatedAtIso: recentTaskTimes(current.recentNewTaskCreatedAtIso, n, createdTaskCount),
+            },
       );
       this.lastErrors[source] = null;
+    } else if (createdTaskCount > 0 && !this.d.dryRun) {
+      this.d.stateRepository.update((current) => ({
+        recentNewTaskCreatedAtIso: recentTaskTimes(
+          current.recentNewTaskCreatedAtIso,
+          taskRateLimit.nowIso,
+          createdTaskCount,
+        ),
+      }));
+    }
+    if (rateLimited) {
+      if (!this.d.dryRun) {
+        await this.reportRateLimit();
+        throw new InboundRateLimitExceededError();
+      }
+      this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
     if (!all && !this.d.dryRun) throw new Error('triage failed');
   }
@@ -295,6 +357,19 @@ export class ServeInboundMessagesUseCase {
           `Triage did not reach a terminal outcome after ${MAX_FAILED_ATTEMPTS} attempts, so these messages were acknowledged without a task or comment:`,
           ...messageKeys.map((key) => `- ${key}`),
         ].join('\n'),
+      });
+  }
+  private async reportRateLimit(): Promise<void> {
+    const title = 'inbound-message ingest rate limit exceeded';
+    const open = await this.d.stallIssueRepository.findOpenStallIssueUrl(
+      this.d.project.taskRepository,
+      title,
+    );
+    if (open === null)
+      await this.d.stallIssueRepository.createStallIssue({
+        taskRepository: this.d.project.taskRepository,
+        title,
+        body: 'New inbound task creation was blocked by the ten-minute rate limit.',
       });
   }
   handleGmailDeliveries(d: InboundPushDelivery[]) {
@@ -387,8 +462,30 @@ type Unit = {
   publishTimeIso: string;
   messages: InboundMessage[];
 };
-type GmailCycle = { units: Unit[]; cursor: string | null; listed: boolean };
+type GmailCycle = {
+  units: Unit[];
+  cursor: string | null;
+  listed: boolean;
+  baseline: string | null;
+};
 const emptyGmailCycle = (
   cursor: string | null,
   listed: boolean,
-): GmailCycle => ({ units: [], cursor, listed });
+): GmailCycle => ({ units: [], cursor, listed, baseline: null });
+const historyAtOrBefore = (historyId: string, baseline: string): boolean => {
+  try {
+    return BigInt(historyId) <= BigInt(baseline);
+  } catch {
+    return historyId <= baseline;
+  }
+};
+const recentTaskTimes = (
+  times: string[],
+  nowIso: string,
+  createdCount: number,
+): string[] => [
+  ...times.filter(
+    (time) => Date.parse(time) > Date.parse(nowIso) - 10 * 60 * 1000,
+  ),
+  ...Array.from({ length: createdCount }, () => nowIso),
+];

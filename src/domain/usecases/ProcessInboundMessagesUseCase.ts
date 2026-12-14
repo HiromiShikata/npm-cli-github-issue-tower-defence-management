@@ -33,6 +33,7 @@ export type InboundOutcomeBody =
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
+  | { outcome: 'rateLimited' }
   | { outcome: 'ignored' }
   | { outcome: 'unjudged' }
   | { outcome: 'failed'; reason: string };
@@ -65,11 +66,25 @@ export class ProcessInboundMessagesUseCase {
     triageModel: string;
     criteriaText: string;
     messages: InboundMessage[];
+    rateLimit?: { maxNewTasks: number; recentCreatedAtIso: string[]; nowIso: string };
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const aiItems: InboundTriageBatchItem[] = [];
+    const rateLimit = input.rateLimit === undefined
+      ? null
+      : {
+          remaining: Math.max(
+            0,
+            input.rateLimit.maxNewTasks -
+              input.rateLimit.recentCreatedAtIso.filter(
+                (createdAtIso) =>
+                  Date.parse(createdAtIso) >
+                  Date.parse(input.rateLimit?.nowIso ?? '') - 10 * 60 * 1000,
+              ).length,
+          ),
+        };
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -109,6 +124,7 @@ export class ProcessInboundMessagesUseCase {
         outcomes,
         triageUsages,
         createdBySameMatter,
+        rateLimit,
       );
     }
     return { outcomes, triageUsages };
@@ -161,6 +177,7 @@ export class ProcessInboundMessagesUseCase {
     outcomes: InboundMessageOutcome[],
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
+    rateLimit: { remaining: number } | null,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -249,8 +266,9 @@ export class ProcessInboundMessagesUseCase {
           judgement,
           input.project,
           createdBySameMatter,
+          rateLimit,
         );
-        await state.markProcessed([messageKey]);
+        if (body.outcome !== 'rateLimited') await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, ...body });
       } catch (error) {
         outcomes.push({
@@ -267,6 +285,7 @@ export class ProcessInboundMessagesUseCase {
     judgement: InboundTriageJudgement,
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
+    rateLimit: { remaining: number } | null,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
@@ -291,12 +310,15 @@ export class ProcessInboundMessagesUseCase {
         issueUrl: alreadyCreated.issueUrl,
       };
     }
+    if (rateLimit !== null && rateLimit.remaining <= 0)
+      return { outcome: 'rateLimited' };
     const created = await tasks.createTask({
       taskRepository: project.taskRepository,
       title: inboundNewTaskTitleOf(message),
       body: inboundNewTaskBodyOf(message),
       labelNames: project.newTaskLabelNames,
     });
+    if (rateLimit !== null) rateLimit.remaining -= 1;
     createdBySameMatter.set(matterKey, created);
     return { outcome: 'taskCreated', issueUrl: created.issueUrl };
   }
