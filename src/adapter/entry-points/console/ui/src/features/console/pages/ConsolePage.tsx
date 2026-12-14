@@ -1466,18 +1466,6 @@ export const ConsolePage = () => {
       activeTab,
     );
   }, [activeSnapshot, effectiveOverlay, activeTab]);
-  const allBoardItems = useMemo(
-    () =>
-      Object.values(snapshots).flatMap((snapshot) =>
-        snapshot === null
-          ? []
-          : [
-              ...snapshot.items,
-              ...snapshot.stories.flatMap((story) => story.items),
-            ],
-      ),
-    [snapshots],
-  );
   const allBoardItemUrls = useMemo(
     () => buildBoardItemUrls(snapshotsByProject),
     [snapshotsByProject],
@@ -1586,7 +1574,7 @@ export const ConsolePage = () => {
     selectedItem !== null,
   );
 
-  useConsoleDetailPrefetch(caches, selectedItem, allBoardItems);
+  useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
   useConsoleImageProtection(allBoardItemUrls, selectedItem);
 
   useEffect(() => {
