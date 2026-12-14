@@ -288,10 +288,10 @@ describe('offline image cache retention', () => {
         host: 'raw.githubusercontent.com',
         name: 'stored response',
         hasStoredResponse: true,
-        expectedResponse: 'stored',
+        expectedResponse: 'network',
         networkStatus: 502,
-        expectedStatus: 200,
-        expectedBody: 'stored',
+        expectedStatus: 502,
+        expectedBody: 'bad gateway',
       },
       {
         host: 'raw.githubusercontent.com',
@@ -306,10 +306,10 @@ describe('offline image cache retention', () => {
         host: 'avatars.githubusercontent.com',
         name: 'stored response',
         hasStoredResponse: true,
-        expectedResponse: 'stored',
+        expectedResponse: 'network',
         networkStatus: 502,
-        expectedStatus: 200,
-        expectedBody: 'stored',
+        expectedStatus: 502,
+        expectedBody: 'bad gateway',
       },
       {
         host: 'avatars.githubusercontent.com',
@@ -337,6 +337,15 @@ describe('offline image cache retention', () => {
         networkStatus: 404,
         expectedStatus: 404,
         expectedBody: 'not found',
+      },
+      {
+        host: 'raw.githubusercontent.com',
+        name: 'server failure',
+        hasStoredResponse: true,
+        expectedResponse: 'network',
+        networkStatus: 503,
+        expectedStatus: 503,
+        expectedBody: 'service unavailable',
       },
     ];
 
