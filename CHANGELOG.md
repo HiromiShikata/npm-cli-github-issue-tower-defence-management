@@ -1,3 +1,10 @@
+## [2.256.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.0...v2.256.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **inbound-message:** safe first live start, rate guard and sender task titles ([#4045](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4045)) ([0e95c77](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0e95c77035d49e2efc352e6cfeb95cd704480557))
+
 # [2.256.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.3...v2.256.0) (2026-12-14)
 
 
