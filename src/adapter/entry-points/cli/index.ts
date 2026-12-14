@@ -2413,7 +2413,7 @@ program
 program
   .command('ingestInboundMessages')
   .description(
-    'Run the inbound message triage for one configured project on a JSON file of messages (see the inboundMessageIngest section of the config file) and print the per-message outcomes as JSON. Exits 1 when any message failed, or 3 when any message is rate-limited and none failed; failed and unjudged messages stay unprocessed and are retried by the next run.',
+    'Run the inbound message triage for one configured project on a JSON file of messages (see the inboundMessageIngest section of the config file) and print the per-message outcomes as JSON. Exits 1 when any message failed, 3 when a message was rate-limited and none failed, and 0 otherwise; failed and unjudged messages stay unprocessed and are retried by the next run.',
   )
   .requiredOption(
     '--configFilePath <path>',
@@ -2460,7 +2460,7 @@ program
       nowIso: new Date().toISOString(),
     });
     await deferredProcessedStateRepository.flush();
-    process.exitCode = ingestExitCodeOf(result);
+    process.exitCode = ingestExitCodeOf(result.outcomes);
   });
 
 const inboundOperationCommand = (name: string) =>

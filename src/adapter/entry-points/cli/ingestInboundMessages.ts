@@ -30,11 +30,14 @@ export type IngestInboundMessagesOptions = {
   tokenConfigFilePath?: string;
 };
 
-export const ingestExitCodeOf = (result: {
-  failedCount: number;
-  rateLimitedCount: number;
-}): 0 | 1 | 3 =>
-  result.failedCount > 0 ? 1 : result.rateLimitedCount > 0 ? 3 : 0;
+export const ingestExitCodeOf = (
+  outcomes: ReadonlyArray<{ outcome: string }>,
+): 0 | 1 | 3 =>
+  outcomes.some((outcome) => outcome.outcome === 'failed')
+    ? 1
+    : outcomes.some((outcome) => outcome.outcome === 'rateLimited')
+      ? 3
+      : 0;
 
 export const ingestInboundMessages = async (
   options: IngestInboundMessagesOptions,
@@ -44,7 +47,6 @@ export const ingestInboundMessages = async (
 ): Promise<
   ProcessInboundMessagesResult & {
     failedCount: number;
-    rateLimitedCount: number;
   }
 > => {
   const configDocument: unknown = YAML.parse(
@@ -174,14 +176,10 @@ export const ingestInboundMessages = async (
     reserveNewTask,
     releaseNewTaskReservation,
   });
-  const resultWithCounts = {
+  return {
     ...result,
     failedCount: result.outcomes.filter(
       (outcome) => outcome.outcome === 'failed',
     ).length,
-    rateLimitedCount: result.outcomes.filter(
-      (outcome) => outcome.outcome === 'rateLimited',
-    ).length,
   };
-  return resultWithCounts;
 };

@@ -1038,7 +1038,7 @@ and set the affected non-exempt project to `0`. Exempt projects are preserved.
 
 ## Inbound Message Triage (ingestInboundMessages)
 
-`ingestInboundMessages` runs the triage for one configured project over a JSON file of inbound messages and prints each message's outcome as JSON. It exits with status 1 when any message failed, or status 3 when any message is rate-limited and none failed. Messages that fail or are left unjudged are not marked processed, so the next run retries them.
+`ingestInboundMessages` runs the triage for one configured project over a JSON file of inbound messages and prints each message's outcome as JSON. It exits with status 1 when any message failed, status 3 when any message is rate-limited and none failed, and status 0 otherwise. Messages that fail or are left unjudged are not marked processed, so the next run retries them.
 
 ```sh
 github-issue-tower-defence-management ingestInboundMessages \
