@@ -489,6 +489,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     });
     const beforeServeState = fs.readFileSync(serveStateFilePath, 'utf8');
+    const beforeStateFiles = fs.readdirSync(fixture.stateDirectoryPath);
 
     const { output } = await runIngestCli(fixture, ['--dryRun']);
 
@@ -499,7 +500,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       },
     ]);
     expect(output?.intendedActions).toEqual([]);
-    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual([]);
+    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual(beforeStateFiles);
     expect(fs.readFileSync(serveStateFilePath, 'utf8')).toBe(beforeServeState);
   });
 
