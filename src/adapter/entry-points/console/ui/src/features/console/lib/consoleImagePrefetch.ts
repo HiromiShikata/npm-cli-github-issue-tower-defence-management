@@ -110,13 +110,17 @@ export const createImagePrefetcher = (options: {
     );
   const effectiveBoardGroups = (): BoardImageGroup[] | undefined => {
     if (boardGroups === undefined) return undefined;
-    const boardKeys = new Set(boardGroups.map((group) => group.boardKey));
-    return [
-      ...boardGroups,
-      ...Array.from(backgroundBoardItemUrls.entries())
-        .filter(([boardKey]) => !boardKeys.has(boardKey))
-        .map(([boardKey, itemUrls]) => ({ boardKey, itemUrls })),
-    ];
+    const merged = new Map<string, string[]>();
+    for (const group of boardGroups) {
+      merged.set(group.boardKey, [...group.itemUrls]);
+    }
+    for (const [boardKey, itemUrls] of backgroundBoardItemUrls) {
+      merged.set(boardKey, [...(merged.get(boardKey) ?? []), ...itemUrls]);
+    }
+    return Array.from(merged, ([boardKey, itemUrls]) => ({
+      boardKey,
+      itemUrls: Array.from(new Set(itemUrls)),
+    }));
   };
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
