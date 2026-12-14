@@ -169,10 +169,9 @@ let protectedKeysVersion = 0;
 
 const hydrateProtectedKeysFromPinsOnce = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
-  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const storedPins = await readImagePins(pins);
   const hydratedClientIds = new Set();
-  for (const pin of livePins) {
+  for (const pin of storedPins) {
     if (
       protectedKeysByClient.has(pin.clientId) &&
       !hydratedClientIds.has(pin.clientId)
@@ -201,8 +200,7 @@ const hydrateProtectedKeysFromPins = () => {
   return protectedKeysHydration;
 };
 
-const forgetDepartedClients = async () => {
-  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+const forgetDepartedClients = (liveClientIds) => {
   for (const clientId of Array.from(protectedKeysByClient.keys())) {
     if (!liveClientIds.has(clientId)) {
       protectedKeysByClient.delete(clientId);
@@ -224,6 +222,7 @@ const replaceClientImagePins = async (clientId, keys) => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const liveClientIds = await readLiveClientIds(clientId);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  forgetDepartedClients(liveClientIds);
   const ownPins = livePins.filter((pin) => pin.clientId === clientId);
   const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
   await Promise.all(
@@ -274,7 +273,6 @@ const trimImageCache = async (cache, addedUrl) => {
     return;
   }
   await hydrateProtectedKeysFromPins();
-  await forgetDepartedClients();
   const evictedUrls = new Set();
   const countUnprotectedRemaining = () => {
     let count = 0;
