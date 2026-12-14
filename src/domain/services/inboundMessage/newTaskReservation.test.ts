@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call -- the contract module is added by the implementation task. */
+ 
 import {
   NEW_TASK_RESERVATION_WINDOW_MS,
   newTaskCapWaitMilliseconds,
