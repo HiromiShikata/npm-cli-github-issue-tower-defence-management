@@ -1,3 +1,10 @@
+# [2.256.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.3...v2.256.0) (2026-12-14)
+
+
+### Features
+
+* **inbound-message:** wake recorded tasks, Opus triage check and Slack source ([#4038](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4038)) ([20ee1a1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/20ee1a133be148b19a2777bdd31a2e5d24b65982))
+
 ## [2.255.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.2...v2.255.3) (2026-12-14)
 
 
