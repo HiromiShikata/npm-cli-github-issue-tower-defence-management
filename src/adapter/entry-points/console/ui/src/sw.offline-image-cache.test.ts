@@ -257,6 +257,68 @@ describe('offline image cache retention', () => {
     },
   );
 
+  it('handles resolved network failures for mutable images', async () => {
+    const cases = [
+      {
+        host: 'raw.githubusercontent.com',
+        name: 'stored response',
+        hasStoredResponse: true,
+        expectedStatus: 200,
+        expectedBody: 'stored',
+      },
+      {
+        host: 'raw.githubusercontent.com',
+        name: 'uncached network failure',
+        hasStoredResponse: false,
+        expectedStatus: 502,
+        expectedBody: 'bad gateway',
+      },
+      {
+        host: 'avatars.githubusercontent.com',
+        name: 'stored response',
+        hasStoredResponse: true,
+        expectedStatus: 200,
+        expectedBody: 'stored',
+      },
+      {
+        host: 'avatars.githubusercontent.com',
+        name: 'uncached network failure',
+        hasStoredResponse: false,
+        expectedStatus: 502,
+        expectedBody: 'bad gateway',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const harness = createHarness([]);
+      const source = imageUrl(testCase.host, testCase.name);
+      const storedResponse = new UndiciResponse('stored', {
+        headers: { 'content-type': 'image/png' },
+      });
+      if (testCase.hasStoredResponse) {
+        harness.stores.set(
+          'console-image-v1',
+          new Map([[cacheKey(source), storedResponse]]),
+        );
+      }
+      const networkResponse = new UndiciResponse(testCase.expectedBody, {
+        status: 502,
+        headers: { 'content-type': 'text/plain' },
+      });
+      harness.mockFetch.mockResolvedValueOnce(networkResponse);
+
+      const response = await fetchImage(harness, source);
+
+      expect(response).toBe(
+        testCase.hasStoredResponse ? storedResponse : networkResponse,
+      );
+      expect(response).toHaveProperty('status', testCase.expectedStatus);
+      await expect((response as Response).text()).resolves.toBe(
+        testCase.expectedBody,
+      );
+    }
+  });
+
   it('propagates the network error for an uncached mutable image offline', async () => {
     const harness = createHarness([]);
     harness.mockFetch.mockRejectedValueOnce(new Error('offline'));
