@@ -37,6 +37,11 @@ import type { InboundServeStateRepository } from './adapter-interfaces/InboundSe
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
 import type { Clock } from './adapter-interfaces/Clock';
+import {
+  newTaskCapWaitMilliseconds,
+  releaseNewTaskSlot,
+  reserveNewTaskSlot,
+} from '../services/inboundMessage/newTaskReservation';
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -297,24 +302,25 @@ export class ServeInboundMessagesUseCase {
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
-      const cutoff = Date.parse(now) - 10 * 60 * 1000;
       const current = this.d.dryRun
         ? this.dryRunReservations
         : this.namedState.load().recentNewTaskCreatedAtIso;
-      const recent = current.filter((time) => Date.parse(time) > cutoff);
-      if (recent.length >= (this.d.project.maxNewTasksPer10Minutes ?? 5))
-        return false;
-      recent.push(now);
+      const result = reserveNewTaskSlot(
+        current,
+        now,
+        this.d.project.maxNewTasksPer10Minutes ?? 5,
+      );
+      if (!result.reserved) return false;
       reservations.push(now);
       if (this.d.dryRun) {
         this.dryRunReservations.splice(
           0,
           this.dryRunReservations.length,
-          ...recent,
+          ...result.reservations,
         );
       } else {
         this.namedState.update(() => ({
-          recentNewTaskCreatedAtIso: recent,
+          recentNewTaskCreatedAtIso: result.reservations,
         }));
       }
       return true;
@@ -323,17 +329,21 @@ export class ServeInboundMessagesUseCase {
       const reservation = reservations.pop();
       if (reservation === undefined) return;
       if (this.d.dryRun) {
-        const index = this.dryRunReservations.lastIndexOf(reservation);
-        if (index >= 0) this.dryRunReservations.splice(index, 1);
+        this.dryRunReservations.splice(
+          0,
+          this.dryRunReservations.length,
+          ...releaseNewTaskSlot(this.dryRunReservations, reservation),
+        );
         return;
       }
       this.namedState.update((current) => {
-        const index =
-          current.recentNewTaskCreatedAtIso.lastIndexOf(reservation);
-        if (index < 0) return {};
-        const recent = [...current.recentNewTaskCreatedAtIso];
-        recent.splice(index, 1);
-        return { recentNewTaskCreatedAtIso: recent };
+        const recent = releaseNewTaskSlot(
+          current.recentNewTaskCreatedAtIso,
+          reservation,
+        );
+        return recent === current.recentNewTaskCreatedAtIso
+          ? {}
+          : { recentNewTaskCreatedAtIso: recent };
       });
     };
     for (const unit of units) {
@@ -465,17 +475,10 @@ export class ServeInboundMessagesUseCase {
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;
-    const now = Date.parse(this.d.clock.nowIso());
-    const cutoff = now - 10 * 60 * 1000;
-    const recent = this.namedState
-      .load()
-      .recentNewTaskCreatedAtIso.filter((time) => Date.parse(time) > cutoff)
-      .sort((left, right) => Date.parse(left) - Date.parse(right));
-    const maximum = this.d.project.maxNewTasksPer10Minutes ?? 5;
-    if (recent.length < maximum) return 0;
-    return Math.max(
-      0,
-      Date.parse(recent[recent.length - maximum]) + 10 * 60 * 1000 - now,
+    return newTaskCapWaitMilliseconds(
+      this.namedState.load().recentNewTaskCreatedAtIso,
+      this.d.clock.nowIso(),
+      this.d.project.maxNewTasksPer10Minutes ?? 5,
     );
   }
   private async reportGivenUp(messageKeys: string[]): Promise<void> {

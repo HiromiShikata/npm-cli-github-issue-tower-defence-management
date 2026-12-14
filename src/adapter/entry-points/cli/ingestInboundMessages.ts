@@ -5,6 +5,11 @@ import type { InboundProcessedStateRepository } from '../../../domain/usecases/a
 import { INBOUND_TRIAGE_CRITERIA_MAX_BYTES } from '../../../domain/services/inboundMessage/inboundTriage';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
+import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import {
+  releaseNewTaskSlot,
+  reserveNewTaskSlot,
+} from '../../../domain/services/inboundMessage/newTaskReservation';
 import {
   ProcessInboundMessagesUseCase,
   type ProcessInboundMessagesResult,
@@ -15,6 +20,8 @@ import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
+import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -23,11 +30,25 @@ export type IngestInboundMessagesOptions = {
   tokenConfigFilePath?: string;
 };
 
+export const ingestExitCodeOf = (
+  outcomes: ReadonlyArray<{ outcome: string }>,
+): 0 | 1 | 3 =>
+  outcomes.some((outcome) => outcome.outcome === 'failed')
+    ? 1
+    : outcomes.some((outcome) => outcome.outcome === 'rateLimited')
+      ? 3
+      : 0;
+
 export const ingestInboundMessages = async (
   options: IngestInboundMessagesOptions,
   commandRunner: LocalCommandRunner,
   processedStateRepository?: InboundProcessedStateRepository,
-): Promise<ProcessInboundMessagesResult & { failedCount: number }> => {
+  reservationRepository?: InboundServeStateRepository,
+): Promise<
+  ProcessInboundMessagesResult & {
+    failedCount: number;
+  }
+> => {
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
@@ -55,6 +76,27 @@ export const ingestInboundMessages = async (
     throw new Error('config file must have an inboundMessageIngest section');
   }
   const config = parseInboundIngestConfig(configDocument.inboundMessageIngest);
+  const inboundMessageIngest = configDocument.inboundMessageIngest;
+  const serveConfig =
+    typeof inboundMessageIngest === 'object' &&
+    inboundMessageIngest !== null &&
+    'serve' in inboundMessageIngest &&
+    inboundMessageIngest.serve !== undefined
+      ? parseInboundServeConfig(inboundMessageIngest.serve)
+      : null;
+  const reservationFilePath =
+    serveConfig?.stateFilePath ??
+    `${config.stateFilePath}.new-task-reservations.json`;
+  const reservationFileExists = fs.existsSync(reservationFilePath);
+  const shouldPersistReservations =
+    reservationRepository !== undefined ||
+    reservationFileExists ||
+    serveConfig === null;
+  const stateRepository =
+    reservationRepository ??
+    (shouldPersistReservations
+      ? new NodeFileInboundServeStateRepository(reservationFilePath)
+      : null);
   const project = config.projects.find(
     (candidate) => candidate.projectCode === options.projectCode,
   );
@@ -85,12 +127,60 @@ export const ingestInboundMessages = async (
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
   });
+  let reservationState =
+    stateRepository?.load().recentNewTaskCreatedAtIso ?? [];
+  const reservations: string[] = [];
+  const reserveNewTask = (): boolean => {
+    const nowIso = new Date().toISOString();
+    const maximum = project.maxNewTasksPer10Minutes ?? 5;
+    if (stateRepository === null) {
+      const reservation = reserveNewTaskSlot(reservationState, nowIso, maximum);
+      reservationState = reservation.reservations;
+      if (reservation.reserved) reservations.push(nowIso);
+      return reservation.reserved;
+    }
+    let reservation: ReturnType<typeof reserveNewTaskSlot> | undefined;
+    const nextState = stateRepository.update((current) => {
+      const result = reserveNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        nowIso,
+        maximum,
+      );
+      reservation = result;
+      return { recentNewTaskCreatedAtIso: result.reservations };
+    });
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+    if (reservation === undefined) throw new Error('reservation is missing');
+    if (reservation.reserved) reservations.push(nowIso);
+    return reservation.reserved;
+  };
+  const releaseNewTaskReservation = (): void => {
+    const reservationIso = reservations.pop();
+    if (reservationIso === undefined) return;
+    if (stateRepository === null) {
+      const nextReservations = releaseNewTaskSlot(
+        reservationState,
+        reservationIso,
+      );
+      if (nextReservations === reservationState) return;
+      reservationState = nextReservations;
+      return;
+    }
+    const nextState = stateRepository.update((current) => ({
+      recentNewTaskCreatedAtIso: releaseNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        reservationIso,
+      ),
+    }));
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+  };
   const result = await useCase.execute({
     project,
     triageModel: config.triageModel,
     criteriaText,
     messages,
-    reserveNewTask: () => true,
+    reserveNewTask,
+    releaseNewTaskReservation,
   });
   return {
     ...result,

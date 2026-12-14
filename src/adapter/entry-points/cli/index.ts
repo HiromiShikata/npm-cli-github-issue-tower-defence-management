@@ -29,7 +29,10 @@ import { PullRequestProjectItemRemoveUseCase } from '../../../domain/usecases/Pu
 import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
 import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
-import { ingestInboundMessages } from './ingestInboundMessages';
+import {
+  ingestExitCodeOf,
+  ingestInboundMessages,
+} from './ingestInboundMessages';
 import {
   persistInboundIngestRecords,
   readInboundOperationsConfig,
@@ -2410,7 +2413,7 @@ program
 program
   .command('ingestInboundMessages')
   .description(
-    'Run the inbound message triage for one configured project on a JSON file of messages (see the inboundMessageIngest section of the config file) and print the per-message outcomes as JSON. Exits 1 when any message failed; failed and unjudged messages stay unprocessed and are retried by the next run.',
+    'Run the inbound message triage for one configured project on a JSON file of messages (see the inboundMessageIngest section of the config file) and print the per-message outcomes as JSON. Exits 1 when any message failed, 3 when a message was rate-limited and none failed, and 0 otherwise; failed and unjudged messages stay unprocessed and are retried by the next run.',
   )
   .requiredOption(
     '--configFilePath <path>',
@@ -2457,7 +2460,7 @@ program
       nowIso: new Date().toISOString(),
     });
     await deferredProcessedStateRepository.flush();
-    process.exitCode = result.failedCount > 0 ? 1 : 0;
+    process.exitCode = ingestExitCodeOf(result.outcomes);
   });
 
 const inboundOperationCommand = (name: string) =>

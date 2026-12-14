@@ -3,6 +3,10 @@ import os from 'os';
 import path from 'path';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
+import type {
+  InboundServeState,
+  InboundServeStateRepository,
+} from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
 describe('ingestInboundMessages', () => {
@@ -17,7 +21,10 @@ describe('ingestInboundMessages', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  const writeFixtures = (messages: unknown) => {
+  const writeFixtures = (
+    messages: unknown,
+    maxNewTasksPer10Minutes?: number,
+  ) => {
     const criteriaFilePath = path.join(directory, 'criteria.md');
     fs.writeFileSync(criteriaFilePath, 'CRITERIA');
     const configFilePath = path.join(directory, 'config.yaml');
@@ -34,11 +41,67 @@ describe('ingestInboundMessages', () => {
         `      criteriaFilePath: ${criteriaFilePath}`,
         '      skipLabelIds: [Label_2]',
         '      newTaskLabelNames: [inbound-message]',
+        ...(maxNewTasksPer10Minutes === undefined
+          ? []
+          : [`      maxNewTasksPer10Minutes: ${maxNewTasksPer10Minutes}`]),
       ].join('\n'),
     );
     const messagesFilePath = path.join(directory, 'messages.json');
     fs.writeFileSync(messagesFilePath, JSON.stringify(messages));
     return { configFilePath, messagesFilePath };
+  };
+
+  const writeTokenFixtures = (
+    messages: unknown,
+    maxNewTasksPer10Minutes?: number,
+  ) => {
+    const tokenListJsonPath = path.join(directory, 'config-tokens.json');
+    fs.writeFileSync(
+      tokenListJsonPath,
+      JSON.stringify([{ name: 'config', token: 'token-config' }]),
+    );
+    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes);
+    fs.writeFileSync(
+      fixtures.configFilePath,
+      `claudeCodeOauthTokenListJsonPath: ${tokenListJsonPath}\n${fs.readFileSync(fixtures.configFilePath, 'utf8')}`,
+    );
+    return fixtures;
+  };
+
+  const addServeSection = (
+    configFilePath: string,
+    stateFilePath: string,
+  ): void => {
+    fs.appendFileSync(
+      configFilePath,
+      [
+        '\n',
+        '  serve:',
+        `    stateFilePath: ${stateFilePath}`,
+        '    sweepIntervalMinutes: 15',
+        '    stallThresholdMinutes: 15',
+        '    renewalMarginMinutes: 60',
+        '    gmail:',
+        '      mailboxAddress: user@example.com',
+        '      topicName: projects/example/topics/gmail',
+        '      subscriptionName: projects/example/subscriptions/gmail',
+        '      serviceAccountKeyFilePath: /tmp/key',
+        '      userOAuthCredentialsFilePath: /tmp/oauth',
+        '      receivedLabelNames:',
+        '        recorded: recorded',
+        '        newTask: new-task',
+        '        noAction: no-action',
+        '    chat:',
+        '      mailboxUserName: users/1',
+        '      subscriptionName: subscriptions/chat',
+        '      targetResource: //chat.googleapis.com/spaces/-',
+        '      eventType: google.workspace.chat.message.v1.created',
+        '      notificationTopicName: projects/example/topics/chat',
+        '      subscriptionPullName: projects/example/subscriptions/chat',
+        '      serviceAccountKeyFilePath: /tmp/key',
+        '      userOAuthCredentialsFilePath: /tmp/oauth',
+      ].join('\n') + '\n',
+    );
   };
 
   it('runs skip-only messages end to end without calling any command', async () => {
@@ -277,5 +340,301 @@ describe('ingestInboundMessages', () => {
     ).rejects.toThrow(
       'projectCode missing is not in inboundMessageIngest.projects',
     );
+  });
+
+  const newTaskMessage = (messageId: string) => ({
+    messageId,
+    channel: 'gmail',
+    conversationId: `thread-${messageId}`,
+    senderAddress: `${messageId}@example.com`,
+    sentAtIso: '2026-12-13T00:00:00Z',
+    subject: `subject ${messageId}`,
+    body: `body ${messageId}`,
+    labelIds: [],
+    isSentByMailbox: false,
+  });
+
+  const emptyServeState = (
+    recentNewTaskCreatedAtIso: string[] = [],
+  ): InboundServeState => ({
+    serviceStartedAtIso: '2026-12-13T00:00:00Z',
+    gmailHistoryId: null,
+    gmailLastSuccessAtIso: null,
+    gmailMessagesListedAtIso: null,
+    chatLastSuccessAtIso: null,
+    gmailWatchExpiresAtIso: null,
+    chatSubscriptionName: null,
+    chatSubscriptionExpiresAtIso: null,
+    lastSweepAtIso: null,
+    chatBaselineAtIso: null,
+    recentNewTaskCreatedAtIso,
+  });
+
+  const inMemoryServeStateRepository = (
+    initial: InboundServeState,
+  ): InboundServeStateRepository & { state: InboundServeState } => {
+    const repository: InboundServeStateRepository & {
+      state: InboundServeState;
+    } = {
+      state: initial,
+      load: jest.fn(() => repository.state),
+      update: jest.fn(
+        (
+          change: (current: InboundServeState) => Partial<InboundServeState>,
+        ) => {
+          repository.state = {
+            ...repository.state,
+            ...change(repository.state),
+          };
+          return repository.state;
+        },
+      ),
+    };
+    return repository;
+  };
+
+  const commandRunnerForNewTasks = (messageIds: string[]) => ({
+    runCommand: jest.fn(async (command: string, args: string[]) => {
+      if (command === 'gh' && args[0] === 'issue')
+        return {
+          exitCode: 0,
+          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stderr: '',
+        };
+      if (command === 'gh')
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+        };
+      if (command === 'claude')
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              judgements: messageIds.map((messageId) => ({
+                messageId,
+                category: 'action',
+                candidateIssueUrl: 'new',
+              })),
+            }),
+            usage: {},
+          }),
+          stderr: '',
+        };
+      throw new Error(`unexpected command: ${command}`);
+    }),
+    spawnInteractive: () => undefined,
+  });
+
+  it('rate-limits the second new task and leaves its message unprocessed', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1'), newTaskMessage('m2')],
+      1,
+    );
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+    };
+    const reservationRepository =
+      inMemoryServeStateRepository(emptyServeState());
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1', 'm2']),
+      processedStateRepository,
+      reservationRepository,
+    );
+
+    expect(
+      result.outcomes.map(({ messageKey, outcome }) => ({
+        messageKey,
+        outcome,
+      })),
+    ).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'taskCreated' },
+      { messageKey: 'gmail:m2', outcome: 'rateLimited' },
+    ]);
+    expect(processed).toEqual(new Set(['gmail:m1']));
+    expect(
+      result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
+    ).toHaveLength(1);
+  });
+
+  it('does not create a missing serve state file for a rate-limit-free message', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: ['Label_2'],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'missing-serve.json');
+    addServeSection(configFilePath, serveStateFilePath);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand: jest.fn(), spawnInteractive: () => undefined },
+    );
+
+    expect(fs.existsSync(serveStateFilePath)).toBe(false);
+  });
+
+  it('enforces the in-memory cap without creating a missing serve state file', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1'), newTaskMessage('m2')],
+      1,
+    );
+    const serveStateFilePath = path.join(directory, 'missing-serve.json');
+    addServeSection(configFilePath, serveStateFilePath);
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1', 'm2']),
+    );
+
+    expect(
+      result.outcomes.map(({ messageKey, outcome }) => ({
+        messageKey,
+        outcome,
+      })),
+    ).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'taskCreated' },
+      { messageKey: 'gmail:m2', outcome: 'rateLimited' },
+    ]);
+    expect(
+      result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
+    ).toHaveLength(1);
+    expect(fs.existsSync(serveStateFilePath)).toBe(false);
+  });
+
+  it('persists a new-task reservation to the supplied repository', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1')],
+      1,
+    );
+    const reservationRepository =
+      inMemoryServeStateRepository(emptyServeState());
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1']),
+      undefined,
+      reservationRepository,
+    );
+
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toHaveLength(
+      1,
+    );
+    expect(
+      Date.parse(reservationRepository.state.recentNewTaskCreatedAtIso[0]),
+    ).toBeGreaterThan(0);
+  });
+
+  it('keeps reservations written by another writer during the run', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1'), newTaskMessage('m2')],
+      5,
+    );
+    const reservationRepository =
+      inMemoryServeStateRepository(emptyServeState());
+    const externallyAddedReservation = new Date().toISOString();
+    const commandRunner = commandRunnerForNewTasks(['m1', 'm2']);
+    const runCommand = commandRunner.runCommand.getMockImplementation();
+    if (!runCommand)
+      throw new Error('command runner implementation is missing');
+    commandRunner.runCommand.mockImplementation(async (command, args) => {
+      if (command === 'claude') {
+        reservationRepository.update((current) => ({
+          recentNewTaskCreatedAtIso: [
+            ...current.recentNewTaskCreatedAtIso,
+            externallyAddedReservation,
+          ],
+        }));
+      }
+      return runCommand(command, args);
+    });
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunner,
+      undefined,
+      reservationRepository,
+    );
+
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toEqual(
+      expect.arrayContaining([
+        externallyAddedReservation,
+        expect.any(String),
+        expect.any(String),
+      ]),
+    );
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toHaveLength(
+      3,
+    );
+  });
+
+  it('does not count a reservation older than ten minutes', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1')],
+      1,
+    );
+    const reservationRepository = inMemoryServeStateRepository(
+      emptyServeState(['2020-01-01T00:00:00.000Z']),
+    );
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1']),
+      undefined,
+      reservationRepository,
+    );
+
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toHaveLength(
+      1,
+    );
+  });
+
+  it('drops an expired reservation when it reserves a new slot', async () => {
+    const now = Date.now();
+    const expiredIso = new Date(now - 20 * 60 * 1000).toISOString();
+    const recentIso1 = new Date(now - 1 * 60 * 1000).toISOString();
+    const recentIso2 = new Date(now - 2 * 60 * 1000).toISOString();
+    const initialReservations = [expiredIso, recentIso1, recentIso2];
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1')],
+      3,
+    );
+    const reservationRepository = inMemoryServeStateRepository(
+      emptyServeState(initialReservations),
+    );
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1']),
+      undefined,
+      reservationRepository,
+    );
+
+    const reservations = reservationRepository.state.recentNewTaskCreatedAtIso;
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(reservations).toHaveLength(3);
+    expect(reservations).not.toContain(expiredIso);
+    expect(reservations).toEqual(
+      expect.arrayContaining([recentIso1, recentIso2]),
+    );
+    expect(
+      reservations.filter(
+        (reservation) => !initialReservations.includes(reservation),
+      ),
+    ).toHaveLength(1);
   });
 });
