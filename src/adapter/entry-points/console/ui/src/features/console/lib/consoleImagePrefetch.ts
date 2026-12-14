@@ -85,6 +85,7 @@ export const createImagePrefetcher = (options: {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
   protectItems: (itemUrls: string[], boardGroups?: BoardImageGroup[]) => void;
+  setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{
@@ -101,6 +102,21 @@ export const createImagePrefetcher = (options: {
   let protectedItemUrls = new Set<string>();
   let boardGroups: BoardImageGroup[] | undefined;
   let proxyUrlsByBoardKey = new Map<string, Set<string>>();
+  const backgroundBoardItemUrls = new Map<string, string[]>();
+  const isBackgroundItemUrl = (itemUrl: string): boolean =>
+    Array.from(backgroundBoardItemUrls.values()).some((itemUrls) =>
+      itemUrls.includes(itemUrl),
+    );
+  const effectiveBoardGroups = (): BoardImageGroup[] | undefined => {
+    if (boardGroups === undefined) return undefined;
+    const boardKeys = new Set(boardGroups.map((group) => group.boardKey));
+    return [
+      ...boardGroups,
+      ...Array.from(backgroundBoardItemUrls.entries())
+        .filter(([boardKey]) => !boardKeys.has(boardKey))
+        .map(([boardKey, itemUrls]) => ({ boardKey, itemUrls })),
+    ];
+  };
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
   const running = new Set<{
@@ -200,12 +216,13 @@ export const createImagePrefetcher = (options: {
   };
   const reportProtectedImages = (): void => {
     const proxyUrls = Array.from(proxyUrlsOf(protectedItemUrls));
-    if (boardGroups === undefined) {
+    const groups = effectiveBoardGroups();
+    if (groups === undefined) {
       options.protectImages?.(proxyUrls);
       return;
     }
     const nextProxyUrlsByBoardKey = new Map(
-      boardGroups.map((group) => [group.boardKey, proxyUrlsOf(group.itemUrls)]),
+      groups.map((group) => [group.boardKey, proxyUrlsOf(group.itemUrls)]),
     );
     const boardKeys = new Set([
       ...proxyUrlsByBoardKey.keys(),
@@ -251,7 +268,7 @@ export const createImagePrefetcher = (options: {
         }
       }
       reorderQueue();
-      if (protectedItemUrls.has(itemUrl)) {
+      if (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl)) {
         reportProtectedImages();
       }
       pump();
@@ -276,6 +293,12 @@ export const createImagePrefetcher = (options: {
       protectedItemUrls = nextProtectedItemUrls;
       reorderQueue();
       if (protectedItemUrls.size > 0) {
+        reportProtectedImages();
+      }
+    },
+    setBackgroundBoardItemUrls: (boardKey, itemUrls) => {
+      backgroundBoardItemUrls.set(boardKey, itemUrls);
+      if (boardGroups !== undefined) {
         reportProtectedImages();
       }
     },
