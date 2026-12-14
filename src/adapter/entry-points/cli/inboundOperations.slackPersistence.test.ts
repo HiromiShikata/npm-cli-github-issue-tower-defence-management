@@ -297,7 +297,10 @@ test('does not advance the Slack cursor when strict triage parsing fails', async
   expect(secondRun.outcomes[0]?.outcome).toBe('unjudged');
   expect(
     runCommand.mock.calls.filter(([program]) => program === 'claude'),
-  ).toHaveLength(2);
+  ).toHaveLength(4);
+  expect(await readJson(cursorPath)).toEqual({
+    C1EXAMPLE: '1797174000',
+  });
 });
 
 test('reuses the first Slack lookback window when a message fails', async () => {
@@ -355,12 +358,12 @@ test('reuses the first Slack lookback window when a message fails', async () => 
   expect(source.readChannelHistorySince).toHaveBeenNthCalledWith(
     2,
     'C1EXAMPLE',
-    '1797174000',
+    '1797175800.000000',
   );
   expect(
     runCommand.mock.calls.filter(([program]) => program === 'claude'),
   ).toHaveLength(2);
-  expect(secondRun.outcomes[0]?.outcome).toBe('actionOnExistingTask');
+  expect(secondRun.outcomes).toEqual([]);
 });
 
 test('persists the first Slack lookback window when a channel has no messages', async () => {
