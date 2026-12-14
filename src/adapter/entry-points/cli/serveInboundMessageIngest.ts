@@ -242,18 +242,26 @@ export const serveInboundMessageIngest = async (
     adapters.sleep ??
     ((milliseconds: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-  const pullGmail = async (): Promise<void> =>
-    serve.handleGmailDeliveries(
+  const waitForNewTaskCap = async (): Promise<void> => {
+    const wait = serve.newTaskCapWaitMilliseconds();
+    if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+  };
+  const pullGmail = async (): Promise<void> => {
+    await serve.handleGmailDeliveries(
       await withInboundOperation('Pub/Sub pull', null, () =>
         adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
       ),
     );
-  const pullChat = async (): Promise<void> =>
-    serve.handleChatDeliveries(
+    await waitForNewTaskCap();
+  };
+  const pullChat = async (): Promise<void> => {
+    await serve.handleChatDeliveries(
       await withInboundOperation('Pub/Sub pull', null, () =>
         adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
       ),
     );
+    await waitForNewTaskCap();
+  };
   if (options.dryRun) {
     await Promise.all([
       withTimeout(pullGmail(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
@@ -306,12 +314,7 @@ export const serveInboundMessageIngest = async (
   ): Promise<void> => {
     const run = guarded(label, source);
     while (!stopped) {
-      if (!(await run(pull))) {
-        await sleep(PULL_RETRY_MILLISECONDS);
-        continue;
-      }
-      const wait = serve.newTaskCapWaitMilliseconds();
-      if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+      if (!(await run(pull))) await sleep(PULL_RETRY_MILLISECONDS);
     }
   };
   const interval = (

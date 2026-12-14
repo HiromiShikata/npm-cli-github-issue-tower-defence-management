@@ -90,7 +90,9 @@ export class ServeInboundMessagesUseCase {
   ): Promise<GmailCycle> {
     const notifications = deliveries.map((delivery) => ({
       delivery,
-      notification: parseGmailPushNotification(delivery.dataBase64),
+      notification: withInboundOperationSync('Gmail push parse', null, () =>
+        parseGmailPushNotification(delivery.dataBase64),
+      ),
     }));
     if (this.d.dryRun)
       for (const n of notifications)
@@ -191,8 +193,8 @@ export class ServeInboundMessagesUseCase {
   ): Unit[] {
     let skippedCount = 0;
     const units = deliveries.map((delivery) => {
-      const data: unknown = JSON.parse(
-        Buffer.from(delivery.dataBase64, 'base64').toString('utf8'),
+      const data = withInboundOperationSync('Chat event parse', null, () =>
+        parseChatPayload(delivery.dataBase64),
       );
       const m = chatMessageEventToInboundMessage(
         { ceType: delivery.attributes['ce-type'] ?? '', data },
@@ -452,7 +454,7 @@ export class ServeInboundMessagesUseCase {
     if (this.d.dryRun) return 0;
     const now = Date.parse(this.d.clock.nowIso());
     const cutoff = now - 10 * 60 * 1000;
-    const recent = this.d.stateRepository
+    const recent = this.namedState
       .load()
       .recentNewTaskCreatedAtIso.filter((time) => Date.parse(time) > cutoff)
       .sort((left, right) => Date.parse(left) - Date.parse(right));
@@ -577,6 +579,8 @@ export class ServeInboundMessagesUseCase {
   }
 }
 const MAX_FAILED_ATTEMPTS = 5;
+const parseChatPayload = (dataBase64: string): unknown =>
+  JSON.parse(Buffer.from(dataBase64, 'base64').toString('utf8'));
 const namedServeStateRepository = (
   repository: InboundServeStateRepository,
 ): InboundServeStateRepository => ({

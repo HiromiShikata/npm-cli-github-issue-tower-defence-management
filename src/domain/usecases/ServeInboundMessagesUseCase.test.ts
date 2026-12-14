@@ -528,6 +528,98 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow('GitHub stall issue lookup failed: lookup unavailable');
   });
 
+  it('names the serve state read when the state cannot be loaded', async () => {
+    const { deps, state } = dependencies();
+    jest.spyOn(state, 'load').mockImplementation(() => {
+      throw new Error('state unreadable');
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('Serve state read failed: state unreadable');
+  });
+
+  it('names the serve state write when a task reservation cannot be saved', async () => {
+    const processMessages = {
+      execute: jest.fn(async (input: { reserveNewTask: () => boolean }) => {
+        input.reserveNewTask();
+        return { outcomes: [], triageUsages: [] };
+      }),
+    };
+    const { deps, state } = dependencies({ processMessages });
+    jest.spyOn(state, 'update').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('Serve state write failed: disk full');
+  });
+
+  it('names the GitHub stall issue create when the cap-reached report cannot be created', async () => {
+    const rateLimited = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
+      triageUsages: [],
+    };
+    const { deps } = dependencies({
+      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    deps.stallIssueRepository.createStallIssue.mockRejectedValue(
+      new Error('create refused'),
+    );
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('GitHub stall issue create failed: create refused');
+  });
+
+  it('names the inbound message processing when the triage run throws', async () => {
+    const { deps } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockRejectedValue(new Error('triage runner down')),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('Inbound message processing failed: triage runner down');
+  });
+
+  it('names the Gmail push parse for a notification without a history id', async () => {
+    const { deps } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([delivery({ emailAddress: 'u' })]),
+    ).rejects.toThrow(/^Gmail push parse failed: /);
+  });
+
+  it('names the Chat event parse for a payload that is not JSON', async () => {
+    const { deps } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleChatDeliveries([
+        {
+          ackId: 'ack-1',
+          publishTimeIso: '2026-12-13T00:00:00Z',
+          attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+          dataBase64: Buffer.from('not json').toString('base64'),
+        },
+      ]),
+    ).rejects.toThrow(/^Chat event parse failed: /);
+  });
+
   it('holds processing while the new-task cap is full', async () => {
     const { deps, state, processMessages, acked, logs } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
