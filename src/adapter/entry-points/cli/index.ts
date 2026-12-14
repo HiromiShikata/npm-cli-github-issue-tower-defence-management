@@ -2501,6 +2501,7 @@ inboundOperationCommand('ingestSlackInboundMessages').action(
         commandRunner: new NodeLocalCommandRunner(),
         slackSource: new SlackWebApiInboundSourceRepository({
           botToken,
+          channelTypes: config.operations.slack.channelTypes,
         }),
       },
     );

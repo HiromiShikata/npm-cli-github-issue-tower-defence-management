@@ -16,7 +16,7 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
   constructor(
     private readonly input: {
       botToken: string;
-      channelTypes?: ('public_channel' | 'private_channel')[];
+      channelTypes: ('public_channel' | 'private_channel')[];
       fetchFunction?: (url: string, init: RequestInit) => Promise<Response>;
     },
   ) {}
@@ -51,9 +51,7 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
     let cursor = '';
     for (let page = 0; page < 20; page += 1) {
       const body = await this.request('users.conversations', {
-        types: (
-          this.input.channelTypes ?? ['public_channel', 'private_channel']
-        ).join(','),
+        types: this.input.channelTypes.join(','),
         exclude_archived: 'true',
         limit: '200',
         ...(cursor ? { cursor } : {}),
