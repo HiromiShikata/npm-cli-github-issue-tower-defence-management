@@ -48,7 +48,7 @@ The Slack bot token needs the read scope matching the configured channel types:
 `groups:read` for `private_channel` and `channels:read` for `public_channel`.
 
 The state directory contains `triage-log.json`, `wake-pending.json`,
-`opus-check-state.json`, and `slack-cursors.json`.
+`ingest-record-retry.json`, `opus-check-state.json`, and `slack-cursors.json`.
 
 ```
 Usage: github-issue-tower-defence-management [command] [options]

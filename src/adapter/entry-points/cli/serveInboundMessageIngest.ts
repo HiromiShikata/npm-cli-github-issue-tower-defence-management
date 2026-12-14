@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
@@ -40,7 +41,12 @@ import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatI
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
-import { createServeIngestRecorder } from './inboundOperations';
+import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
+import {
+  createServeIngestRecorder,
+  readInboundOperationsConfig,
+} from './inboundOperations';
+import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
 
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
@@ -64,6 +70,7 @@ type ServeAdapters = {
     messages: InboundMessage[];
     nowIso: string;
   }) => Promise<void>;
+  pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;
 };
 export type ServeInboundMessageAdapterFactory = (input: {
@@ -177,6 +184,14 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     clock: { nowIso: () => new Date().toISOString() },
     logWriter: { write: (line: string) => process.stdout.write(`${line}\n`) },
     recordIngestResult: createServeIngestRecorder(configFilePath),
+    pendingIngestRecordRepository:
+      new NodeFileInboundPendingIngestRecordRepository(
+        path.join(
+          readInboundOperationsConfig(configFilePath).operations
+            .stateDirectoryPath,
+          'ingest-record-retry.json',
+        ),
+      ),
   };
 };
 export const serveInboundMessageIngest = async (
@@ -249,6 +264,7 @@ export const serveInboundMessageIngest = async (
     clock: adapters.clock,
     dryRun: options.dryRun,
     recordIngestResult: adapters.recordIngestResult,
+    pendingIngestRecordRepository: adapters.pendingIngestRecordRepository,
     triageAvailability: () => tokenListJsonPath !== null,
   });
   const sleep =

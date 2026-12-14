@@ -37,6 +37,10 @@ import type { InboundChatSubscriptionApi } from './adapter-interfaces/InboundCha
 import type { InboundServeStateRepository } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
+import type {
+  InboundPendingIngestRecordRepository,
+  PendingIngestRecord,
+} from './adapter-interfaces/InboundPendingIngestRecordRepository';
 import type { Clock } from './adapter-interfaces/Clock';
 import {
   newTaskCapWaitMilliseconds,
@@ -73,6 +77,7 @@ export class ServeInboundMessagesUseCase {
         messages: InboundMessage[];
         nowIso: string;
       }) => Promise<void>;
+      pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
       triageAvailability?: () => boolean;
     },
   ) {
@@ -242,11 +247,8 @@ export class ServeInboundMessagesUseCase {
     chat: Promise.resolve(),
   };
   private readonly failedAttempts = new Map<string, number>();
-  private readonly pendingIngestRecords: Array<{
-    outcomes: InboundMessageOutcome[];
-    messages: InboundMessage[];
-    nowIso: string;
-  }> = [];
+  private readonly pendingIngestRecords: PendingIngestRecord[] = [];
+  private pendingIngestRecordsLoaded = false;
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -363,6 +365,14 @@ export class ServeInboundMessagesUseCase {
           : { recentNewTaskCreatedAtIso: recent };
       });
     };
+    if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
+      this.pendingIngestRecords.push(
+        ...(await withInboundOperation('Ingest record persistence', null, () =>
+          this.d.pendingIngestRecordRepository.load(),
+        )),
+      );
+      this.pendingIngestRecordsLoaded = true;
+    }
     if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
       const pending = [...this.pendingIngestRecords];
       this.pendingIngestRecords.length = 0;
@@ -371,9 +381,12 @@ export class ServeInboundMessagesUseCase {
           await this.persistIngestRecord(pending[index]);
         } catch (error) {
           this.pendingIngestRecords.push(...pending.slice(index));
+          await this.savePendingIngestRecords();
           throw error;
         }
       }
+      await this.savePendingIngestRecords();
+      return;
     }
     for (const unit of units) {
       const processable = unit.messages.filter(
@@ -403,6 +416,7 @@ export class ServeInboundMessagesUseCase {
           await this.persistIngestRecord(ingestRecord);
         } catch (error) {
           this.pendingIngestRecords.push(ingestRecord);
+          await this.savePendingIngestRecords();
           throw error;
         }
       }
@@ -522,6 +536,11 @@ export class ServeInboundMessagesUseCase {
   }): Promise<void> {
     return withInboundOperation('Ingest record persistence', null, () =>
       this.d.recordIngestResult(input),
+    );
+  }
+  private async savePendingIngestRecords(): Promise<void> {
+    await withInboundOperation('Ingest record persistence', null, () =>
+      this.d.pendingIngestRecordRepository.save([...this.pendingIngestRecords]),
     );
   }
   newTaskCapWaitMilliseconds(): number {
