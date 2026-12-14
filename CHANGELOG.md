@@ -1,3 +1,10 @@
+## [2.257.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.2...v2.257.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **console:** keep every board image cached for offline use ([#4049](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4049)) ([378ff11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/378ff1183cbd11c4fe96cfda00469d55191bf266))
+
 ## [2.257.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.1...v2.257.2) (2026-12-14)
 
 
