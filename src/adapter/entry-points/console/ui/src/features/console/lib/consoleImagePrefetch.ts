@@ -195,7 +195,20 @@ export const createImagePrefetcher = (options: {
     },
     prioritize,
     protectItems: (itemUrls) => {
-      protectedItemUrls = new Set(itemUrls);
+      const nextProtectedItemUrls = new Set(itemUrls);
+      const retainedImageSources = new Set<string>();
+      nextProtectedItemUrls.forEach((itemUrl) => {
+        imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
+          retainedImageSources.add(src);
+        });
+      });
+      protectedItemUrls.forEach((itemUrl) => {
+        if (nextProtectedItemUrls.has(itemUrl)) return;
+        imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
+          if (!retainedImageSources.has(src)) seen.delete(src);
+        });
+      });
+      protectedItemUrls = nextProtectedItemUrls;
       reorderQueue();
       if (protectedItemUrls.size > 0) {
         reportProtectedImages();
