@@ -357,8 +357,13 @@ describe('ServeInboundMessagesUseCase', () => {
       delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
     ]);
 
-    expect(secondRecordIngestResult).toHaveBeenCalledTimes(1);
-    expect(secondRecordIngestResult).toHaveBeenCalledWith({
+    expect(secondRecordIngestResult).toHaveBeenCalledTimes(2);
+    expect(secondRecordIngestResult).toHaveBeenNthCalledWith(1, {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      messages: [message()],
+      nowIso: '2026-12-13T00:01:00Z',
+    });
+    expect(secondRecordIngestResult).toHaveBeenNthCalledWith(2, {
       outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
       messages: [message()],
       nowIso: '2026-12-13T00:01:00Z',
@@ -366,7 +371,101 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(sharedPendingIngestRecordRepository.save).toHaveBeenLastCalledWith(
       [],
     );
-    expect(second.processMessages.execute).not.toHaveBeenCalled();
+    expect(second.processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(second.acked).toEqual(['ack-1']);
+  });
+
+  it('does not repeat side effects when persistence failure causes a Gmail redelivery', async () => {
+    const processed = new Set<string>();
+    const createTask = jest.fn().mockResolvedValue({
+      issueUrl: 'https://github.com/example/tasks/issues/9',
+      title: 'new',
+    });
+    const commentOnTask = jest.fn().mockResolvedValue(undefined);
+    const runTriage = jest.fn().mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: { runTriage },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            commentOnTask,
+            createTask,
+          },
+          processedStateRepository: {
+            isProcessed: async (key: string) => processed.has(key),
+            markProcessed: async (keys: string[]) => {
+              keys.forEach((key) => processed.add(key));
+            },
+          },
+        }).execute(input),
+    };
+    const recordIngestResult = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('record store unavailable'))
+      .mockResolvedValue(undefined);
+    const listHistoryMessageIds = jest
+      .fn()
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h1',
+        messageIds: ['m1'],
+      })
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h2',
+        messageIds: ['m1'],
+      });
+    const { deps, acked } = dependencies({
+      processMessages,
+      recordIngestResult,
+      pendingIngestRecordRepository:
+        dependencies().pendingIngestRecordRepository,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const firstDelivery = delivery({
+      emailAddress: 'user@example.com',
+      historyId: 'h1',
+    });
+
+    await expect(
+      useCase.handleGmailDeliveries([firstDelivery]),
+    ).rejects.toThrow(
+      'Ingest record persistence failed: record store unavailable',
+    );
+    await useCase.handleGmailDeliveries([
+      {
+        ...firstDelivery,
+        dataBase64: Buffer.from(
+          JSON.stringify({
+            emailAddress: 'user@example.com',
+            historyId: 'h2',
+          }),
+        ).toString('base64'),
+      },
+    ]);
+
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledTimes(0);
+    expect(createTask.mock.calls.length + commentOnTask.mock.calls.length).toBe(
+      1,
+    );
+    expect(acked).toEqual(['ack-1']);
   });
 
   it('leaves pending messages untouched while triage is unavailable', async () => {
