@@ -104,7 +104,11 @@ const notification = (historyId: string): InboundPushDelivery => ({
 const nextTurn = (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
 
-const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
+const fakes = (
+  pull: (name: string) => Promise<InboundPushDelivery[]>,
+  recentNewTaskCreatedAtIso: string[] = [],
+  beforeLoad: () => void = () => undefined,
+) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
@@ -129,8 +133,9 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
     chatBaselineAtIso: null,
-    recentNewTaskCreatedAtIso: [],
+    recentNewTaskCreatedAtIso,
   };
+  const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
   const factory: ServeInboundMessageAdapterFactory = async (input) => {
     expect(input.processedStateFilePath).toBe(
@@ -171,7 +176,10 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
         }),
       },
       stateRepository: {
-        load: () => serveState,
+        load: () => {
+          beforeLoad();
+          return serveState;
+        },
         update: (change) => {
           serveState = { ...serveState, ...change(serveState) };
           return serveState;
@@ -201,10 +209,21 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
       },
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
-      sleep: nextTurn,
+      sleep: async (milliseconds) => {
+        sleepCalls.push(milliseconds);
+        await nextTurn();
+      },
     };
   };
-  return { factory, logs, acked, labels, triageRun, state: () => serveState };
+  return {
+    factory,
+    logs,
+    acked,
+    labels,
+    triageRun,
+    sleepCalls,
+    state: () => serveState,
+  };
 };
 
 const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
@@ -270,6 +289,109 @@ describe('serveInboundMessageIngest', () => {
     expect(f.logs.join('\n')).toContain(
       'dryRun Gmail notification historyId=h1',
     );
+  });
+
+  it('sleeps until a reservation expires once the new-task cap is full', async () => {
+    let gmailPulls = 0;
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) return [notification('h1')];
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      Array.from({ length: 5 }, () => '2026-12-13T00:00:00Z'),
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.triageRun).not.toHaveBeenCalled();
+    expect(f.acked).toEqual([]);
+    expect(f.sleepCalls).toContain(541000);
+  });
+
+  it('names the Pub/Sub pull as the failing operation in the pull failure line', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) {
+        gmailPulls += 1;
+        if (gmailPulls === 1)
+          throw new Error('Requested entity was not found.');
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      }
+      return [];
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.logs).toContain(
+      'inbound serve Gmail pull failed: Pub/Sub pull failed: Requested entity was not found.',
+    );
+  });
+
+  it('logs a state read failure on the cap-wait path and keeps the pull loop serving', async () => {
+    let gmailPulls = 0;
+    let pulledNotification = false;
+    let loadsAfterPull = 0;
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) {
+            pulledNotification = true;
+            return [notification('h1')];
+          }
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      Array.from({ length: 5 }, () => '2026-12-13T00:00:00Z'),
+      () => {
+        if (!pulledNotification) return;
+        loadsAfterPull += 1;
+        if (loadsAfterPull >= 2) throw new Error('state unreadable');
+      },
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.logs).toContain(
+      'inbound serve Gmail pull failed: Serve state read failed: state unreadable',
+    );
+    expect(gmailPulls).toBeGreaterThan(1);
+    expect(f.triageRun).not.toHaveBeenCalled();
   });
 
   it('uses the token path from --configFilePath when no token config file is given', async () => {

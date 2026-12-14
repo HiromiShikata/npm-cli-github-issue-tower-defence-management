@@ -343,6 +343,7 @@ test('reuses the first Slack lookback window when a message fails', async () => 
     {
       messageKey: 'slack:C1EXAMPLE/1797175800.000000',
       outcome: 'unjudged',
+      reason: 'triage returned no judgement for this message',
     },
   ]);
   const cursorPath = path.join(paths.stateDirectoryPath, 'slack-cursors.json');

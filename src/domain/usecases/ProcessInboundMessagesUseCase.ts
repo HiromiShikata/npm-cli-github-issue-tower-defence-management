@@ -35,7 +35,7 @@ export type InboundOutcomeBody =
   | { outcome: 'taskCreated'; issueUrl: string }
   | { outcome: 'rateLimited' }
   | { outcome: 'ignored' }
-  | { outcome: 'unjudged' }
+  | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
 
 export type InboundMessageOutcome = InboundOutcomeBody & { messageKey: string };
@@ -243,6 +243,7 @@ export class ProcessInboundMessagesUseCase {
         outcomes.push({
           messageKey: inboundMessageKeyOf(message),
           outcome: 'unjudged',
+          reason: 'triage returned no judgement for this message',
         });
       }
     }
