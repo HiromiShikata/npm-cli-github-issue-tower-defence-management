@@ -436,8 +436,9 @@ self.addEventListener('fetch', (event) => {
             }
             return response;
           }
+          let response;
           try {
-            const response = await fetch(event.request);
+            response = await fetch(event.request);
             if (
               !response.ok &&
               response.status >= 500 &&
@@ -449,11 +450,6 @@ self.addEventListener('fetch', (event) => {
               }
               return response;
             }
-            if (response.ok && isRasterImageResponse(response)) {
-              await cache.put(cacheKey, response.clone());
-              await trimImageCache(cache, cacheKey);
-            }
-            return response;
           } catch (cause) {
             const cached = await cache.match(cacheKey);
             if (cached !== undefined && isRasterImageResponse(cached)) {
@@ -461,6 +457,11 @@ self.addEventListener('fetch', (event) => {
             }
             throw cause;
           }
+          if (response.ok && isRasterImageResponse(response)) {
+            await cache.put(cacheKey, response.clone());
+            await trimImageCache(cache, cacheKey);
+          }
+          return response;
         }),
       );
     }
