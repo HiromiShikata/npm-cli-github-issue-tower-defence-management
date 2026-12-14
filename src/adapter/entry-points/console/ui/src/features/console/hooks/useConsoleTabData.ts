@@ -45,6 +45,10 @@ export type ConsoleTabSnapshot = {
 
 export type ConsoleTabDataState = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
+  snapshotsByProject: Record<
+    string,
+    Record<ConsoleTabName, ConsoleTabSnapshot | null>
+  >;
   isLoading: boolean;
   settledTabs: Record<ConsoleTabName, boolean>;
   isAllTabsSettled: boolean;
@@ -669,8 +673,11 @@ export const useConsoleTabData = (
   );
 
   const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
+  const snapshotsByProject = Object.fromEntries(snapshotRegistry.current) as
+    Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
   return {
     snapshots,
+    snapshotsByProject,
     isLoading,
     settledTabs,
     isAllTabsSettled,
