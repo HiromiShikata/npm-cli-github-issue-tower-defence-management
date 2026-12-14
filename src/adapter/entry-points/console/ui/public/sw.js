@@ -72,7 +72,12 @@ const isGithubusercontentImageUrl = (value) => {
 };
 
 const repositoryFromItemUrl = (value) => {
-  const parsed = URL.canParse(value) ? new URL(value) : null;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
   if (
     parsed === null ||
     parsed.protocol !== 'https:' ||
@@ -199,7 +204,10 @@ const replaceClientImagePins = async (clientId, keys) => {
   );
 };
 
-const writeBoardImagePins = async (pinGroupId, addKeys, releaseKeys) => {
+const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
+  const releaseKeys = new Set(
+    [...releasedKeys].filter((key) => !addKeys.has(key)),
+  );
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const groupPins = (await readImagePins(pins)).filter(
     (pin) => pin.clientId === pinGroupId,
@@ -382,7 +390,10 @@ const keysFromProxyUrls = (proxyUrls) =>
 
 const BOARD_PIN_GROUP_PREFIX = 'board:';
 
-const applyBoardImagePins = (pinGroupId, addKeys, releaseKeys, event) => {
+const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
+  const releaseKeys = new Set(
+    [...releasedKeys].filter((key) => !addKeys.has(key)),
+  );
   const next = new Set(
     [...(protectedKeysByClient.get(pinGroupId) ?? []), ...addKeys].filter(
       (key) => !releaseKeys.has(key),
