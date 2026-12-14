@@ -7,6 +7,7 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
+import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
@@ -27,7 +28,10 @@ import {
   RunInboundTriageCheckUseCase,
   type RunInboundTriageCheckResult,
 } from '../../../domain/usecases/RunInboundTriageCheckUseCase';
-import { PollSlackInboundMessagesUseCase } from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
+import {
+  PollSlackInboundMessagesUseCase,
+  SLACK_MENTIONS_CURSOR_KEY,
+} from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
@@ -35,11 +39,20 @@ import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileI
 import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
 import { NodeFileInboundOpusCheckStateRepository } from '../../repositories/NodeFileInboundOpusCheckStateRepository';
 import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFileInboundSlackCursorRepository';
+import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import {
+  releaseNewTaskSlot,
+  reserveNewTaskSlot,
+} from '../../../domain/services/inboundMessage/newTaskReservation';
+import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
-import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
+import {
+  slackCursorsAfter,
+  type SlackCursorMap,
+} from '../../../domain/services/inboundMessage/inboundSlackCursor';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -218,6 +231,56 @@ export const createServeIngestRecorder =
       readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
     await persistInboundRecords({ stateDirectoryPath, ...input });
   };
+const baselineIsoByChannelOf = (
+  initialCursors: SlackCursorMap,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(initialCursors)
+      .filter(([key]) => key !== SLACK_MENTIONS_CURSOR_KEY)
+      .map(([channelId, ts]) => [
+        channelId,
+        new Date(Number(ts) * 1000).toISOString(),
+      ]),
+  );
+
+const newTaskReservationRepositoryOf = (
+  configFilePath: string,
+  ingestStateFilePath: string,
+): {
+  filePath: string;
+  repository: NodeFileInboundServeStateRepository;
+} | null => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  const section = isRecord(document)
+    ? document.inboundMessageIngest
+    : undefined;
+  const serve =
+    isRecord(section) && section.serve !== undefined
+      ? parseInboundServeConfig(section.serve)
+      : null;
+  const filePath =
+    serve?.stateFilePath ?? `${ingestStateFilePath}.new-task-reservations.json`;
+  if (serve !== null && !fs.existsSync(filePath)) return null;
+  return {
+    filePath,
+    repository: new NodeFileInboundServeStateRepository(filePath),
+  };
+};
+const recentNewTaskReservationsFromFile = (filePath: string): string[] => {
+  const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const reservations = isRecord(value)
+    ? value.recentNewTaskCreatedAtIso
+    : undefined;
+  if (
+    !Array.isArray(reservations) ||
+    !reservations.every(
+      (reservation): reservation is string => typeof reservation === 'string',
+    )
+  )
+    throw new Error('invalid serve state');
+  return reservations;
+};
+
 export const runIngestSlackInboundMessages = async (
   options: {
     configFilePath: string;
@@ -229,6 +292,7 @@ export const runIngestSlackInboundMessages = async (
   deps: {
     commandRunner: LocalCommandRunner;
     slackSource: InboundSlackSourceRepository;
+    userSlackSource?: InboundUserSlackSourceRepository;
   },
 ): Promise<{
   entries: number;
@@ -236,6 +300,7 @@ export const runIngestSlackInboundMessages = async (
   intendedActions: string[];
   triageUsages: InboundTriageUsage[];
   channelFailures: { channelId: string; reason: string }[];
+  baselineIsoByChannel: Record<string, string>;
 }> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   const { ingest } = projectOf(config, options.projectCode);
@@ -246,6 +311,7 @@ export const runIngestSlackInboundMessages = async (
   );
   const polled = await new PollSlackInboundMessagesUseCase({
     slackSource: deps.slackSource,
+    userSlackSource: deps.userSlackSource,
     cursorRepository: cursors,
   }).execute({
     nowIso: options.nowIso,
@@ -261,6 +327,66 @@ export const runIngestSlackInboundMessages = async (
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
+  const reservation = newTaskReservationRepositoryOf(
+    options.configFilePath,
+    config.ingest.stateFilePath,
+  );
+  const reservationRepository = reservation?.repository ?? null;
+  const reservationFilePath = reservation?.filePath;
+  const persistReservations = reservationRepository !== null && !options.dryRun;
+  const maximumNewTasks = ingest.maxNewTasksPer10Minutes ?? 5;
+  let reservationState: string[];
+  if (reservationRepository === null) {
+    reservationState = [];
+  } else if (options.dryRun) {
+    reservationState =
+      reservationFilePath === undefined || !fs.existsSync(reservationFilePath)
+        ? []
+        : recentNewTaskReservationsFromFile(reservationFilePath);
+  } else {
+    reservationState = reservationRepository.load().recentNewTaskCreatedAtIso;
+  }
+  const reservations: string[] = [];
+  const reserveNewTask = (): boolean => {
+    if (reservationRepository === null || !persistReservations) {
+      const result = reserveNewTaskSlot(
+        reservationState,
+        options.nowIso,
+        maximumNewTasks,
+      );
+      reservationState = result.reservations;
+      if (result.reserved) reservations.push(options.nowIso);
+      return result.reserved;
+    }
+    let reserved = false;
+    const nextState = reservationRepository.update((current) => {
+      const result = reserveNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        options.nowIso,
+        maximumNewTasks,
+      );
+      reserved = result.reserved;
+      return { recentNewTaskCreatedAtIso: result.reservations };
+    });
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+    if (reserved) reservations.push(options.nowIso);
+    return reserved;
+  };
+  const releaseNewTaskReservation = (): void => {
+    const reservationIso = reservations.pop();
+    if (reservationIso === undefined) return;
+    if (reservationRepository === null || !persistReservations) {
+      reservationState = releaseNewTaskSlot(reservationState, reservationIso);
+      return;
+    }
+    const nextState = reservationRepository.update((current) => ({
+      recentNewTaskCreatedAtIso: releaseNewTaskSlot(
+        current.recentNewTaskCreatedAtIso,
+        reservationIso,
+      ),
+    }));
+    reservationState = nextState.recentNewTaskCreatedAtIso;
+  };
   const result = await new ProcessInboundMessagesUseCase({
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
@@ -277,7 +403,8 @@ export const runIngestSlackInboundMessages = async (
     messages: polled.entries.flatMap((entry) =>
       entry.message === null ? [] : [entry.message],
     ),
-    reserveNewTask: () => true,
+    reserveNewTask,
+    releaseNewTaskReservation,
   });
   if (!options.dryRun) {
     await persistInboundRecords({
@@ -295,11 +422,12 @@ export const runIngestSlackInboundMessages = async (
       slackCursorsAfter({
         previous: polled.cursorsBefore,
         initial: polled.initialCursors,
-        entries: polled.entries,
+        entries: polled.cursorEntries,
         isFullyProcessed: (message) => {
           const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
           return (
-            kind === undefined || (kind !== 'failed' && kind !== 'unjudged')
+            kind === undefined ||
+            (kind !== 'failed' && kind !== 'unjudged' && kind !== 'rateLimited')
           );
         },
       }),
@@ -312,5 +440,6 @@ export const runIngestSlackInboundMessages = async (
     intendedActions,
     triageUsages: result.triageUsages,
     channelFailures: polled.channelFailures,
+    baselineIsoByChannel: baselineIsoByChannelOf(polled.initialCursors),
   };
 };

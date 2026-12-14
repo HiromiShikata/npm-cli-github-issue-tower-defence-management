@@ -68,6 +68,7 @@ import {
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
+import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
@@ -2509,20 +2510,29 @@ inboundOperationCommand('runInboundTriageCheck').action(
 inboundOperationCommand('ingestSlackInboundMessages').action(
   async (options: InboundOperationCliOptions) => {
     const config = readInboundOperationsConfig(options.configFilePath);
-    if (config.operations.slack === null) {
-      throw new Error('Slack configuration is required');
+    const slack = config.operations.slack;
+    if (slack === null) {
+      console.log(
+        'Slack inbound ingest skipped: inboundMessageIngest.slack is not configured',
+      );
+      return;
     }
-    const botToken = fs
-      .readFileSync(config.operations.slack.botTokenFilePath, 'utf8')
-      .trim();
+    const botToken = fs.readFileSync(slack.botTokenFilePath, 'utf8').trim();
+    const userSlackSource =
+      slack.userTokenFilePath === undefined
+        ? undefined
+        : new SlackWebApiInboundUserSourceRepository({
+            userToken: fs.readFileSync(slack.userTokenFilePath, 'utf8').trim(),
+          });
     const result = await runIngestSlackInboundMessages(
       { ...options, nowIso: new Date().toISOString() },
       {
         commandRunner: new NodeLocalCommandRunner(),
         slackSource: new SlackWebApiInboundSourceRepository({
           botToken,
-          channelTypes: config.operations.slack.channelTypes,
+          channelTypes: slack.channelTypes,
         }),
+        userSlackSource,
       },
     );
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

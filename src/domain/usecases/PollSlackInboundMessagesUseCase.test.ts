@@ -1,9 +1,6 @@
-import {
-  PollSlackInboundMessagesUseCase,
-  SLACK_INITIAL_LOOKBACK_SECONDS,
-} from './PollSlackInboundMessagesUseCase';
+import { PollSlackInboundMessagesUseCase } from './PollSlackInboundMessagesUseCase';
 describe('PollSlackInboundMessagesUseCase', () => {
-  it('uses cursor or one-hour lookback, drops cursor duplicates, and does not write cursor', async () => {
+  it('uses cursor or the current time as first-run baseline, drops cursor duplicates, and does not write cursor', async () => {
     const source = {
       listMemberChannelIds: jest.fn(async () => ['C1']),
       readChannelHistorySince: jest.fn(async () => [
@@ -31,7 +28,7 @@ describe('PollSlackInboundMessagesUseCase', () => {
     }).execute({ nowIso: '1970-01-02T00:00:00.000Z', botUserId: 'U0EXAMPLE' });
     expect(source.readChannelHistorySince).toHaveBeenLastCalledWith(
       'C1',
-      String(86400 - SLACK_INITIAL_LOOKBACK_SECONDS),
+      '86400',
     );
   });
 

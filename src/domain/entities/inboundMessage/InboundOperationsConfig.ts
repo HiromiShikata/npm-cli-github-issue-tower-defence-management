@@ -7,6 +7,7 @@ export type InboundSlackConfig = {
   botTokenFilePath: string;
   botUserId: string;
   channelTypes: ('public_channel' | 'private_channel')[];
+  userTokenFilePath?: string;
 };
 export type InboundOperationsConfig = {
   stateDirectoryPath: string;
