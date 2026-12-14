@@ -2,7 +2,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import YAML from 'yaml';
-import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type {
+  LocalCommandRunner,
+  LocalCommandRunnerOptions,
+} from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { SlackRawMessage } from '../../../domain/services/inboundMessage/inboundSlackMessage';
@@ -33,12 +36,18 @@ const createTestPaths = async (): Promise<TestPaths> => {
   const messagesFilePath = path.join(root, 'messages.json');
   const criteriaFilePath = path.join(root, 'criteria.txt');
   const rulesFilePath = path.join(root, 'rules.txt');
+  const tokenListJsonPath = path.join(root, 'tokens.json');
   await fs.promises.mkdir(stateDirectoryPath, { recursive: true });
   await fs.promises.writeFile(criteriaFilePath, 'Neutral criteria.');
   await fs.promises.writeFile(rulesFilePath, 'Neutral rules.');
   await fs.promises.writeFile(
+    tokenListJsonPath,
+    JSON.stringify([{ name: 'test', token: 'TRIAGE-OAUTH-TOKEN' }]),
+  );
+  await fs.promises.writeFile(
     configFilePath,
     YAML.stringify({
+      claudeCodeOauthTokenListJsonPath: tokenListJsonPath,
       inboundMessageIngest: {
         stateFilePath,
         stateDirectoryPath,
@@ -93,42 +102,49 @@ const createCommandRunner = (
     ],
   }),
 ) => {
-  const runCommand = jest.fn(async (program: string, args: string[]) => {
-    if (
-      program === 'gh' &&
-      args[0] === 'api' &&
-      args.includes('search/issues')
-    ) {
-      const query = args.find((argument) => argument.startsWith('q=')) ?? '';
-      return {
-        stdout: query.includes('slack:U1EXAMPLE')
-          ? JSON.stringify({
-              total_count: 1,
-              items: [{ html_url: issueUrl, title: 'Existing task' }],
-            })
-          : JSON.stringify({ total_count: 0, items: [] }),
-        stderr: '',
-        exitCode: 0,
-      };
-    }
-    if (program === 'claude') {
-      return {
-        stdout: JSON.stringify({
-          result: claudeResult,
-          usage: { input_tokens: 4, output_tokens: 2 },
-        }),
-        stderr: '',
-        exitCode: 0,
-      };
-    }
-    if (
-      program === 'gh' &&
-      args.some((argument) => argument.endsWith('/comments'))
-    ) {
-      return { stdout: '{}', stderr: '', exitCode: 0 };
-    }
-    throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
-  });
+  const runCommand = jest.fn(
+    async (
+      program: string,
+      args: string[],
+      options?: LocalCommandRunnerOptions,
+    ) => {
+      void options;
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args.includes('search/issues')
+      ) {
+        const query = args.find((argument) => argument.startsWith('q=')) ?? '';
+        return {
+          stdout: query.includes('slack:U1EXAMPLE')
+            ? JSON.stringify({
+                total_count: 1,
+                items: [{ html_url: issueUrl, title: 'Existing task' }],
+              })
+            : JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (program === 'claude') {
+        return {
+          stdout: JSON.stringify({
+            result: claudeResult,
+            usage: { input_tokens: 4, output_tokens: 2 },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (
+        program === 'gh' &&
+        args.some((argument) => argument.endsWith('/comments'))
+      ) {
+        return { stdout: '{}', stderr: '', exitCode: 0 };
+      }
+      throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+    },
+  );
   const runner: LocalCommandRunner = {
     runCommand,
     spawnInteractive: () => undefined,
@@ -167,6 +183,14 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(
       runCommand.mock.calls.filter(([program]) => program === 'claude'),
     ).toHaveLength(1);
+    const claudeCall = runCommand.mock.calls.find(
+      ([program]) => program === 'claude',
+    );
+    expect(claudeCall?.[2]).toEqual(
+      expect.objectContaining({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: 'TRIAGE-OAUTH-TOKEN' },
+      }),
+    );
     expect(
       runCommand.mock.calls.filter(([, args]) =>
         args.some((argument) => argument.endsWith('/comments')),

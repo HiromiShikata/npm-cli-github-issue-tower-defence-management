@@ -85,12 +85,18 @@ const createFixture = () => {
   fs.mkdirSync(stateDirectoryPath);
   const criteriaFilePath = path.join(directory, 'criteria.md');
   const rulesFilePath = path.join(directory, 'rules.md');
+  const tokenListJsonPath = path.join(directory, 'tokens.json');
   fs.writeFileSync(criteriaFilePath, 'criteria placeholder');
   fs.writeFileSync(rulesFilePath, 'rules placeholder');
+  fs.writeFileSync(
+    tokenListJsonPath,
+    JSON.stringify([{ name: 'test', token: 'TRIAGE-OAUTH-TOKEN' }]),
+  );
   const configFilePath = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     configFilePath,
-    `inboundMessageIngest:
+    `claudeCodeOauthTokenListJsonPath: '${tokenListJsonPath}'
+inboundMessageIngest:
   stateFilePath: '${path.join(directory, 'processed.json')}'
   stateDirectoryPath: '${stateDirectoryPath}'
   triage:
@@ -367,6 +373,13 @@ describe('inbound operation command wrappers', () => {
 
       expect(result.kind).toBe('checked');
       expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledWith(
+        'claude',
+        expect.any(Array),
+        expect.objectContaining({
+          env: { CLAUDE_CODE_OAUTH_TOKEN: 'TRIAGE-OAUTH-TOKEN' },
+        }),
+      );
       if (dryRun) {
         expect(commentOnTask).not.toHaveBeenCalled();
         expect(createTask).not.toHaveBeenCalled();
