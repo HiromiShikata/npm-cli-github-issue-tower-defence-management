@@ -137,6 +137,7 @@ const fakes = (
   };
   const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
+  const recordIngestResult = jest.fn().mockResolvedValue(undefined);
   const factory: ServeInboundMessageAdapterFactory = async (input) => {
     expect(input.processedStateFilePath).toBe(
       path.join(directory, 'processed.json'),
@@ -209,6 +210,7 @@ const fakes = (
       },
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
+      recordIngestResult,
       sleep: async (milliseconds) => {
         sleepCalls.push(milliseconds);
         await nextTurn();
@@ -221,6 +223,7 @@ const fakes = (
     acked,
     labels,
     triageRun,
+    recordIngestResult,
     sleepCalls,
     state: () => serveState,
   };
@@ -268,6 +271,13 @@ describe('serveInboundMessageIngest', () => {
     expect(f.state().gmailHistoryId).toBe('h2');
     expect(f.state().chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
     expect(f.logs.join('\n')).toContain('m1');
+    expect(f.recordIngestResult).toHaveBeenCalledWith({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      messages: [
+        expect.objectContaining({ messageId: 'm1', channel: 'gmail' }),
+      ],
+      nowIso: '2026-12-13T00:01:00Z',
+    });
   });
 
   it('performs one read-only cycle in dry run without acking or writing state', async () => {
