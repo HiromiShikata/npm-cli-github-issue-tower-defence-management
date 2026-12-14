@@ -1,3 +1,10 @@
+## [2.257.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.0...v2.257.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **inbound:** bound candidate search, skip drafts, persist serve ingest records and wake thread-matched tasks ([#4048](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4048)) ([3b38c0d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3b38c0d71e0c6830fdf6d0b685951b26e5dd6a37))
+
 # [2.257.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.2...v2.257.0) (2026-12-14)
 
 
