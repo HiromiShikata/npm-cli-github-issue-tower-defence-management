@@ -1,6 +1,43 @@
 import { createImagePrefetcher } from './consoleImagePrefetch';
 
 describe('createImagePrefetcher retry behavior', () => {
+  const imageProtectionCases = [
+    {
+      name: 'refetches an image when its item leaves and returns to the board',
+      expectedFetchCount: 2,
+      itemLeavesBoard: true,
+    },
+    {
+      name: 'does not refetch an image while its item stays on the board',
+      expectedFetchCount: 1,
+      itemLeavesBoard: false,
+    },
+  ];
+
+  it.each(imageProtectionCases)(
+    '$name',
+    async ({ expectedFetchCount, itemLeavesBoard }) => {
+      const imageSource = 'https://github.com/user-attachments/assets/board';
+      const proxyUrl = `proxy:${imageSource}`;
+      const fetchImage = jest.fn(async () => undefined);
+      const prefetcher = createImagePrefetcher({
+        concurrency: 1,
+        buildProxyUrl: () => proxyUrl,
+        fetchImage,
+      });
+
+      prefetcher.protectItems(['item-a']);
+      prefetcher.enqueue('item-a', [`![board](${imageSource})`]);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      prefetcher.protectItems(itemLeavesBoard ? [] : ['item-a']);
+      prefetcher.enqueue('item-a', [`![board](${imageSource})`]);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      expect(fetchImage).toHaveBeenCalledTimes(expectedFetchCount);
+    },
+  );
+
   it('retries a failed image fetch and stores the successful result', async () => {
     const imageSource = 'https://github.com/user-attachments/assets/retry';
     const proxyUrl = `proxy:${imageSource}`;
