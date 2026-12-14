@@ -673,8 +673,9 @@ export const useConsoleTabData = (
   );
 
   const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
-  const snapshotsByProject = Object.fromEntries(snapshotRegistry.current) as
-    Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
+  const snapshotsByProject = Object.fromEntries(
+    snapshotRegistry.current,
+  ) as Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
   return {
     snapshots,
     snapshotsByProject,
