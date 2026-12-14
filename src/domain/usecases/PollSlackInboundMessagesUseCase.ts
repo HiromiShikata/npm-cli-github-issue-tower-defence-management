@@ -44,11 +44,15 @@ export class PollSlackInboundMessagesUseCase {
     const cursorsBefore = await this.dependencies.cursorRepository.read();
     const userSource = this.dependencies.userSlackSource;
     const baselineTs = String(Date.parse(input.nowIso) / 1000);
-    const isFirstRun = Object.keys(cursorsBefore).length === 0;
     const initialCursors: SlackCursorMap = {};
     const channelFailures: SlackChannelFailure[] = [];
     const historyEntries: SlackPolledEntry[] = [];
-    if (isFirstRun && userSource !== undefined)
+    // A missing mentions cursor starts at now, so search hits older than the
+    // first poll are never backfilled, even when channel cursors already exist.
+    if (
+      cursorsBefore[SLACK_MENTIONS_CURSOR_KEY] === undefined &&
+      userSource !== undefined
+    )
       initialCursors[SLACK_MENTIONS_CURSOR_KEY] = baselineTs;
 
     const collectHistory = async (
