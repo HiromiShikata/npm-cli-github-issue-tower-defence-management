@@ -147,11 +147,7 @@ export const ingestInboundMessages = async (
         maximum,
       );
       reservation = result;
-      if (
-        result.reservations.length !== current.recentNewTaskCreatedAtIso.length
-      )
-        return { recentNewTaskCreatedAtIso: result.reservations };
-      return {};
+      return { recentNewTaskCreatedAtIso: result.reservations };
     });
     reservationState = nextState.recentNewTaskCreatedAtIso;
     if (reservation === undefined) throw new Error('reservation is missing');
