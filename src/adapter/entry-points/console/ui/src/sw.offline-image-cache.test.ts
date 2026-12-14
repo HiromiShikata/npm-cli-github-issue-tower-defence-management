@@ -63,10 +63,13 @@ const cacheKey = (source: string, requestedItemUrl = itemUrl): string => {
 
 const createHarness = (
   clientIds: string[],
-  options: { imageCachePutError?: Error } = {},
+  options: {
+    imageCachePutError?: Error;
+    stores?: Map<string, Map<string, unknown>>;
+  } = {},
 ) => {
   const listeners: Record<string, Listener> = {};
-  const stores = new Map<string, Map<string, unknown>>();
+  const stores = options.stores ?? new Map<string, Map<string, unknown>>();
   const open = jest.fn(async (name: string) => {
     let store = stores.get(name);
     if (store === undefined) {
@@ -199,6 +202,41 @@ describe('offline image cache retention', () => {
         key.startsWith(`${origin}/api/img`),
       ),
     ).toHaveLength(302);
+  });
+
+  it('keeps the board protection of a closed client after the browser restarts', async () => {
+    const beforeRestart = createHarness(['tab-old']);
+    const imageCache = new Map<string, unknown>();
+    const boardImage = imageUrl(
+      'user-images.githubusercontent.com',
+      'board-image',
+    );
+    imageCache.set(
+      cacheKey(boardImage),
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    for (let index = 0; index < 301; index += 1) {
+      imageCache.set(
+        cacheKey(
+          imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
+        ),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
+      );
+    }
+    beforeRestart.stores.set('console-image-v1', imageCache);
+    await sendProtection(beforeRestart, 'tab-old', [boardImage]);
+
+    const afterRestart = createHarness(['tab-new'], {
+      stores: beforeRestart.stores,
+    });
+    const added = imageUrl('user-images.githubusercontent.com', 'added');
+    afterRestart.mockFetch.mockResolvedValue(
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    await fetchImage(afterRestart, added);
+    expect(imageCache.has(cacheKey(boardImage))).toBe(true);
   });
 
   it('keeps content-addressed GitHub images cache-first and immutable', async () => {
