@@ -54,7 +54,7 @@ const proxyUrl = (source: string, requestedItemUrl = itemUrl): string =>
   `${origin}/api/img?url=${encodeURIComponent(source)}&itemUrl=${encodeURIComponent(requestedItemUrl)}`;
 
 const cacheKey = (source: string): string =>
-  `${origin}/api/img?url=${encodeURIComponent(source)}&repo=owner%2Frepo`;
+  `${origin}/api/img?url=${encodeURIComponent(source)}`;
 
 const createHarness = (clientIds: string[]) => {
   const listeners: Record<string, Listener> = {};
@@ -225,9 +225,15 @@ describe('offline image cache retention', () => {
       harness.mockFetch.mockResolvedValueOnce(response);
 
       await expect(fetchImage(harness, source)).resolves.toBe(response);
-      expect(
-        harness.stores.get('console-image-v1')?.get(cacheKey(source)),
-      ).toBe(response);
+      const storedResponse = harness.stores
+        .get('console-image-v1')
+        ?.get(cacheKey(source));
+      expect(storedResponse).toBeDefined();
+      expect(storedResponse).not.toBe(response);
+      expect(storedResponse).toHaveProperty('status', 200);
+      expect((storedResponse as Response).headers.get('content-type')).toBe(
+        'image/png',
+      );
     },
   );
 
