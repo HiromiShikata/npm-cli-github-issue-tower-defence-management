@@ -71,15 +71,32 @@ const isGithubusercontentImageUrl = (value) => {
   );
 };
 
-const buildImageCacheKey = (imageUrl) => {
+const repositoryFromItemUrl = (value) => {
+  const parsed = URL.canParse(value) ? new URL(value) : null;
+  if (
+    parsed === null ||
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'github.com'
+  ) {
+    return null;
+  }
+  const match = parsed.pathname.match(
+    /^\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/,
+  );
+  return match === null ? null : `${match[1]}/${match[2]}`;
+};
+
+const buildImageCacheKey = (imageUrl, itemUrl) => {
   if (
     imageUrl === null ||
     (!isImmutableImageUrl(imageUrl) && !isGithubusercontentImageUrl(imageUrl))
   ) {
     return null;
   }
+  const repository = repositoryFromItemUrl(itemUrl);
+  if (repository === null) return null;
   return new URL(
-    `/api/img?url=${encodeURIComponent(imageUrl)}`,
+    `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
     self.location.origin,
   ).href;
 };
@@ -91,7 +108,10 @@ const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   } catch {
     return null;
   }
-  return buildImageCacheKey(parsed.searchParams.get('url'));
+  return buildImageCacheKey(
+    parsed.searchParams.get('url'),
+    parsed.searchParams.get('itemUrl'),
+  );
 };
 
 const IMAGE_PIN_CLIENT_SEPARATOR = '&pinClient=';
@@ -413,7 +433,10 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         Promise.resolve().then(async () => {
           const imageUrl = url.searchParams.get('url');
-          const cacheKey = buildImageCacheKey(imageUrl);
+          const cacheKey = buildImageCacheKey(
+            imageUrl,
+            url.searchParams.get('itemUrl'),
+          );
           if (cacheKey === null) {
             return fetch(event.request);
           }

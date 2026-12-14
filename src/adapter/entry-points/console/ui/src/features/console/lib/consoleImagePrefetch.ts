@@ -64,10 +64,11 @@ export const createImagePrefetcher = (options: {
   const queue: Array<{
     src: string;
     itemUrl: string;
+    proxyUrl: string;
     itemUrls: Set<string>;
   }> = [];
   const seen = new Set<string>();
-  const queuedBySrc = new Map<string, (typeof queue)[number]>();
+  const queuedByProxyUrl = new Map<string, (typeof queue)[number]>();
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
@@ -89,7 +90,7 @@ export const createImagePrefetcher = (options: {
         release();
         return;
       }
-      queuedBySrc.delete(item.src);
+      queuedByProxyUrl.delete(item.proxyUrl);
       inFlight += 1;
       const runningItem = {
         item,
@@ -116,7 +117,7 @@ export const createImagePrefetcher = (options: {
             running.delete(runningItem);
             inFlight -= 1;
             runningItem.release();
-            seen.delete(item.src);
+            seen.delete(item.proxyUrl);
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
@@ -132,7 +133,7 @@ export const createImagePrefetcher = (options: {
         runningItem.abortedByForeground = true;
         running.delete(runningItem);
         queue.unshift(runningItem.item);
-        queuedBySrc.set(runningItem.item.src, runningItem.item);
+        queuedByProxyUrl.set(runningItem.item.proxyUrl, runningItem.item);
         runningItem.controller.abort();
         runningItem.release();
         inFlight -= 1;
@@ -176,15 +177,21 @@ export const createImagePrefetcher = (options: {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
           itemSrcs.add(src);
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
-          if (seen.has(src)) {
-            const queuedItem = queuedBySrc.get(src);
+          const proxyUrl = options.buildProxyUrl(src, itemUrl);
+          if (seen.has(proxyUrl)) {
+            const queuedItem = queuedByProxyUrl.get(proxyUrl);
             queuedItem?.itemUrls.add(itemUrl);
             continue;
           }
-          seen.add(src);
-          const item = { src, itemUrl, itemUrls: new Set([itemUrl]) };
+          seen.add(proxyUrl);
+          const item = {
+            src,
+            itemUrl,
+            proxyUrl,
+            itemUrls: new Set([itemUrl]),
+          };
           queue.push(item);
-          queuedBySrc.set(src, item);
+          queuedByProxyUrl.set(proxyUrl, item);
         }
       }
       reorderQueue();
@@ -196,16 +203,19 @@ export const createImagePrefetcher = (options: {
     prioritize,
     protectItems: (itemUrls) => {
       const nextProtectedItemUrls = new Set(itemUrls);
-      const retainedImageSources = new Set<string>();
+      const retainedProxyUrls = new Set<string>();
       nextProtectedItemUrls.forEach((itemUrl) => {
         imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-          retainedImageSources.add(src);
+          retainedProxyUrls.add(options.buildProxyUrl(src, itemUrl));
         });
       });
       protectedItemUrls.forEach((itemUrl) => {
         if (nextProtectedItemUrls.has(itemUrl)) return;
         imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-          if (!retainedImageSources.has(src)) seen.delete(src);
+          const proxyUrl = options.buildProxyUrl(src, itemUrl);
+          if (!retainedProxyUrls.has(proxyUrl)) {
+            seen.delete(proxyUrl);
+          }
         });
       });
       protectedItemUrls = nextProtectedItemUrls;
