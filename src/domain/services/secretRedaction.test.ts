@@ -411,3 +411,71 @@ describe('redactSecrets authorization values', () => {
     expect(redactSecrets(input)).toBe(expected);
   });
 });
+
+describe('redactSecrets Slack and Google OAuth tokens', () => {
+  const slackBody = [
+    '123456789012',
+    '1234567890123',
+    'abcdefghijklmnopqrstuvwx',
+  ];
+  const cases: { description: string; token: string }[] = [
+    {
+      description: 'a Slack bot token',
+      token: ['xoxb', ...slackBody].join('-'),
+    },
+    {
+      description: 'a Slack user token',
+      token: ['xoxp', ...slackBody].join('-'),
+    },
+    {
+      description: 'a Slack app-level token',
+      token: [
+        'xapp',
+        '1',
+        'A0123456789',
+        '1234567890123',
+        'abcdef0123456789abcdef',
+      ].join('-'),
+    },
+    {
+      description: 'a Slack configuration token',
+      token: ['xoxe', '1', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'].join('-'),
+    },
+    {
+      description: 'a Google OAuth access token',
+      token: ['ya29', 'a0AfB_byC1234567890-abcdefghijklmnopqrstuvwxyz'].join(
+        '.',
+      ),
+    },
+  ];
+
+  test.each(cases)(
+    'redacts $description inside surrounding text',
+    ({ token }) => {
+      const output = redactSecrets(`request failed for ${token} after retry`);
+      expect(output).toBe(
+        `request failed for ${REDACTED_SECRET_PLACEHOLDER} after retry`,
+      );
+      expect(output).not.toContain(token);
+    },
+  );
+
+  const unchangedCases: { description: string; input: string }[] = [
+    {
+      description: 'an ordinary word starting with xoxb',
+      input: 'the xoxbox is fine',
+    },
+    {
+      description: 'ya29 without a token body',
+      input: 'version ya29 and ya29. end',
+    },
+    {
+      description: 'a Slack prefix without a token body',
+      input: 'xoxb- and xapp-',
+    },
+  ];
+
+  test.each(unchangedCases)('leaves $description unchanged', ({ input }) => {
+    expect(redactSecrets(input)).toBe(input);
+  });
+});
