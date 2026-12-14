@@ -30,5 +30,7 @@ describe('NodeFileInboundServeStateRepository', () => {
     const loaded = new NodeFileInboundServeStateRepository(file).load();
     expect(loaded.gmailHistoryId).toBe('h1');
     expect(loaded.gmailMessagesListedAtIso).toBeNull();
+    expect(loaded.chatBaselineAtIso).toBeNull();
+    expect(loaded.recentNewTaskCreatedAtIso).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ const message: InboundMessage = {
   channel: 'chat',
   conversationId: 'spaces/x/threads/y',
   senderAddress: 'sender@example.com',
+  senderDisplayName: null,
   sentAtIso: '2026-12-13T00:00:00Z',
   subject: 'Subject line',
   body: 'b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS + 50),
@@ -44,18 +45,43 @@ describe('inboundNewTaskTitleOf', () => {
     {
       name: 'short title is kept whole',
       subject: 'Hi',
-      expected: 'Inbound message from sender@example.com: Hi',
+      senderDisplayName: 'Sender Name',
+      expected: 'Sender Name: Hi',
     },
     {
       name: 'long title is cut to 200 characters',
       subject: 'x'.repeat(300),
-      expected:
-        `Inbound message from sender@example.com: ${'x'.repeat(300)}`.slice(
-          0,
-          200,
-        ),
+      senderDisplayName: null,
+      expected: `sender@example.com: ${'x'.repeat(300)}`.slice(0, 200),
     },
-  ])('$name', ({ subject, expected }) => {
-    expect(inboundNewTaskTitleOf({ ...message, subject })).toBe(expected);
+    {
+      name: 'uses normalized body as a forty-code-point subject fallback',
+      subject: '  ',
+      body: '  こんにちは\n\n世界  ',
+      senderDisplayName: null,
+      expected: 'sender@example.com: こんにちは 世界',
+    },
+    {
+      name: 'limits titles by Unicode code points without splitting a surrogate pair',
+      subject: '  ',
+      body: '😀'.repeat(100),
+      senderDisplayName: 'Display Name',
+      expected: `Display Name: ${'😀'.repeat(40)}`,
+    },
+  ])('$name', ({ subject, body, senderDisplayName, expected }) => {
+    expect(
+      inboundNewTaskTitleOf({
+        ...message,
+        subject,
+        body: body ?? message.body,
+        senderDisplayName,
+      }),
+    ).toBe(expected);
+  });
+
+  it('keeps the conversation id line in the new-task body', () => {
+    expect(inboundTaskCommentBodyOf(message)).toContain(
+      'Conversation id: spaces/x/threads/y',
+    );
   });
 });

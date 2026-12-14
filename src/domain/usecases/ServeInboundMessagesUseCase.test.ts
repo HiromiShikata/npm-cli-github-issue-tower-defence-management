@@ -1,5 +1,8 @@
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
-import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import {
+  InboundRateLimitExceededError,
+  ServeInboundMessagesUseCase,
+} from './ServeInboundMessagesUseCase';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
@@ -66,6 +69,7 @@ const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
   ...overrides,
 });
 
@@ -80,6 +84,8 @@ class FakeState {
     chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
+    chatBaselineAtIso: null,
+    recentNewTaskCreatedAtIso: [],
   };
   writes = 0;
   load() {
@@ -341,11 +347,12 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(state.state.gmailHistoryId).toBe('h0');
   });
 
-  it('shows pending notification history ids and a baseline from them in dry run', async () => {
+  it('shows the current Gmail baseline and skipped pending notifications in dry run', async () => {
     const { deps, state, logs, acked } = dependencies({
       dryRun: true,
       gmailApi: {
         ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('100'),
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
       },
     });
@@ -355,13 +362,249 @@ describe('ServeInboundMessagesUseCase', () => {
       delivery({ emailAddress: 'u', historyId: '120' }),
       delivery({ emailAddress: 'u', historyId: '100' }),
     ]);
-    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledWith('99');
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledWith('100');
     const output = logs.join('\n');
     expect(output).toContain('historyId=120');
     expect(output).toContain('historyId=100');
-    expect(output).toContain('lists 1 message(s)');
+    expect(output).toContain('skipped 1');
     expect(acked).toEqual([]);
     expect(state.writes).toBe(0);
+  });
+
+  it('baselines live Gmail from the current mailbox history and skips pending notifications at or before it', async () => {
+    const { deps, state, acked, processMessages, logs } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('100'),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '50' }), ackId: 'old' },
+      { ...delivery({ emailAddress: 'u', historyId: '100' }), ackId: 'same' },
+      { ...delivery({ emailAddress: 'u', historyId: '101' }), ackId: 'new' },
+    ]);
+    expect(deps.gmailApi.currentHistoryId).toHaveBeenCalledTimes(1);
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledWith('100');
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual(['old', 'same', 'new']);
+    expect(state.state.gmailHistoryId).toBe('h1');
+    expect(logs.join('\n')).toContain('skipped 2');
+  });
+
+  it('uses the stored Gmail position instead of a smaller pending notification history id', async () => {
+    const { deps, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: '100', messageIds: [] }),
+      },
+    });
+    state.state.gmailHistoryId = '100';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '50' }),
+    ]);
+    expect(deps.gmailApi.currentHistoryId).not.toHaveBeenCalled();
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledWith('100');
+    expect(state.state.gmailHistoryId).toBe('100');
+  });
+
+  it('leaves a rate-limited delivery pending and creates one deduplicated fatal issue', async () => {
+    const rateLimited = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
+      triageUsages: [],
+    };
+    const { deps, acked } = dependencies({
+      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toBeInstanceOf(InboundRateLimitExceededError);
+    expect(acked).toEqual([]);
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'inbound-message ingest rate limit exceeded',
+      }),
+    );
+    deps.stallIssueRepository.findOpenStallIssueUrl.mockResolvedValue(
+      'https://github.com/example/tasks/issues/3',
+    );
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toBeInstanceOf(InboundRateLimitExceededError);
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a dry-run rate limit without creating an issue or throwing', async () => {
+    const { deps, logs } = dependencies({
+      dryRun: true,
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).resolves.toBeUndefined();
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+    expect(logs.join('\n')).toContain('rate');
+  });
+
+  it('records live task creation time and prunes entries older than ten minutes', async () => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'taskCreated' }],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.recentNewTaskCreatedAtIso = [
+      '2026-12-12T23:00:00Z',
+      '2026-12-13T00:00:30Z',
+    ];
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
+    expect(state.state.recentNewTaskCreatedAtIso).toEqual([
+      '2026-12-13T00:00:30Z',
+      '2026-12-13T00:01:00Z',
+    ]);
+  });
+
+  it('persists the first Gmail baseline before a later triage failure', async () => {
+    const { deps, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('100'),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'failed' }],
+          triageUsages: [],
+        }),
+      },
+    });
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: '101' }),
+      ]),
+    ).rejects.toThrow('triage failed');
+    expect(state.state.gmailHistoryId).toBe('100');
+  });
+
+  it('dry-runs Gmail baseline and skip decisions without acknowledgements or state writes', async () => {
+    const { deps, state, acked, processMessages, logs } = dependencies({
+      dryRun: true,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('100'),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '50' }), ackId: 'old' },
+      { ...delivery({ emailAddress: 'u', historyId: '101' }), ackId: 'new' },
+    ]);
+    expect(acked).toEqual([]);
+    expect(state.writes).toBe(0);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(logs.join('\n')).toEqual(expect.stringContaining('skipped 1'));
+    expect(logs.join('\n')).toEqual(expect.stringContaining('100'));
+  });
+
+  it('starts Chat from the construction time and skips older deliveries', async () => {
+    const { deps, state, acked, processMessages, logs } = dependencies({
+      clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
+    });
+    state.state.chatBaselineAtIso = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleChatDeliveries([
+      {
+        ...delivery({
+          message: {
+            name: 'spaces/s/messages/old',
+            sender: { name: 'users/2' },
+            createTime: '2026-12-12T23:59:00Z',
+            text: 'old',
+          },
+        }),
+        ackId: 'old',
+      },
+      {
+        ...delivery({
+          message: {
+            name: 'spaces/s/messages/new',
+            sender: { name: 'users/2' },
+            createTime: '2026-12-13T00:02:00Z',
+            text: 'new',
+          },
+        }),
+        ackId: 'new',
+      },
+    ]);
+    expect(state.state.chatBaselineAtIso).toBe('2026-12-13T00:01:00Z');
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual(['old', 'new']);
+    expect(logs.join('\n')).toContain('skipped 1');
+  });
+
+  it('dry-runs Chat skip decisions without acknowledgement or state writes', async () => {
+    const { deps, state, acked, processMessages, logs } = dependencies({
+      dryRun: true,
+      clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
+    });
+    state.state.chatBaselineAtIso = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleChatDeliveries([
+      {
+        ...delivery({
+          message: {
+            name: 'spaces/s/messages/old',
+            sender: { name: 'users/2' },
+            createTime: '2026-12-12T23:59:00Z',
+            text: 'old',
+          },
+        }),
+        ackId: 'old',
+      },
+    ]);
+    expect(acked).toEqual([]);
+    expect(state.writes).toBe(0);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(logs.join('\n')).toContain('skipped 1');
   });
 
   it('seeds the cursor from the current mailbox when idle without a stored history id', async () => {

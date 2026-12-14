@@ -31,6 +31,7 @@ describe('chatMessageEventToInboundMessage', () => {
         channel: 'chat',
         conversationId: 'spaces/s/threads/t1',
         senderAddress: 'users/2',
+        senderDisplayName: null,
         sentAtIso: '2026-12-13T00:00:00Z',
         subject: '',
         body: 'hello',
@@ -54,6 +55,7 @@ describe('chatMessageEventToInboundMessage', () => {
         channel: 'chat',
         conversationId: 'spaces/s/messages/m2',
         senderAddress: 'users/1',
+        senderDisplayName: null,
         sentAtIso: '2026-12-13T00:00:00Z',
         subject: '',
         body: 'self',
@@ -65,5 +67,24 @@ describe('chatMessageEventToInboundMessage', () => {
     expect(
       chatMessageEventToInboundMessage({ ceType, data }, 'users/1'),
     ).toEqual(expected);
+  });
+
+  it('maps a non-empty sender display name from the event payload', () => {
+    const result = chatMessageEventToInboundMessage(
+      {
+        ceType: 'google.workspace.chat.message.v1.created',
+        data: {
+          message: {
+            name: 'spaces/s/messages/m3',
+            sender: { name: 'users/3', displayName: '山田 太郎' },
+            createTime: '2026-12-13T00:00:00Z',
+            text: 'hello',
+          },
+        },
+      },
+      'users/1',
+    );
+    expect(result?.senderDisplayName).toBe('山田 太郎');
+    expect(result?.senderAddress).toBe('users/3');
   });
 });

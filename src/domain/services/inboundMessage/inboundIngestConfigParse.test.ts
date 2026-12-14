@@ -6,6 +6,7 @@ const validProject = {
   criteriaFilePath: '/etc/example/criteria.md',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
+  maxNewTasksPer10Minutes: 5,
 };
 
 const validRaw = {
@@ -22,6 +23,27 @@ describe('parseInboundIngestConfig', () => {
       projects: [validProject],
     });
   });
+
+  it('defaults the new-task rate limit when it is absent', () => {
+    const raw = { ...validRaw, projects: [{ ...validProject }] };
+    delete (raw.projects[0] as { maxNewTasksPer10Minutes?: number })
+      .maxNewTasksPer10Minutes;
+    expect(
+      parseInboundIngestConfig(raw).projects[0].maxNewTasksPer10Minutes,
+    ).toBe(5);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '5', null])(
+    'rejects invalid maxNewTasksPer10Minutes value %p with its path',
+    (value) => {
+      expect(() =>
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [{ ...validProject, maxNewTasksPer10Minutes: value }],
+        }),
+      ).toThrow('inboundMessageIngest.projects[0].maxNewTasksPer10Minutes');
+    },
+  );
 
   it.each([
     {

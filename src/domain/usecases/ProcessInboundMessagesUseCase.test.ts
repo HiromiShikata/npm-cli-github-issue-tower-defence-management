@@ -17,6 +17,7 @@ const project: InboundIngestProjectConfig = {
   criteriaFilePath: '/unused',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
+  maxNewTasksPer10Minutes: 5,
 };
 
 const message = (
@@ -32,6 +33,7 @@ const message = (
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
+  senderDisplayName: null,
   ...overrides,
 });
 
@@ -317,6 +319,34 @@ describe('ProcessInboundMessagesUseCase', () => {
       'taskCreated',
       'actionOnExistingTask',
     ]);
+  });
+
+  it('uses the acceptance title and preserves the conversation id in a newly created task', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    await run(fakes, [
+      message('m1', {
+        senderAddress: 'a@example.com',
+        senderDisplayName: '山田 太郎',
+        subject: '',
+        body: '  こんにちは\n\n世界  ',
+      }),
+    ]);
+    expect(fakes.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '山田 太郎: こんにちは 世界',
+        body: expect.stringContaining('Conversation id: thread-m1'),
+      }),
+    );
   });
 
   it('leaves messages unprocessed when triage fails, and reports each as failed', async () => {

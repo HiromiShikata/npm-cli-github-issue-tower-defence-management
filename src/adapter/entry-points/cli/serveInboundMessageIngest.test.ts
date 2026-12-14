@@ -128,6 +128,8 @@ const fakes = (pull: (name: string) => Promise<InboundPushDelivery[]>) => {
     chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
+    chatBaselineAtIso: null,
+    recentNewTaskCreatedAtIso: [],
   };
   const processedKeys = new Set<string>();
   const factory: ServeInboundMessageAdapterFactory = async (input) => {
