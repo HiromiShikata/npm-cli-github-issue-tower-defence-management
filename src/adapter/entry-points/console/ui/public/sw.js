@@ -139,30 +139,8 @@ const parseImagePinRequest = (request) => {
   };
 };
 
-const readLiveClientIds = async (senderClientId) => {
-  const clients = await self.clients.matchAll({
-    includeUncontrolled: true,
-    type: 'window',
-  });
-  const liveClientIds = new Set(clients.map((client) => client.id));
-  liveClientIds.add(ANONYMOUS_CLIENT_ID);
-  liveClientIds.add(senderClientId);
-  return liveClientIds;
-};
-
 const readImagePins = async (pins) =>
   (await pins.keys()).map(parseImagePinRequest).filter((pin) => pin !== null);
-
-const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
-  const allPins = await readImagePins(pins);
-  const livePins = allPins.filter((pin) => liveClientIds.has(pin.clientId));
-  await Promise.all(
-    allPins
-      .filter((pin) => !liveClientIds.has(pin.clientId))
-      .map((pin) => pins.delete(pin.request)),
-  );
-  return livePins;
-};
 
 const protectedKeysByClient = new Map();
 let protectedKeysVersion = 0;
@@ -200,15 +178,6 @@ const hydrateProtectedKeysFromPins = () => {
   return protectedKeysHydration;
 };
 
-const forgetDepartedClients = (liveClientIds) => {
-  for (const clientId of Array.from(protectedKeysByClient.keys())) {
-    if (!liveClientIds.has(clientId)) {
-      protectedKeysByClient.delete(clientId);
-      protectedKeysVersion += 1;
-    }
-  }
-};
-
 const isImageKeyProtected = (imageKey) => {
   for (const keys of protectedKeysByClient.values()) {
     if (keys.has(imageKey)) {
@@ -220,10 +189,9 @@ const isImageKeyProtected = (imageKey) => {
 
 const replaceClientImagePins = async (clientId, keys) => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const liveClientIds = await readLiveClientIds(clientId);
-  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
-  forgetDepartedClients(liveClientIds);
-  const ownPins = livePins.filter((pin) => pin.clientId === clientId);
+  const ownPins = (await readImagePins(pins)).filter(
+    (pin) => pin.clientId === clientId,
+  );
   const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
   await Promise.all(
     ownPins

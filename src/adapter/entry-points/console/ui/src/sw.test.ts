@@ -1565,7 +1565,7 @@ describe('sw.js image cache protection', () => {
     expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(500);
   });
 
-  it('keeps protecting the images of a client that is no longer returned by matchAll until a live client sends a new set', async () => {
+  it('keeps protecting the images of a client that is no longer returned by matchAll, even after a live client sends a new set', async () => {
     const harness = createSwHarness();
     const clientAKeys = seedImages(harness, 'clienta', 100);
     const clientBKeys = seedImages(harness, 'clientb', 100);
@@ -1577,16 +1577,12 @@ describe('sw.js image cache protection', () => {
     harness.liveClientIds.delete('A');
 
     await fetchBackgroundImages(harness, 'bgafter', 1);
-
-    expect(countPresent(harness, clientAKeys)).toBe(100);
-    expect(countPresent(harness, clientBKeys)).toBe(100);
-
     await dispatchProtectMessage(harness, proxyUrlsFor('clientb', 100), 'B');
     await fetchBackgroundImages(harness, 'bgreleased', 1);
 
-    expect(countPresent(harness, clientAKeys)).toBe(0);
+    expect(countPresent(harness, clientAKeys)).toBe(100);
     expect(countPresent(harness, clientBKeys)).toBe(100);
-    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(400);
+    expect(harness.getCacheEntry(IMAGE_CACHE_NAME).store.size).toBe(500);
   });
 
   it('keeps the union of all live clients protected after the service worker restarts', async () => {
