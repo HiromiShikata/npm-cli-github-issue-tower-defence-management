@@ -58,32 +58,28 @@ const isImmutableImageUrl = (value) => {
   );
 };
 
-const repositoryFromItemUrl = (value) => {
+const isGithubusercontentImageUrl = (value) => {
   let parsed;
   try {
     parsed = new URL(value);
   } catch {
-    return null;
+    return false;
   }
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
-    return null;
-  }
-  const match = parsed.pathname.match(
-    /^\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/,
+  return (
+    parsed.protocol === 'https:' &&
+    parsed.hostname.endsWith('.githubusercontent.com')
   );
-  return match === null ? null : `${match[1]}/${match[2]}`;
 };
 
-const buildImageCacheKey = (imageUrl, itemUrl) => {
-  if (imageUrl === null || !isImmutableImageUrl(imageUrl)) {
-    return null;
-  }
-  const repository = repositoryFromItemUrl(itemUrl);
-  if (repository === null) {
+const buildImageCacheKey = (imageUrl) => {
+  if (
+    imageUrl === null ||
+    (!isImmutableImageUrl(imageUrl) && !isGithubusercontentImageUrl(imageUrl))
+  ) {
     return null;
   }
   return new URL(
-    `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
+    `/api/img?url=${encodeURIComponent(imageUrl)}`,
     self.location.origin,
   ).href;
 };
@@ -95,10 +91,7 @@ const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   } catch {
     return null;
   }
-  return buildImageCacheKey(
-    parsed.searchParams.get('url'),
-    parsed.searchParams.get('itemUrl'),
-  );
+  return buildImageCacheKey(parsed.searchParams.get('url'));
 };
 
 const IMAGE_PIN_CLIENT_SEPARATOR = '&pinClient=';
@@ -420,30 +413,43 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         Promise.resolve().then(async () => {
           const imageUrl = url.searchParams.get('url');
-          const cacheKey = buildImageCacheKey(
-            imageUrl,
-            url.searchParams.get('itemUrl'),
-          );
+          const cacheKey = buildImageCacheKey(imageUrl);
           if (cacheKey === null) {
             return fetch(event.request);
           }
           const cache = await caches.open(IMAGE_CACHE);
-          const cached = await cache.match(cacheKey);
-          if (cached !== undefined) {
-            if (isRasterImageResponse(cached)) return cached;
-            await cache.delete(cacheKey);
-            if (imageCacheUrlSnapshot !== null) {
-              imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
-                (snapshotUrl) => snapshotUrl !== cacheKey,
-              );
+          if (isImmutableImageUrl(imageUrl)) {
+            const cached = await cache.match(cacheKey);
+            if (cached !== undefined) {
+              if (isRasterImageResponse(cached)) return cached;
+              await cache.delete(cacheKey);
+              if (imageCacheUrlSnapshot !== null) {
+                imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+                  (snapshotUrl) => snapshotUrl !== cacheKey,
+                );
+              }
             }
+            const response = await fetch(event.request);
+            if (response.ok && isRasterImageResponse(response)) {
+              await cache.put(cacheKey, response.clone());
+              await trimImageCache(cache, cacheKey);
+            }
+            return response;
           }
-          const response = await fetch(event.request);
-          if (response.ok && isRasterImageResponse(response)) {
-            await cache.put(cacheKey, response.clone());
-            await trimImageCache(cache, cacheKey);
+          try {
+            const response = await fetch(event.request);
+            if (response.ok && isRasterImageResponse(response)) {
+              await cache.put(cacheKey, response.clone());
+              await trimImageCache(cache, cacheKey);
+            }
+            return response;
+          } catch (cause) {
+            const cached = await cache.match(cacheKey);
+            if (cached !== undefined && isRasterImageResponse(cached)) {
+              return cached;
+            }
+            throw cause;
           }
-          return response;
         }),
       );
     }
