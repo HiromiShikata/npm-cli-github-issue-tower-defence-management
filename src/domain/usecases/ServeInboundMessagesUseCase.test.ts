@@ -568,6 +568,83 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
   });
 
+  it('does not re-triage a message already processed when the held Gmail cycle is listed again', async () => {
+    const processed = new Set<string>();
+    const createTask = jest.fn().mockResolvedValue({
+      issueUrl: 'https://github.com/example/tasks/issues/9',
+      title: 'new',
+    });
+    const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => ({
+      rawText: JSON.stringify({
+        judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+          ([, messageId]) => ({
+            messageId,
+            category: 'action',
+            candidateIssueUrl: 'new',
+          }),
+        ),
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: { runTriage },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            commentOnTask: jest.fn().mockResolvedValue(undefined),
+            createTask,
+          },
+          processedStateRepository: {
+            isProcessed: async (key: string) => processed.has(key),
+            markProcessed: async (keys: string[]) => {
+              keys.forEach((key) => processed.add(key));
+            },
+          },
+        }).execute(input),
+    };
+    const { deps, state } = dependencies({
+      project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 1 },
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'history',
+          messageIds: ['m1', 'm2'],
+          historyId: '200',
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => ({
+          ...gmailResource(),
+          id,
+          threadId: `thread-${id}`,
+        })),
+      },
+    });
+    state.state.gmailHistoryId = '100';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '200' }),
+    ]);
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(state.state.gmailHistoryId).toBe('100');
+
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:11:00Z');
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '200' }),
+    ]);
+
+    expect(createTask).toHaveBeenCalledTimes(2);
+    const triagedFirstMessageCount = runTriage.mock.calls.filter(([input]) =>
+      input.prompt.includes('messageId: m1'),
+    ).length;
+    expect(triagedFirstMessageCount).toBe(1);
+    expect(state.state.gmailHistoryId).toBe('200');
+  });
+
   it('records live task creation time and prunes entries older than ten minutes', async () => {
     const { deps, state } = dependencies({
       processMessages: {

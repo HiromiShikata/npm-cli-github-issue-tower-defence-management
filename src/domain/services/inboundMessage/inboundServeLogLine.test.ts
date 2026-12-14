@@ -40,6 +40,16 @@ describe('inboundServeLogLine', () => {
       reason: 'Bearer abc123 and token=xyz789',
       expected: 'Bearer <redacted> and token=<redacted>',
     },
+    {
+      name: 'redacts provider token prefixes and refresh tokens',
+      reason: 'ya29.a0AfB and sk-ant-api03-x and 1//0gRefresh_tok',
+      expected: '<redacted> and <redacted> and <redacted>',
+    },
+    {
+      name: 'redacts quoted key and value pairs',
+      reason: 'response {"password": "p4ss", "key" : "k3y"}',
+      expected: 'response {"password": "<redacted>", "key" : "<redacted>"}',
+    },
   ])('$name', ({ reason, expected }) => {
     const line = inboundServeLogLine({
       source: 'gmail',
