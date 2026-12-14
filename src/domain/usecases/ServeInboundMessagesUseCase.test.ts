@@ -475,10 +475,17 @@ describe('ServeInboundMessagesUseCase', () => {
   it('records live task creation time and prunes entries older than ten minutes', async () => {
     const { deps, state } = dependencies({
       processMessages: {
-        execute: jest.fn().mockResolvedValue({
-          outcomes: [{ messageKey: 'gmail:m1', outcome: 'taskCreated' }],
-          triageUsages: [],
-        }),
+        execute: jest
+          .fn()
+          .mockImplementation(
+            async (input: { reserveNewTask: () => boolean }) => {
+              input.reserveNewTask();
+              return {
+                outcomes: [{ messageKey: 'gmail:m1', outcome: 'taskCreated' }],
+                triageUsages: [],
+              };
+            },
+          ),
       },
       gmailApi: {
         ...dependencies().deps.gmailApi,
@@ -550,6 +557,7 @@ describe('ServeInboundMessagesUseCase', () => {
       clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
     });
     state.state.chatBaselineAtIso = null;
+    state.state.chatLastSuccessAtIso = null;
     const useCase = new ServeInboundMessagesUseCase(deps);
     await useCase.handleChatDeliveries([
       {
@@ -587,6 +595,7 @@ describe('ServeInboundMessagesUseCase', () => {
       clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
     });
     state.state.chatBaselineAtIso = null;
+    state.state.chatLastSuccessAtIso = null;
     const useCase = new ServeInboundMessagesUseCase(deps);
     await useCase.handleChatDeliveries([
       {

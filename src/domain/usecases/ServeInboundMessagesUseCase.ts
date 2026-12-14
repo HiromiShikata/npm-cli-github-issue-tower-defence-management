@@ -179,7 +179,12 @@ export class ServeInboundMessagesUseCase {
         { ceType: delivery.attributes['ce-type'] ?? '', data },
         this.d.config.chat.mailboxUserName,
       );
-      const skipped = baseline !== null && m !== null && m.sentAtIso < baseline;
+      const skipped =
+        baseline !== null &&
+        m !== null &&
+        Number.isFinite(Date.parse(m.sentAtIso)) &&
+        Number.isFinite(Date.parse(baseline)) &&
+        Date.parse(m.sentAtIso) < Date.parse(baseline);
       if (skipped) skippedCount += 1;
       return {
         ackIds: [delivery.ackId],
@@ -196,6 +201,7 @@ export class ServeInboundMessagesUseCase {
     chat: Promise.resolve(),
   };
   private readonly failedAttempts = new Map<string, number>();
+  private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
@@ -220,7 +226,11 @@ export class ServeInboundMessagesUseCase {
     }
     const s = this.d.stateRepository.load();
     let chatBaseline = s.chatBaselineAtIso;
-    if (source === 'chat' && chatBaseline === null) {
+    if (
+      source === 'chat' &&
+      chatBaseline === null &&
+      s.chatLastSuccessAtIso === null
+    ) {
       chatBaseline = this.chatConstructionTimeIso;
       if (!this.d.dryRun)
         this.d.stateRepository.update(() => ({
@@ -248,11 +258,28 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     const gaveUp: string[] = [];
     let rateLimited = false;
-    let createdTaskCount = 0;
-    const taskRateLimit = {
-      maxNewTasks: this.d.project.maxNewTasksPer10Minutes ?? 5,
-      recentCreatedAtIso: [...s.recentNewTaskCreatedAtIso],
-      nowIso: this.d.clock.nowIso(),
+    const reserveNewTask = (): boolean => {
+      const now = this.d.clock.nowIso();
+      const cutoff = Date.parse(now) - 10 * 60 * 1000;
+      const current = this.d.dryRun
+        ? this.dryRunReservations
+        : this.d.stateRepository.load().recentNewTaskCreatedAtIso;
+      const recent = current.filter((time) => Date.parse(time) > cutoff);
+      if (recent.length >= (this.d.project.maxNewTasksPer10Minutes ?? 5))
+        return false;
+      recent.push(now);
+      if (this.d.dryRun) {
+        this.dryRunReservations.splice(
+          0,
+          this.dryRunReservations.length,
+          ...recent,
+        );
+      } else {
+        this.d.stateRepository.update(() => ({
+          recentNewTaskCreatedAtIso: recent,
+        }));
+      }
+      return true;
     };
     for (const unit of units) {
       const processable = unit.messages.filter(
@@ -269,7 +296,7 @@ export class ServeInboundMessagesUseCase {
         triageModel: this.d.triageModel,
         criteriaText: this.d.criteriaText,
         messages: processable,
-        rateLimit: taskRateLimit,
+        reserveNewTask,
       });
       let unitOk = true;
       for (const o of result.outcomes) {
@@ -278,9 +305,6 @@ export class ServeInboundMessagesUseCase {
           all = false;
           unitOk = false;
           rateLimited = true;
-        } else if (o.outcome === 'taskCreated') {
-          createdTaskCount += 1;
-          taskRateLimit.recentCreatedAtIso.push(taskRateLimit.nowIso);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           const attempts = (this.failedAttempts.get(attemptKey) ?? 0) + 1;
           if (attempts >= MAX_FAILED_ATTEMPTS) {
@@ -344,30 +368,12 @@ export class ServeInboundMessagesUseCase {
               gmailLastSuccessAtIso: n,
               ...(listed ? { gmailMessagesListedAtIso: n } : {}),
               ...(sweep ? { lastSweepAtIso: n } : {}),
-              recentNewTaskCreatedAtIso: recentTaskTimes(
-                current.recentNewTaskCreatedAtIso,
-                n,
-                createdTaskCount,
-              ),
             }
           : {
               chatLastSuccessAtIso: n,
-              recentNewTaskCreatedAtIso: recentTaskTimes(
-                current.recentNewTaskCreatedAtIso,
-                n,
-                createdTaskCount,
-              ),
             },
       );
       this.lastErrors[source] = null;
-    } else if (createdTaskCount > 0 && !this.d.dryRun) {
-      this.d.stateRepository.update((current) => ({
-        recentNewTaskCreatedAtIso: recentTaskTimes(
-          current.recentNewTaskCreatedAtIso,
-          taskRateLimit.nowIso,
-          createdTaskCount,
-        ),
-      }));
     }
     if (rateLimited) {
       if (!this.d.dryRun) {
@@ -514,13 +520,3 @@ const historyAtOrBefore = (historyId: string, baseline: string): boolean => {
     return historyId <= baseline;
   }
 };
-const recentTaskTimes = (
-  times: string[],
-  nowIso: string,
-  createdCount: number,
-): string[] => [
-  ...times.filter(
-    (time) => Date.parse(time) > Date.parse(nowIso) - 10 * 60 * 1000,
-  ),
-  ...Array.from({ length: createdCount }, () => nowIso),
-];

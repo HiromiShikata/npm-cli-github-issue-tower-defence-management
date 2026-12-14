@@ -231,6 +231,7 @@ export const runIngestSlackInboundMessages = async (
     messages: polled.entries.flatMap((entry) =>
       entry.message === null ? [] : [entry.message],
     ),
+    reserveNewTask: () => true,
   });
   if (!options.dryRun) {
     const directory = config.operations.stateDirectoryPath;

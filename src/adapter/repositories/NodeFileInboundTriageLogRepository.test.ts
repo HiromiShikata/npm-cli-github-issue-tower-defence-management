@@ -24,6 +24,7 @@ describe('NodeFileInboundTriageLogRepository', () => {
           body: 'b',
           labelIds: [],
           isSentByMailbox: false,
+          senderDisplayName: null,
         },
       };
       await repository.append([record]);

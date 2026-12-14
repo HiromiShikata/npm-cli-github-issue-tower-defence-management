@@ -38,6 +38,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       body,
       labelIds: [],
       isSentByMailbox: false,
+      senderDisplayName: null,
     },
   });
   const initialState = (consumedRecordCount = 0): OpusCheckState => ({

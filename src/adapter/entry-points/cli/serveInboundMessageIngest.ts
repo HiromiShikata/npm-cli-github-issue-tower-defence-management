@@ -69,7 +69,7 @@ const dryTaskRepository = (
   searchOpenTasksMentioning: async () => [],
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
   createTask: async (input) => {
-    logWriter.write('would create task');
+    logWriter.write(`would create task: ${input.title}`);
     return {
       issueUrl: `https://github.com/dry-run/issues/${input.title.length}`,
       title: input.title,

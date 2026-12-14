@@ -101,6 +101,7 @@ const run = (fakes: Fakes, messages: InboundMessage[]) =>
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
     messages,
+    reserveNewTask: () => true,
   });
 
 const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {

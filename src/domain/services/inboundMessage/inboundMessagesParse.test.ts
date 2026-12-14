@@ -5,6 +5,7 @@ const valid = {
   channel: 'gmail',
   conversationId: 't1',
   senderAddress: 'sender@example.com',
+  senderDisplayName: null,
   sentAtIso: '2026-12-13T00:00:00Z',
   subject: 's',
   body: 'b',
