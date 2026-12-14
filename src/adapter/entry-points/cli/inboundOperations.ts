@@ -246,7 +246,10 @@ const baselineIsoByChannelOf = (
 const newTaskReservationRepositoryOf = (
   configFilePath: string,
   ingestStateFilePath: string,
-): NodeFileInboundServeStateRepository | null => {
+): {
+  filePath: string;
+  repository: NodeFileInboundServeStateRepository;
+} | null => {
   const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
   const section = isRecord(document)
     ? document.inboundMessageIngest
@@ -258,7 +261,24 @@ const newTaskReservationRepositoryOf = (
   const filePath =
     serve?.stateFilePath ?? `${ingestStateFilePath}.new-task-reservations.json`;
   if (serve !== null && !fs.existsSync(filePath)) return null;
-  return new NodeFileInboundServeStateRepository(filePath);
+  return {
+    filePath,
+    repository: new NodeFileInboundServeStateRepository(filePath),
+  };
+};
+const recentNewTaskReservationsFromFile = (filePath: string): string[] => {
+  const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const reservations = isRecord(value)
+    ? value.recentNewTaskCreatedAtIso
+    : undefined;
+  if (
+    !Array.isArray(reservations) ||
+    !reservations.every(
+      (reservation): reservation is string => typeof reservation === 'string',
+    )
+  )
+    throw new Error('invalid serve state');
+  return reservations;
 };
 
 export const runIngestSlackInboundMessages = async (
@@ -307,20 +327,25 @@ export const runIngestSlackInboundMessages = async (
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
-  const reservationRepository = newTaskReservationRepositoryOf(
+  const reservation = newTaskReservationRepositoryOf(
     options.configFilePath,
     config.ingest.stateFilePath,
   );
+  const reservationRepository = reservation?.repository ?? null;
+  const reservationFilePath = reservation?.filePath;
   const persistReservations = reservationRepository !== null && !options.dryRun;
   const maximumNewTasks = ingest.maxNewTasksPer10Minutes ?? 5;
-  let reservationState =
-    reservationRepository === null ||
-    (options.dryRun &&
-      !fs.existsSync(
-        `${config.ingest.stateFilePath}.new-task-reservations.json`,
-      ))
-      ? []
-      : reservationRepository.load().recentNewTaskCreatedAtIso;
+  let reservationState: string[];
+  if (reservationRepository === null) {
+    reservationState = [];
+  } else if (options.dryRun) {
+    reservationState =
+      reservationFilePath === undefined || !fs.existsSync(reservationFilePath)
+        ? []
+        : recentNewTaskReservationsFromFile(reservationFilePath);
+  } else {
+    reservationState = reservationRepository.load().recentNewTaskCreatedAtIso;
+  }
   const reservations: string[] = [];
   const reserveNewTask = (): boolean => {
     if (reservationRepository === null || !persistReservations) {
