@@ -1,3 +1,10 @@
+## [2.255.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.2...v2.255.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **inbound:** retry unjudged triage messages and accept fenced JSON replies ([#4043](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4043)) ([7e4c947](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7e4c947d3598a682c8cccc70fa08cc7ce0fdb10f))
+
 ## [2.255.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.255.1...v2.255.2) (2026-12-13)
 
 
