@@ -31,10 +31,12 @@ export const slackInboundMessageOf = (input: {
   channelId: string;
   raw: SlackRawMessage;
   botUserId: string;
+  selfUserId?: string;
 }): InboundMessage | null => {
   const { raw } = input;
   if (
     raw.user === input.botUserId ||
+    (input.selfUserId !== undefined && raw.user === input.selfUserId) ||
     (raw.subtype !== undefined && SYSTEM_SUBTYPES.has(raw.subtype)) ||
     raw.text === undefined ||
     raw.text.trim() === '' ||

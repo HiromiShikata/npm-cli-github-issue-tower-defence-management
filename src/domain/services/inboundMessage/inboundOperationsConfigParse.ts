@@ -61,10 +61,15 @@ export const parseInboundOperationsConfig = (
   let slack = null;
   if (raw.slack !== null && raw.slack !== undefined) {
     if (!isRecord(raw.slack)) throw new Error('slack must be an object');
+    const userTokenFilePath =
+      raw.slack.userTokenFilePath === undefined
+        ? undefined
+        : requiredString(raw.slack, 'userTokenFilePath');
     slack = {
       botTokenFilePath: requiredString(raw.slack, 'botTokenFilePath'),
       botUserId: requiredString(raw.slack, 'botUserId'),
       channelTypes: requiredSlackChannelTypes(raw.slack),
+      ...(userTokenFilePath === undefined ? {} : { userTokenFilePath }),
     };
   }
   return { stateDirectoryPath, opusCheck, slack, projects };

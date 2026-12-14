@@ -7,6 +7,7 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
+import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
@@ -27,7 +28,10 @@ import {
   RunInboundTriageCheckUseCase,
   type RunInboundTriageCheckResult,
 } from '../../../domain/usecases/RunInboundTriageCheckUseCase';
-import { PollSlackInboundMessagesUseCase } from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
+import {
+  PollSlackInboundMessagesUseCase,
+  SLACK_MENTIONS_CURSOR_KEY,
+} from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
@@ -39,7 +43,10 @@ import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTas
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
-import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
+import {
+  slackCursorsAfter,
+  type SlackCursorMap,
+} from '../../../domain/services/inboundMessage/inboundSlackCursor';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -218,6 +225,18 @@ export const createServeIngestRecorder =
       readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
     await persistInboundRecords({ stateDirectoryPath, ...input });
   };
+const baselineIsoByChannelOf = (
+  initialCursors: SlackCursorMap,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(initialCursors)
+      .filter(([key]) => key !== SLACK_MENTIONS_CURSOR_KEY)
+      .map(([channelId, ts]) => [
+        channelId,
+        new Date(Number(ts) * 1000).toISOString(),
+      ]),
+  );
+
 export const runIngestSlackInboundMessages = async (
   options: {
     configFilePath: string;
@@ -229,6 +248,7 @@ export const runIngestSlackInboundMessages = async (
   deps: {
     commandRunner: LocalCommandRunner;
     slackSource: InboundSlackSourceRepository;
+    userSlackSource?: InboundUserSlackSourceRepository;
   },
 ): Promise<{
   entries: number;
@@ -236,6 +256,7 @@ export const runIngestSlackInboundMessages = async (
   intendedActions: string[];
   triageUsages: InboundTriageUsage[];
   channelFailures: { channelId: string; reason: string }[];
+  baselineIsoByChannel: Record<string, string>;
 }> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   const { ingest } = projectOf(config, options.projectCode);
@@ -246,6 +267,7 @@ export const runIngestSlackInboundMessages = async (
   );
   const polled = await new PollSlackInboundMessagesUseCase({
     slackSource: deps.slackSource,
+    userSlackSource: deps.userSlackSource,
     cursorRepository: cursors,
   }).execute({
     nowIso: options.nowIso,
@@ -295,7 +317,7 @@ export const runIngestSlackInboundMessages = async (
       slackCursorsAfter({
         previous: polled.cursorsBefore,
         initial: polled.initialCursors,
-        entries: polled.entries,
+        entries: polled.cursorEntries,
         isFullyProcessed: (message) => {
           const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
           return (
@@ -312,5 +334,6 @@ export const runIngestSlackInboundMessages = async (
     intendedActions,
     triageUsages: result.triageUsages,
     channelFailures: polled.channelFailures,
+    baselineIsoByChannel: baselineIsoByChannelOf(polled.initialCursors),
   };
 };

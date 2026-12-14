@@ -33,6 +33,7 @@ inboundMessageIngest:
     rulesFilePath: /path/to/rules.md
   slack:
     botTokenFilePath: /path/to/slack-bot-token
+    userTokenFilePath: /path/to/slack-user-token
     botUserId: U0EXAMPLE
     channelTypes: [private_channel]
   projects:
@@ -46,6 +47,10 @@ inboundMessageIngest:
 
 The Slack bot token needs the read scope matching the configured channel types:
 `groups:read` for `private_channel` and `channels:read` for `public_channel`.
+
+The optional `userTokenFilePath` holds a Slack user token that reads the user's
+direct messages and mentions. It needs the scopes `im:read`, `mpim:read`,
+`im:history`, `mpim:history`, `search:read`, and the channel read scope above.
 
 The state directory contains `triage-log.json`, `wake-pending.json`,
 `ingest-record-retry.json`, `opus-check-state.json`, and `slack-cursors.json`.
