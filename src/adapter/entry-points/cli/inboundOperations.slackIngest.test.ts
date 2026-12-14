@@ -390,11 +390,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       cursors: { C_TEST_1: tsAt(600) },
     });
     const serveStateFilePath = path.join(fixture.root, 'serve-state.json');
-    const config = YAML.parse(
-      fs.readFileSync(fixture.configFilePath, 'utf8'),
-    ) as Record<string, Record<string, unknown>>;
-    const inboundMessageIngest = config.inboundMessageIngest;
-    inboundMessageIngest.serve = {
+    const serve = {
       stateFilePath: serveStateFilePath,
       sweepIntervalMinutes: 5,
       stallThresholdMinutes: 10,
@@ -434,7 +430,28 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         ),
       },
     };
-    fs.writeFileSync(fixture.configFilePath, YAML.stringify(config));
+    const parsedConfig: unknown = YAML.parse(
+      fs.readFileSync(fixture.configFilePath, 'utf8'),
+    );
+    const configRecord =
+      typeof parsedConfig === 'object' && parsedConfig !== null
+        ? parsedConfig
+        : {};
+    const ingestSection: unknown =
+      'inboundMessageIngest' in configRecord
+        ? configRecord.inboundMessageIngest
+        : null;
+    const ingestRecord =
+      typeof ingestSection === 'object' && ingestSection !== null
+        ? ingestSection
+        : {};
+    fs.writeFileSync(
+      fixture.configFilePath,
+      YAML.stringify({
+        ...configRecord,
+        inboundMessageIngest: { ...ingestRecord, serve },
+      }),
+    );
     const recentReservations = Array.from({ length: 5 }, (_, index) =>
       new Date(Date.parse(NOW_ISO) - (index + 1) * 60_000).toISOString(),
     );
@@ -500,7 +517,9 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       },
     ]);
     expect(output?.intendedActions).toEqual([]);
-    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual(beforeStateFiles);
+    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual(
+      beforeStateFiles,
+    );
     expect(fs.readFileSync(serveStateFilePath, 'utf8')).toBe(beforeServeState);
   });
 

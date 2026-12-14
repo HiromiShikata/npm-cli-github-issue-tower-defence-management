@@ -666,13 +666,17 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
     nowIso: '2026-12-13T16:00:00.000Z',
   };
 
-  const firstRun = await runIngestSlackInboundMessages(
-    options,
-    { commandRunner: { runCommand, spawnInteractive: () => undefined }, slackSource: source },
-  );
+  const firstRun = await runIngestSlackInboundMessages(options, {
+    commandRunner: { runCommand, spawnInteractive: () => undefined },
+    slackSource: source,
+  });
 
-  expect(firstRun.outcomes.filter(({ outcome }) => outcome === 'rateLimited')).toHaveLength(2);
-  expect(await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json'))).toEqual({
+  expect(
+    firstRun.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
+  ).toHaveLength(2);
+  expect(
+    await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json')),
+  ).toEqual({
     C1EXAMPLE: messages[4]?.ts,
   });
 });
