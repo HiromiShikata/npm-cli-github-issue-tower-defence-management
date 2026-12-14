@@ -7,30 +7,34 @@ describe('SlackWebApiInboundSourceRepository', () => {
         url,
         authorization: String(new Headers(init.headers).get('authorization')),
       });
+      const isFirstPage = calls.length === 1;
       return new Response(
         JSON.stringify({
           ok: true,
-          channels: [
-            { id: 'C1', is_member: true },
-            { id: 'C2', is_member: false },
-          ],
-          response_metadata: { next_cursor: '' },
+          channels: isFirstPage ? [{ id: 'C1' }] : [{ id: 'C2' }],
+          response_metadata: { next_cursor: isFirstPage ? 'next' : '' },
         }),
         { status: 200 },
       );
     });
     const r = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction,
     });
-    expect(await r.listMemberChannelIds()).toEqual(['C1']);
-    expect(calls[0].url).toContain('conversations.list');
-    expect(calls[0].url).toContain('types=public_channel%2Cprivate_channel');
+    expect(await r.listMemberChannelIds()).toEqual(['C1', 'C2']);
+    expect(calls[0].url).toContain('users.conversations');
+    expect(calls[0].url).toContain('types=private_channel');
+    expect(calls[0].url).toContain('exclude_archived=true');
+    expect(calls[0].url).toContain('limit=200');
+    expect(calls[1].url).toContain('types=private_channel');
+    expect(calls[1].url).toContain('cursor=next');
     expect(calls[0].authorization).toBe('Bearer SECRET');
   });
   it('hides token and reports Slack and HTTP failures', async () => {
     const slackFailure = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction: jest.fn(
         async () =>
           new Response(JSON.stringify({ ok: false, error: 'invalid_auth' }), {
@@ -39,13 +43,14 @@ describe('SlackWebApiInboundSourceRepository', () => {
       ),
     });
     await expect(slackFailure.listMemberChannelIds()).rejects.toThrow(
-      'Slack conversations.list failed: invalid_auth',
+      'Slack users.conversations failed: invalid_auth',
     );
     await expect(slackFailure.listMemberChannelIds()).rejects.not.toThrow(
       'SECRET',
     );
     const httpFailure = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction: jest.fn(async () => new Response('', { status: 503 })),
     });
     await expect(httpFailure.listMemberChannelIds()).rejects.toThrow('503');
@@ -55,6 +60,7 @@ describe('SlackWebApiInboundSourceRepository', () => {
     let page = 0;
     const repository = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction: jest.fn(async () => {
         page += 1;
         return new Response(
@@ -88,6 +94,7 @@ describe('SlackWebApiInboundSourceRepository', () => {
     );
     const repository = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction,
     });
     let rejection: unknown = null;
@@ -111,7 +118,7 @@ describe('SlackWebApiInboundSourceRepository', () => {
         new Response(
           JSON.stringify({
             ok: true,
-            channels: [{ id: 'C1', is_member: true }],
+            channels: [{ id: 'C1' }],
             response_metadata: { next_cursor: 'secret-cursor' },
           }),
           { status: 200 },
@@ -119,6 +126,7 @@ describe('SlackWebApiInboundSourceRepository', () => {
     );
     const repository = new SlackWebApiInboundSourceRepository({
       botToken: 'SECRET',
+      channelTypes: ['private_channel'],
       fetchFunction,
     });
 
@@ -130,7 +138,7 @@ describe('SlackWebApiInboundSourceRepository', () => {
     }
     expect(rejection).toBeInstanceOf(Error);
     if (rejection instanceof Error) {
-      expect(rejection.message).toContain('conversations.list');
+      expect(rejection.message).toContain('users.conversations');
       expect(rejection.message).toContain('more than 20 pages');
     }
     expect(fetchFunction).toHaveBeenCalledTimes(20);

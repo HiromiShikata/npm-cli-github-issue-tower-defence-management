@@ -101,6 +101,7 @@ const createFixture = () => {
   slack:
     botTokenFilePath: '${path.join(directory, 'slack-token')}'
     botUserId: U0EXAMPLE
+    channelTypes: [private_channel]
   projects:
     - projectCode: example
       projectUrl: ${projectUrl}

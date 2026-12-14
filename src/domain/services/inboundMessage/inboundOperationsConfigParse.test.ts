@@ -11,7 +11,7 @@ const valid = {
   ],
 };
 describe('parseInboundOperationsConfig', () => {
-  it('parses optional Slack and ignores unknown keys', () => {
+  it('parses Slack channel types and ignores unknown keys', () => {
     expect(parseInboundOperationsConfig({ ...valid, unknown: true })).toEqual({
       ...valid,
       slack: null,
@@ -19,11 +19,19 @@ describe('parseInboundOperationsConfig', () => {
     expect(
       parseInboundOperationsConfig({
         ...valid,
-        slack: { botTokenFilePath: '/tmp/token', botUserId: 'U0EXAMPLE' },
+        slack: {
+          botTokenFilePath: '/tmp/token',
+          botUserId: 'U0EXAMPLE',
+          channelTypes: ['private_channel'],
+        },
       }),
     ).toEqual({
       ...valid,
-      slack: { botTokenFilePath: '/tmp/token', botUserId: 'U0EXAMPLE' },
+      slack: {
+        botTokenFilePath: '/tmp/token',
+        botUserId: 'U0EXAMPLE',
+        channelTypes: ['private_channel'],
+      },
     });
   });
   it('rejects every named invalid shape', () => {
@@ -50,8 +58,62 @@ describe('parseInboundOperationsConfig', () => {
         ],
       },
       { ...valid, slack: { botTokenFilePath: '', botUserId: 'U' } },
+      {
+        ...valid,
+        slack: {
+          botTokenFilePath: '/tmp/token',
+          botUserId: 'U',
+          channelTypes: [],
+        },
+      },
+      {
+        ...valid,
+        slack: {
+          botTokenFilePath: '/tmp/token',
+          botUserId: 'U',
+          channelTypes: ['unknown_channel'],
+        },
+      },
+      {
+        ...valid,
+        slack: {
+          botTokenFilePath: '/tmp/token',
+          botUserId: 'U',
+          channelTypes: ['private_channel', 'private_channel'],
+        },
+      },
+      {
+        ...valid,
+        slack: {
+          botTokenFilePath: '/tmp/token',
+          botUserId: 'U',
+          channelTypes: 'private_channel',
+        },
+      },
     ];
     for (const raw of cases)
       expect(() => parseInboundOperationsConfig(raw)).toThrow();
+  });
+  it('rejects invalid channelTypes with a named error', () => {
+    const channelTypesCases: unknown[] = [
+      undefined,
+      null,
+      [],
+      ['unknown_channel'],
+      ['private_channel', 'private_channel'],
+      'private_channel',
+    ];
+    for (const channelTypes of channelTypesCases) {
+      expect(() =>
+        parseInboundOperationsConfig({
+          ...valid,
+          slack: {
+            botTokenFilePath: '/tmp/token',
+            botUserId: 'U',
+            channelTypes,
+          },
+        }),
+      ).toThrow('channelTypes');
+    }
   });
 });

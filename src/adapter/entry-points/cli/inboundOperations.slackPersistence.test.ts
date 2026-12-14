@@ -47,6 +47,7 @@ const createTestPaths = async (): Promise<TestPaths> => {
         slack: {
           botTokenFilePath: path.join(root, 'slack-token'),
           botUserId: 'U0EXAMPLE',
+          channelTypes: ['private_channel'],
         },
         projects: [
           {
