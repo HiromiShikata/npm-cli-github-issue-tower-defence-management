@@ -51,6 +51,23 @@ describe('ingestInboundMessages', () => {
     return { configFilePath, messagesFilePath };
   };
 
+  const writeTokenFixtures = (
+    messages: unknown,
+    maxNewTasksPer10Minutes?: number,
+  ) => {
+    const tokenListJsonPath = path.join(directory, 'config-tokens.json');
+    fs.writeFileSync(
+      tokenListJsonPath,
+      JSON.stringify([{ name: 'config', token: 'token-config' }]),
+    );
+    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes);
+    fs.writeFileSync(
+      fixtures.configFilePath,
+      `claudeCodeOauthTokenListJsonPath: ${tokenListJsonPath}\n${fs.readFileSync(fixtures.configFilePath, 'utf8')}`,
+    );
+    return fixtures;
+  };
+
   it('runs skip-only messages end to end without calling any command', async () => {
     const runCommand = jest.fn();
     const runner: LocalCommandRunner = {
@@ -375,7 +392,7 @@ describe('ingestInboundMessages', () => {
   });
 
   it('rate-limits the second new task and leaves its message unprocessed', async () => {
-    const { configFilePath, messagesFilePath } = writeFixtures(
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
       [newTaskMessage('m1'), newTaskMessage('m2')],
       1,
     );
@@ -408,7 +425,7 @@ describe('ingestInboundMessages', () => {
   });
 
   it('persists a new-task reservation to the supplied repository', async () => {
-    const { configFilePath, messagesFilePath } = writeFixtures(
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
       [newTaskMessage('m1')],
       1,
     );
@@ -431,7 +448,7 @@ describe('ingestInboundMessages', () => {
   });
 
   it('does not count a reservation older than ten minutes', async () => {
-    const { configFilePath, messagesFilePath } = writeFixtures(
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
       [newTaskMessage('m1')],
       1,
     );
