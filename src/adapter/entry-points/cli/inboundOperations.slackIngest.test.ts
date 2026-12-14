@@ -384,6 +384,125 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     }
   });
 
+  it('dry run reads existing reservations from the configured serve state file', async () => {
+    const fixture = createFixture({
+      mode: 'bot',
+      cursors: { C_TEST_1: tsAt(600) },
+    });
+    const serveStateFilePath = path.join(fixture.root, 'serve-state.json');
+    const config = YAML.parse(
+      fs.readFileSync(fixture.configFilePath, 'utf8'),
+    ) as Record<string, Record<string, unknown>>;
+    const inboundMessageIngest = config.inboundMessageIngest;
+    inboundMessageIngest.serve = {
+      stateFilePath: serveStateFilePath,
+      sweepIntervalMinutes: 5,
+      stallThresholdMinutes: 10,
+      renewalMarginMinutes: 2,
+      gmail: {
+        mailboxAddress: 'test@example.com',
+        topicName: 'test-topic',
+        subscriptionName: 'test-subscription',
+        serviceAccountKeyFilePath: path.join(
+          fixture.root,
+          'service-account.json',
+        ),
+        userOAuthCredentialsFilePath: path.join(
+          fixture.root,
+          'user-oauth.json',
+        ),
+        receivedLabelNames: {
+          recorded: 'recorded',
+          newTask: 'new-task',
+          noAction: 'no-action',
+        },
+      },
+      chat: {
+        mailboxUserName: 'test-user',
+        subscriptionName: 'test-chat-subscription',
+        targetResource: 'test-resource',
+        eventType: 'test-event',
+        notificationTopicName: 'test-notification-topic',
+        subscriptionPullName: 'test-pull',
+        serviceAccountKeyFilePath: path.join(
+          fixture.root,
+          'chat-service-account.json',
+        ),
+        userOAuthCredentialsFilePath: path.join(
+          fixture.root,
+          'chat-user-oauth.json',
+        ),
+      },
+    };
+    fs.writeFileSync(fixture.configFilePath, YAML.stringify(config));
+    const recentReservations = Array.from({ length: 5 }, (_, index) =>
+      new Date(Date.parse(NOW_ISO) - (index + 1) * 60_000).toISOString(),
+    );
+    fs.writeFileSync(
+      serveStateFilePath,
+      JSON.stringify({ recentNewTaskCreatedAtIso: recentReservations }),
+    );
+    slackAnswers = {
+      'users.conversations': () => ({
+        ok: true,
+        channels: [{ id: 'C_TEST_1' }],
+      }),
+      'conversations.history': () => ({
+        ok: true,
+        messages: [
+          {
+            ts: tsAt(60),
+            user: OTHER_USER_ID,
+            text: 'NEW_TASK_RATE_LIMIT_TEST_TEXT',
+          },
+        ],
+      }),
+    };
+    mockRunCommand.mockImplementation(async (program, args) => {
+      if (program === 'claude')
+        return {
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              judgements: [
+                {
+                  messageId: `C_TEST_1/${tsAt(60)}`,
+                  category: 'action',
+                  candidateIssueUrl: 'new',
+                },
+              ],
+            }),
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args.includes('search/issues')
+      )
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+    });
+    const beforeServeState = fs.readFileSync(serveStateFilePath, 'utf8');
+
+    const { output } = await runIngestCli(fixture, ['--dryRun']);
+
+    expect(output?.outcomes).toEqual([
+      {
+        messageKey: `slack:C_TEST_1/${tsAt(60)}`,
+        outcome: 'rateLimited',
+      },
+    ]);
+    expect(output?.intendedActions).toEqual([]);
+    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual([]);
+    expect(fs.readFileSync(serveStateFilePath, 'utf8')).toBe(beforeServeState);
+  });
+
   it('AC-A first run with no cursor: baseline is now, no older history is read or ingested, cursor is persisted', async () => {
     const fixture = createFixture({ mode: 'bot' });
     const olderTs = tsAt(100);
