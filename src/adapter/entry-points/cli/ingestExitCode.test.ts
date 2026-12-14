@@ -1,13 +1,21 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call -- the export is added by the implementation task. */
 import { ingestExitCodeOf } from './ingestInboundMessages';
 
 describe('ingestExitCodeOf', () => {
   it.each([
-    [{ failedCount: 0, rateLimitedCount: 0 }, 0],
-    [{ failedCount: 0, rateLimitedCount: 2 }, 3],
-    [{ failedCount: 1, rateLimitedCount: 2 }, 1],
-    [{ failedCount: 1, rateLimitedCount: 0 }, 1],
-  ])('maps %o to %i', (result, expected) => {
-    expect(ingestExitCodeOf(result)).toBe(expected);
+    ['no outcomes', [], 0],
+    ['task created', [{ outcome: 'taskCreated' }], 0],
+    [
+      'rate limited with task created',
+      [{ outcome: 'rateLimited' }, { outcome: 'taskCreated' }],
+      3,
+    ],
+    [
+      'rate limited with failure',
+      [{ outcome: 'rateLimited' }, { outcome: 'failed' }],
+      1,
+    ],
+    ['failure', [{ outcome: 'failed' }], 1],
+  ])('%s maps outcomes to exit code %i', (_name, outcomes, expected) => {
+    expect(ingestExitCodeOf(outcomes)).toBe(expected);
   });
 });
