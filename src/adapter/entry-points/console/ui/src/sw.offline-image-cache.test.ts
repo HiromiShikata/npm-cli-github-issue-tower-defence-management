@@ -3,19 +3,36 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
 
-type Listener = (event: any) => void;
+type MessageEventShape = {
+  data: { type: string; imageProxyUrls: string[] };
+  source: { id: string };
+  waitUntil: (promise: Promise<unknown>) => void;
+};
+
+type FetchEventShape = {
+  request: { method: string; mode: string; url: string };
+  respondWith: (promise: Promise<unknown>) => void;
+  waitUntil: (promise: Promise<unknown>) => void;
+};
+
+type Listener = (event: MessageEventShape | FetchEventShape) => void;
+type CacheRequest = string | { url: string };
+
+const getRequestUrl = (request: unknown): string =>
+  typeof request === 'string'
+    ? request
+    : typeof request === 'object' && request !== null && 'url' in request && typeof request.url === 'string'
+      ? request.url
+      : '';
 
 const swSource = fs.readFileSync(
   path.join(__dirname, '../public/sw.js'),
   'utf8',
 );
 
-(globalThis as any).MessagePort = MessagePort;
-(globalThis as any).MessageChannel = MessageChannel;
+Object.assign(globalThis, { MessagePort, MessageChannel });
 
-const { Response: UndiciResponse } = require('undici') as {
-  Response: typeof globalThis.Response;
-};
+const { Response: UndiciResponse }: { Response: typeof globalThis.Response } = require('undici');
 
 const origin = 'http://localhost';
 const itemUrl = 'https://owner/repo/issues/1'.replace('https://owner', 'https://github.com/owner');
@@ -39,14 +56,14 @@ const createHarness = (clientIds: string[]) => {
       stores.set(name, store);
     }
     return {
-      put: jest.fn(async (request: any, response: unknown) => {
-        store?.set(typeof request === 'string' ? request : request.url, response);
+      put: jest.fn(async (request: CacheRequest, response: unknown) => {
+        store?.set(getRequestUrl(request), response);
       }),
-      match: jest.fn(async (request: any) =>
-        store?.get(typeof request === 'string' ? request : request.url),
+      match: jest.fn(async (request: CacheRequest) =>
+        store?.get(getRequestUrl(request)),
       ),
-      delete: jest.fn(async (request: any) =>
-        store?.delete(typeof request === 'string' ? request : request.url),
+      delete: jest.fn(async (request: CacheRequest) =>
+        store?.delete(getRequestUrl(request)),
       ),
       keys: jest.fn(async () =>
         [...(store?.keys() ?? [])].map((url) => ({ url })),

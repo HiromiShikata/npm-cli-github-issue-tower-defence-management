@@ -1,8 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleComment, ConsoleListItem } from '../logic/types';
 import { useConsolePrsTabSummaries } from './useConsolePrsTabSummaries';
-import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 
 jest.mock('../lib/consoleImagePrefetch', () => ({
   sharedConsoleImagePrefetcher: { enqueue: jest.fn() },

@@ -1,7 +1,3 @@
-import {
-  buildBoardItemUrls,
-  createImagePrefetcher,
-} from './consoleImagePrefetch';
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import {
   CONSOLE_TABS,
@@ -9,6 +5,10 @@ import {
   type ConsoleStoryEntry,
   type ConsoleTabName,
 } from '../logic/types';
+import {
+  buildBoardItemUrls,
+  createImagePrefetcher,
+} from './consoleImagePrefetch';
 
 type BoardSnapshots = Record<
   string,
