@@ -473,28 +473,52 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       'search.messages': () => ({ ok: true, messages: { matches: [] } }),
       'auth.test': () => ({ ok: true, user_id: USER_ID }),
     };
-    mockRunCommand.mockResolvedValue({
-      stdout: JSON.stringify({
-        result: JSON.stringify({
-          judgements: [
-            {
-              messageId: `C_TEST_1/${selfMessage.ts}`,
-              category: 'ignore',
-              candidateIssueUrl: null,
-            },
-          ],
-        }),
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
-      stderr: '',
-      exitCode: 0,
+    mockRunCommand.mockImplementation(async (program, args) => {
+      if (program === 'claude')
+        return {
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              judgements: [
+                {
+                  messageId: `C_TEST_1/${selfMessage.ts}`,
+                  category: 'ignore',
+                  candidateIssueUrl: null,
+                },
+              ],
+            }),
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args.includes('search/issues')
+      )
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (
+        program === 'gh' &&
+        args.some((argument) => argument.endsWith('/comments'))
+      )
+        return { stdout: '{}', stderr: '', exitCode: 0 };
+      throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     });
 
     const { output } = await runIngestCli(fixture);
 
     expect(outcomeCount(output, `C_TEST_1/${selfMessage.ts}`)).toBe(1);
-    expect(JSON.stringify(mockRunCommand.mock.calls)).toContain(
-      'BOT_VISIBLE_SELF_MESSAGE',
+    const claudeCall = mockRunCommand.mock.calls.find(
+      ([program]) => program === 'claude',
+    );
+    expect(claudeCall?.[1]).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('BOT_VISIBLE_SELF_MESSAGE'),
+      ]),
     );
   });
 
