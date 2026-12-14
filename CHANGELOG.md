@@ -1,3 +1,10 @@
+## [2.256.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.1...v2.256.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **inbound:** keep serve running at the new-task cap and name failing operations ([#4046](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4046)) ([f850679](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f850679e4a318684733280690ef504b8135d7743))
+
 ## [2.256.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.0...v2.256.1) (2026-12-14)
 
 
