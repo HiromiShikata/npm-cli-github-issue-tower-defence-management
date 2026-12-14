@@ -2457,7 +2457,8 @@ program
       nowIso: new Date().toISOString(),
     });
     await deferredProcessedStateRepository.flush();
-    process.exitCode = result.failedCount > 0 ? 1 : 0;
+    process.exitCode =
+      result.failedCount > 0 ? 1 : result.rateLimitedCount > 0 ? 3 : 0;
   });
 
 const inboundOperationCommand = (name: string) =>
