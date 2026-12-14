@@ -18,9 +18,13 @@ export const buildBoardItemUrls = (
   for (const snapshots of Object.values(snapshotsByProject)) {
     for (const snapshot of Object.values(snapshots)) {
       if (snapshot === null) continue;
-      for (const item of snapshot.items) itemUrls.add(item.url);
+      for (const item of snapshot.items) {
+        if (typeof item.url === 'string') itemUrls.add(item.url);
+      }
       for (const story of snapshot.stories) {
-        for (const item of story.items) itemUrls.add(item.url);
+        for (const item of story.items) {
+          if (typeof item.url === 'string') itemUrls.add(item.url);
+        }
       }
     }
   }
