@@ -641,6 +641,94 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual([]);
   });
 
+  it('processes a message listed by a sweep when its push arrives later, exactly once', async () => {
+    const triageAvailability = jest.fn().mockReturnValue(true);
+    const { deps, state, processMessages } = dependencies({
+      triageAvailability,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockImplementation(async (start) =>
+          start === 'h0'
+            ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
+            : { kind: 'history', historyId: 'h2', messageIds: [] },
+        ),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.sweepGmail();
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [message()] }),
+    );
+    expect(state.state.gmailHistoryId).toBe('h2');
+  });
+
+  it('does not process again a message already processed by a sweep when its push arrives later', async () => {
+    const processed = new Set<string>();
+    const processingCalls: InboundMessage[] = [];
+    const processMessages = {
+      execute: jest.fn().mockImplementation(
+        async (input: { messages: InboundMessage[] }) => {
+          const freshMessages = input.messages.filter(
+            (current) => !processed.has(current.messageId),
+          );
+          freshMessages.forEach((current) => {
+            processed.add(current.messageId);
+            processingCalls.push(current);
+          });
+          return {
+            outcomes: freshMessages.map((current) => ({
+              messageKey: `gmail:${current.messageId}`,
+              outcome: 'ignored',
+            })),
+            triageUsages: [],
+          };
+        },
+      ),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockImplementation(async (start) =>
+          start === 'h0'
+            ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
+            : { kind: 'history', historyId: 'h2', messageIds: ['m1'] },
+        ),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.sweepGmail();
+    expect(processingCalls).toEqual([message()]);
+    expect(state.state.gmailHistoryId).toBe('h1');
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+    ]);
+
+    expect(processingCalls).toEqual([message()]);
+    expect(state.state.gmailHistoryId).toBe('h2');
+  });
+
+  it('keeps a sweep with a null Gmail history cursor returning early without listing', async () => {
+    const { deps, state } = dependencies();
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.sweepGmail();
+
+    expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
+    expect(state.state.gmailHistoryId).toBeNull();
+  });
+
   it('acks only the real ack ids of a notification batch', async () => {
     const { deps, acked } = dependencies({
       gmailApi: {
