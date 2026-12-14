@@ -41,20 +41,18 @@ describe('inboundServeLogLine', () => {
       expected: 'Bearer <redacted> and token=<redacted>',
     },
   ])('$name', ({ reason, expected }) => {
-    const parsed = JSON.parse(
-      inboundServeLogLine({
-        source: 'gmail',
-        messageId: 'm1',
-        receivedAtIso: '2026-12-13T00:00:00Z',
-        publishTimeIso: '2026-12-13T00:00:01Z',
-        processedAtIso: '2026-12-13T00:00:02Z',
-        outcome: 'unjudged',
-        triageInputTokens: 0,
-        triageOutputTokens: 0,
-        dryRun: false,
-        reason,
-      }),
-    ) as { reason: string };
-    expect(parsed.reason).toBe(expected);
+    const line = inboundServeLogLine({
+      source: 'gmail',
+      messageId: 'm1',
+      receivedAtIso: '2026-12-13T00:00:00Z',
+      publishTimeIso: '2026-12-13T00:00:01Z',
+      processedAtIso: '2026-12-13T00:00:02Z',
+      outcome: 'unjudged',
+      triageInputTokens: 0,
+      triageOutputTokens: 0,
+      dryRun: false,
+      reason,
+    });
+    expect(JSON.parse(line)).toMatchObject({ reason: expected });
   });
 });

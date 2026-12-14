@@ -311,7 +311,7 @@ export const serveInboundMessageIngest = async (
         continue;
       }
       const wait = serve.newTaskCapWaitMilliseconds();
-      if (wait > 0) await sleep(wait + 1000);
+      if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
     }
   };
   const interval = (
@@ -350,6 +350,7 @@ export const serveInboundMessageIngest = async (
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
+const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
 const DRY_RUN_PULL_TIMEOUT_MILLISECONDS = 20000;
 const withTimeout = async (
   work: Promise<void>,

@@ -272,19 +272,23 @@ describe('ServeInboundMessagesUseCase', () => {
           .fn()
           .mockRejectedValue(new Error('Requested entity was not found.')),
       },
-      expected: 'Gmail message get (message m1) failed: Requested entity was not found.',
+      expected:
+        'Gmail message get (message m1) failed: Requested entity was not found.',
     },
-  ])('$name failures identify the operation', async ({ gmailApi, expected }) => {
-    const { deps } = dependencies({
-      gmailApi: { ...dependencies().deps.gmailApi, ...gmailApi },
-    });
-    const useCase = new ServeInboundMessagesUseCase(deps);
-    await expect(
-      useCase.handleGmailDeliveries([
-        delivery({ emailAddress: 'u', historyId: 'h1' }),
-      ]),
-    ).rejects.toThrow(expected);
-  });
+  ])(
+    '$name failures identify the operation',
+    async ({ gmailApi, expected }) => {
+      const { deps } = dependencies({
+        gmailApi: { ...dependencies().deps.gmailApi, ...gmailApi },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await expect(
+        useCase.handleGmailDeliveries([
+          delivery({ emailAddress: 'u', historyId: 'h1' }),
+        ]),
+      ).rejects.toThrow(expected);
+    },
+  );
 
   it('does not triage duplicate or SENT messages', async () => {
     const { deps, processMessages } = dependencies({
@@ -517,14 +521,14 @@ describe('ServeInboundMessagesUseCase', () => {
     await useCase.handleGmailDeliveries([
       delivery({ emailAddress: 'u', historyId: 'h1' }),
     ]);
-    expect(useCase.newTaskCapWaitMilliseconds()).toBe(570000);
+    expect(useCase.newTaskCapWaitMilliseconds()).toBe(480000);
     expect(processMessages.execute).not.toHaveBeenCalled();
     expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
     expect(deps.gmailApi.getMessage).not.toHaveBeenCalled();
     expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
     expect(state.writes).toBe(0);
-    expect(logs).toContain(
-      'inbound-message ingest rate limit exceeded; processing is paused',
+    expect(logs.some((line) => /serve holding 1 delivery/.test(line))).toBe(
+      true,
     );
     expect(acked).toEqual([]);
   });
@@ -555,7 +559,10 @@ describe('ServeInboundMessagesUseCase', () => {
       ackId: `ack-${id}`,
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
-    await useCase.handleChatDeliveries([chatDelivery('m1'), chatDelivery('m2')]);
+    await useCase.handleChatDeliveries([
+      chatDelivery('m1'),
+      chatDelivery('m2'),
+    ]);
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
     expect(acked).toEqual([]);
     expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
@@ -651,7 +658,7 @@ describe('ServeInboundMessagesUseCase', () => {
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow('triage failed');
     await expect(
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'u', historyId: 'h1' }),
