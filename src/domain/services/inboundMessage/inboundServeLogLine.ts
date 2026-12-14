@@ -21,6 +21,7 @@ export const redactInboundReason = (reason: string): string =>
     .slice(0, 300)
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer <redacted>')
     .replace(/(?:ya29\.|sk-ant-|1\/\/)[A-Za-z0-9._~+/=-]+/g, '<redacted>')
+    .replace(/(?:xox[bpe]-|xapp-)[A-Za-z0-9-]{10,}/g, '<redacted>')
     .replace(
       /(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_-]{20,}/g,
       '<redacted>',

@@ -8,6 +8,10 @@ const PEM_PRIVATE_KEY_END_PATTERN = /-----END(?: [A-Z]+)? PRIVATE KEY-----/g;
 const FIXED_PREFIX_TOKEN_PATTERN =
   /(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|sk-ant-)[A-Za-z0-9_-]{20,}/g;
 
+const SLACK_TOKEN_PATTERN = /(?:xox[bpe]-|xapp-)[A-Za-z0-9-]{10,}/g;
+
+const GOOGLE_OAUTH_ACCESS_TOKEN_PATTERN = /ya29\.[A-Za-z0-9._-]{10,}/g;
+
 const BEARER_CREDENTIAL_PATTERN =
   /\bbearer\s+(?=[^\s,;]{16,}(?:$|[\s,;]))[^\s,;]+/gi;
 const TOKEN_CREDENTIAL_PATTERN =
@@ -55,7 +59,10 @@ const redactPemPrivateKeyBlocks = (text: string): string => {
 };
 
 const redactFixedPrefixTokens = (text: string): string =>
-  text.replace(FIXED_PREFIX_TOKEN_PATTERN, REDACTED_SECRET_PLACEHOLDER);
+  text
+    .replace(FIXED_PREFIX_TOKEN_PATTERN, REDACTED_SECRET_PLACEHOLDER)
+    .replace(SLACK_TOKEN_PATTERN, REDACTED_SECRET_PLACEHOLDER)
+    .replace(GOOGLE_OAUTH_ACCESS_TOKEN_PATTERN, REDACTED_SECRET_PLACEHOLDER);
 
 const redactAuthorizationCredentials = (text: string): string =>
   text
