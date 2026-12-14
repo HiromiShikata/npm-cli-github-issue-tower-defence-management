@@ -602,4 +602,39 @@ describe('ingestInboundMessages', () => {
       1,
     );
   });
+
+  it('drops an expired reservation when it reserves a new slot', async () => {
+    const now = Date.now();
+    const expiredIso = new Date(now - 20 * 60 * 1000).toISOString();
+    const recentIso1 = new Date(now - 1 * 60 * 1000).toISOString();
+    const recentIso2 = new Date(now - 2 * 60 * 1000).toISOString();
+    const initialReservations = [expiredIso, recentIso1, recentIso2];
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1')],
+      3,
+    );
+    const reservationRepository = inMemoryServeStateRepository(
+      emptyServeState(initialReservations),
+    );
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1']),
+      undefined,
+      reservationRepository,
+    );
+
+    const reservations = reservationRepository.state.recentNewTaskCreatedAtIso;
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(reservations).toHaveLength(3);
+    expect(reservations).not.toContain(expiredIso);
+    expect(reservations).toEqual(
+      expect.arrayContaining([recentIso1, recentIso2]),
+    );
+    expect(
+      reservations.filter(
+        (reservation) => !initialReservations.includes(reservation),
+      ),
+    ).toHaveLength(1);
+  });
 });
