@@ -1,3 +1,10 @@
+# [2.257.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.2...v2.257.0) (2026-12-14)
+
+
+### Features
+
+* **inbound:** enforce the new-task cap in ingest with shared reservations ([#4047](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4047)) ([df07240](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/df07240784516e855edd26d5571f0bd8f97bfa49))
+
 ## [2.256.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.256.1...v2.256.2) (2026-12-14)
 
 
