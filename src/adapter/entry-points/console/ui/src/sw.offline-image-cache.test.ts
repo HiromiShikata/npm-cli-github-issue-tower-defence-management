@@ -329,6 +329,41 @@ describe('offline image cache retention', () => {
     expect(imageCache.has(cacheKey(removed))).toBe(false);
   });
 
+  it('keeps a board image that a remaining item of the same board still lists, even when another item releases it', async () => {
+    const stores = new Map<string, Map<string, unknown>>();
+    const shared = imageUrl('user-images.githubusercontent.com', 'shared');
+    const imageCache = new Map<string, unknown>();
+    stores.set('console-image-v1', imageCache);
+    imageCache.set(
+      cacheKey(shared),
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    for (let index = 0; index < 301; index += 1) {
+      imageCache.set(
+        cacheKey(
+          imageUrl('user-images.githubusercontent.com', `unprotected-${index}`),
+        ),
+        new UndiciResponse('image', {
+          headers: { 'content-type': 'image/png' },
+        }),
+      );
+    }
+    const before = createHarness(['tab-old'], { stores });
+    await sendBoardProtection(before, 'project-a', [shared]);
+
+    const after = createHarness(['tab-new'], { stores });
+    await sendBoardProtection(after, 'project-a', [shared], [shared]);
+    after.mockFetch.mockResolvedValue(
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
+    await fetchImage(
+      after,
+      imageUrl('user-images.githubusercontent.com', 'added'),
+    );
+
+    expect(imageCache.has(cacheKey(shared))).toBe(true);
+  });
+
   it('keeps every image of a board when a restarted page reports an empty or partial set', async () => {
     const stores = new Map<string, Map<string, unknown>>();
     const first = imageUrl('user-images.githubusercontent.com', 'first');
