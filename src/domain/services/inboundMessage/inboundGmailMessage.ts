@@ -35,9 +35,11 @@ export const gmailMessageToInboundMessage = (
   };
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
-  const displayNameMatch = fromHeader.match(/^(?:"([^"]*)"|([^<]*))\s*</);
+  const displayNameMatch = fromHeader.match(
+    /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
+  );
   const displayName =
-    displayNameMatch?.[1]?.replace(/\\"/g, '"') ??
+    displayNameMatch?.[1]?.replace(/\\(.)/g, '$1') ??
     displayNameMatch?.[2]?.trim() ??
     '';
   return {

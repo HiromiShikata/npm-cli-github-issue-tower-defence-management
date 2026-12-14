@@ -258,6 +258,7 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     const gaveUp: string[] = [];
     let rateLimited = false;
+    const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
       const cutoff = Date.parse(now) - 10 * 60 * 1000;
@@ -268,6 +269,7 @@ export class ServeInboundMessagesUseCase {
       if (recent.length >= (this.d.project.maxNewTasksPer10Minutes ?? 5))
         return false;
       recent.push(now);
+      reservations.push(now);
       if (this.d.dryRun) {
         this.dryRunReservations.splice(
           0,
@@ -280,6 +282,23 @@ export class ServeInboundMessagesUseCase {
         }));
       }
       return true;
+    };
+    const releaseNewTaskReservation = (): void => {
+      const reservation = reservations.pop();
+      if (reservation === undefined) return;
+      if (this.d.dryRun) {
+        const index = this.dryRunReservations.lastIndexOf(reservation);
+        if (index >= 0) this.dryRunReservations.splice(index, 1);
+        return;
+      }
+      this.d.stateRepository.update((current) => {
+        const index =
+          current.recentNewTaskCreatedAtIso.lastIndexOf(reservation);
+        if (index < 0) return {};
+        const recent = [...current.recentNewTaskCreatedAtIso];
+        recent.splice(index, 1);
+        return { recentNewTaskCreatedAtIso: recent };
+      });
     };
     for (const unit of units) {
       const processable = unit.messages.filter(
@@ -297,6 +316,7 @@ export class ServeInboundMessagesUseCase {
         criteriaText: this.d.criteriaText,
         messages: processable,
         reserveNewTask,
+        releaseNewTaskReservation,
       });
       let unitOk = true;
       for (const o of result.outcomes) {

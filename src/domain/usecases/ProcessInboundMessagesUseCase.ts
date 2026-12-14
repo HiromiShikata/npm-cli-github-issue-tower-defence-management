@@ -67,6 +67,7 @@ export class ProcessInboundMessagesUseCase {
     criteriaText: string;
     messages: InboundMessage[];
     reserveNewTask: () => boolean;
+    releaseNewTaskReservation?: () => void;
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -112,6 +113,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         input.reserveNewTask,
+        input.releaseNewTaskReservation,
       );
     }
     return { outcomes, triageUsages };
@@ -165,6 +167,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     reserveNewTask: () => boolean,
+    releaseNewTaskReservation?: () => void,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -254,6 +257,7 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           reserveNewTask,
+          releaseNewTaskReservation,
         );
         if (body.outcome !== 'rateLimited')
           await state.markProcessed([messageKey]);
@@ -274,6 +278,7 @@ export class ProcessInboundMessagesUseCase {
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
     reserveNewTask: () => boolean,
+    releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
@@ -299,12 +304,18 @@ export class ProcessInboundMessagesUseCase {
       };
     }
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
-    const created = await tasks.createTask({
-      taskRepository: project.taskRepository,
-      title: inboundNewTaskTitleOf(message),
-      body: inboundNewTaskBodyOf(message),
-      labelNames: project.newTaskLabelNames,
-    });
+    let created: CandidateTask;
+    try {
+      created = await tasks.createTask({
+        taskRepository: project.taskRepository,
+        title: inboundNewTaskTitleOf(message),
+        body: inboundNewTaskBodyOf(message),
+        labelNames: project.newTaskLabelNames,
+      });
+    } catch (error) {
+      releaseNewTaskReservation?.();
+      throw error;
+    }
     createdBySameMatter.set(matterKey, created);
     return { outcome: 'taskCreated', issueUrl: created.issueUrl };
   }
