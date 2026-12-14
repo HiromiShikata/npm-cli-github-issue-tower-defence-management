@@ -316,16 +316,22 @@ describe('refreshProjectTabsToCache', () => {
     report.mockRestore();
   });
 
-  it('does not report a background project whose refresh failed for one tab', async () => {
+  it('adds the items of the tabs that refreshed, without replacing the board, when one tab fails', async () => {
+    const itemUrl = 'https://github.com/o/r/issues/8';
+    const withItem = { ...payload, items: [{ url: itemUrl }] };
     let calls = 0;
     global.fetch = jest.fn(async () => {
       calls += 1;
       if (calls === 1) throw new Error('network down');
-      return respondOk();
+      return { ok: true, status: 200, json: async () => withItem };
     }) as unknown as typeof fetch;
-    const report = jest.spyOn(
+    const replace = jest.spyOn(
       sharedConsoleImagePrefetcher,
       'setBackgroundBoardItemUrls',
+    );
+    const add = jest.spyOn(
+      sharedConsoleImagePrefetcher,
+      'addBackgroundBoardItemUrls',
     );
     const consoleError = jest
       .spyOn(console, 'error')
@@ -333,8 +339,10 @@ describe('refreshProjectTabsToCache', () => {
 
     await refreshProjectTabsToCache('gamma');
 
-    expect(report).not.toHaveBeenCalled();
-    report.mockRestore();
+    expect(replace).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith('gamma', [itemUrl]);
+    replace.mockRestore();
+    add.mockRestore();
     consoleError.mockRestore();
   });
 

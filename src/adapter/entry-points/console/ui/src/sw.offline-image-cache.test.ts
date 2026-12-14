@@ -263,7 +263,7 @@ describe('offline image cache retention', () => {
       );
     }
     beforeRestart.stores.set('console-image-v1', imageCache);
-    await sendProtection(beforeRestart, 'tab-old', [boardImage]);
+    await sendBoardProtection(beforeRestart, 'project-a', [boardImage]);
 
     const afterRestart = createHarness(['tab-new'], {
       stores: beforeRestart.stores,

@@ -86,6 +86,7 @@ export const createImagePrefetcher = (options: {
   prioritize: (itemUrl: string) => void;
   protectItems: (itemUrls: string[], boardGroups?: BoardImageGroup[]) => void;
   setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
+  addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{
@@ -298,6 +299,15 @@ export const createImagePrefetcher = (options: {
     },
     setBackgroundBoardItemUrls: (boardKey, itemUrls) => {
       backgroundBoardItemUrls.set(boardKey, itemUrls);
+      if (boardGroups !== undefined) {
+        reportProtectedImages();
+      }
+    },
+    addBackgroundBoardItemUrls: (boardKey, itemUrls) => {
+      backgroundBoardItemUrls.set(boardKey, [
+        ...(backgroundBoardItemUrls.get(boardKey) ?? []),
+        ...itemUrls,
+      ]);
       if (boardGroups !== undefined) {
         reportProtectedImages();
       }

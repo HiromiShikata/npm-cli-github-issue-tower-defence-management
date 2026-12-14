@@ -418,7 +418,12 @@ export const refreshProjectTabsToCache = (
           pjcode,
           Array.from(new Set(itemUrls)),
         );
+        return;
       }
+      sharedConsoleImagePrefetcher.addBackgroundBoardItemUrls(
+        pjcode,
+        Array.from(new Set(itemUrls)),
+      );
     })
     .finally(() => {
       projectRefreshInFlight.delete(pjcode);

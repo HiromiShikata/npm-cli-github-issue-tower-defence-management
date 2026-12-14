@@ -144,16 +144,48 @@ const parseImagePinRequest = (request) => {
   };
 };
 
+const readLiveClientIds = async (senderClientId) => {
+  const clients = await self.clients.matchAll({
+    includeUncontrolled: true,
+    type: 'window',
+  });
+  const liveClientIds = new Set(clients.map((client) => client.id));
+  liveClientIds.add(ANONYMOUS_CLIENT_ID);
+  liveClientIds.add(senderClientId);
+  return liveClientIds;
+};
+
 const readImagePins = async (pins) =>
   (await pins.keys()).map(parseImagePinRequest).filter((pin) => pin !== null);
+
+const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
+  const allPins = await readImagePins(pins);
+  const livePins = allPins.filter((pin) => liveClientIds.has(pin.clientId));
+  await Promise.all(
+    allPins
+      .filter(
+        (pin) =>
+          !liveClientIds.has(pin.clientId) && !isBoardPinGroupId(pin.clientId),
+      )
+      .map((pin) => pins.delete(pin.request)),
+  );
+  return livePins;
+};
+
+const isBoardPinGroupId = (pinClientId) =>
+  pinClientId.startsWith(BOARD_PIN_GROUP_PREFIX);
 
 const protectedKeysByClient = new Map();
 let protectedKeysVersion = 0;
 
 const hydrateProtectedKeysFromPinsOnce = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const storedPins = await readImagePins(pins);
-  for (const pin of storedPins) {
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const boardPins = (await readImagePins(pins)).filter((pin) =>
+    isBoardPinGroupId(pin.clientId),
+  );
+  for (const pin of [...livePins, ...boardPins]) {
     if (!protectedKeysByClient.has(pin.clientId)) {
       protectedKeysByClient.set(pin.clientId, new Set());
     }
@@ -175,6 +207,16 @@ const hydrateProtectedKeysFromPins = () => {
   return protectedKeysHydration;
 };
 
+const forgetDepartedClients = async () => {
+  const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
+  for (const clientId of Array.from(protectedKeysByClient.keys())) {
+    if (!liveClientIds.has(clientId) && !isBoardPinGroupId(clientId)) {
+      protectedKeysByClient.delete(clientId);
+      protectedKeysVersion += 1;
+    }
+  }
+};
+
 const isImageKeyProtected = (imageKey) => {
   for (const keys of protectedKeysByClient.values()) {
     if (keys.has(imageKey)) {
@@ -186,9 +228,9 @@ const isImageKeyProtected = (imageKey) => {
 
 const replaceClientImagePins = async (clientId, keys) => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const ownPins = (await readImagePins(pins)).filter(
-    (pin) => pin.clientId === clientId,
-  );
+  const liveClientIds = await readLiveClientIds(clientId);
+  const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
+  const ownPins = livePins.filter((pin) => pin.clientId === clientId);
   const ownImageKeys = new Set(ownPins.map((pin) => pin.imageKey));
   await Promise.all(
     ownPins
@@ -259,6 +301,7 @@ const trimImageCache = async (cache, addedUrl) => {
     return;
   }
   await hydrateProtectedKeysFromPins();
+  await forgetDepartedClients();
   const evictedUrls = new Set();
   const countUnprotectedRemaining = () => {
     let count = 0;
