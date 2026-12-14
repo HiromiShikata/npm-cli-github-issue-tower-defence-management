@@ -31,6 +31,7 @@ inboundMessageIngest:
   slack:
     botTokenFilePath: /path/to/slack-bot-token
     botUserId: U0EXAMPLE
+    channelTypes: [private_channel]
   projects:
     - projectCode: example
       projectUrl: https://github.com/orgs/example/projects/1
@@ -39,6 +40,9 @@ inboundMessageIngest:
       skipLabelIds: []
       newTaskLabelNames: [inbound-message]
 ```
+
+The Slack bot token needs the read scope matching the configured channel types:
+`groups:read` for `private_channel` and `channels:read` for `public_channel`.
 
 The state directory contains `triage-log.json`, `wake-pending.json`,
 `opus-check-state.json`, and `slack-cursors.json`.

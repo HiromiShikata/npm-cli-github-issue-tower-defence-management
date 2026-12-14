@@ -1,6 +1,8 @@
 import type { InboundOperationsConfig } from '../../entities/inboundMessage/InboundOperationsConfig';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
 const requiredString = (
   value: Record<string, unknown>,
   key: string,
@@ -9,6 +11,28 @@ const requiredString = (
   if (typeof item !== 'string' || item.trim() === '')
     throw new Error(`${key} must be a non-empty string`);
   return item;
+};
+const requiredSlackChannelTypes = (
+  value: Record<string, unknown>,
+): ('public_channel' | 'private_channel')[] => {
+  const channelTypes = value.channelTypes;
+  if (!isUnknownArray(channelTypes) || channelTypes.length === 0)
+    throw new Error(
+      'channelTypes must be a non-empty array of unique channel types',
+    );
+  const parsedChannelTypes: ('public_channel' | 'private_channel')[] = [];
+  for (const channelType of channelTypes) {
+    if (channelType !== 'public_channel' && channelType !== 'private_channel')
+      throw new Error(
+        'channelTypes must be a non-empty array of unique channel types',
+      );
+    if (parsedChannelTypes.includes(channelType))
+      throw new Error(
+        'channelTypes must be a non-empty array of unique channel types',
+      );
+    parsedChannelTypes.push(channelType);
+  }
+  return parsedChannelTypes;
 };
 export const parseInboundOperationsConfig = (
   raw: unknown,
@@ -40,6 +64,7 @@ export const parseInboundOperationsConfig = (
     slack = {
       botTokenFilePath: requiredString(raw.slack, 'botTokenFilePath'),
       botUserId: requiredString(raw.slack, 'botUserId'),
+      channelTypes: requiredSlackChannelTypes(raw.slack),
     };
   }
   return { stateDirectoryPath, opusCheck, slack, projects };

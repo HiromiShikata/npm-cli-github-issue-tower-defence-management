@@ -6,6 +6,7 @@ export type InboundOpusCheckConfig = { model: string; rulesFilePath: string };
 export type InboundSlackConfig = {
   botTokenFilePath: string;
   botUserId: string;
+  channelTypes: ('public_channel' | 'private_channel')[];
 };
 export type InboundOperationsConfig = {
   stateDirectoryPath: string;

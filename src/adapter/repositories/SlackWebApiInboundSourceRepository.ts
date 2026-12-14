@@ -3,7 +3,7 @@ import type { SlackRawMessage } from '../../domain/services/inboundMessage/inbou
 type SlackResponse = {
   ok: boolean;
   error?: string;
-  channels?: { id: string; is_member?: boolean }[];
+  channels?: { id: string }[];
   messages?: SlackRawMessage[];
   response_metadata?: { next_cursor?: string };
 };
@@ -16,6 +16,7 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
   constructor(
     private readonly input: {
       botToken: string;
+      channelTypes?: ('public_channel' | 'private_channel')[];
       fetchFunction?: (url: string, init: RequestInit) => Promise<Response>;
     },
   ) {}
@@ -49,19 +50,20 @@ export class SlackWebApiInboundSourceRepository implements InboundSlackSourceRep
     const ids: string[] = [];
     let cursor = '';
     for (let page = 0; page < 20; page += 1) {
-      const body = await this.request('conversations.list', {
-        types: 'public_channel,private_channel',
+      const body = await this.request('users.conversations', {
+        types: (
+          this.input.channelTypes ?? ['public_channel', 'private_channel']
+        ).join(','),
         exclude_archived: 'true',
         limit: '200',
         ...(cursor ? { cursor } : {}),
       });
-      for (const channel of body.channels ?? [])
-        if (channel.is_member === true) ids.push(channel.id);
+      for (const channel of body.channels ?? []) ids.push(channel.id);
       cursor = body.response_metadata?.next_cursor ?? '';
       if (!cursor) break;
       if (page === 19)
         throw new Error(
-          'Slack conversations.list has more than 20 pages; narrow the channel list',
+          'Slack users.conversations has more than 20 pages; narrow the channel list',
         );
     }
     return ids;
