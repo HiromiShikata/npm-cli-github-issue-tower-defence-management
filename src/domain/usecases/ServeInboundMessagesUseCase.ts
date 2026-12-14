@@ -201,7 +201,7 @@ export class ServeInboundMessagesUseCase {
           publishTimeIso:
             processableDeliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
           messages:
-            processableDeliveries.length === 0 ||
+            (!sweep && processableDeliveries.length === 0) ||
             (baseline !== null && this.d.dryRun)
               ? []
               : messages,
