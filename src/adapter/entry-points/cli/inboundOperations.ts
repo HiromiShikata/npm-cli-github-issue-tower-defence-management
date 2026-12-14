@@ -37,8 +37,10 @@ import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFil
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
+import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { slackCursorsAfter } from '../../../domain/services/inboundMessage/inboundSlackCursor';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
+import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -72,6 +74,7 @@ export const runWakeInboundRecordedIssues = async (
     projectCode: string;
     dryRun: boolean;
     nowIso: string;
+    tokenConfigFilePath?: string;
   },
   deps: {
     issueRepository: IssueRepository;
@@ -124,7 +127,10 @@ export const runInboundTriageCheck = async (
     triageLogRepository: new NodeFileInboundTriageLogRepository(
       path.join(config.operations.stateDirectoryPath, 'triage-log.json'),
     ),
-    triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      deps.commandRunner,
+      new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
+    ),
     taskRepository,
   }).execute({
     nowIso: options.nowIso,
@@ -172,6 +178,7 @@ export const runIngestSlackInboundMessages = async (
     projectCode: string;
     dryRun: boolean;
     nowIso: string;
+    tokenConfigFilePath?: string;
   },
   deps: {
     commandRunner: LocalCommandRunner;
@@ -209,7 +216,10 @@ export const runIngestSlackInboundMessages = async (
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
   const result = await new ProcessInboundMessagesUseCase({
-    triageRepository: new ClaudeCliInboundTriageRepository(deps.commandRunner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      deps.commandRunner,
+      new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
+    ),
     taskRepository: tasks,
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)

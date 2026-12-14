@@ -487,6 +487,7 @@ type InboundOperationCliOptions = {
   configFilePath: string;
   projectCode: string;
   dryRun: boolean;
+  tokenConfigFilePath?: string;
 };
 
 const inboundGithubRepositories = () => {
@@ -2464,7 +2465,11 @@ const inboundOperationCommand = (name: string) =>
     .command(name)
     .requiredOption('--configFilePath <path>')
     .requiredOption('--projectCode <code>')
-    .option('--dryRun', 'Print intended writes without changing state', false);
+    .option('--dryRun', 'Print intended writes without changing state', false)
+    .option(
+      '--tokenConfigFilePath <path>',
+      'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath',
+    );
 
 inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {

@@ -16,6 +16,9 @@ The `wakeInboundRecordedIssues`, `runInboundTriageCheck`, and
 `ingestSlackInboundMessages` commands accept `--configFilePath`,
 `--projectCode`, and the optional `--dryRun` flag. Dry runs report intended
 writes without changing task, triage, wake, or cursor state.
+The triage commands also accept the optional `--tokenConfigFilePath <path>`;
+without it, the token-list path comes from `claudeCodeOauthTokenListJsonPath` in
+`--configFilePath`, then `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`.
 
 The `inboundMessageIngest` configuration uses placeholder paths and values:
 
