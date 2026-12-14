@@ -17,6 +17,7 @@ import {
   shouldOpenStallIssue,
 } from '../services/inboundMessage/inboundStallDetection';
 import { inboundServeLogLine } from '../services/inboundMessage/inboundServeLogLine';
+import { withInboundOperation } from '../services/inboundMessage/inboundOperationError';
 import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
@@ -30,12 +31,6 @@ import type { InboundServeStateRepository } from './adapter-interfaces/InboundSe
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
 import type { Clock } from './adapter-interfaces/Clock';
-export class InboundRateLimitExceededError extends Error {
-  constructor() {
-    super('inbound-message ingest rate limit exceeded');
-    this.name = 'InboundRateLimitExceededError';
-  }
-}
 export class ServeInboundMessagesUseCase {
   constructor(
     private readonly d: {
@@ -92,7 +87,9 @@ export class ServeInboundMessagesUseCase {
     let baseline: string | null = null;
     if (start === null) {
       if (sweep) return emptyGmailCycle(null, false);
-      baseline = await this.d.gmailApi.currentHistoryId();
+      baseline = await withInboundOperation('Gmail profile read', null, () =>
+        this.d.gmailApi.currentHistoryId(),
+      );
       start = baseline;
       this.d.logWriter.write(`Gmail history baseline: ${baseline}`);
       const baselineValue = baseline;
@@ -107,13 +104,19 @@ export class ServeInboundMessagesUseCase {
         ...emptyGmailCycle(baseline ?? null, baseline !== null),
         baseline,
       };
-    const h = await this.d.gmailApi.listHistoryMessageIds(start);
+    const h = await withInboundOperation('Gmail history list', null, () =>
+      this.d.gmailApi.listHistoryMessageIds(start),
+    );
     let ids: string[];
     let cursor: string;
     if (h.kind === 'historyExpired') {
-      cursor = await this.d.gmailApi.currentHistoryId();
-      ids = await this.d.gmailApi.listMessageIdsSince(
-        s.gmailMessagesListedAtIso ?? s.serviceStartedAtIso,
+      cursor = await withInboundOperation('Gmail profile read', null, () =>
+        this.d.gmailApi.currentHistoryId(),
+      );
+      ids = await withInboundOperation('Gmail message list', null, () =>
+        this.d.gmailApi.listMessageIdsSince(
+          s.gmailMessagesListedAtIso ?? s.serviceStartedAtIso,
+        ),
       );
     } else {
       ids = h.messageIds;
@@ -125,7 +128,9 @@ export class ServeInboundMessagesUseCase {
       );
     const messages: InboundMessage[] = [];
     for (const id of ids) {
-      const raw = await this.d.gmailApi.getMessage(id);
+      const raw = await withInboundOperation('Gmail message get', id, () =>
+        this.d.gmailApi.getMessage(id),
+      );
       if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
     }
     const skipped =
@@ -224,6 +229,16 @@ export class ServeInboundMessagesUseCase {
       );
       return;
     }
+    const capWaitMilliseconds = this.newTaskCapWaitMilliseconds();
+    if (!this.d.dryRun && capWaitMilliseconds > 0) {
+      const freesAt = new Date(
+        Date.parse(this.d.clock.nowIso()) + capWaitMilliseconds,
+      ).toISOString();
+      this.d.logWriter.write(
+        `inbound ${source} serve holding ${deliveries.length} delivery(ies) until the new-task cap frees at ${freesAt}`,
+      );
+      return;
+    }
     const s = this.d.stateRepository.load();
     let chatBaseline = s.chatBaselineAtIso;
     if (
@@ -258,6 +273,7 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     const gaveUp: string[] = [];
     let rateLimited = false;
+    let triageFailed = false;
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
@@ -334,6 +350,7 @@ export class ServeInboundMessagesUseCase {
             this.failedAttempts.set(attemptKey, attempts);
             all = false;
             unitOk = false;
+            triageFailed = true;
           }
         } else {
           this.failedAttempts.delete(attemptKey);
@@ -350,9 +367,17 @@ export class ServeInboundMessagesUseCase {
               )
             : null;
         if (name && !this.d.dryRun) {
-          const labelIds = await this.d.gmailApi.ensureLabelIds([name]);
+          const labelIds = await withInboundOperation(
+            'Gmail label ensure',
+            null,
+            () => this.d.gmailApi.ensureLabelIds([name]),
+          );
           if (labelIds[name])
-            await this.d.gmailApi.addLabel(msg.messageId, labelIds[name]);
+            await withInboundOperation(
+              'Gmail label modify',
+              msg.messageId,
+              () => this.d.gmailApi.addLabel(msg.messageId, labelIds[name]),
+            );
         }
         this.d.logWriter.write(
           inboundServeLogLine({
@@ -362,22 +387,28 @@ export class ServeInboundMessagesUseCase {
             publishTimeIso: unit.publishTimeIso,
             processedAtIso: this.d.clock.nowIso(),
             outcome: o.outcome,
+            ...(o.outcome === 'failed' || o.outcome === 'unjudged'
+              ? { reason: o.reason }
+              : {}),
             triageInputTokens: result.triageUsages[0]?.inputTokens ?? 0,
             triageOutputTokens: result.triageUsages[0]?.outputTokens ?? 0,
             dryRun: this.d.dryRun,
           }),
         );
       }
+      if (rateLimited && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
     if (gaveUp.length > 0 && !this.d.dryRun) await this.reportGivenUp(gaveUp);
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
-      await this.d.pushSubscription.acknowledge(
-        source === 'gmail'
-          ? this.d.config.gmail.subscriptionName
-          : this.d.config.chat.subscriptionPullName,
-        ackIds,
+      await withInboundOperation('Pub/Sub acknowledge', null, () =>
+        this.d.pushSubscription.acknowledge(
+          source === 'gmail'
+            ? this.d.config.gmail.subscriptionName
+            : this.d.config.chat.subscriptionPullName,
+          ackIds,
+        ),
       );
     if (all && !this.d.dryRun) {
       const n = this.d.clock.nowIso();
@@ -398,11 +429,25 @@ export class ServeInboundMessagesUseCase {
     if (rateLimited) {
       if (!this.d.dryRun) {
         await this.reportRateLimit();
-        throw new InboundRateLimitExceededError();
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    if (!all && !this.d.dryRun) throw new Error('triage failed');
+    if (triageFailed && !this.d.dryRun) throw new Error('triage failed');
+  }
+  newTaskCapWaitMilliseconds(): number {
+    if (this.d.dryRun) return 0;
+    const now = Date.parse(this.d.clock.nowIso());
+    const cutoff = now - 10 * 60 * 1000;
+    const recent = this.d.stateRepository
+      .load()
+      .recentNewTaskCreatedAtIso.filter((time) => Date.parse(time) > cutoff)
+      .sort((left, right) => Date.parse(left) - Date.parse(right));
+    const maximum = this.d.project.maxNewTasksPer10Minutes ?? 5;
+    if (recent.length < maximum) return 0;
+    return Math.max(
+      0,
+      Date.parse(recent[recent.length - maximum]) + 10 * 60 * 1000 - now,
+    );
   }
   private async reportGivenUp(messageKeys: string[]): Promise<void> {
     const title = 'inbound-message ingest gave up on messages';

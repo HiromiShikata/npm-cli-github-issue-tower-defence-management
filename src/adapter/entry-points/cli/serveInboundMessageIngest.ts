@@ -22,10 +22,11 @@ import {
   MAX_CONSECUTIVE_AUTH_FAILURES,
 } from '../../../domain/services/inboundMessage/inboundAuthFailure';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import {
-  InboundRateLimitExceededError,
-  ServeInboundMessagesUseCase,
-} from '../../../domain/usecases/ServeInboundMessagesUseCase';
+  inboundOperationCause,
+  withInboundOperation,
+} from '../../../domain/services/inboundMessage/inboundOperationError';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
@@ -243,13 +244,14 @@ export const serveInboundMessageIngest = async (
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const pullGmail = async (): Promise<void> =>
     serve.handleGmailDeliveries(
-      await adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+      await withInboundOperation('Pub/Sub pull', null, () =>
+        adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+      ),
     );
   const pullChat = async (): Promise<void> =>
     serve.handleChatDeliveries(
-      await adapters.pushSubscription.pull(
-        config.chat.subscriptionPullName,
-        10,
+      await withInboundOperation('Pub/Sub pull', null, () =>
+        adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
       ),
     );
   if (options.dryRun) {
@@ -284,12 +286,9 @@ export const serveInboundMessageIngest = async (
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
-        if (error instanceof InboundRateLimitExceededError) {
-          fail(error);
-          return false;
-        }
-        if (source !== null) serve.noteFailure(source, error);
-        authFailures = isAuthFailure(error) ? authFailures + 1 : 0;
+        const cause = inboundOperationCause(error);
+        if (source !== null) serve.noteFailure(source, cause);
+        authFailures = isAuthFailure(cause) ? authFailures + 1 : 0;
         if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
           fail(
             new Error(
@@ -307,7 +306,12 @@ export const serveInboundMessageIngest = async (
   ): Promise<void> => {
     const run = guarded(label, source);
     while (!stopped) {
-      if (!(await run(pull))) await sleep(PULL_RETRY_MILLISECONDS);
+      if (!(await run(pull))) {
+        await sleep(PULL_RETRY_MILLISECONDS);
+        continue;
+      }
+      const wait = serve.newTaskCapWaitMilliseconds();
+      if (wait > 0) await sleep(wait + 1000);
     }
   };
   const interval = (
