@@ -438,7 +438,11 @@ self.addEventListener('fetch', (event) => {
           }
           try {
             const response = await fetch(event.request);
-            if (!response.ok) {
+            if (
+              !response.ok &&
+              response.status >= 500 &&
+              response.status < 600
+            ) {
               const cached = await cache.match(cacheKey);
               if (cached !== undefined && isRasterImageResponse(cached)) {
                 return cached;
