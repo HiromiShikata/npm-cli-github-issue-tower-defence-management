@@ -538,6 +538,49 @@ describe('ingestInboundMessages', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('keeps reservations written by another writer during the run', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures(
+      [newTaskMessage('m1'), newTaskMessage('m2')],
+      5,
+    );
+    const reservationRepository =
+      inMemoryServeStateRepository(emptyServeState());
+    const externallyAddedReservation = new Date().toISOString();
+    const commandRunner = commandRunnerForNewTasks(['m1', 'm2']);
+    const runCommand = commandRunner.runCommand.getMockImplementation();
+    if (!runCommand)
+      throw new Error('command runner implementation is missing');
+    commandRunner.runCommand.mockImplementation(async (command, args) => {
+      if (command === 'claude') {
+        reservationRepository.update((current) => ({
+          recentNewTaskCreatedAtIso: [
+            ...current.recentNewTaskCreatedAtIso,
+            externallyAddedReservation,
+          ],
+        }));
+      }
+      return runCommand(command, args);
+    });
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunner,
+      undefined,
+      reservationRepository,
+    );
+
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toEqual(
+      expect.arrayContaining([
+        externallyAddedReservation,
+        expect.any(String),
+        expect.any(String),
+      ]),
+    );
+    expect(reservationRepository.state.recentNewTaskCreatedAtIso).toHaveLength(
+      3,
+    );
+  });
+
   it('does not count a reservation older than ten minutes', async () => {
     const { configFilePath, messagesFilePath } = writeTokenFixtures(
       [newTaskMessage('m1')],
