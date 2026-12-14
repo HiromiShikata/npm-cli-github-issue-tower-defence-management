@@ -169,6 +169,18 @@ const seedSlackCursors = async (
     JSON.stringify(cursors),
   );
 
+const reservationsOf = (value: unknown): string[] => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('recentNewTaskCreatedAtIso' in value) ||
+    !Array.isArray(value.recentNewTaskCreatedAtIso) ||
+    !value.recentNewTaskCreatedAtIso.every((item) => typeof item === 'string')
+  )
+    throw new Error('unexpected new-task reservation state shape');
+  return value.recentNewTaskCreatedAtIso;
+};
+
 const isIssueUrlRecord = (value: unknown): value is { issueUrl: string } =>
   typeof value === 'object' &&
   value !== null &&
@@ -600,11 +612,11 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
   expect(outcomeKinds.filter((kind) => kind === 'rateLimited')).toHaveLength(2);
   expect(createdIssueUrls).toHaveLength(5);
   expect(
-    (
-      (await readJson(
+    reservationsOf(
+      await readJson(
         path.join(paths.root, 'processed.json.new-task-reservations.json'),
-      )) as { recentNewTaskCreatedAtIso: string[] }
-    ).recentNewTaskCreatedAtIso,
+      ),
+    ),
   ).toEqual(Array(5).fill('2026-12-13T16:00:00.000Z'));
 });
 
