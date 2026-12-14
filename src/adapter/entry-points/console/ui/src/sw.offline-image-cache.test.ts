@@ -263,6 +263,7 @@ describe('offline image cache retention', () => {
         host: 'raw.githubusercontent.com',
         name: 'stored response',
         hasStoredResponse: true,
+        expectedResponse: 'stored',
         expectedStatus: 200,
         expectedBody: 'stored',
       },
@@ -270,6 +271,7 @@ describe('offline image cache retention', () => {
         host: 'raw.githubusercontent.com',
         name: 'uncached network failure',
         hasStoredResponse: false,
+        expectedResponse: 'network',
         expectedStatus: 502,
         expectedBody: 'bad gateway',
       },
@@ -277,6 +279,7 @@ describe('offline image cache retention', () => {
         host: 'avatars.githubusercontent.com',
         name: 'stored response',
         hasStoredResponse: true,
+        expectedResponse: 'stored',
         expectedStatus: 200,
         expectedBody: 'stored',
       },
@@ -284,8 +287,25 @@ describe('offline image cache retention', () => {
         host: 'avatars.githubusercontent.com',
         name: 'uncached network failure',
         hasStoredResponse: false,
+        expectedResponse: 'network',
         expectedStatus: 502,
         expectedBody: 'bad gateway',
+      },
+      {
+        host: 'raw.githubusercontent.com',
+        name: 'replaced asset',
+        hasStoredResponse: true,
+        expectedResponse: 'network',
+        expectedStatus: 404,
+        expectedBody: 'not found',
+      },
+      {
+        host: 'avatars.githubusercontent.com',
+        name: 'replaced asset',
+        hasStoredResponse: true,
+        expectedResponse: 'network',
+        expectedStatus: 404,
+        expectedBody: 'not found',
       },
     ];
 
@@ -310,7 +330,9 @@ describe('offline image cache retention', () => {
       const response = await fetchImage(harness, source);
 
       expect(response).toBe(
-        testCase.hasStoredResponse ? storedResponse : networkResponse,
+        testCase.expectedResponse === 'stored'
+          ? storedResponse
+          : networkResponse,
       );
       expect(response).toHaveProperty('status', testCase.expectedStatus);
       await expect((response as Response).text()).resolves.toBe(
