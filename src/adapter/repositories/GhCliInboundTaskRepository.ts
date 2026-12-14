@@ -1,8 +1,10 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
+import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
-export const GH_SEARCH_RESULT_LIMIT = 100;
+export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
+  INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 
 const issueUrlPattern =
   /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
@@ -40,7 +42,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       '-f',
       `q=${query}`,
       '-f',
-      `per_page=${GH_SEARCH_RESULT_LIMIT}`,
+      `sort=updated`,
+      '-f',
+      'order=desc',
+      '-f',
+      `per_page=${GH_SEARCH_CANDIDATES_MAX_PER_SEARCH}`,
     ]);
     if (result.exitCode !== 0) {
       throw new Error(`gh search failed with exit code ${result.exitCode}`);
@@ -55,11 +61,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       typeof parsed.total_count !== 'number'
     ) {
       throw new Error('gh search returned an unexpected shape');
-    }
-    if (parsed.total_count > parsed.items.length) {
-      throw new Error(
-        `gh search has more than ${GH_SEARCH_RESULT_LIMIT} matches; narrow the search`,
-      );
     }
     return parsed.items.map((item: unknown) => {
       if (

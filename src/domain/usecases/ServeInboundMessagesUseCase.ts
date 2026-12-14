@@ -155,7 +155,13 @@ export class ServeInboundMessagesUseCase {
       const raw = await withInboundOperation('Gmail message get', id, () =>
         this.d.gmailApi.getMessage(id),
       );
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+      if (raw === null) {
+        this.d.logWriter.write(
+          `skipped Gmail message ${id}: no longer in the mailbox`,
+        );
+      } else {
+        messages.push(gmailMessageToInboundMessage(raw));
+      }
     }
     const skipped =
       baseline === null

@@ -5,4 +5,5 @@ export const isSkippedInboundMessage = (
   skipLabelIds: readonly string[],
 ): boolean =>
   message.isSentByMailbox ||
+  message.labelIds.includes('DRAFT') ||
   message.labelIds.some((labelId) => skipLabelIds.includes(labelId));
