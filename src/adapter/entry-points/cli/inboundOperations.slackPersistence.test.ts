@@ -617,6 +617,66 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
   ).toEqual(Array(5).fill('2026-12-13T16:00:00.000Z'));
 });
 
+test('keeps a rate-limited Slack message unread for the next poll', async () => {
+  const paths = await createTestPaths();
+  await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+  const messages: SlackRawMessage[] = Array.from({ length: 7 }, (_, index) => ({
+    ts: `${1797175801 + index}.000000`,
+    text: `Please review rate-limited matter ${index + 1}`,
+    user: 'U1EXAMPLE',
+  }));
+  const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (program === 'claude')
+      return {
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            judgements: messages.map((message) => ({
+              messageId: `C1EXAMPLE/${message.ts}`,
+              category: 'action',
+              candidateIssueUrl: 'new',
+            })),
+          }),
+          usage: { input_tokens: 4, output_tokens: 2 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    if (program === 'gh' && args[0] === 'issue' && args[1] === 'create')
+      return {
+        stdout: `${issueUrl}\n`,
+        stderr: '',
+        exitCode: 0,
+      };
+    if (program === 'gh' && args.includes('search/issues'))
+      return {
+        stdout: JSON.stringify({ total_count: 0, items: [] }),
+        stderr: '',
+        exitCode: 0,
+      };
+    return { stdout: '{}', stderr: '', exitCode: 0 };
+  });
+  const source = {
+    listMemberChannelIds: jest.fn(async () => ['C1EXAMPLE']),
+    readChannelHistorySince: jest.fn(async () => messages),
+  };
+  const options = {
+    configFilePath: paths.configFilePath,
+    projectCode: 'example',
+    dryRun: false,
+    nowIso: '2026-12-13T16:00:00.000Z',
+  };
+
+  const firstRun = await runIngestSlackInboundMessages(
+    options,
+    { commandRunner: { runCommand, spawnInteractive: () => undefined }, slackSource: source },
+  );
+
+  expect(firstRun.outcomes.filter(({ outcome }) => outcome === 'rateLimited')).toHaveLength(2);
+  expect(await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json'))).toEqual({
+    C1EXAMPLE: messages[4]?.ts,
+  });
+});
+
 describe('persistInboundIngestRecords', () => {
   it('appends triage records and wake pending entries to the state directory', async () => {
     const paths = await createTestPaths();

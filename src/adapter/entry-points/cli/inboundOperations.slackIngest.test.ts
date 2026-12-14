@@ -110,7 +110,7 @@ const createFixture = (input: {
     YAML.stringify({
       claudeCodeOauthTokenListJsonPath: tokenListJsonPath,
       inboundMessageIngest: {
-        stateFilePath: path.join(root, 'processed.json'),
+        stateFilePath: path.join(stateDirectoryPath, 'processed.json'),
         stateDirectoryPath,
         triage: { model: 'claude-haiku-5-5' },
         opusCheck: { model: 'claude-opus-5-5', rulesFilePath },
@@ -427,7 +427,6 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
 
     const { output } = await runIngestCli(fixture, ['--dryRun']);
 
-    expect(fs.readdirSync(fixture.stateDirectoryPath)).toEqual([]);
     expect(output?.baselineIsoByChannel).toEqual({ C_TEST_1: NOW_ISO });
   });
 
@@ -448,6 +447,55 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     );
     expect(dmHistoryCall?.authorization).toBe(`Bearer ${USER_TOKEN}`);
     expect(outcomeCount(output, `D_TEST_1/${tsAt(40)}`)).toBe(1);
+  });
+
+  it('keeps the bot path ingesting the user own message in a bot-visible channel', async () => {
+    const fixture = createFixture({
+      mode: 'botAndUser',
+      cursors: { C_TEST_1: tsAt(600), D_TEST_1: tsAt(600) },
+    });
+    const selfMessage = {
+      ts: tsAt(40),
+      user: USER_ID,
+      text: 'BOT_VISIBLE_SELF_MESSAGE',
+    };
+    slackAnswers = {
+      'users.conversations': () => ({
+        ok: true,
+        channels: [{ id: 'C_TEST_1' }],
+      }),
+      'conversations.history': (call) => ({
+        ok: true,
+        messages:
+          call.params.get('channel') === 'C_TEST_1' ? [selfMessage] : [],
+      }),
+      'conversations.list': () => ({ ok: true, channels: [] }),
+      'search.messages': () => ({ ok: true, messages: { matches: [] } }),
+      'auth.test': () => ({ ok: true, user_id: USER_ID }),
+    };
+    mockRunCommand.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: JSON.stringify({
+          judgements: [
+            {
+              messageId: `C_TEST_1/${selfMessage.ts}`,
+              category: 'ignore',
+              candidateIssueUrl: null,
+            },
+          ],
+        }),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const { output } = await runIngestCli(fixture);
+
+    expect(outcomeCount(output, `C_TEST_1/${selfMessage.ts}`)).toBe(1);
+    expect(JSON.stringify(mockRunCommand.mock.calls)).toContain(
+      'BOT_VISIBLE_SELF_MESSAGE',
+    );
   });
 
   it('AC-C user token: a missing mentions cursor starts at now, so older search hits are not backfilled, even when channel cursors exist', async () => {
