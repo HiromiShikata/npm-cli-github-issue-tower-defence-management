@@ -66,25 +66,30 @@ export class ProcessInboundMessagesUseCase {
     triageModel: string;
     criteriaText: string;
     messages: InboundMessage[];
-    rateLimit?: { maxNewTasks: number; recentCreatedAtIso: string[]; nowIso: string };
+    rateLimit?: {
+      maxNewTasks: number;
+      recentCreatedAtIso: string[];
+      nowIso: string;
+    };
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const aiItems: InboundTriageBatchItem[] = [];
-    const rateLimit = input.rateLimit === undefined
-      ? null
-      : {
-          remaining: Math.max(
-            0,
-            input.rateLimit.maxNewTasks -
-              input.rateLimit.recentCreatedAtIso.filter(
-                (createdAtIso) =>
-                  Date.parse(createdAtIso) >
-                  Date.parse(input.rateLimit?.nowIso ?? '') - 10 * 60 * 1000,
-              ).length,
-          ),
-        };
+    const rateLimit =
+      input.rateLimit === undefined
+        ? null
+        : {
+            remaining: Math.max(
+              0,
+              input.rateLimit.maxNewTasks -
+                input.rateLimit.recentCreatedAtIso.filter(
+                  (createdAtIso) =>
+                    Date.parse(createdAtIso) >
+                    Date.parse(input.rateLimit?.nowIso ?? '') - 10 * 60 * 1000,
+                ).length,
+            ),
+          };
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -268,7 +273,8 @@ export class ProcessInboundMessagesUseCase {
           createdBySameMatter,
           rateLimit,
         );
-        if (body.outcome !== 'rateLimited') await state.markProcessed([messageKey]);
+        if (body.outcome !== 'rateLimited')
+          await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, ...body });
       } catch (error) {
         outcomes.push({

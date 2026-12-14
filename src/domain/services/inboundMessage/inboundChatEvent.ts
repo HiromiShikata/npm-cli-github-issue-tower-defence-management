@@ -34,7 +34,8 @@ export const chatMessageEventToInboundMessage = (
     conversationId: thread,
     senderAddress: sender,
     senderDisplayName:
-      typeof m.sender.displayName === 'string' && m.sender.displayName.trim() !== ''
+      typeof m.sender.displayName === 'string' &&
+      m.sender.displayName.trim() !== ''
         ? m.sender.displayName.trim()
         : null,
     sentAtIso: m.createTime,

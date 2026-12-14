@@ -96,11 +96,17 @@ export class ServeInboundMessagesUseCase {
       start = baseline;
       this.d.logWriter.write(`Gmail history baseline: ${baseline}`);
       const baselineValue = baseline;
-      const skipped = notifications.filter((n) => historyAtOrBefore(n.notification.historyId, baselineValue)).length;
-      if (skipped > 0) this.d.logWriter.write(`skipped ${skipped} Gmail notification(s)`);
+      const skipped = notifications.filter((n) =>
+        historyAtOrBefore(n.notification.historyId, baselineValue),
+      ).length;
+      if (skipped > 0)
+        this.d.logWriter.write(`skipped ${skipped} Gmail notification(s)`);
     }
     if (notifications.length === 0 && !sweep)
-      return { ...emptyGmailCycle(baseline ?? null, baseline !== null), baseline };
+      return {
+        ...emptyGmailCycle(baseline ?? null, baseline !== null),
+        baseline,
+      };
     const h = await this.d.gmailApi.listHistoryMessageIds(start);
     let ids: string[];
     let cursor: string;
@@ -122,13 +128,26 @@ export class ServeInboundMessagesUseCase {
       const raw = await this.d.gmailApi.getMessage(id);
       if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
     }
-    const skipped = baseline === null ? [] : notifications.filter((n) => historyAtOrBefore(n.notification.historyId, baseline));
-    const processableDeliveries = baseline === null ? deliveries : notifications.filter((n) => !historyAtOrBefore(n.notification.historyId, baseline)).map((n) => n.delivery);
+    const skipped =
+      baseline === null
+        ? []
+        : notifications.filter((n) =>
+            historyAtOrBefore(n.notification.historyId, baseline),
+          );
+    const processableDeliveries =
+      baseline === null
+        ? deliveries
+        : notifications
+            .filter(
+              (n) => !historyAtOrBefore(n.notification.historyId, baseline),
+            )
+            .map((n) => n.delivery);
     return {
       units: [
         {
           ackIds: skipped.map((n) => n.delivery.ackId),
-          publishTimeIso: skipped[0]?.delivery.publishTimeIso ?? this.d.clock.nowIso(),
+          publishTimeIso:
+            skipped[0]?.delivery.publishTimeIso ?? this.d.clock.nowIso(),
           messages: [],
         },
         {
@@ -147,7 +166,10 @@ export class ServeInboundMessagesUseCase {
       baseline,
     };
   }
-  private chatCycle(deliveries: InboundPushDelivery[], baseline: string | null): Unit[] {
+  private chatCycle(
+    deliveries: InboundPushDelivery[],
+    baseline: string | null,
+  ): Unit[] {
     let skippedCount = 0;
     const units = deliveries.map((delivery) => {
       const data: unknown = JSON.parse(
@@ -200,7 +222,10 @@ export class ServeInboundMessagesUseCase {
     let chatBaseline = s.chatBaselineAtIso;
     if (source === 'chat' && chatBaseline === null) {
       chatBaseline = this.chatConstructionTimeIso;
-      if (!this.d.dryRun) this.d.stateRepository.update(() => ({ chatBaselineAtIso: chatBaseline }));
+      if (!this.d.dryRun)
+        this.d.stateRepository.update(() => ({
+          chatBaselineAtIso: chatBaseline,
+        }));
     }
     let units: Unit[];
     let cursor: string | null = null;
@@ -213,7 +238,9 @@ export class ServeInboundMessagesUseCase {
       listed = cycle.listed;
       gmailBaseline = cycle.baseline;
       if (gmailBaseline !== null && !this.d.dryRun)
-        this.d.stateRepository.update(() => ({ gmailHistoryId: gmailBaseline }));
+        this.d.stateRepository.update(() => ({
+          gmailHistoryId: gmailBaseline,
+        }));
     } else {
       units = this.chatCycle(deliveries, chatBaseline);
     }
@@ -317,11 +344,19 @@ export class ServeInboundMessagesUseCase {
               gmailLastSuccessAtIso: n,
               ...(listed ? { gmailMessagesListedAtIso: n } : {}),
               ...(sweep ? { lastSweepAtIso: n } : {}),
-              recentNewTaskCreatedAtIso: recentTaskTimes(current.recentNewTaskCreatedAtIso, n, createdTaskCount),
+              recentNewTaskCreatedAtIso: recentTaskTimes(
+                current.recentNewTaskCreatedAtIso,
+                n,
+                createdTaskCount,
+              ),
             }
           : {
               chatLastSuccessAtIso: n,
-              recentNewTaskCreatedAtIso: recentTaskTimes(current.recentNewTaskCreatedAtIso, n, createdTaskCount),
+              recentNewTaskCreatedAtIso: recentTaskTimes(
+                current.recentNewTaskCreatedAtIso,
+                n,
+                createdTaskCount,
+              ),
             },
       );
       this.lastErrors[source] = null;

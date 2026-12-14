@@ -342,10 +342,10 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
     expect(fakes.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: '山田 太郎: こんにちは 世界',
-        body: expect.stringContaining('Conversation id: thread-m1'),
-      }),
+      expect.objectContaining({ title: '山田 太郎: こんにちは 世界' }),
+    );
+    expect(JSON.stringify(fakes.createTask.mock.calls)).toContain(
+      'Conversation id: thread-m1',
     );
   });
 

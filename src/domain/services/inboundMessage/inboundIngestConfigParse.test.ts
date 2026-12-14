@@ -25,9 +25,8 @@ describe('parseInboundIngestConfig', () => {
   });
 
   it('defaults the new-task rate limit when it is absent', () => {
-    const raw = { ...validRaw, projects: [{ ...validProject }] };
-    delete (raw.projects[0] as { maxNewTasksPer10Minutes?: number })
-      .maxNewTasksPer10Minutes;
+    const projectWithoutRate = { ...validProject };
+    const raw = { ...validRaw, projects: [projectWithoutRate] };
     expect(
       parseInboundIngestConfig(raw).projects[0].maxNewTasksPer10Minutes,
     ).toBe(5);

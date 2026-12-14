@@ -21,12 +21,15 @@ export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
   ].join('\n');
 
 export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
-  const displayName = message.senderDisplayName?.trim() ||
-    (message.channel === 'chat' && message.senderAddress.startsWith('users/') ? 'Google Chat sender' : message.senderAddress);
+  const displayName =
+    message.senderDisplayName?.trim() ||
+    (message.channel === 'chat' && message.senderAddress.startsWith('users/')
+      ? 'Google Chat sender'
+      : message.senderAddress);
   const subject = message.subject.trim();
-  const head = subject || Array.from(message.body.replace(/\s+/g, ' ').trim())
-    .slice(0, 40)
-    .join('');
+  const head =
+    subject ||
+    Array.from(message.body.replace(/\s+/g, ' ').trim()).slice(0, 40).join('');
   return Array.from(`${displayName}: ${head}`).slice(0, 200).join('');
 };
 

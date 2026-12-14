@@ -36,7 +36,8 @@ export const gmailMessageToInboundMessage = (
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const displayNameMatch = fromHeader.match(/^(?:"([^"]*)"|([^<]*))\s*</);
-  const displayName = displayNameMatch?.[1] ?? displayNameMatch?.[2]?.trim() ?? '';
+  const displayName =
+    displayNameMatch?.[1] ?? displayNameMatch?.[2]?.trim() ?? '';
   return {
     messageId: m.id,
     channel: 'gmail',
