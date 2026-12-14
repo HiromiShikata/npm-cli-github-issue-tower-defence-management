@@ -236,10 +236,11 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it('propagates record persistence failures with the operation name', async () => {
-    const { deps, recordIngestResult } = dependencies({
-      recordIngestResult: jest
-        .fn()
-        .mockRejectedValue(new Error('record store unavailable')),
+    const rejectingRecordIngestResult = jest
+      .fn()
+      .mockRejectedValue(new Error('record store unavailable'));
+    const { deps } = dependencies({
+      recordIngestResult: rejectingRecordIngestResult,
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -254,7 +255,7 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow(
       'Ingest record persistence failed: record store unavailable',
     );
-    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(rejectingRecordIngestResult).toHaveBeenCalledTimes(1);
   });
 
   it('leaves pending messages untouched while triage is unavailable', async () => {
