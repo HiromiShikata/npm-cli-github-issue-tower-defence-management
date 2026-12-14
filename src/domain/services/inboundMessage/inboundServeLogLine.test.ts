@@ -46,6 +46,12 @@ describe('inboundServeLogLine', () => {
       expected: '<redacted> and <redacted> and <redacted>',
     },
     {
+      name: 'redacts GitHub token prefixes',
+      reason:
+        'gh failed with ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456 and github_pat_11ABCDEFG0123456789_abcdefghij',
+      expected: 'gh failed with <redacted> and <redacted>',
+    },
+    {
       name: 'redacts quoted key and value pairs',
       reason: 'response {"password": "p4ss", "key" : "k3y"}',
       expected: 'response {"password": "<redacted>", "key" : "<redacted>"}',

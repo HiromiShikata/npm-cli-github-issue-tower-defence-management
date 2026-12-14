@@ -657,7 +657,8 @@ describe('ServeInboundMessagesUseCase', () => {
             {
               messageKey: 'gmail:m1',
               outcome: 'failed',
-              reason: 'model timed out with token=abc123',
+              reason:
+                'model timed out with token=abc123 and ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456',
             },
           ],
           triageUsages: [],
@@ -674,7 +675,7 @@ describe('ServeInboundMessagesUseCase', () => {
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
     ).rejects.toThrow(
-      'triage failed for message gmail:m1: model timed out with token=<redacted>',
+      'triage failed for message gmail:m1: model timed out with token=<redacted> and <redacted>',
     );
   });
 
