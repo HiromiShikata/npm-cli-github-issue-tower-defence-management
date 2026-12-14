@@ -52,6 +52,11 @@ describe('inboundServeLogLine', () => {
       expected: 'gh failed with <redacted> and <redacted>',
     },
     {
+      name: 'redacts Slack token prefixes',
+      reason: `slack failed with ${['xoxb', '123456789012', '1234567890123', 'abcdefghijklmnopqrstuvwx'].join('-')} and ${['xapp', '1', 'A0123456789', '1234567890123', 'abcdef0123456789abcdef'].join('-')}`,
+      expected: 'slack failed with <redacted> and <redacted>',
+    },
+    {
       name: 'redacts quoted key and value pairs',
       reason: 'response {"password": "p4ss", "key" : "k3y"}',
       expected: 'response {"password": "<redacted>", "key" : "<redacted>"}',
