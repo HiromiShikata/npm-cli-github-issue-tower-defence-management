@@ -30,6 +30,12 @@ export type IngestInboundMessagesOptions = {
   tokenConfigFilePath?: string;
 };
 
+export const ingestExitCodeOf = (result: {
+  failedCount: number;
+  rateLimitedCount: number;
+}): 0 | 1 | 3 =>
+  result.failedCount > 0 ? 1 : result.rateLimitedCount > 0 ? 3 : 0;
+
 export const ingestInboundMessages = async (
   options: IngestInboundMessagesOptions,
   commandRunner: LocalCommandRunner,
@@ -76,12 +82,19 @@ export const ingestInboundMessages = async (
     inboundMessageIngest.serve !== undefined
       ? parseInboundServeConfig(inboundMessageIngest.serve)
       : null;
+  const reservationFilePath =
+    serveConfig?.stateFilePath ??
+    `${config.stateFilePath}.new-task-reservations.json`;
+  const reservationFileExists = fs.existsSync(reservationFilePath);
+  const shouldPersistReservations =
+    reservationRepository !== undefined ||
+    reservationFileExists ||
+    serveConfig === null;
   const stateRepository =
     reservationRepository ??
-    new NodeFileInboundServeStateRepository(
-      serveConfig?.stateFilePath ??
-        `${config.stateFilePath}.new-task-reservations.json`,
-    );
+    (shouldPersistReservations
+      ? new NodeFileInboundServeStateRepository(reservationFilePath)
+      : null);
   const project = config.projects.find(
     (candidate) => candidate.projectCode === options.projectCode,
   );
@@ -112,24 +125,30 @@ export const ingestInboundMessages = async (
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
   });
+  let reservationState =
+    stateRepository?.load().recentNewTaskCreatedAtIso ?? [];
   const reservations: string[] = [];
   const reserveNewTask = (): boolean => {
     const nowIso = new Date().toISOString();
-    const current = stateRepository.load().recentNewTaskCreatedAtIso;
+    const currentReservationCount = reservationState.length;
     const reservation = reserveNewTaskSlot(
-      current,
+      reservationState,
       nowIso,
       project.maxNewTasksPer10Minutes ?? 5,
     );
+    reservationState = reservation.reservations;
     if (!reservation.reserved) {
-      if (reservation.reservations.length !== current.length)
+      if (
+        stateRepository !== null &&
+        reservation.reservations.length !== currentReservationCount
+      )
         stateRepository.update(() => ({
           recentNewTaskCreatedAtIso: reservation.reservations,
         }));
       return false;
     }
     reservations.push(nowIso);
-    stateRepository.update(() => ({
+    stateRepository?.update(() => ({
       recentNewTaskCreatedAtIso: reservation.reservations,
     }));
     return true;
@@ -137,15 +156,15 @@ export const ingestInboundMessages = async (
   const releaseNewTaskReservation = (): void => {
     const reservationIso = reservations.pop();
     if (reservationIso === undefined) return;
-    stateRepository.update((current) => {
-      const reservations = releaseNewTaskSlot(
-        current.recentNewTaskCreatedAtIso,
-        reservationIso,
-      );
-      return reservations === current.recentNewTaskCreatedAtIso
-        ? {}
-        : { recentNewTaskCreatedAtIso: reservations };
-    });
+    const nextReservations = releaseNewTaskSlot(
+      reservationState,
+      reservationIso,
+    );
+    if (nextReservations === reservationState) return;
+    reservationState = nextReservations;
+    stateRepository?.update(() => ({
+      recentNewTaskCreatedAtIso: nextReservations,
+    }));
   };
   const result = await useCase.execute({
     project,
@@ -164,9 +183,5 @@ export const ingestInboundMessages = async (
       (outcome) => outcome.outcome === 'rateLimited',
     ).length,
   };
-  Object.defineProperty(resultWithCounts, 'rateLimitedCount', {
-    value: resultWithCounts.rateLimitedCount,
-    enumerable: false,
-  });
   return resultWithCounts;
 };
