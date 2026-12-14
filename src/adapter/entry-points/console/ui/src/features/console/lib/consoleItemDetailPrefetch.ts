@@ -67,12 +67,29 @@ export const itemDetailTargetsFromListPayload = (
   payload: unknown,
   tab: ConsoleTabName | null = null,
 ): ItemDetailPrefetchTarget[] => {
-  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+  if (!isRecord(payload)) {
     return [];
   }
-  return payload.items
+  const items = [
+    ...(Array.isArray(payload.items) ? payload.items : []),
+    ...(Array.isArray(payload.stories)
+      ? payload.stories.flatMap((story) =>
+          isRecord(story) && Array.isArray(story.items) ? story.items : [],
+        )
+      : []),
+  ];
+  const targetedUrls = new Set<string>();
+  return items
     .filter(isRecord)
     .filter((item) => typeof item.url === 'string')
+    .filter((item) => {
+      const url = item.url as string;
+      if (targetedUrls.has(url)) {
+        return false;
+      }
+      targetedUrls.add(url);
+      return true;
+    })
     .map((item) => ({
       url: item.url as string,
       isPr: item.isPr === true,

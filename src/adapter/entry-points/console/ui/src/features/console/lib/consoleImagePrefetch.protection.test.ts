@@ -179,3 +179,166 @@ describe('createImagePrefetcher image protection', () => {
     expect(() => prefetcher.protectItems(['item-a'])).not.toThrow();
   });
 });
+
+describe('createImagePrefetcher board image groups', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buildProxyUrl = (src: string, itemUrl: string): string =>
+    `${itemUrl}:${src}`;
+  const asset = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const markdownOf = (...names: string[]): string =>
+    names.map((name) => `![${name}](${asset(name)})`).join('\n');
+
+  it('reports each board with the proxy URLs of its items and nothing released on the first report', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('item-b', [markdownOf('two')]);
+    await settle();
+
+    prefetcher.protectItems(
+      ['item-a', 'item-b'],
+      [
+        { boardKey: 'project-x', itemUrls: ['item-a'] },
+        { boardKey: 'project-y', itemUrls: ['item-b'] },
+      ],
+    );
+
+    expect(protectImages).toHaveBeenCalledTimes(1);
+    expect(protectImages.mock.calls[0][1]).toEqual([
+      {
+        boardKey: 'project-x',
+        imageProxyUrls: [`item-a:${asset('one')}`],
+        releasedImageProxyUrls: [],
+      },
+      {
+        boardKey: 'project-y',
+        imageProxyUrls: [`item-b:${asset('two')}`],
+        releasedImageProxyUrls: [],
+      },
+    ]);
+  });
+
+  it('releases the proxy URLs of an item that the next report no longer lists in its board', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('item-b', [markdownOf('two')]);
+    await settle();
+    prefetcher.protectItems(
+      ['item-a', 'item-b'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a', 'item-b'] }],
+    );
+
+    prefetcher.protectItems(
+      ['item-a'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a'] }],
+    );
+
+    expect(protectImages.mock.calls[1][1]).toEqual([
+      {
+        boardKey: 'project-x',
+        imageProxyUrls: [`item-a:${asset('one')}`],
+        releasedImageProxyUrls: [`item-b:${asset('two')}`],
+      },
+    ]);
+  });
+});
+
+describe('createImagePrefetcher background board groups', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buildProxyUrl = (src: string, itemUrl: string): string =>
+    `${itemUrl}:${src}`;
+  const asset = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const markdownOf = (...names: string[]): string =>
+    names.map((name) => `![${name}](${asset(name)})`).join('\n');
+
+  it('reports a background project board, adds its images, and releases an item that leaves it', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('background-1', [markdownOf('bg-one')]);
+    prefetcher.enqueue('background-2', [markdownOf('bg-two')]);
+    await settle();
+    prefetcher.protectItems(
+      ['item-a'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a'] }],
+    );
+
+    prefetcher.setBackgroundBoardItemUrls('project-y', [
+      'background-1',
+      'background-2',
+    ]);
+    prefetcher.setBackgroundBoardItemUrls('project-y', ['background-1']);
+
+    const lastPayload = protectImages.mock.calls.at(-1)?.[1];
+    expect(lastPayload).toEqual(
+      expect.arrayContaining([
+        {
+          boardKey: 'project-y',
+          imageProxyUrls: [`background-1:${asset('bg-one')}`],
+          releasedImageProxyUrls: [`background-2:${asset('bg-two')}`],
+        },
+      ]),
+    );
+  });
+});
+
+describe('createImagePrefetcher background and open board of the same project', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buildProxyUrl = (src: string, itemUrl: string): string =>
+    `${itemUrl}:${src}`;
+  const asset = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const markdownOf = (...names: string[]): string =>
+    names.map((name) => `![${name}](${asset(name)})`).join('\n');
+
+  it('pins the images of a background refresh of an already visited project, together with its open board', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('item-a', [markdownOf('one')]);
+    prefetcher.enqueue('item-new', [markdownOf('new')]);
+    await settle();
+    prefetcher.protectItems(
+      ['item-a'],
+      [{ boardKey: 'project-x', itemUrls: ['item-a'] }],
+    );
+
+    prefetcher.setBackgroundBoardItemUrls('project-x', ['item-new']);
+
+    expect(protectImages.mock.calls.at(-1)?.[1]).toEqual([
+      {
+        boardKey: 'project-x',
+        imageProxyUrls: expect.arrayContaining([
+          `item-a:${asset('one')}`,
+          `item-new:${asset('new')}`,
+        ]),
+        releasedImageProxyUrls: [],
+      },
+    ]);
+  });
+});

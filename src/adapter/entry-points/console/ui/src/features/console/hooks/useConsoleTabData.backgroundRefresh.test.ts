@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { CONSOLE_LIST_READ_TIMEOUT_MS } from '../lib/consoleTimings';
 import { CONSOLE_TABS } from '../logic/types';
@@ -294,6 +295,55 @@ describe('refreshProjectTabsToCache', () => {
     ]);
 
     expect(fetchMock.mock.calls.length).toBe(CONSOLE_TABS.length);
+  });
+
+  it('reports the item URLs of a fully refreshed background project to the image protection', async () => {
+    const itemUrl = 'https://github.com/o/r/issues/7';
+    const withItem = { ...payload, items: [{ url: itemUrl }] };
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => withItem,
+    })) as unknown as typeof fetch;
+    const report = jest.spyOn(
+      sharedConsoleImagePrefetcher,
+      'setBackgroundBoardItemUrls',
+    );
+
+    await refreshProjectTabsToCache('beta');
+
+    expect(report).toHaveBeenCalledWith('beta', [itemUrl]);
+    report.mockRestore();
+  });
+
+  it('adds the items of the tabs that refreshed, without replacing the board, when one tab fails', async () => {
+    const itemUrl = 'https://github.com/o/r/issues/8';
+    const withItem = { ...payload, items: [{ url: itemUrl }] };
+    let calls = 0;
+    global.fetch = jest.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('network down');
+      return { ok: true, status: 200, json: async () => withItem };
+    }) as unknown as typeof fetch;
+    const replace = jest.spyOn(
+      sharedConsoleImagePrefetcher,
+      'setBackgroundBoardItemUrls',
+    );
+    const add = jest.spyOn(
+      sharedConsoleImagePrefetcher,
+      'addBackgroundBoardItemUrls',
+    );
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    await refreshProjectTabsToCache('gamma');
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith('gamma', [itemUrl]);
+    replace.mockRestore();
+    add.mockRestore();
+    consoleError.mockRestore();
   });
 
   it('does not start while an opened item read is pending', async () => {

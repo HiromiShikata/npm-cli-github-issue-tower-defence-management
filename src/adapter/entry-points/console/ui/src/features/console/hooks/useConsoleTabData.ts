@@ -4,6 +4,7 @@ import {
   fetchResponseOrNetworkError,
   runWithNetworkTimeout,
 } from '../lib/consoleApi';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
@@ -45,6 +46,10 @@ export type ConsoleTabSnapshot = {
 
 export type ConsoleTabDataState = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
+  snapshotsByProject: Record<
+    string,
+    Record<ConsoleTabName, ConsoleTabSnapshot | null>
+  >;
   isLoading: boolean;
   settledTabs: Record<ConsoleTabName, boolean>;
   isAllTabsSettled: boolean;
@@ -384,6 +389,8 @@ export const refreshProjectTabsToCache = (
   if (release === null) {
     return Promise.resolve();
   }
+  const itemUrls: string[] = [];
+  let allTabsRefreshed = true;
   const started = Promise.all(
     CONSOLE_TABS.map(async (tab) => {
       const url = buildListUrl(pjcode, tab.name);
@@ -392,12 +399,32 @@ export const refreshProjectTabsToCache = (
         persistListSnapshot(url, payload);
         writeConsoleLastRefreshAt(pjcode, Date.now());
         enqueueConsoleItemDetailPrefetch(payload, tab.name);
+        const parsed = parseSnapshotData(payload);
+        itemUrls.push(
+          ...parsed.items.map((item) => item.url),
+          ...parsed.stories.flatMap((story) =>
+            story.items.map((item) => item.url),
+          ),
+        );
       } catch (cause: unknown) {
+        allTabsRefreshed = false;
         console.error(`Background refresh of ${tab.name} failed`, cause);
       }
     }),
   )
-    .then(() => undefined)
+    .then(() => {
+      if (allTabsRefreshed) {
+        sharedConsoleImagePrefetcher.setBackgroundBoardItemUrls(
+          pjcode,
+          Array.from(new Set(itemUrls)),
+        );
+        return;
+      }
+      sharedConsoleImagePrefetcher.addBackgroundBoardItemUrls(
+        pjcode,
+        Array.from(new Set(itemUrls)),
+      );
+    })
     .finally(() => {
       projectRefreshInFlight.delete(pjcode);
       release();
@@ -669,8 +696,12 @@ export const useConsoleTabData = (
   );
 
   const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
+  const snapshotsByProject = Object.fromEntries(
+    snapshotRegistry.current,
+  ) as Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
   return {
     snapshots,
+    snapshotsByProject,
     isLoading,
     settledTabs,
     isAllTabsSettled,

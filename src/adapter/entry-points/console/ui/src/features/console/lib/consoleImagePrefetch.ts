@@ -1,3 +1,5 @@
+import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
+import type { ConsoleTabName } from '../logic/types';
 import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
 import {
   type ConsoleRequestPriorityGate,
@@ -5,6 +7,51 @@ import {
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 import { renderMarkdownToSafeHtml } from './markdown';
+
+export const buildBoardItemUrls = (
+  snapshotsByProject: Record<
+    string,
+    Record<ConsoleTabName, ConsoleTabSnapshot | null>
+  >,
+): string[] => {
+  const itemUrls = new Set<string>();
+  for (const snapshots of Object.values(snapshotsByProject)) {
+    for (const snapshot of Object.values(snapshots)) {
+      if (snapshot === null) continue;
+      for (const item of snapshot.items) {
+        if (typeof item.url === 'string') itemUrls.add(item.url);
+      }
+      for (const story of snapshot.stories) {
+        for (const item of story.items) {
+          if (typeof item.url === 'string') itemUrls.add(item.url);
+        }
+      }
+    }
+  }
+  return Array.from(itemUrls);
+};
+
+export type BoardImageGroup = {
+  boardKey: string;
+  itemUrls: string[];
+};
+
+export type BoardImageProtectionGroup = {
+  boardKey: string;
+  imageProxyUrls: string[];
+  releasedImageProxyUrls: string[];
+};
+
+export const buildBoardImageGroups = (
+  snapshotsByProject: Record<
+    string,
+    Record<ConsoleTabName, ConsoleTabSnapshot | null>
+  >,
+): BoardImageGroup[] =>
+  Object.entries(snapshotsByProject).map(([boardKey, snapshots]) => ({
+    boardKey,
+    itemUrls: buildBoardItemUrls({ [boardKey]: snapshots }),
+  }));
 
 export const extractProxyableImageUrlsFromMarkdown = (
   markdown: string,
@@ -27,13 +74,19 @@ export const extractProxyableImageUrlsFromMarkdown = (
 export const createImagePrefetcher = (options: {
   fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;
   buildProxyUrl: (src: string, itemUrl: string) => string;
+  dedupeKeyOf?: (src: string, itemUrl: string) => string;
   concurrency: number;
   gate?: ConsoleRequestPriorityGate;
-  protectImages?: (proxyUrls: string[]) => void;
+  protectImages?: (
+    proxyUrls: string[],
+    boardGroups?: BoardImageProtectionGroup[],
+  ) => void;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
-  protectItems: (itemUrls: string[]) => void;
+  protectItems: (itemUrls: string[], boardGroups?: BoardImageGroup[]) => void;
+  setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
+  addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
 } => {
   const queue: Array<{
@@ -43,9 +96,32 @@ export const createImagePrefetcher = (options: {
   }> = [];
   const seen = new Set<string>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
+  const keyOf = (src: string, itemUrl: string): string =>
+    options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
+  let boardGroups: BoardImageGroup[] | undefined;
+  let proxyUrlsByBoardKey = new Map<string, Set<string>>();
+  const backgroundBoardItemUrls = new Map<string, string[]>();
+  const isBackgroundItemUrl = (itemUrl: string): boolean =>
+    Array.from(backgroundBoardItemUrls.values()).some((itemUrls) =>
+      itemUrls.includes(itemUrl),
+    );
+  const effectiveBoardGroups = (): BoardImageGroup[] | undefined => {
+    if (boardGroups === undefined) return undefined;
+    const merged = new Map<string, string[]>();
+    for (const group of boardGroups) {
+      merged.set(group.boardKey, [...group.itemUrls]);
+    }
+    for (const [boardKey, itemUrls] of backgroundBoardItemUrls) {
+      merged.set(boardKey, [...(merged.get(boardKey) ?? []), ...itemUrls]);
+    }
+    return Array.from(merged, ([boardKey, itemUrls]) => ({
+      boardKey,
+      itemUrls: Array.from(new Set(itemUrls)),
+    }));
+  };
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
   const gate = options.gate;
   const running = new Set<{
@@ -64,7 +140,7 @@ export const createImagePrefetcher = (options: {
         release();
         return;
       }
-      queuedBySrc.delete(item.src);
+      queuedBySrc.delete(keyOf(item.src, item.itemUrl));
       inFlight += 1;
       const runningItem = {
         item,
@@ -91,6 +167,7 @@ export const createImagePrefetcher = (options: {
             running.delete(runningItem);
             inFlight -= 1;
             runningItem.release();
+            seen.delete(keyOf(item.src, item.itemUrl));
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
@@ -106,7 +183,10 @@ export const createImagePrefetcher = (options: {
         runningItem.abortedByForeground = true;
         running.delete(runningItem);
         queue.unshift(runningItem.item);
-        queuedBySrc.set(runningItem.item.src, runningItem.item);
+        queuedBySrc.set(
+          keyOf(runningItem.item.src, runningItem.item.itemUrl),
+          runningItem.item,
+        );
         runningItem.controller.abort();
         runningItem.release();
         inFlight -= 1;
@@ -130,14 +210,44 @@ export const createImagePrefetcher = (options: {
     ranked.sort((left, right) => left.rank - right.rank);
     queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
   };
-  const reportProtectedImages = (): void => {
+  const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
-    protectedItemUrls.forEach((itemUrl) => {
+    for (const itemUrl of itemUrls) {
       imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
         proxyUrls.add(options.buildProxyUrl(src, itemUrl));
       });
-    });
-    options.protectImages?.(Array.from(proxyUrls));
+    }
+    return proxyUrls;
+  };
+  const reportProtectedImages = (): void => {
+    const proxyUrls = Array.from(proxyUrlsOf(protectedItemUrls));
+    const groups = effectiveBoardGroups();
+    if (groups === undefined) {
+      options.protectImages?.(proxyUrls);
+      return;
+    }
+    const nextProxyUrlsByBoardKey = new Map(
+      groups.map((group) => [group.boardKey, proxyUrlsOf(group.itemUrls)]),
+    );
+    const boardKeys = new Set([
+      ...proxyUrlsByBoardKey.keys(),
+      ...nextProxyUrlsByBoardKey.keys(),
+    ]);
+    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys).map(
+      (boardKey) => {
+        const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
+        const previous = proxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
+        return {
+          boardKey,
+          imageProxyUrls: Array.from(next),
+          releasedImageProxyUrls: Array.from(previous).filter(
+            (proxyUrl) => !next.has(proxyUrl),
+          ),
+        };
+      },
+    );
+    proxyUrlsByBoardKey = nextProxyUrlsByBoardKey;
+    options.protectImages?.(proxyUrls, payload);
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
@@ -150,28 +260,59 @@ export const createImagePrefetcher = (options: {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
           itemSrcs.add(src);
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
-          if (seen.has(src)) {
-            const queuedItem = queuedBySrc.get(src);
+          const key = keyOf(src, itemUrl);
+          if (seen.has(key)) {
+            const queuedItem = queuedBySrc.get(key);
             queuedItem?.itemUrls.add(itemUrl);
             continue;
           }
-          seen.add(src);
+          seen.add(key);
           const item = { src, itemUrl, itemUrls: new Set([itemUrl]) };
           queue.push(item);
-          queuedBySrc.set(src, item);
+          queuedBySrc.set(key, item);
         }
       }
       reorderQueue();
-      if (protectedItemUrls.has(itemUrl)) {
+      if (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl)) {
         reportProtectedImages();
       }
       pump();
     },
     prioritize,
-    protectItems: (itemUrls) => {
-      protectedItemUrls = new Set(itemUrls);
+    protectItems: (itemUrls, nextBoardGroups) => {
+      boardGroups = nextBoardGroups;
+      const nextProtectedItemUrls = new Set(itemUrls);
+      const retainedImageSources = new Set<string>();
+      nextProtectedItemUrls.forEach((itemUrl) => {
+        imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
+          retainedImageSources.add(keyOf(src, itemUrl));
+        });
+      });
+      protectedItemUrls.forEach((itemUrl) => {
+        if (nextProtectedItemUrls.has(itemUrl)) return;
+        imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
+          const key = keyOf(src, itemUrl);
+          if (!retainedImageSources.has(key)) seen.delete(key);
+        });
+      });
+      protectedItemUrls = nextProtectedItemUrls;
       reorderQueue();
       if (protectedItemUrls.size > 0) {
+        reportProtectedImages();
+      }
+    },
+    setBackgroundBoardItemUrls: (boardKey, itemUrls) => {
+      backgroundBoardItemUrls.set(boardKey, itemUrls);
+      if (boardGroups !== undefined) {
+        reportProtectedImages();
+      }
+    },
+    addBackgroundBoardItemUrls: (boardKey, itemUrls) => {
+      backgroundBoardItemUrls.set(boardKey, [
+        ...(backgroundBoardItemUrls.get(boardKey) ?? []),
+        ...itemUrls,
+      ]);
+      if (boardGroups !== undefined) {
         reportProtectedImages();
       }
     },
@@ -183,6 +324,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
+  dedupeKeyOf: buildImageProxyUrl,
   protectImages: sendConsoleImageProtectionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
