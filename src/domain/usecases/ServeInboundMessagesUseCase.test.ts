@@ -505,6 +505,29 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(logs.join('\n')).toContain('rate');
   });
 
+  it('names the GitHub stall issue lookup when the cap-reached report cannot be checked', async () => {
+    const rateLimited = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
+      triageUsages: [],
+    };
+    const { deps } = dependencies({
+      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    deps.stallIssueRepository.findOpenStallIssueUrl.mockRejectedValue(
+      new Error('lookup unavailable'),
+    );
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('GitHub stall issue lookup failed: lookup unavailable');
+  });
+
   it('holds processing while the new-task cap is full', async () => {
     const { deps, state, processMessages, acked, logs } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },

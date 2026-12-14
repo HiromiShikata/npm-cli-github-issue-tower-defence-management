@@ -287,7 +287,7 @@ describe('serveInboundMessageIngest', () => {
     );
   });
 
-  it('continues after a full new-task cap and sleeps until a reservation expires', async () => {
+  it('sleeps until a reservation expires once the new-task cap is full', async () => {
     let gmailPulls = 0;
     const f = fakes(
       async (name) => {

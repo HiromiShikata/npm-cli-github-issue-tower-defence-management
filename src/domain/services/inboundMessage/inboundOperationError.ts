@@ -32,3 +32,15 @@ export const withInboundOperation = async <T>(
     throw new InboundOperationError(operation, messageId, error);
   }
 };
+
+export const withInboundOperationSync = <T>(
+  operation: string,
+  messageId: string | null,
+  run: () => T,
+): T => {
+  try {
+    return run();
+  } catch (error: unknown) {
+    throw new InboundOperationError(operation, messageId, error);
+  }
+};

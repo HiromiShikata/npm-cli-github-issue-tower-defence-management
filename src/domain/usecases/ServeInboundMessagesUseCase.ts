@@ -17,7 +17,10 @@ import {
   shouldOpenStallIssue,
 } from '../services/inboundMessage/inboundStallDetection';
 import { inboundServeLogLine } from '../services/inboundMessage/inboundServeLogLine';
-import { withInboundOperation } from '../services/inboundMessage/inboundOperationError';
+import {
+  withInboundOperation,
+  withInboundOperationSync,
+} from '../services/inboundMessage/inboundOperationError';
 import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
@@ -32,6 +35,8 @@ import type { InboundStallIssueRepository } from './adapter-interfaces/InboundSt
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
 import type { Clock } from './adapter-interfaces/Clock';
 export class ServeInboundMessagesUseCase {
+  private readonly namedState: InboundServeStateRepository;
+  private readonly namedStall: InboundStallIssueRepository;
   constructor(
     private readonly d: {
       processMessages: {
@@ -58,6 +63,15 @@ export class ServeInboundMessagesUseCase {
     },
   ) {
     this.chatConstructionTimeIso = d.clock.nowIso();
+    this.namedState = namedServeStateRepository(d.stateRepository);
+    this.namedStall = namedStallIssueRepository(d.stallIssueRepository);
+  }
+  private processInbound(
+    input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+  ): Promise<ProcessInboundMessagesResult> {
+    return withInboundOperation('Inbound message processing', null, () =>
+      this.d.processMessages.execute(input),
+    );
   }
   private readonly chatConstructionTimeIso: string;
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
@@ -239,7 +253,7 @@ export class ServeInboundMessagesUseCase {
       );
       return;
     }
-    const s = this.d.stateRepository.load();
+    const s = this.namedState.load();
     let chatBaseline = s.chatBaselineAtIso;
     if (
       source === 'chat' &&
@@ -248,7 +262,7 @@ export class ServeInboundMessagesUseCase {
     ) {
       chatBaseline = this.chatConstructionTimeIso;
       if (!this.d.dryRun)
-        this.d.stateRepository.update(() => ({
+        this.namedState.update(() => ({
           chatBaselineAtIso: chatBaseline,
         }));
     }
@@ -263,7 +277,7 @@ export class ServeInboundMessagesUseCase {
       listed = cycle.listed;
       gmailBaseline = cycle.baseline;
       if (gmailBaseline !== null && !this.d.dryRun)
-        this.d.stateRepository.update(() => ({
+        this.namedState.update(() => ({
           gmailHistoryId: gmailBaseline,
         }));
     } else {
@@ -280,7 +294,7 @@ export class ServeInboundMessagesUseCase {
       const cutoff = Date.parse(now) - 10 * 60 * 1000;
       const current = this.d.dryRun
         ? this.dryRunReservations
-        : this.d.stateRepository.load().recentNewTaskCreatedAtIso;
+        : this.namedState.load().recentNewTaskCreatedAtIso;
       const recent = current.filter((time) => Date.parse(time) > cutoff);
       if (recent.length >= (this.d.project.maxNewTasksPer10Minutes ?? 5))
         return false;
@@ -293,7 +307,7 @@ export class ServeInboundMessagesUseCase {
           ...recent,
         );
       } else {
-        this.d.stateRepository.update(() => ({
+        this.namedState.update(() => ({
           recentNewTaskCreatedAtIso: recent,
         }));
       }
@@ -307,7 +321,7 @@ export class ServeInboundMessagesUseCase {
         if (index >= 0) this.dryRunReservations.splice(index, 1);
         return;
       }
-      this.d.stateRepository.update((current) => {
+      this.namedState.update((current) => {
         const index =
           current.recentNewTaskCreatedAtIso.lastIndexOf(reservation);
         if (index < 0) return {};
@@ -326,7 +340,7 @@ export class ServeInboundMessagesUseCase {
         ack.push(...unit.ackIds);
         continue;
       }
-      const result = await this.d.processMessages.execute({
+      const result = await this.processInbound({
         project: this.d.project,
         triageModel: this.d.triageModel,
         criteriaText: this.d.criteriaText,
@@ -412,7 +426,7 @@ export class ServeInboundMessagesUseCase {
       );
     if (all && !this.d.dryRun) {
       const n = this.d.clock.nowIso();
-      this.d.stateRepository.update((current) =>
+      this.namedState.update((current) =>
         source === 'gmail'
           ? {
               gmailHistoryId: advanceHistoryId(current.gmailHistoryId, cursor),
@@ -451,12 +465,12 @@ export class ServeInboundMessagesUseCase {
   }
   private async reportGivenUp(messageKeys: string[]): Promise<void> {
     const title = 'inbound-message ingest gave up on messages';
-    const open = await this.d.stallIssueRepository.findOpenStallIssueUrl(
+    const open = await this.namedStall.findOpenStallIssueUrl(
       this.d.project.taskRepository,
       title,
     );
     if (open === null)
-      await this.d.stallIssueRepository.createStallIssue({
+      await this.namedStall.createStallIssue({
         taskRepository: this.d.project.taskRepository,
         title,
         body: [
@@ -467,12 +481,12 @@ export class ServeInboundMessagesUseCase {
   }
   private async reportRateLimit(): Promise<void> {
     const title = 'inbound-message ingest rate limit exceeded';
-    const open = await this.d.stallIssueRepository.findOpenStallIssueUrl(
+    const open = await this.namedStall.findOpenStallIssueUrl(
       this.d.project.taskRepository,
       title,
     );
     if (open === null)
-      await this.d.stallIssueRepository.createStallIssue({
+      await this.namedStall.createStallIssue({
         taskRepository: this.d.project.taskRepository,
         title,
         body: 'New inbound task creation was blocked by the ten-minute rate limit.',
@@ -485,7 +499,7 @@ export class ServeInboundMessagesUseCase {
     return this.process(d, 'chat');
   }
   async renewGmailWatchIfNeeded() {
-    const s = this.d.stateRepository.load(),
+    const s = this.namedState.load(),
       n = this.d.clock.nowIso();
     if (
       !needsRenewal({
@@ -500,7 +514,7 @@ export class ServeInboundMessagesUseCase {
       return;
     }
     const r = await this.d.gmailApi.renewWatch(this.d.config.gmail.topicName);
-    this.d.stateRepository.update(() => ({
+    this.namedState.update(() => ({
       gmailWatchExpiresAtIso: r.expiresAtIso,
     }));
   }
@@ -509,7 +523,7 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write('would renew Chat subscription');
       return;
     }
-    const s = this.d.stateRepository.load(),
+    const s = this.namedState.load(),
       r = await this.d.chatSubscriptionApi.ensureSubscription({
         existingName: s.chatSubscriptionName,
         expiresAtIso: s.chatSubscriptionExpiresAtIso,
@@ -519,7 +533,7 @@ export class ServeInboundMessagesUseCase {
         eventType: this.d.config.chat.eventType,
         notificationTopicName: this.d.config.chat.notificationTopicName,
       });
-    this.d.stateRepository.update(() => ({
+    this.namedState.update(() => ({
       chatSubscriptionName: r.name,
       chatSubscriptionExpiresAtIso: r.expireTimeIso,
     }));
@@ -532,7 +546,7 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write('would create stall issue');
       return;
     }
-    const s = this.d.stateRepository.load();
+    const s = this.namedState.load();
     const nowIso = this.d.clock.nowIso();
     const stalledSources = (['gmail', 'chat'] as const).filter((source) =>
       isSourceStalled({
@@ -545,12 +559,12 @@ export class ServeInboundMessagesUseCase {
       }),
     );
     if (stalledSources.length === 0) return;
-    const open = await this.d.stallIssueRepository.findOpenStallIssueUrl(
+    const open = await this.namedStall.findOpenStallIssueUrl(
       this.d.project.taskRepository,
       stallIssueTitle(),
     );
     if (shouldOpenStallIssue({ stalled: true, openStallIssueUrl: open }))
-      await this.d.stallIssueRepository.createStallIssue({
+      await this.namedStall.createStallIssue({
         taskRepository: this.d.project.taskRepository,
         title: stallIssueTitle(),
         body: stallIssueBody(
@@ -563,6 +577,28 @@ export class ServeInboundMessagesUseCase {
   }
 }
 const MAX_FAILED_ATTEMPTS = 5;
+const namedServeStateRepository = (
+  repository: InboundServeStateRepository,
+): InboundServeStateRepository => ({
+  load: () =>
+    withInboundOperationSync('Serve state read', null, () => repository.load()),
+  update: (change) =>
+    withInboundOperationSync('Serve state write', null, () =>
+      repository.update(change),
+    ),
+});
+const namedStallIssueRepository = (
+  repository: InboundStallIssueRepository,
+): InboundStallIssueRepository => ({
+  findOpenStallIssueUrl: (taskRepository, title) =>
+    withInboundOperation('GitHub stall issue lookup', null, () =>
+      repository.findOpenStallIssueUrl(taskRepository, title),
+    ),
+  createStallIssue: (input) =>
+    withInboundOperation('GitHub stall issue create', null, () =>
+      repository.createStallIssue(input),
+    ),
+});
 type Unit = {
   ackIds: string[];
   publishTimeIso: string;
