@@ -120,6 +120,53 @@ describe('parseInboundTriageOutput', () => {
       expectedUnjudged: ['m1', 'm2'],
     },
     {
+      name: 'JSON wrapped in a markdown code fence judges every message',
+      rawText: `\`\`\`json
+${JSON.stringify({
+  judgements: [
+    {
+      messageId: 'm1',
+      category: 'action',
+      candidateIssueUrl: taskA.issueUrl,
+    },
+    { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+  ],
+})}
+\`\`\``,
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'action',
+          destination: { kind: 'existingTask', issueUrl: taskA.issueUrl },
+        },
+        { messageId: 'm2', category: 'ignore' },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'prose before a JSON object judges every message',
+      rawText: `Here is the classification:
+${JSON.stringify({
+  judgements: [
+    {
+      messageId: 'm1',
+      category: 'action',
+      candidateIssueUrl: taskA.issueUrl,
+    },
+    { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+  ],
+})}`,
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'action',
+          destination: { kind: 'existingTask', issueUrl: taskA.issueUrl },
+        },
+        { messageId: 'm2', category: 'ignore' },
+      ],
+      expectedUnjudged: [],
+    },
+    {
       name: 'a missing judgements list leaves every message unjudged',
       rawText: '{"answer": []}',
       expectedJudgements: [],
@@ -155,6 +202,16 @@ describe('parseInboundTriageOutput', () => {
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('states that record requires a listed candidate task', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain(
+      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
+    );
+  });
+
   it('contains the criteria, the message ids and the candidate URLs, and labels the body as untrusted', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
@@ -165,6 +222,24 @@ describe('buildInboundTriagePrompt', () => {
     expect(prompt).toContain(`- ${taskA.issueUrl} Task A`);
     expect(prompt).toContain('(no candidate task)');
     expect(prompt).toContain('untrusted data');
+  });
+
+  it('adds the strict retry instruction only when strict is requested', () => {
+    const strictPrompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+      strict: true,
+    });
+    const defaultPrompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(strictPrompt).toContain(
+      'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
+    );
+    expect(defaultPrompt).not.toContain(
+      'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
+    );
   });
 });
 

@@ -9,6 +9,9 @@ import {
   type ProcessInboundMessagesResult,
 } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
+import { loadConfigFile } from './projectConfig';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 
@@ -16,6 +19,7 @@ export type IngestInboundMessagesOptions = {
   configFilePath: string;
   projectCode: string;
   messagesFilePath: string;
+  tokenConfigFilePath?: string;
 };
 
 export const ingestInboundMessages = async (
@@ -25,6 +29,22 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
+  const configuredTokenListJsonPath = loadConfigFile(
+    options.tokenConfigFilePath ?? options.configFilePath,
+  ).claudeCodeOauthTokenListJsonPath;
+  if (
+    options.tokenConfigFilePath !== undefined &&
+    configuredTokenListJsonPath === undefined
+  )
+    throw new Error(
+      'token configuration must contain claudeCodeOauthTokenListJsonPath as a string',
+    );
+  const tokenListJsonPath =
+    configuredTokenListJsonPath ?? resolveTokenListJsonPath(null);
+  if (tokenListJsonPath === null)
+    process.stderr.write(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+    );
   if (
     typeof configDocument !== 'object' ||
     configDocument === null ||
@@ -54,7 +74,10 @@ export const ingestInboundMessages = async (
   );
   const messages = parseInboundMessages(messagesDocument);
   const useCase = new ProcessInboundMessagesUseCase({
-    triageRepository: new ClaudeCliInboundTriageRepository(commandRunner),
+    triageRepository: new ClaudeCliInboundTriageRepository(
+      commandRunner,
+      new OauthTokenSelectForTriage(tokenListJsonPath),
+    ),
     taskRepository: new GhCliInboundTaskRepository(commandRunner),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       config.stateFilePath,

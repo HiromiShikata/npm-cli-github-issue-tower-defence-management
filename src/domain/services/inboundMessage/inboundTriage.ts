@@ -46,6 +46,7 @@ export const inboundBodyExcerptOf = (body: string): string =>
 export const buildInboundTriagePrompt = (input: {
   criteriaText: string;
   items: readonly InboundTriageBatchItem[];
+  strict?: boolean;
 }): string => {
   const itemLines = input.items.map((item) => {
     const candidateLines =
@@ -69,18 +70,25 @@ export const buildInboundTriagePrompt = (input: {
       candidateLines,
     ].join('\n');
   });
-  return [
+  const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
     '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for ignore>"}]}',
     'Give exactly one judgement per messageId listed.',
+    'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
     '',
     '## Criteria',
     input.criteriaText,
     '',
     '## Messages',
     itemLines.join('\n\n'),
-  ].join('\n');
+  ];
+  if (input.strict === true) {
+    promptLines.unshift(
+      'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
+    );
+  }
+  return promptLines.join('\n');
 };
 
 export type InboundTriageParseResult = {
@@ -154,10 +162,26 @@ export const parseInboundTriageOutput = (
   const unjudged = new Set(items.map((item) => item.message.messageId));
   const judgements: InboundTriageJudgement[] = [];
   let parsed: unknown;
+  const trimmedText = rawText.trim();
+  const unfencedText =
+    trimmedText.startsWith('```json') || trimmedText.startsWith('```')
+      ? trimmedText.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '')
+      : trimmedText;
   try {
-    parsed = JSON.parse(rawText.trim());
+    parsed = JSON.parse(unfencedText);
   } catch {
-    return { judgements, unjudgedMessageIds: [...unjudged] };
+    const firstObjectIndex = unfencedText.indexOf('{');
+    const lastObjectIndex = unfencedText.lastIndexOf('}');
+    if (firstObjectIndex === -1 || lastObjectIndex < firstObjectIndex) {
+      return { judgements, unjudgedMessageIds: [...unjudged] };
+    }
+    try {
+      parsed = JSON.parse(
+        unfencedText.slice(firstObjectIndex, lastObjectIndex + 1),
+      );
+    } catch {
+      return { judgements, unjudgedMessageIds: [...unjudged] };
+    }
   }
   const list = isRecord(parsed) ? parsed.judgements : undefined;
   if (!Array.isArray(list)) {

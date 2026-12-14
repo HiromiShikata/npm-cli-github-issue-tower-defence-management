@@ -161,7 +161,9 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
 
 describe('ServeInboundMessagesUseCase', () => {
   it('acks only after terminal processing and advances the Gmail cursor', async () => {
+    const triageAvailability = jest.fn().mockReturnValue(true);
     const { deps, acked, state, processMessages } = dependencies({
+      triageAvailability,
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -176,6 +178,29 @@ describe('ServeInboundMessagesUseCase', () => {
     );
     expect(acked).toEqual(['ack-1']);
     expect(state.state.gmailHistoryId).toBe('h1');
+    expect(triageAvailability).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves pending messages untouched while triage is unavailable', async () => {
+    const { deps, acked, state, processMessages, logs } = dependencies({
+      triageAvailability: jest.fn().mockReturnValue(false),
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    for (let cycle = 0; cycle < 6; cycle += 1)
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(acked).toEqual([]);
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(logs).toHaveLength(6);
   });
 
   it('does not ack or advance cursor when processing is unjudged or failed', async () => {

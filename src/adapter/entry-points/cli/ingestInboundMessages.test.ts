@@ -12,6 +12,7 @@ describe('ingestInboundMessages', () => {
   });
 
   afterEach(() => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -68,6 +69,125 @@ describe('ingestInboundMessages', () => {
       triageUsages: [],
       failedCount: 0,
     });
+  });
+
+  it('starts without a token source and writes one startup warning', async () => {
+    const stderrWrite = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    const { configFilePath, messagesFilePath } = writeFixtures([]);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand: jest.fn(), spawnInteractive: () => undefined },
+    );
+
+    expect(stderrWrite).toHaveBeenCalledTimes(1);
+    expect(stderrWrite).toHaveBeenCalledWith(
+      'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
+    );
+    stderrWrite.mockRestore();
+  });
+
+  it('uses the token path from --configFilePath when no token config file is given', async () => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const tokenListJsonPath = path.join(directory, 'config-tokens.json');
+    fs.writeFileSync(
+      tokenListJsonPath,
+      JSON.stringify([{ name: 'config', token: 'token-config' }]),
+    );
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    fs.writeFileSync(
+      configFilePath,
+      `claudeCodeOauthTokenListJsonPath: ${tokenListJsonPath}\n${fs.readFileSync(configFilePath, 'utf8')}`,
+    );
+    const warning = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    const runCommand = jest.fn().mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+        usage: {},
+      }),
+      stderr: '',
+    });
+    try {
+      await ingestInboundMessages(
+        { configFilePath, projectCode: 'example', messagesFilePath },
+        { runCommand, spawnInteractive: () => undefined },
+      );
+      expect(warning).not.toHaveBeenCalled();
+      expect(runCommand).toHaveBeenCalledTimes(1);
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it('prefers --tokenConfigFilePath over the token path in --configFilePath', async () => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
+    const configTokenListJsonPath = path.join(directory, 'config-tokens.json');
+    const optionTokenListJsonPath = path.join(directory, 'option-tokens.json');
+    const tokenConfigFilePath = path.join(directory, 'token-config.yaml');
+    fs.writeFileSync(
+      configTokenListJsonPath,
+      JSON.stringify([{ name: 'config', token: 'token-config' }]),
+    );
+    fs.writeFileSync(
+      optionTokenListJsonPath,
+      JSON.stringify([{ name: 'option', token: 'token-option' }]),
+    );
+    fs.writeFileSync(
+      tokenConfigFilePath,
+      `claudeCodeOauthTokenListJsonPath: ${optionTokenListJsonPath}\n`,
+    );
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    fs.writeFileSync(
+      configFilePath,
+      `claudeCodeOauthTokenListJsonPath: ${configTokenListJsonPath}\n${fs.readFileSync(configFilePath, 'utf8')}`,
+    );
+    const runCommand = jest.fn().mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+        usage: {},
+      }),
+      stderr: '',
+    });
+    await ingestInboundMessages(
+      {
+        configFilePath,
+        projectCode: 'example',
+        messagesFilePath,
+        tokenConfigFilePath,
+      },
+      { runCommand, spawnInteractive: () => undefined },
+    );
+    expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a criteria file too long to pass as one argument', async () => {

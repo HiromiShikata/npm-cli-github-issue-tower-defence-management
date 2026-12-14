@@ -101,6 +101,23 @@ const run = (fakes: Fakes, messages: InboundMessage[]) =>
     messages,
   });
 
+const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {
+  const call: unknown = triage.mock.calls[callIndex];
+  if (!Array.isArray(call)) {
+    throw new Error(`Missing triage call at index ${callIndex}`);
+  }
+  const input: unknown = call[0];
+  if (
+    typeof input !== 'object' ||
+    input === null ||
+    !('prompt' in input) ||
+    typeof input.prompt !== 'string'
+  ) {
+    throw new Error(`Missing triage prompt at index ${callIndex}`);
+  }
+  return input.prompt;
+};
+
 describe('ProcessInboundMessagesUseCase', () => {
   it('never sends a skipped message to triage and marks it processed', async () => {
     const fakes = fakesWith();
@@ -176,6 +193,99 @@ describe('ProcessInboundMessagesUseCase', () => {
       { messageKey: 'gmail:m2', outcome: 'ignored' },
     ]);
     expect([...fakes.processed].sort()).toEqual(['gmail:m1', 'gmail:m2']);
+  });
+
+  it('retries only unjudged messages and acts on the retry judgement', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async ({ prompt }: { prompt: string }) => {
+        if (prompt.includes('messageId: m1')) {
+          return {
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: 'm1',
+                  category: 'ignore',
+                  candidateIssueUrl: null,
+                },
+              ],
+            }),
+            inputTokens: 10,
+            outputTokens: 2,
+          };
+        }
+        return {
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+            ],
+          }),
+          inputTokens: 11,
+          outputTokens: 3,
+        };
+      }),
+    });
+    const result = await run(fakes, [message('m1'), message('m2')]);
+    const firstPrompt = triagePromptAt(fakes.triage, 0);
+    const retryPrompt = triagePromptAt(fakes.triage, 1);
+    expect(fakes.triage).toHaveBeenCalledTimes(2);
+    expect(firstPrompt).not.toContain(
+      'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
+    );
+    expect(retryPrompt).toContain(
+      'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
+    );
+    expect(retryPrompt).toContain('messageId: m2');
+    expect(retryPrompt).not.toContain('messageId: m1');
+    expect(result.outcomes.map((outcome) => outcome.outcome)).toEqual([
+      'ignored',
+      'ignored',
+    ]);
+    expect([...fakes.processed].sort()).toEqual(['gmail:m1', 'gmail:m2']);
+  });
+
+  it('leaves a message unjudged and unprocessed when the retry also fails to judge it', async () => {
+    const fakes = fakesWith({
+      triage: jest
+        .fn()
+        .mockResolvedValueOnce({
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+            ],
+          }),
+          inputTokens: 10,
+          outputTokens: 2,
+        })
+        .mockResolvedValueOnce({
+          rawText: '{"judgements":[]}',
+          inputTokens: 11,
+          outputTokens: 3,
+        }),
+    });
+    const result = await run(fakes, [message('m1'), message('m2')]);
+    expect(fakes.triage).toHaveBeenCalledTimes(2);
+    expect(result.outcomes).toContainEqual({
+      messageKey: 'gmail:m2',
+      outcome: 'unjudged',
+    });
+    expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('does not retry when every message is judged on the first call', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+            { messageId: 'm2', category: 'ignore', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 10,
+        outputTokens: 2,
+      })),
+    });
+    await run(fakes, [message('m1'), message('m2')]);
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
   });
 
   it('creates one task per same sender and same thread, and comments the rest onto it', async () => {
@@ -281,7 +391,21 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
       message(`b${index}`),
     );
     const result = await run(fakes, messages);
-    expect(fakes.triage).toHaveBeenCalledTimes(3);
+    const prompts = fakes.triage.mock.calls.map((_call, index) =>
+      triagePromptAt(fakes.triage, index),
+    );
+    expect(
+      prompts.filter(
+        (prompt) =>
+          !prompt.startsWith('Your previous reply could not be parsed.'),
+      ),
+    ).toHaveLength(3);
+    expect(
+      prompts.filter((prompt) =>
+        prompt.startsWith('Your previous reply could not be parsed.'),
+      ),
+    ).toHaveLength(3);
+    expect(fakes.triage).toHaveBeenCalledTimes(6);
     expect(
       result.outcomes.filter((o) => o.outcome === 'unjudged'),
     ).toHaveLength(7);
