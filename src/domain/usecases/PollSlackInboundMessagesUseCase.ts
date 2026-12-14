@@ -47,8 +47,6 @@ export class PollSlackInboundMessagesUseCase {
     const initialCursors: SlackCursorMap = {};
     const channelFailures: SlackChannelFailure[] = [];
     const historyEntries: SlackPolledEntry[] = [];
-    // A missing mentions cursor starts at now, so search hits older than the
-    // first poll are never backfilled, even when channel cursors already exist.
     if (
       cursorsBefore[SLACK_MENTIONS_CURSOR_KEY] === undefined &&
       userSource !== undefined

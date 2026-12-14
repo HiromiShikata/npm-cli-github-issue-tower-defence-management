@@ -156,8 +156,6 @@ const createCommandRunner = (
 const readJson = async (filePath: string): Promise<unknown> =>
   JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
 
-// 2026-12-13T15:00:00Z: an existing channel cursor older than slackMessage
-// (1797175800 = 2026-12-13T15:30:00Z), so the message is read as new history.
 const EXISTING_CHANNEL_CURSOR = '1797174000';
 
 const seedSlackCursors = async (
@@ -478,7 +476,6 @@ test('processes successful Slack channels and preserves the failing channel curs
   const paths = await createTestPaths();
   const nowIso = '2026-12-13T16:00:00.000Z';
   const firstRunBaselineSeconds = Math.floor(Date.parse(nowIso) / 1000);
-  // One second after the first-run baseline, so the message is new history.
   const messageTimestamp = `${firstRunBaselineSeconds + 1}.000000`;
   const message: SlackRawMessage = { ...slackMessage, ts: messageTimestamp };
   const { runner } = createCommandRunner(

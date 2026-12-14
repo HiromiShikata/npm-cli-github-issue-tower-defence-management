@@ -29,7 +29,6 @@ const READ_METHODS = [
   'users.conversations',
 ];
 
-// Slack ts strings for a message sent `secondsBeforeNow` seconds before NOW_ISO.
 const tsAt = (secondsBeforeNow: number): string =>
   `${NOW_SECONDS - secondsBeforeNow}.000100`;
 
@@ -452,8 +451,6 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
   });
 
   it('AC-C user token: a missing mentions cursor starts at now, so older search hits are not backfilled, even when channel cursors exist', async () => {
-    // The channel cursor is newer than both search hits, so only the mention
-    // path can ingest them.
     const fixture = createFixture({
       mode: 'botAndUser',
       cursors: { C_TEST_1: tsAt(20), D_TEST_1: tsAt(600) },

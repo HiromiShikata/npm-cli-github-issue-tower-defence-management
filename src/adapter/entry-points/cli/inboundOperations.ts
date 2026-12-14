@@ -243,10 +243,6 @@ const baselineIsoByChannelOf = (
       ]),
   );
 
-// Same reservation file as the ingest and serve commands: the serve state file
-// when serve is configured, otherwise a sibling of the processed state file.
-// When serve is configured but its state file does not exist yet, ingest must
-// not create it, so reservations stay in memory for that run.
 const newTaskReservationRepositoryOf = (
   configFilePath: string,
   ingestStateFilePath: string,
@@ -315,7 +311,6 @@ export const runIngestSlackInboundMessages = async (
     options.configFilePath,
     config.ingest.stateFilePath,
   );
-  // A dry run reads the persisted reservations but never writes them.
   const persistReservations = reservationRepository !== null && !options.dryRun;
   const maximumNewTasks = ingest.maxNewTasksPer10Minutes ?? 5;
   let reservationState =
