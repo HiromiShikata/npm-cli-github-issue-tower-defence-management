@@ -81,4 +81,28 @@ describe('gmailMessageToInboundMessage', () => {
     expect(result.senderAddress).toBe('a@example.com');
     expect(result.senderDisplayName).toBe('山田 太郎');
   });
+
+  it('unescapes quotes in a quoted sender display name', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'm4',
+      threadId: 't4',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: '"Foo \\"Bar\\"" <a@b.co>' }],
+      },
+    });
+    expect(result.senderDisplayName).toBe('Foo "Bar"');
+  });
+
+  it('unescapes backslashes in a quoted sender display name', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'm5',
+      threadId: 't5',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: '"Back\\\\slash" <a@b.co>' }],
+      },
+    });
+    expect(result.senderDisplayName).toBe('Back\\slash');
+  });
 });

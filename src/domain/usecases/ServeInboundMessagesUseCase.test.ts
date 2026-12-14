@@ -7,6 +7,7 @@ import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscr
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const config = {
   stateFilePath: '/tmp/state.json',
@@ -504,6 +505,155 @@ describe('ServeInboundMessagesUseCase', () => {
       '2026-12-13T00:00:30Z',
       '2026-12-13T00:01:00Z',
     ]);
+  });
+
+  it('does not rate-limit the next creation after a creation failure', async () => {
+    const processed = new Set<string>();
+    const createTask = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockResolvedValue({
+        issueUrl: 'https://github.com/example/tasks/issues/9',
+        title: 'new',
+      });
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: {
+            runTriage: jest.fn(async ({ prompt }: { prompt: string }) => ({
+              rawText: JSON.stringify({
+                judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+                  ([, messageId]) => ({
+                    messageId,
+                    category: 'action',
+                    candidateIssueUrl: 'new',
+                  }),
+                ),
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            })),
+          },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            commentOnTask: jest.fn().mockResolvedValue(undefined),
+            createTask,
+          },
+          processedStateRepository: {
+            isProcessed: async (key: string) => processed.has(key),
+            markProcessed: async (keys: string[]) => {
+              keys.forEach((key) => processed.add(key));
+            },
+          },
+        }).execute(input),
+    };
+    const { deps, state } = dependencies({
+      project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 1 },
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('triage failed');
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(state.state.recentNewTaskCreatedAtIso).toEqual([
+      '2026-12-13T00:01:00Z',
+    ]);
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+  });
+
+  it('allows a successful creation after five consecutive creation failures', async () => {
+    const processed = new Set<string>();
+    let messageNumber = 0;
+    const createTask = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockRejectedValueOnce(new Error('creation failed'))
+      .mockResolvedValue({
+        issueUrl: 'https://github.com/example/tasks/issues/9',
+        title: 'new',
+      });
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: {
+            runTriage: jest.fn(async ({ prompt }: { prompt: string }) => ({
+              rawText: JSON.stringify({
+                judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+                  ([, messageId]) => ({
+                    messageId,
+                    category: 'action',
+                    candidateIssueUrl: 'new',
+                  }),
+                ),
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            })),
+          },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            commentOnTask: jest.fn().mockResolvedValue(undefined),
+            createTask,
+          },
+          processedStateRepository: {
+            isProcessed: async (key: string) => processed.has(key),
+            markProcessed: async (keys: string[]) => {
+              keys.forEach((key) => processed.add(key));
+            },
+          },
+        }).execute(input),
+    };
+    const { deps } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockImplementation(async () => {
+          messageNumber += 1;
+          return {
+            kind: 'ok',
+            historyId: `h${messageNumber}`,
+            messageIds: [`m${messageNumber}`],
+          };
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => ({
+          ...gmailResource(),
+          id,
+          threadId: `t-${id}`,
+        })),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const input = [delivery({ emailAddress: 'u', historyId: 'h1' })];
+
+    for (let attempt = 0; attempt < 5; attempt += 1)
+      await expect(useCase.handleGmailDeliveries(input)).rejects.toThrow(
+        'triage failed',
+      );
+    await expect(useCase.handleGmailDeliveries(input)).resolves.toBeUndefined();
+
+    expect(createTask).toHaveBeenCalledTimes(6);
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
   });
 
   it('persists the first Gmail baseline before a later triage failure', async () => {
