@@ -59,7 +59,7 @@ type ServeAdapters = {
   triageRepository: InboundTriageRepository;
   clock: Clock;
   logWriter: InboundLogWriter;
-  recordIngestResult?: (input: {
+  recordIngestResult: (input: {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
@@ -248,7 +248,7 @@ export const serveInboundMessageIngest = async (
     logWriter: adapters.logWriter,
     clock: adapters.clock,
     dryRun: options.dryRun,
-    recordIngestResult: adapters.recordIngestResult ?? (async () => undefined),
+    recordIngestResult: adapters.recordIngestResult,
     triageAvailability: () => tokenListJsonPath !== null,
   });
   const sleep =
