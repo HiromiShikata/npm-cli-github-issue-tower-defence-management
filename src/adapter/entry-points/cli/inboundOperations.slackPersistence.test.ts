@@ -306,12 +306,10 @@ test('does not advance the Slack cursor when strict triage parsing fails', async
 test('reuses the first Slack lookback window when a message fails', async () => {
   const paths = await createTestPaths();
   const base = createCommandRunner();
+  let claudeCallCount = 0;
   const runCommand = jest.fn(async (program: string, args: string[]) => {
-    const previousClaudeCalls =
-      runCommand.mock.calls.filter(
-        ([calledProgram]) => calledProgram === 'claude',
-      ).length - (program === 'claude' ? 1 : 0);
-    if (program === 'claude' && previousClaudeCalls === 0)
+    if (program === 'claude') claudeCallCount += 1;
+    if (program === 'claude' && claudeCallCount <= 2)
       return {
         stdout: JSON.stringify({
           result: 'not a strict JSON array',
@@ -331,7 +329,7 @@ test('reuses the first Slack lookback window when a message fails', async () => 
     readChannelHistorySince: jest.fn(async () => [slackMessage]),
   };
 
-  await runIngestSlackInboundMessages(
+  const firstRun = await runIngestSlackInboundMessages(
     {
       configFilePath: paths.configFilePath,
       projectCode: 'example',
@@ -340,6 +338,17 @@ test('reuses the first Slack lookback window when a message fails', async () => 
     },
     { commandRunner: runner, slackSource: source },
   );
+  expect(firstRun.outcomes).toEqual([
+    {
+      messageKey: 'slack:C1EXAMPLE/1797175800.000000',
+      outcome: 'unjudged',
+    },
+  ]);
+  const cursorPath = path.join(paths.stateDirectoryPath, 'slack-cursors.json');
+  expect(await readJson(cursorPath)).toEqual({
+    C1EXAMPLE: '1797174000',
+  });
+
   const secondRun = await runIngestSlackInboundMessages(
     {
       configFilePath: paths.configFilePath,
@@ -358,12 +367,19 @@ test('reuses the first Slack lookback window when a message fails', async () => 
   expect(source.readChannelHistorySince).toHaveBeenNthCalledWith(
     2,
     'C1EXAMPLE',
-    '1797175800.000000',
+    '1797174000',
   );
-  expect(
-    runCommand.mock.calls.filter(([program]) => program === 'claude'),
-  ).toHaveLength(2);
-  expect(secondRun.outcomes).toEqual([]);
+  expect(secondRun.outcomes).toEqual([
+    {
+      messageKey: 'slack:C1EXAMPLE/1797175800.000000',
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    },
+  ]);
+  expect(claudeCallCount).toBe(3);
+  expect(await readJson(cursorPath)).toEqual({
+    C1EXAMPLE: '1797175800.000000',
+  });
 });
 
 test('persists the first Slack lookback window when a channel has no messages', async () => {
