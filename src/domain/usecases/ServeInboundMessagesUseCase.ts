@@ -242,6 +242,11 @@ export class ServeInboundMessagesUseCase {
     chat: Promise.resolve(),
   };
   private readonly failedAttempts = new Map<string, number>();
+  private readonly pendingIngestRecords: Array<{
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }> = [];
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -358,6 +363,18 @@ export class ServeInboundMessagesUseCase {
           : { recentNewTaskCreatedAtIso: recent };
       });
     };
+    if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
+      const pending = [...this.pendingIngestRecords];
+      this.pendingIngestRecords.length = 0;
+      for (let index = 0; index < pending.length; index += 1) {
+        try {
+          await this.persistIngestRecord(pending[index]);
+        } catch (error) {
+          this.pendingIngestRecords.push(...pending.slice(index));
+          throw error;
+        }
+      }
+    }
     for (const unit of units) {
       const processable = unit.messages.filter(
         (m) => !isSkippedInboundMessage(m, this.d.project.skipLabelIds),
@@ -376,14 +393,19 @@ export class ServeInboundMessagesUseCase {
         reserveNewTask,
         releaseNewTaskReservation,
       });
-      if (!this.d.dryRun)
-        await withInboundOperation('Ingest record persistence', null, () =>
-          this.d.recordIngestResult({
-            outcomes: result.outcomes,
-            messages: processable,
-            nowIso: this.d.clock.nowIso(),
-          }),
-        );
+      if (!this.d.dryRun) {
+        const ingestRecord = {
+          outcomes: result.outcomes,
+          messages: processable,
+          nowIso: this.d.clock.nowIso(),
+        };
+        try {
+          await this.persistIngestRecord(ingestRecord);
+        } catch (error) {
+          this.pendingIngestRecords.push(ingestRecord);
+          throw error;
+        }
+      }
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
@@ -492,6 +514,15 @@ export class ServeInboundMessagesUseCase {
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );
+  }
+  private persistIngestRecord(input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }): Promise<void> {
+    return withInboundOperation('Ingest record persistence', null, () =>
+      this.d.recordIngestResult(input),
+    );
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;

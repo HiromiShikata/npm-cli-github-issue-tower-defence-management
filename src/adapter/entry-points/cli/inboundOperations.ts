@@ -167,23 +167,45 @@ export const persistInboundRecords = async (input: {
   outcomes: InboundMessageOutcome[];
   nowIso: string;
 }): Promise<void> => {
-  await new NodeFileInboundTriageLogRepository(
-    path.join(input.stateDirectoryPath, 'triage-log.json'),
-  ).append(
-    inboundTriageRecordsOf({
-      outcomes: input.outcomes,
-      messages: input.messages,
-      recordedAtIso: input.nowIso,
-    }),
-  );
-  await new NodeFileInboundWakeStateRepository(
-    path.join(input.stateDirectoryPath, 'wake-pending.json'),
-  ).appendPending(
-    inboundWakePendingOf({
-      outcomes: input.outcomes,
-      recordedAtIso: input.nowIso,
-    }),
-  );
+  await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
+    await new NodeFileInboundTriageLogRepository(
+      path.join(input.stateDirectoryPath, 'triage-log.json'),
+    ).append(
+      inboundTriageRecordsOf({
+        outcomes: input.outcomes,
+        messages: input.messages,
+        recordedAtIso: input.nowIso,
+      }),
+    );
+    await new NodeFileInboundWakeStateRepository(
+      path.join(input.stateDirectoryPath, 'wake-pending.json'),
+    ).appendPending(
+      inboundWakePendingOf({
+        outcomes: input.outcomes,
+        recordedAtIso: input.nowIso,
+      }),
+    );
+  });
+};
+const inboundStateDirectoryLocks = new Map<string, Promise<void>>();
+const withInboundStateDirectoryLock = async <T>(
+  stateDirectoryPath: string,
+  action: () => Promise<T>,
+): Promise<T> => {
+  const previous = inboundStateDirectoryLocks.get(stateDirectoryPath);
+  let release: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  inboundStateDirectoryLocks.set(stateDirectoryPath, current);
+  if (previous) await previous;
+  try {
+    return await action();
+  } finally {
+    release();
+    if (inboundStateDirectoryLocks.get(stateDirectoryPath) === current)
+      inboundStateDirectoryLocks.delete(stateDirectoryPath);
+  }
 };
 export const createServeIngestRecorder =
   (configFilePath: string) =>
