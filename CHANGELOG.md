@@ -1,3 +1,10 @@
+## [2.257.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.1...v2.257.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **console:** allow GitHub-supported attachment extensions including gz ([#4050](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4050)) ([24c863e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/24c863e0d4b4fe9e55bed8f041e0552dc0e6cac8))
+
 ## [2.257.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.257.0...v2.257.1) (2026-12-14)
 
 
