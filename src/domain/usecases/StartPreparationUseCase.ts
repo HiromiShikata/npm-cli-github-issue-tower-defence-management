@@ -22,6 +22,7 @@ import { adoptIssueAgentDesignationLabel } from './AgentDesignationLabelAdoptUse
 import { pullRequestReferencedIssueUrls } from './pullRequestReferencedIssueUrls';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { DISABLED_STORY_OPTION_COLOR } from './storyGate/storyValueClassify';
+import { INBOUND_MESSAGE_TASK_LABEL } from '../services/inboundMessage/inboundTaskLabel';
 import type { AgentDefinitionRepository } from './adapter-interfaces/AgentDefinitionRepository';
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
 import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
@@ -268,7 +269,10 @@ export class StartPreparationUseCase {
     if (issue.dependedIssueUrls.length > 0) {
       return 'dependedIssueUrls';
     }
-    if (now.getTime() - issue.createdAt.getTime() < minimumIssueAgeMs) {
+    if (
+      !issue.labels.includes(INBOUND_MESSAGE_TASK_LABEL) &&
+      now.getTime() - issue.createdAt.getTime() < minimumIssueAgeMs
+    ) {
       return 'recentlyCreated';
     }
     if (issueReactivationTriggerIsPending(issue, now)) {

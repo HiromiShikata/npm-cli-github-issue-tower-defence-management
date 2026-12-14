@@ -10,6 +10,46 @@ Welcome to npm-cli-github-issue-tower-defence-management :tada:
 
 Here's how you can use github-issue-tower-defence-management:
 
+## Inbound message operations
+
+The `wakeInboundRecordedIssues`, `runInboundTriageCheck`, and
+`ingestSlackInboundMessages` commands accept `--configFilePath`,
+`--projectCode`, and the optional `--dryRun` flag. Dry runs report intended
+writes without changing task, triage, wake, or cursor state.
+The triage commands also accept the optional `--tokenConfigFilePath <path>`;
+without it, the token-list path comes from `claudeCodeOauthTokenListJsonPath` in
+`--configFilePath`, then `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`.
+
+The `inboundMessageIngest` configuration uses placeholder paths and values:
+
+```yaml
+inboundMessageIngest:
+  stateFilePath: /path/to/processed.json
+  stateDirectoryPath: /path/to/inbound-state
+  triage:
+    model: claude-haiku-5-5
+  opusCheck:
+    model: claude-opus-5-5
+    rulesFilePath: /path/to/rules.md
+  slack:
+    botTokenFilePath: /path/to/slack-bot-token
+    botUserId: U0EXAMPLE
+    channelTypes: [private_channel]
+  projects:
+    - projectCode: example
+      projectUrl: https://github.com/orgs/example/projects/1
+      taskRepository: example-org/example-tasks
+      criteriaFilePath: /path/to/criteria.md
+      skipLabelIds: []
+      newTaskLabelNames: [inbound-message]
+```
+
+The Slack bot token needs the read scope matching the configured channel types:
+`groups:read` for `private_channel` and `channels:read` for `public_channel`.
+
+The state directory contains `triage-log.json`, `wake-pending.json`,
+`opus-check-state.json`, and `slack-cursors.json`.
+
 ```
 Usage: github-issue-tower-defence-management [command] [options]
 

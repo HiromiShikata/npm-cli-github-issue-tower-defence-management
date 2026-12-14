@@ -1,0 +1,398 @@
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
+import type { PendingFollowUp } from '../entities/inboundMessage/InboundPendingFollowUp';
+import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
+import type { InboundOpusError } from '../services/inboundMessage/inboundOpusCheck';
+import {
+  buildInboundOpusCheckPrompt,
+  inboundRuleFixTaskBodyOf,
+  inboundRuleFixTaskTitleOf,
+  packInboundOpusCheckBatches,
+  parseInboundOpusCheckOutput,
+} from '../services/inboundMessage/inboundOpusCheck';
+import {
+  initialOpusCheckState,
+  isOpusCheckDue,
+  opusCheckStateAfter,
+} from '../services/inboundMessage/inboundOpusCheckSchedule';
+import {
+  inboundNewTaskBodyOf,
+  inboundNewTaskTitleOf,
+  inboundTaskCommentBodyOf,
+} from '../services/inboundMessage/inboundTaskComment';
+import type { InboundOpusCheckStateRepository } from './adapter-interfaces/InboundOpusCheckStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+export type InboundOpusFollowUp =
+  | { messageId: string; kind: 'commentOnTask'; issueUrl: string }
+  | { messageId: string; kind: 'createTask' }
+  | { messageId: string; kind: 'none' };
+export type RunInboundTriageCheckResult =
+  | { kind: 'notDue'; nextDueAtIso: string | null }
+  | { kind: 'stable' }
+  | {
+      kind: 'checked';
+      checkedAtIso: string;
+      recordsChecked: number;
+      leftoverRecordCount: number;
+      errors: InboundOpusError[];
+      followUps: InboundOpusFollowUp[];
+      ruleFixTaskTitle: string | null;
+      failedFollowUps: { messageId: string; reason: string }[];
+      inputTokens: number;
+      outputTokens: number;
+      nextDueAtIso: string | null;
+      dryRun: boolean;
+    }
+  | {
+      kind: 'failed';
+      reason: string;
+      nextDueAtIso: string;
+      dryRun: boolean;
+      skippedRecordCount?: number;
+    };
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
+  if (!isRecord(value) || !isRecord(value.message)) return false;
+  const message = value.message;
+  return (
+    typeof message.messageId === 'string' &&
+    typeof message.channel === 'string' &&
+    typeof message.conversationId === 'string' &&
+    typeof message.senderAddress === 'string' &&
+    typeof message.sentAtIso === 'string' &&
+    typeof message.subject === 'string' &&
+    typeof message.body === 'string' &&
+    Array.isArray(message.labelIds) &&
+    message.labelIds.every((labelId) => typeof labelId === 'string') &&
+    typeof message.isSentByMailbox === 'boolean' &&
+    ['action', 'record', 'ignore'].includes(String(value.correctCategory)) &&
+    (value.correctIssueUrl === null ||
+      typeof value.correctIssueUrl === 'string') &&
+    typeof value.reason === 'string'
+  );
+};
+const isOpusCheckState = (value: unknown): value is OpusCheckState =>
+  isRecord(value) &&
+  typeof value.startedAtIso === 'string' &&
+  typeof value.checksCompleted === 'number' &&
+  Number.isFinite(value.checksCompleted) &&
+  Object.hasOwn(value, 'lastCheckedAtIso') &&
+  (value.lastCheckedAtIso === null ||
+    typeof value.lastCheckedAtIso === 'string') &&
+  Object.hasOwn(value, 'nextDueAtIso') &&
+  (value.nextDueAtIso === null || typeof value.nextDueAtIso === 'string') &&
+  typeof value.stable === 'boolean' &&
+  (value.lastFailureAtIso === null ||
+    typeof value.lastFailureAtIso === 'string') &&
+  typeof value.totalInputTokens === 'number' &&
+  Number.isFinite(value.totalInputTokens) &&
+  typeof value.totalOutputTokens === 'number' &&
+  Number.isFinite(value.totalOutputTokens) &&
+  typeof value.consumedRecordCount === 'number' &&
+  Number.isInteger(value.consumedRecordCount) &&
+  value.consumedRecordCount >= 0 &&
+  (value.consecutiveFailedChecks === undefined ||
+    (typeof value.consecutiveFailedChecks === 'number' &&
+      Number.isInteger(value.consecutiveFailedChecks) &&
+      value.consecutiveFailedChecks >= 0)) &&
+  (value.pendingFollowUps === undefined ||
+    (Array.isArray(value.pendingFollowUps) &&
+      value.pendingFollowUps.every(isPendingFollowUp))) &&
+  (value.pendingRuleFixTask === undefined ||
+    value.pendingRuleFixTask === null ||
+    (isRecord(value.pendingRuleFixTask) &&
+      typeof value.pendingRuleFixTask.title === 'string' &&
+      typeof value.pendingRuleFixTask.body === 'string'));
+const stateWithPendingFollowUps = (
+  state: OpusCheckState,
+  pendingFollowUps: PendingFollowUp[],
+): OpusCheckState => Object.assign(state, { pendingFollowUps });
+const appendRuleFixTaskBody = (
+  task: { title: string; body: string },
+  body: string,
+): { title: string; body: string } => ({
+  title: task.title,
+  body: `${task.body}\n\n${body}`,
+});
+const hasPendingFollowUps = (state: OpusCheckState): boolean =>
+  (state.pendingFollowUps?.length ?? 0) > 0 ||
+  (state.pendingRuleFixTask !== undefined && state.pendingRuleFixTask !== null);
+export class RunInboundTriageCheckUseCase {
+  constructor(
+    private readonly dependencies: {
+      opusCheckStateRepository: InboundOpusCheckStateRepository;
+      triageLogRepository: { readAll(): Promise<InboundTriageRecord[]> };
+      triageRepository: InboundTriageRepository;
+      taskRepository: InboundTaskRepository;
+    },
+  ) {}
+  async execute(input: {
+    nowIso: string;
+    opusModel: string;
+    rulesText: string;
+    criteriaText: string;
+    project: InboundIngestProjectConfig;
+    dryRun: boolean;
+  }): Promise<RunInboundTriageCheckResult> {
+    const persistedState =
+      await this.dependencies.opusCheckStateRepository.read();
+    let state: OpusCheckState;
+    if (persistedState === null) {
+      state = initialOpusCheckState(input.nowIso);
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(state);
+    } else {
+      if (!isOpusCheckState(persistedState))
+        throw new Error('inbound Opus state has an unexpected shape');
+      state = persistedState;
+    }
+    if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
+    if (!isOpusCheckDue(state, input.nowIso))
+      return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
+    const window = (
+      await this.dependencies.triageLogRepository.readAll()
+    ).slice(state.consumedRecordCount);
+    const existingPendingFollowUps: PendingFollowUp[] =
+      state.pendingFollowUps ?? [];
+    const failedFollowUps: { messageId: string; reason: string }[] = [];
+    const pendingFollowUps: PendingFollowUp[] = input.dryRun
+      ? [...existingPendingFollowUps]
+      : [];
+    let pendingRuleFixTask = state.pendingRuleFixTask ?? null;
+    if (pendingRuleFixTask !== null) {
+      const retriedRuleFixTask = pendingRuleFixTask;
+      try {
+        if (!input.dryRun)
+          await this.dependencies.taskRepository.createTask({
+            taskRepository: input.project.taskRepository,
+            title: retriedRuleFixTask.title,
+            body: retriedRuleFixTask.body,
+            labelNames: input.project.newTaskLabelNames,
+          });
+        if (!input.dryRun) pendingRuleFixTask = null;
+      } catch (error) {
+        failedFollowUps.push({ messageId: '', reason: reasonOf(error) });
+      }
+    }
+    for (const pending of existingPendingFollowUps) {
+      try {
+        if (pending.correctCategory !== 'ignore' && !input.dryRun) {
+          if (pending.correctIssueUrl !== null)
+            await this.dependencies.taskRepository.commentOnTask(
+              pending.correctIssueUrl,
+              inboundTaskCommentBodyOf(pending.message),
+            );
+          else
+            await this.dependencies.taskRepository.createTask({
+              taskRepository: input.project.taskRepository,
+              title: inboundNewTaskTitleOf(pending.message),
+              body: inboundNewTaskBodyOf(pending.message),
+              labelNames: input.project.newTaskLabelNames,
+            });
+        }
+        if (input.dryRun) continue;
+      } catch (error) {
+        failedFollowUps.push({
+          messageId: pending.message.messageId,
+          reason: reasonOf(error),
+        });
+        pendingFollowUps.push(pending);
+      }
+    }
+    if (state.stable && hasPendingFollowUps(state)) {
+      const next = stateWithPendingFollowUps({ ...state }, pendingFollowUps);
+      next.pendingRuleFixTask = pendingRuleFixTask;
+      next.nextDueAtIso = hasPendingFollowUps(next)
+        ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
+        : null;
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(next);
+      return {
+        kind: 'checked',
+        checkedAtIso: input.nowIso,
+        recordsChecked: 0,
+        leftoverRecordCount: 0,
+        errors: [],
+        followUps: [],
+        ruleFixTaskTitle: null,
+        failedFollowUps,
+        inputTokens: 0,
+        outputTokens: 0,
+        nextDueAtIso: next.nextDueAtIso,
+        dryRun: input.dryRun,
+      };
+    }
+    let sentRecords: InboundTriageRecord[] = [];
+    let outputReceived = false;
+    let errors: InboundOpusError[];
+    let inputTokens = 0;
+    let outputTokens = 0;
+    try {
+      const batches = packInboundOpusCheckBatches({
+        rulesText: input.rulesText,
+        criteriaText: input.criteriaText,
+        records: window,
+      });
+      sentRecords =
+        state.consecutiveFailedChecks === undefined ||
+        state.consecutiveFailedChecks === 0
+          ? (batches[0] ?? [])
+          : (batches[0] ?? []).slice(0, 1);
+      const run = await this.dependencies.triageRepository.runTriage({
+        model: input.opusModel,
+        prompt: buildInboundOpusCheckPrompt({
+          rulesText: input.rulesText,
+          criteriaText: input.criteriaText,
+          records: sentRecords,
+        }),
+      });
+      inputTokens += run.inputTokens;
+      outputTokens += run.outputTokens;
+      outputReceived = true;
+      errors = parseInboundOpusCheckOutput(
+        run.rawText,
+        new Set(sentRecords.map((record) => record.message.messageId)),
+      );
+    } catch (error) {
+      const next = opusCheckStateAfter({
+        state,
+        checkedAtIso: input.nowIso,
+        outcome: {
+          kind: 'failed',
+          reason: reasonOf(error),
+          unparseable: outputReceived && sentRecords.length > 0,
+        },
+        usage: { inputTokens, outputTokens },
+        sentRecordCount: sentRecords.length,
+        hasLeftover: false,
+      });
+      stateWithPendingFollowUps(next, pendingFollowUps);
+      next.pendingRuleFixTask = pendingRuleFixTask;
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(next);
+      const skippedRecordCount =
+        next.consumedRecordCount - state.consumedRecordCount;
+      return {
+        kind: 'failed',
+        reason: reasonOf(error),
+        nextDueAtIso: next.nextDueAtIso ?? input.nowIso,
+        dryRun: input.dryRun,
+        ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
+      };
+    }
+    const recordsByMessageId = new Map(
+      sentRecords.map((record) => [record.message.messageId, record]),
+    );
+    const followUps: InboundOpusFollowUp[] = [];
+    let ruleFixTaskTitle: string | null = null;
+    for (const error of errors) {
+      const record = recordsByMessageId.get(error.messageId);
+      if (!record) continue;
+      if (error.correctCategory === 'ignore') {
+        followUps.push({ messageId: error.messageId, kind: 'none' });
+        continue;
+      }
+      try {
+        if (error.correctIssueUrl !== null) {
+          followUps.push({
+            messageId: error.messageId,
+            kind: 'commentOnTask',
+            issueUrl: error.correctIssueUrl,
+          });
+          if (!input.dryRun)
+            await this.dependencies.taskRepository.commentOnTask(
+              error.correctIssueUrl,
+              inboundTaskCommentBodyOf(record.message),
+            );
+        } else {
+          followUps.push({ messageId: error.messageId, kind: 'createTask' });
+          if (!input.dryRun)
+            await this.dependencies.taskRepository.createTask({
+              taskRepository: input.project.taskRepository,
+              title: inboundNewTaskTitleOf(record.message),
+              body: inboundNewTaskBodyOf(record.message),
+              labelNames: input.project.newTaskLabelNames,
+            });
+        }
+      } catch (failure) {
+        failedFollowUps.push({
+          messageId: error.messageId,
+          reason: reasonOf(failure),
+        });
+        pendingFollowUps.push({
+          message: record.message,
+          correctCategory: error.correctCategory,
+          correctIssueUrl: error.correctIssueUrl,
+          reason: error.reason,
+        });
+      }
+    }
+    if (errors.length > 0) {
+      ruleFixTaskTitle = inboundRuleFixTaskTitleOf(input.nowIso);
+      const ruleFixTaskBody = inboundRuleFixTaskBodyOf({
+        errors,
+        recordsByMessageId,
+      });
+      if (pendingRuleFixTask !== null) {
+        pendingRuleFixTask = appendRuleFixTaskBody(
+          pendingRuleFixTask,
+          ruleFixTaskBody,
+        );
+      } else {
+        try {
+          if (!input.dryRun)
+            await this.dependencies.taskRepository.createTask({
+              taskRepository: input.project.taskRepository,
+              title: ruleFixTaskTitle,
+              body: ruleFixTaskBody,
+              labelNames: input.project.newTaskLabelNames,
+            });
+        } catch (failure) {
+          failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
+          pendingRuleFixTask = {
+            title: ruleFixTaskTitle,
+            body: ruleFixTaskBody,
+          };
+        }
+      }
+    }
+    const leftoverRecordCount = window.length - sentRecords.length;
+    const next = opusCheckStateAfter({
+      state,
+      checkedAtIso: input.nowIso,
+      outcome:
+        errors.length === 0
+          ? { kind: 'zeroErrors' }
+          : { kind: 'errors', errorCount: errors.length },
+      usage: { inputTokens, outputTokens },
+      sentRecordCount: sentRecords.length,
+      hasLeftover: leftoverRecordCount > 0,
+    });
+    stateWithPendingFollowUps(next, pendingFollowUps);
+    next.pendingRuleFixTask = pendingRuleFixTask;
+    if (next.stable)
+      next.nextDueAtIso = hasPendingFollowUps(next)
+        ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
+        : null;
+    if (!input.dryRun)
+      await this.dependencies.opusCheckStateRepository.write(next);
+    return {
+      kind: 'checked',
+      checkedAtIso: input.nowIso,
+      recordsChecked: sentRecords.length,
+      leftoverRecordCount,
+      errors,
+      followUps,
+      ruleFixTaskTitle,
+      failedFollowUps,
+      inputTokens,
+      outputTokens,
+      nextDueAtIso: next.nextDueAtIso,
+      dryRun: input.dryRun,
+    };
+  }
+}

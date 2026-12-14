@@ -1,0 +1,168 @@
+import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
+import {
+  splitWakePendingDue,
+  wakeDecisionOf,
+} from '../services/inboundMessage/inboundWakeSelection';
+export type WakeInboundRecordedIssuesResult = {
+  woken: string[];
+  skipped: { issueUrl: string; reason: string }[];
+  failed: { issueUrl: string; reason: string }[];
+};
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+export class WakeInboundRecordedIssuesUseCase {
+  constructor(
+    private readonly dependencies: {
+      wakeStateRepository: {
+        readPending(): Promise<{ issueUrl: string; recordedAtIso: string }[]>;
+        writePending(
+          entries: { issueUrl: string; recordedAtIso: string }[],
+        ): Promise<void>;
+        removePending?(
+          entries: { issueUrl: string; recordedAtIso: string }[],
+        ): Promise<void>;
+      };
+      projectRepository: {
+        findProjectIdByUrl(projectUrl: string): Promise<string | null>;
+        getProject(projectId: string): Promise<{
+          id: string;
+          status: { statuses: { id: string; name: string }[] };
+          nextActionHour: { fieldId: string } | null;
+          nextActionDate: { fieldId: string } | null;
+        } | null>;
+      };
+      issueRepository: {
+        getAllIssues(projectId: string): Promise<{
+          issues: {
+            url: string;
+            status: string | null;
+            isClosed: boolean;
+            isPr: boolean;
+            nextActionHour: number | null;
+            nextActionDate: Date | null;
+          }[];
+        }>;
+        updateStatus(
+          project: unknown,
+          issue: unknown,
+          statusId: string,
+        ): Promise<void>;
+        clearProjectField(
+          project: unknown,
+          fieldId: string,
+          issue: unknown,
+        ): Promise<void>;
+      };
+    },
+  ) {}
+  async execute(input: {
+    projectUrl: string;
+    nowIso: string;
+    dryRun: boolean;
+  }): Promise<WakeInboundRecordedIssuesResult> {
+    const pending = await this.dependencies.wakeStateRepository.readPending();
+    const split = splitWakePendingDue(pending, input.nowIso);
+    if (!split.due.length) return { woken: [], skipped: [], failed: [] };
+    const projectId =
+      await this.dependencies.projectRepository.findProjectIdByUrl(
+        input.projectUrl,
+      );
+    if (projectId === null)
+      throw new Error(`project not found: ${input.projectUrl}`);
+    const project =
+      await this.dependencies.projectRepository.getProject(projectId);
+    if (project === null)
+      throw new Error(`project not found: ${input.projectUrl}`);
+    const statusOption = project.status.statuses.find(
+      (status) => status.name === AWAITING_WORKSPACE_STATUS_NAME,
+    );
+    if (!statusOption)
+      throw new Error(
+        `project has no ${AWAITING_WORKSPACE_STATUS_NAME} status option`,
+      );
+    const issueMap = new Map(
+      (
+        await this.dependencies.issueRepository.getAllIssues(projectId)
+      ).issues.map((issue) => [issue.url, issue]),
+    );
+    const result: WakeInboundRecordedIssuesResult = {
+      woken: [],
+      skipped: [],
+      failed: [],
+    };
+    const failedUrls = new Set<string>();
+    const preparationUrls = new Set<string>();
+    const seen = new Set<string>();
+    for (const entry of split.due) {
+      if (seen.has(entry.issueUrl)) continue;
+      seen.add(entry.issueUrl);
+      const issue = issueMap.get(entry.issueUrl) ?? null;
+      const decision = wakeDecisionOf(
+        issue === null
+          ? null
+          : {
+              url: issue.url,
+              status: issue.status,
+              isClosed: issue.isClosed,
+              isPr: issue.isPr,
+            },
+      );
+      if (decision.kind !== 'wake') {
+        result.skipped.push({
+          issueUrl: entry.issueUrl,
+          reason: decision.reason,
+        });
+        if (decision.kind === 'preparation')
+          preparationUrls.add(entry.issueUrl);
+        continue;
+      }
+      try {
+        if (!input.dryRun) {
+          await this.dependencies.issueRepository.updateStatus(
+            project,
+            issue,
+            statusOption.id,
+          );
+          if (issue?.nextActionHour !== null && project.nextActionHour !== null)
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionHour.fieldId,
+              issue,
+            );
+          if (issue?.nextActionDate !== null && project.nextActionDate !== null)
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionDate.fieldId,
+              issue,
+            );
+        }
+        result.woken.push(entry.issueUrl);
+      } catch (error) {
+        failedUrls.add(entry.issueUrl);
+        result.failed.push({
+          issueUrl: entry.issueUrl,
+          reason: reasonOf(error),
+        });
+      }
+    }
+    if (!input.dryRun) {
+      const retained = [
+        ...split.notDue,
+        ...split.due.filter(
+          (entry) =>
+            failedUrls.has(entry.issueUrl) ||
+            preparationUrls.has(entry.issueUrl),
+        ),
+      ];
+      const removed = split.due.filter(
+        (entry) =>
+          !failedUrls.has(entry.issueUrl) &&
+          !preparationUrls.has(entry.issueUrl),
+      );
+      if (this.dependencies.wakeStateRepository.removePending)
+        await this.dependencies.wakeStateRepository.removePending(removed);
+      else await this.dependencies.wakeStateRepository.writePending(retained);
+    }
+    return result;
+  }
+}

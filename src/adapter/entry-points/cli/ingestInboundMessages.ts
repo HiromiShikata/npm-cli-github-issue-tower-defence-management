@@ -1,6 +1,7 @@
 import fs from 'fs';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import { INBOUND_TRIAGE_CRITERIA_MAX_BYTES } from '../../../domain/services/inboundMessage/inboundTriage';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
@@ -25,6 +26,7 @@ export type IngestInboundMessagesOptions = {
 export const ingestInboundMessages = async (
   options: IngestInboundMessagesOptions,
   commandRunner: LocalCommandRunner,
+  processedStateRepository?: InboundProcessedStateRepository,
 ): Promise<ProcessInboundMessagesResult & { failedCount: number }> => {
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
@@ -79,9 +81,9 @@ export const ingestInboundMessages = async (
       new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
     taskRepository: new GhCliInboundTaskRepository(commandRunner),
-    processedStateRepository: new NodeFileInboundProcessedStateRepository(
-      config.stateFilePath,
-    ),
+    processedStateRepository:
+      processedStateRepository ??
+      new NodeFileInboundProcessedStateRepository(config.stateFilePath),
   });
   const result = await useCase.execute({
     project,

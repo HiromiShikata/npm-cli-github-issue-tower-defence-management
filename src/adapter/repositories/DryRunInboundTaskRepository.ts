@@ -1,0 +1,33 @@
+import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
+import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+export class DryRunInboundTaskRepository implements InboundTaskRepository {
+  private readonly reader: InboundTaskRepository;
+  private readonly intendedActions: string[];
+  constructor(input: {
+    reader: InboundTaskRepository;
+    intendedActions: string[];
+  }) {
+    this.reader = input.reader;
+    this.intendedActions = input.intendedActions;
+  }
+  searchOpenTasksMentioning(
+    taskRepository: string,
+    searchText: string,
+  ): Promise<CandidateTask[]> {
+    return this.reader.searchOpenTasksMentioning(taskRepository, searchText);
+  }
+  async commentOnTask(issueUrl: string, _body: string): Promise<void> {
+    this.intendedActions.push(`commentOnTask ${issueUrl}`);
+  }
+  async createTask(input: {
+    taskRepository: string;
+    title: string;
+    body: string;
+    labelNames: string[];
+  }): Promise<CandidateTask> {
+    this.intendedActions.push(
+      `createTask ${input.taskRepository} ${input.title}`,
+    );
+    return { issueUrl: 'dry-run://new-task', title: input.title };
+  }
+}
