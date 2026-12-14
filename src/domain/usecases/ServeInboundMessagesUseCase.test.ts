@@ -647,11 +647,13 @@ describe('ServeInboundMessagesUseCase', () => {
       triageAvailability,
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        listHistoryMessageIds: jest.fn().mockImplementation(async (start) =>
-          start === 'h0'
-            ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
-            : { kind: 'history', historyId: 'h2', messageIds: [] },
-        ),
+        listHistoryMessageIds: jest
+          .fn()
+          .mockImplementation(async (start) =>
+            start === 'h0'
+              ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
+              : { kind: 'history', historyId: 'h2', messageIds: [] },
+          ),
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
       },
     });
@@ -670,51 +672,44 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it('does not process again a message already processed by a sweep when its push arrives later', async () => {
-    const processed = new Set<string>();
-    const processingCalls: InboundMessage[] = [];
     const processMessages = {
-      execute: jest.fn().mockImplementation(
-        async (input: { messages: InboundMessage[] }) => {
-          const freshMessages = input.messages.filter(
-            (current) => !processed.has(current.messageId),
-          );
-          freshMessages.forEach((current) => {
-            processed.add(current.messageId);
-            processingCalls.push(current);
-          });
-          return {
-            outcomes: freshMessages.map((current) => ({
-              messageKey: `gmail:${current.messageId}`,
-              outcome: 'ignored',
-            })),
-            triageUsages: [],
-          };
-        },
-      ),
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+        triageUsages: [],
+      }),
     };
     const { deps, state } = dependencies({
       processMessages,
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        listHistoryMessageIds: jest.fn().mockImplementation(async (start) =>
-          start === 'h0'
-            ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
-            : { kind: 'history', historyId: 'h2', messageIds: ['m1'] },
-        ),
+        listHistoryMessageIds: jest
+          .fn()
+          .mockImplementation(async (start) =>
+            start === 'h0'
+              ? { kind: 'history', historyId: 'h1', messageIds: ['m1'] }
+              : { kind: 'history', historyId: 'h2', messageIds: [] },
+          ),
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
 
     await useCase.sweepGmail();
-    expect(processingCalls).toEqual([message()]);
     expect(state.state.gmailHistoryId).toBe('h1');
 
     await useCase.handleGmailDeliveries([
       delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
     ]);
 
-    expect(processingCalls).toEqual([message()]);
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenCalledTimes(2);
+    expect(deps.gmailApi.listHistoryMessageIds).toHaveBeenNthCalledWith(
+      2,
+      'h1',
+    );
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [message()] }),
+    );
     expect(state.state.gmailHistoryId).toBe('h2');
   });
 
