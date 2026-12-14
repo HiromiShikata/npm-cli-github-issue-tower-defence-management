@@ -107,6 +107,7 @@ const nextTurn = (): Promise<void> =>
 const fakes = (
   pull: (name: string) => Promise<InboundPushDelivery[]>,
   recentNewTaskCreatedAtIso: string[] = [],
+  beforeLoad: () => void = () => undefined,
 ) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
@@ -175,7 +176,10 @@ const fakes = (
         }),
       },
       stateRepository: {
-        load: () => serveState,
+        load: () => {
+          beforeLoad();
+          return serveState;
+        },
         update: (change) => {
           serveState = { ...serveState, ...change(serveState) };
           return serveState;
@@ -345,6 +349,49 @@ describe('serveInboundMessageIngest', () => {
     expect(f.logs).toContain(
       'inbound serve Gmail pull failed: Pub/Sub pull failed: Requested entity was not found.',
     );
+  });
+
+  it('logs a state read failure on the cap-wait path and keeps the pull loop serving', async () => {
+    let gmailPulls = 0;
+    let pulledNotification = false;
+    let loadsAfterPull = 0;
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) {
+            pulledNotification = true;
+            return [notification('h1')];
+          }
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      Array.from({ length: 5 }, () => '2026-12-13T00:00:00Z'),
+      () => {
+        if (!pulledNotification) return;
+        loadsAfterPull += 1;
+        if (loadsAfterPull >= 2) throw new Error('state unreadable');
+      },
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.logs).toContain(
+      'inbound serve Gmail pull failed: Serve state read failed: state unreadable',
+    );
+    expect(gmailPulls).toBeGreaterThan(1);
+    expect(f.triageRun).not.toHaveBeenCalled();
   });
 
   it('uses the token path from --configFilePath when no token config file is given', async () => {

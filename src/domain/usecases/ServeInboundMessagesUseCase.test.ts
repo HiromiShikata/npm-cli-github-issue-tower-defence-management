@@ -620,6 +620,35 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow(/^Chat event parse failed: /);
   });
 
+  it('names the Gmail label ensure with the message id when the label cannot be ensured', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'taskCreated',
+            issueUrl: 'https://github.com/example/tasks/issues/9',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const { deps } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        ensureLabelIds: jest.fn().mockRejectedValue(new Error('label down')),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('Gmail label ensure (message m1) failed: label down');
+  });
+
   it('holds processing while the new-task cap is full', async () => {
     const { deps, state, processMessages, acked, logs } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },

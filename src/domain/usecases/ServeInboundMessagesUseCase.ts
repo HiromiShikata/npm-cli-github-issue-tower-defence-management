@@ -385,7 +385,7 @@ export class ServeInboundMessagesUseCase {
         if (name && !this.d.dryRun) {
           const labelIds = await withInboundOperation(
             'Gmail label ensure',
-            null,
+            msg.messageId,
             () => this.d.gmailApi.ensureLabelIds([name]),
           );
           if (labelIds[name])
