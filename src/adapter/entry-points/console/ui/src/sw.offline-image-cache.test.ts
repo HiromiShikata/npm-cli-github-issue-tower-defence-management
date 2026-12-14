@@ -264,6 +264,7 @@ describe('offline image cache retention', () => {
         name: 'stored response',
         hasStoredResponse: true,
         expectedResponse: 'stored',
+        networkStatus: 502,
         expectedStatus: 200,
         expectedBody: 'stored',
       },
@@ -272,6 +273,7 @@ describe('offline image cache retention', () => {
         name: 'uncached network failure',
         hasStoredResponse: false,
         expectedResponse: 'network',
+        networkStatus: 502,
         expectedStatus: 502,
         expectedBody: 'bad gateway',
       },
@@ -280,6 +282,7 @@ describe('offline image cache retention', () => {
         name: 'stored response',
         hasStoredResponse: true,
         expectedResponse: 'stored',
+        networkStatus: 502,
         expectedStatus: 200,
         expectedBody: 'stored',
       },
@@ -288,6 +291,7 @@ describe('offline image cache retention', () => {
         name: 'uncached network failure',
         hasStoredResponse: false,
         expectedResponse: 'network',
+        networkStatus: 502,
         expectedStatus: 502,
         expectedBody: 'bad gateway',
       },
@@ -296,6 +300,7 @@ describe('offline image cache retention', () => {
         name: 'replaced asset',
         hasStoredResponse: true,
         expectedResponse: 'network',
+        networkStatus: 404,
         expectedStatus: 404,
         expectedBody: 'not found',
       },
@@ -304,6 +309,7 @@ describe('offline image cache retention', () => {
         name: 'replaced asset',
         hasStoredResponse: true,
         expectedResponse: 'network',
+        networkStatus: 404,
         expectedStatus: 404,
         expectedBody: 'not found',
       },
@@ -322,7 +328,7 @@ describe('offline image cache retention', () => {
         );
       }
       const networkResponse = new UndiciResponse(testCase.expectedBody, {
-        status: 502,
+        status: testCase.networkStatus,
         headers: { 'content-type': 'text/plain' },
       });
       harness.mockFetch.mockResolvedValueOnce(networkResponse);
