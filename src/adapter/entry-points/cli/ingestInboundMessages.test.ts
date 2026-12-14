@@ -457,7 +457,9 @@ describe('ingestInboundMessages', () => {
       { messageKey: 'gmail:m2', outcome: 'rateLimited' },
     ]);
     expect(processed).toEqual(new Set(['gmail:m1']));
-    expect(result.rateLimitedCount).toBe(1);
+    expect(
+      result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
+    ).toHaveLength(1);
   });
 
   it('does not create a missing serve state file for a rate-limit-free message', async () => {
@@ -507,7 +509,9 @@ describe('ingestInboundMessages', () => {
       { messageKey: 'gmail:m1', outcome: 'taskCreated' },
       { messageKey: 'gmail:m2', outcome: 'rateLimited' },
     ]);
-    expect(result.rateLimitedCount).toBe(1);
+    expect(
+      result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
+    ).toHaveLength(1);
     expect(fs.existsSync(serveStateFilePath)).toBe(false);
   });
 
