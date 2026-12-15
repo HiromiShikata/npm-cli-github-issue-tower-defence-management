@@ -9,6 +9,17 @@ export type InboundOpusError = {
   correctIssueUrl: string | null;
   reason: string;
 };
+export const INBOUND_OPUS_CHECK_ERROR_KEYS = [
+  'messageId',
+  'correctCategory',
+  'correctIssueUrl',
+  'reason',
+] as const;
+export const INBOUND_OPUS_CHECK_CATEGORIES = [
+  'action',
+  'record',
+  'ignore',
+] as const;
 export const buildInboundOpusCheckPrompt = (input: {
   rulesText: string;
   criteriaText: string;
@@ -33,7 +44,19 @@ export const buildInboundOpusCheckPrompt = (input: {
         `linked issue: ${record.issueUrl ?? 'none'}`,
       ].join('\n'),
     ),
-    'Answer only with a JSON array of errors.',
+    'Output only JSON, no prose, no code fence, as a JSON array shaped as:',
+    `[${JSON.stringify({
+      messageId: '<id>',
+      correctCategory: INBOUND_OPUS_CHECK_CATEGORIES.join('|'),
+      correctIssueUrl: 'https://github.com/<owner>/<repo>/issues/<n>',
+      reason: '<non-empty explanation>',
+    })}]`,
+    `Each error item must be an object with exactly the four keys ${INBOUND_OPUS_CHECK_ERROR_KEYS.join(', ')}`,
+    'messageId must be one of the messageId values listed above',
+    `correctCategory: one of ${INBOUND_OPUS_CHECK_CATEGORIES.join(' | ')}`,
+    'correctIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>',
+    'Example: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]',
+    'If there are no errors, output [] only.',
   ].join('\n');
 export const packInboundOpusCheckBatches = (input: {
   rulesText: string;
@@ -74,6 +97,10 @@ export const packInboundOpusCheckBatches = (input: {
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const isInboundOpusCheckCategory = (
+  value: unknown,
+): value is InboundTriageCategory =>
+  INBOUND_OPUS_CHECK_CATEGORIES.some((category) => category === value);
 export const parseInboundOpusCheckOutput = (
   rawText: string,
   knownMessageIds: ReadonlySet<string>,
@@ -89,18 +116,15 @@ export const parseInboundOpusCheckOutput = (
   return parsed.map((item) => {
     if (
       !isRecord(item) ||
-      Object.keys(item).length !== 4 ||
-      !Object.hasOwn(item, 'messageId') ||
-      !Object.hasOwn(item, 'correctCategory') ||
-      !Object.hasOwn(item, 'correctIssueUrl') ||
-      !Object.hasOwn(item, 'reason')
+      Object.keys(item).length !== INBOUND_OPUS_CHECK_ERROR_KEYS.length ||
+      !INBOUND_OPUS_CHECK_ERROR_KEYS.every((key) => Object.hasOwn(item, key))
     )
       throw new Error('invalid Opus check error');
     const { messageId, correctCategory, correctIssueUrl, reason } = item;
     if (
       typeof messageId !== 'string' ||
       !knownMessageIds.has(messageId) ||
-      !['action', 'record', 'ignore'].includes(String(correctCategory)) ||
+      !isInboundOpusCheckCategory(correctCategory) ||
       (correctIssueUrl !== null &&
         (typeof correctIssueUrl !== 'string' ||
           !/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(
@@ -112,12 +136,7 @@ export const parseInboundOpusCheckOutput = (
       throw new Error('invalid Opus check error');
     return {
       messageId,
-      correctCategory:
-        correctCategory === 'action' ||
-        correctCategory === 'record' ||
-        correctCategory === 'ignore'
-          ? correctCategory
-          : 'ignore',
+      correctCategory,
       correctIssueUrl,
       reason,
     };

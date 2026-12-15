@@ -24,6 +24,8 @@ const record = (id: string): InboundTriageRecord => ({
     senderDisplayName: null,
   },
 });
+const documentedErrorExample =
+  '{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}';
 describe('inbound Opus check', () => {
   it('puts rules, criteria, all record fields, and JSON-only instruction in the prompt', () => {
     const prompt = buildInboundOpusCheckPrompt({
@@ -44,6 +46,51 @@ describe('inbound Opus check', () => {
       'JSON array',
     ])
       expect(prompt).toContain(text);
+  });
+  it('states the required error schema and JSON-only output rules in the prompt', () => {
+    const prompt = buildInboundOpusCheckPrompt({
+      rulesText: 'RULES',
+      criteriaText: 'CRITERIA',
+      records: [record('m1')],
+    });
+    expect(prompt).toMatch(
+      /each error item must be an object with exactly the four keys messageId, correctCategory, correctIssueUrl, reason/i,
+    );
+    expect(prompt).toContain(documentedErrorExample);
+    expect(prompt).toMatch(
+      /correctCategory(?: must be|: one of)\s*(?:action\s*\|\s*record\s*\|\s*ignore|action,?\s*record,?\s*ignore)/i,
+    );
+    expect(prompt).toMatch(
+      /correctIssueUrl(?: must be|:)?[^.\n]*(?:null|https:\/\/github\.com\/<owner>\/<repo>\/issues\/<n>)/i,
+    );
+    expect(prompt).toMatch(/no errors[^.\n]*\[\]/i);
+    expect(prompt).toMatch(/only JSON[^.\n]*no prose[^.\n]*no code fence/i);
+  });
+  it('states that error message IDs must come from the listed records', () => {
+    const prompt = buildInboundOpusCheckPrompt({
+      rulesText: 'RULES',
+      criteriaText: 'CRITERIA',
+      records: [record('m1'), record('m2')],
+    });
+    expect(prompt).toContain(
+      'messageId must be one of the messageId values listed above',
+    );
+  });
+  it('accepts an item shaped exactly as the documented schema example', () => {
+    expect(
+      parseInboundOpusCheckOutput(
+        `[${documentedErrorExample}]`,
+        new Set(['m1']),
+      ),
+    ).toEqual([
+      {
+        messageId: 'm1',
+        correctCategory: 'action',
+        correctIssueUrl:
+          'https://github.com/example-org/example-tasks/issues/1',
+        reason: 'wrong',
+      },
+    ]);
   });
   it('packs greedily, handles empty input, and rejects an oversized single record', () => {
     expect(
