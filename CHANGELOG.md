@@ -1,3 +1,10 @@
+## [2.261.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.0...v2.261.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** offer richer candidate tasks and allow record without a destination ([#4065](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4065)) ([2611363](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/26113638b5bcb714f1a064af8f3f75ae9be20e6d))
+
 # [2.261.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.2...v2.261.0) (2026-12-15)
 
 
