@@ -203,6 +203,8 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     URL,
     Response: UndiciResponse,
     console,
+    setTimeout,
+    clearTimeout,
   });
   vm.runInContext(swSourceCode, sandbox);
 
@@ -2078,5 +2080,159 @@ describe('sw.js image cache protection', () => {
         expect(countPresent(harness, [oldKeys[1]])).toBe(1);
       });
     });
+  });
+});
+
+describe('sw.js keeps a reload possible after the bundle hash changes', () => {
+  const documentReferencing = (hash: string): string =>
+    `<!doctype html><html><head><script type="module" src="/assets/index-${hash}.js"></script></head><body></body></html>`;
+
+  it('caches the hashed bundle a refreshed project route document references when it is not cached yet', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/assets/index-OLDHASH1.js',
+      new UndiciResponse('old'),
+    );
+    harness.mockFetch.mockImplementation(async (input: unknown) => {
+      const requestUrl = typeof input === 'string' ? input : String(input);
+      return requestUrl.includes('/assets/index-NEWHASH1.js')
+        ? new UndiciResponse('new bundle', { status: 200 })
+        : new UndiciResponse(documentReferencing('NEWHASH1'), { status: 200 });
+    });
+
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/projects/umino/queued`,
+      mode: 'navigate',
+    });
+    await event.respondWith.mock.calls[0][0];
+    await flushMicrotasks();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
+
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+    expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+    expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+  });
+
+  it('serves the newest shell document for an offline project route whose own cached copy references a pruned bundle', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      `${ORIGIN}/projects/umino/queued`,
+      new UndiciResponse(documentReferencing('OLDHASH1')),
+    );
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/',
+      new UndiciResponse(documentReferencing('NEWHASH1')),
+    );
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/assets/index-NEWHASH1.js',
+      new UndiciResponse('new bundle'),
+    );
+    harness.mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/projects/umino/queued`,
+      mode: 'navigate',
+    });
+    const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+
+    expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+  });
+
+  it('serves the cached shell document when a project route navigation gets no answer from a flaky connection', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/',
+      new UndiciResponse(documentReferencing('NEWHASH1')),
+    );
+    harness.mockFetch.mockReturnValue(new Promise(() => undefined));
+
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/projects/umino/queued`,
+      mode: 'navigate',
+    });
+    const startedAt = Date.now();
+    const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+    const answeredAfterMs = Date.now() - startedAt;
+
+    expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+    expect(answeredAfterMs).toBeLessThan(2000);
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'answers 404',
+      () => Promise.resolve(new UndiciResponse('missing', { status: 404 })),
+    ],
+  ])(
+    'does not cache a bundle whose fetch %s and still serves the refreshed document',
+    async (_name, bundleAnswer) => {
+      const harness = createSwHarness();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      harness.mockFetch.mockImplementation((input: unknown) =>
+        String(input).includes('/assets/index-NEWHASH1.js')
+          ? bundleAnswer()
+          : Promise.resolve(
+              new UndiciResponse(documentReferencing('NEWHASH1'), {
+                status: 200,
+              }),
+            ),
+      );
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}/projects/umino/queued`,
+        mode: 'navigate',
+      });
+      const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+      await flushMicrotasks();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await flushMicrotasks();
+
+      expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+      expect(
+        harness
+          .getCacheEntry(SHELL_CACHE_NAME)
+          .store.has('/assets/index-NEWHASH1.js'),
+      ).toBe(false);
+      warn.mockRestore();
+    },
+  );
+
+  it('waits for the network when a slow project route navigation has no cached shell to fall back on', async () => {
+    const harness = createSwHarness();
+    harness.mockFetch.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve(
+                new UndiciResponse(documentReferencing('NEWHASH1'), {
+                  status: 200,
+                }),
+              ),
+            1800,
+          ),
+        ),
+    );
+
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/projects/umino/queued`,
+      mode: 'navigate',
+    });
+    const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+
+    expect(served.status).toBe(200);
+    expect(await served.text()).toContain('NEWHASH1');
   });
 });
