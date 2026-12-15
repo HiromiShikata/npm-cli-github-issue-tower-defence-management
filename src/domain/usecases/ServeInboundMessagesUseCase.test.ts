@@ -136,7 +136,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
       newTaskLabelRules: [],
     },
     triageModel: 'model',
-    criteriaText: 'criteria',
+    loadCriteriaText: () => 'criteria',
     config,
     pushSubscription: {
       pull: jest.fn(),
@@ -194,6 +194,44 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe('ServeInboundMessagesUseCase', () => {
+  it('passes criteria reloaded between processing batches to processMessages', async () => {
+    const loadCriteriaText = jest
+      .fn()
+      .mockReturnValueOnce('criteria v1')
+      .mockReturnValueOnce('criteria v2');
+    const { deps, processMessages } = dependencies({ loadCriteriaText });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const first = delivery({
+      message: {
+        name: 'spaces/s/messages/first',
+        sender: { name: 'users/2' },
+        createTime: '2026-12-13T00:02:00Z',
+        text: 'first',
+      },
+    });
+    const second = delivery({
+      message: {
+        name: 'spaces/s/messages/second',
+        sender: { name: 'users/2' },
+        createTime: '2026-12-13T00:03:00Z',
+        text: 'second',
+      },
+    });
+
+    await useCase.handleChatDeliveries([first]);
+    await useCase.handleChatDeliveries([second]);
+
+    expect(loadCriteriaText).toHaveBeenCalledTimes(2);
+    expect(processMessages.execute).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ criteriaText: 'criteria v1' }),
+    );
+    expect(processMessages.execute).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ criteriaText: 'criteria v2' }),
+    );
+  });
+
   it('acks only after terminal processing and advances the Gmail cursor', async () => {
     const triageAvailability = jest.fn().mockReturnValue(true);
     const { deps, acked, state, processMessages } = dependencies({
