@@ -1,3 +1,10 @@
+## [2.259.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.1...v2.259.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **console:** reopen closed IndexedDB connections and keep submits from failing after delivery ([#4059](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4059)) ([1e877bb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1e877bb28ff15ee39f0074bd80be08756400b3d5))
+
 ## [2.259.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.0...v2.259.1) (2026-12-15)
 
 
