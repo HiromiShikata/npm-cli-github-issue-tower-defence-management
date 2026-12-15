@@ -31,6 +31,13 @@ describe('searchTermOf', () => {
 });
 
 describe('GhCliInboundTaskRepository', () => {
+  const assigneeLogin = 'hs-test-login';
+
+  it.each(['', '   '])('rejects an empty assignee login: %j', (login) => {
+    const { runner } = runnerReturning('{}');
+    expect(() => new GhCliInboundTaskRepository(runner, login)).toThrow(Error);
+  });
+
   it('searches open issues of the task repository and returns their URLs and titles', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({
@@ -42,6 +49,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     const tasks = await new GhCliInboundTaskRepository(
       runner,
+      assigneeLogin,
     ).searchOpenTasksMentioning('o/r', 'thread-1');
     expect(tasks).toEqual([
       { issueUrl: 'https://github.com/o/r/issues/7', title: 'Task 7' },
@@ -60,7 +68,10 @@ describe('GhCliInboundTaskRepository', () => {
       JSON.stringify({ total_count: 500, items }),
     );
     await expect(
-      new GhCliInboundTaskRepository(runner).searchOpenTasksMentioning(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning(
         'o/r',
         'x',
       ),
@@ -75,17 +86,17 @@ describe('GhCliInboundTaskRepository', () => {
   it('does not search for an empty term', async () => {
     const { runner, runCommand } = runnerReturning('{}');
     expect(
-      await new GhCliInboundTaskRepository(runner).searchOpenTasksMentioning(
-        'o/r',
-        '  ',
-      ),
+      await new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', '  '),
     ).toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
 
   it('posts a comment to the issue number in the URL', async () => {
     const { runner, runCommand } = runnerReturning('{}');
-    await new GhCliInboundTaskRepository(runner).commentOnTask(
+    await new GhCliInboundTaskRepository(runner, assigneeLogin).commentOnTask(
       'https://github.com/o/r/issues/7',
       'hello',
     );
@@ -102,7 +113,7 @@ describe('GhCliInboundTaskRepository', () => {
   it('rejects a URL that is not an issue URL', async () => {
     const { runner } = runnerReturning('{}');
     await expect(
-      new GhCliInboundTaskRepository(runner).commentOnTask(
+      new GhCliInboundTaskRepository(runner, assigneeLogin).commentOnTask(
         'https://example.com/x',
         'b',
       ),
@@ -113,7 +124,10 @@ describe('GhCliInboundTaskRepository', () => {
     const { runner, runCommand } = runnerReturning(
       'https://github.com/o/r/issues/9\n',
     );
-    const created = await new GhCliInboundTaskRepository(runner).createTask({
+    const created = await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).createTask({
       taskRepository: 'o/r',
       title: 'T',
       body: 'B',
@@ -132,6 +146,8 @@ describe('GhCliInboundTaskRepository', () => {
       'T',
       '--body',
       'B',
+      '--assignee',
+      assigneeLogin,
       '--label',
       'a',
       '--label',
