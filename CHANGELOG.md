@@ -1,3 +1,10 @@
+## [2.260.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.1...v2.260.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **console:** keep a reload possible after a bundle hash change or on a flaky connection, and pin offline submits ([#4066](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4066)) ([7527fa2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7527fa207d241bd610de46efdf2876973e2b63ad))
+
 ## [2.260.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.0...v2.260.1) (2026-12-15)
 
 
