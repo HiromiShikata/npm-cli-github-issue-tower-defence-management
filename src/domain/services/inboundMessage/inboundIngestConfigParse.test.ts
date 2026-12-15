@@ -34,9 +34,9 @@ describe('parseInboundIngestConfig', () => {
   });
 
   it('defaults new-task label rules when absent and parses valid rules', () => {
-    expect(parseInboundIngestConfig(validRaw).projects[0].newTaskLabelRules).toEqual(
-      [],
-    );
+    expect(
+      parseInboundIngestConfig(validRaw).projects[0].newTaskLabelRules,
+    ).toEqual([]);
     expect(
       parseInboundIngestConfig({
         ...validRaw,

@@ -66,11 +66,7 @@ const newTaskLabelRulesOf = (
     }
     return {
       titleIncludesAny,
-      labelNames: stringArray(
-        rule,
-        'labelNames',
-        `${path}.newTaskLabelRules`,
-      ),
+      labelNames: stringArray(rule, 'labelNames', `${path}.newTaskLabelRules`),
     };
   });
 };

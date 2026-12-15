@@ -391,30 +391,30 @@ describe('ProcessInboundMessagesUseCase', () => {
       newTaskLabelRules: [],
       expectedLabels: ['inbound-message'],
     },
-  ])('passes merged labels to createTask for $name', async ({
-    newTaskLabelRules,
-    expectedLabels,
-  }) => {
-    const fakes = fakesWith({
-      triage: jest.fn(async () => ({
-        rawText: JSON.stringify({
-          judgements: [
-            { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
-          ],
-        }),
-        inputTokens: 1,
-        outputTokens: 1,
-      })),
-    });
-    await runWithProject(
-      fakes,
-      [message('m1', { subject: 'voicemail from caller' })],
-      { ...project, newTaskLabelRules },
-    );
-    expect(fakes.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({ labelNames: expectedLabels }),
-    );
-  });
+  ])(
+    'passes merged labels to createTask for $name',
+    async ({ newTaskLabelRules, expectedLabels }) => {
+      const fakes = fakesWith({
+        triage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      });
+      await runWithProject(
+        fakes,
+        [message('m1', { subject: 'voicemail from caller' })],
+        { ...project, newTaskLabelRules },
+      );
+      expect(fakes.createTask).toHaveBeenCalledWith(
+        expect.objectContaining({ labelNames: expectedLabels }),
+      );
+    },
+  );
 
   it('leaves messages unprocessed when triage fails, and reports each as failed', async () => {
     const fakes = fakesWith({
