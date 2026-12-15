@@ -71,10 +71,7 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         runner,
         assigneeLogin,
-      ).searchOpenTasksMentioning(
-        'o/r',
-        'x',
-      ),
+      ).searchOpenTasksMentioning('o/r', 'x'),
     ).resolves.toEqual(
       items.map(({ html_url: issueUrl, title }) => ({ issueUrl, title })),
     );
