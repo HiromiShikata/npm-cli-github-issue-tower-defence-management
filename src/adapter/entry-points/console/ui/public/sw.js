@@ -14,7 +14,7 @@ const PRESERVED_CACHES = [
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
-const NAVIGATION_NETWORK_TIMEOUT_MS = 4000;
+const NAVIGATION_NETWORK_TIMEOUT_MS = 2000;
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
     pathname,

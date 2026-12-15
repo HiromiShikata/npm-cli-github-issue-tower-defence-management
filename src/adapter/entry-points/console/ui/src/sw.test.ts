@@ -2160,5 +2160,5 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
     const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
 
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
-  }, 15_000);
+  }, 10_000);
 });
