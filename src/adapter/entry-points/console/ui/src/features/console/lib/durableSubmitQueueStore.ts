@@ -185,19 +185,11 @@ export const createDurableSubmitQueueStore = (
       );
     },
     removeAction: async (id) => {
-      let retrying = false;
-      await runTransaction(
-        'readwrite',
-        (transaction) =>
-          retrying
-            ? transactionDone(transaction)
-            : Promise.all([
-                removeInTransaction(transaction, id),
-                transactionDone(transaction),
-              ]).then(() => undefined),
-        () => {
-          retrying = true;
-        },
+      await runTransaction('readwrite', (transaction) =>
+        Promise.all([
+          removeInTransaction(transaction, id),
+          transactionDone(transaction),
+        ]).then(() => undefined),
       );
     },
   };
