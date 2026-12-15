@@ -31,6 +31,7 @@ describe('ingestInboundMessages', () => {
     fs.writeFileSync(
       configFilePath,
       [
+        'manager: HiromiShikata',
         'inboundMessageIngest:',
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
         '  triage:',
