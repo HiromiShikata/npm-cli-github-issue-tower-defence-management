@@ -5,6 +5,7 @@ export type InboundCandidateSearchTerms = {
   spaceId: string | null;
   phoneNumbers: string[];
   senderAddress: string | null;
+  senderDisplayName: string | null;
 };
 
 const spaceIdOf = (conversationId: string): string | null => {
@@ -13,7 +14,7 @@ const spaceIdOf = (conversationId: string): string | null => {
 };
 
 const phoneNumbersOf = (message: InboundMessage): string[] => {
-  const candidates = `${message.subject}\n${message.body}`.match(
+  const candidates = message.subject.match(
     /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g,
   );
   if (candidates === null) return [];
@@ -31,9 +32,18 @@ const phoneNumbersOf = (message: InboundMessage): string[] => {
 
 export const candidateSearchTermsOf = (
   message: InboundMessage,
-): InboundCandidateSearchTerms => ({
-  conversationId: message.conversationId === '' ? null : message.conversationId,
-  spaceId: spaceIdOf(message.conversationId),
-  phoneNumbers: phoneNumbersOf(message),
-  senderAddress: message.senderAddress === '' ? null : message.senderAddress,
-});
+): InboundCandidateSearchTerms => {
+  const senderDisplayName = message.senderDisplayName?.trim() ?? '';
+  return {
+    conversationId:
+      message.conversationId === '' ? null : message.conversationId,
+    spaceId: spaceIdOf(message.conversationId),
+    phoneNumbers: phoneNumbersOf(message),
+    senderAddress: message.senderAddress === '' ? null : message.senderAddress,
+    senderDisplayName:
+      senderDisplayName.length < 2 ||
+      senderDisplayName === message.senderAddress
+        ? null
+        : senderDisplayName,
+  };
+};

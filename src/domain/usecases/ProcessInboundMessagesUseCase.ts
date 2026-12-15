@@ -4,10 +4,7 @@ import type {
   InboundTriageJudgement,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
-import {
-  findSingleThreadMatchedTask,
-  mergeCandidateTasks,
-} from '../services/inboundMessage/inboundCandidateTaskMatch';
+import { mergeCandidateTasks } from '../services/inboundMessage/inboundCandidateTaskMatch';
 import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
 import {
   inboundMessageKeyOf,
@@ -32,7 +29,6 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
-  | { outcome: 'recordedWithoutTriage'; issueUrl: string }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
@@ -93,15 +89,6 @@ export class ProcessInboundMessagesUseCase {
       }
       try {
         const item = await this.candidatesOf(message, input.project);
-        if (item.kind === 'recordedByThread') {
-          await state.markProcessed([messageKey]);
-          outcomes.push({
-            messageKey,
-            outcome: 'recordedWithoutTriage',
-            issueUrl: item.issueUrl,
-          });
-          continue;
-        }
         aiItems.push(item.item);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -140,10 +127,7 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
-  ): Promise<
-    | { kind: 'recordedByThread'; issueUrl: string }
-    | { kind: 'needsTriage'; item: InboundTriageBatchItem }
-  > {
+  ): Promise<{ item: InboundTriageBatchItem }> {
     const terms = candidateSearchTermsOf(message);
     const threadMatched =
       terms.conversationId === null
@@ -152,44 +136,67 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.conversationId,
           );
-    const match = findSingleThreadMatchedTask(message, threadMatched);
-    if (match.kind === 'singleThreadMatch') {
-      await this.dependencies.taskRepository.commentOnTask(
-        match.task.issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
-      return { kind: 'recordedByThread', issueUrl: match.task.issueUrl };
-    }
-    const searchGroups: CandidateTask[][] = [];
-    if (terms.spaceId !== null)
-      searchGroups.push(
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
-          project.taskRepository,
-          terms.spaceId,
-        ),
-      );
+    const spaceMatches =
+      terms.spaceId === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.spaceId,
+          );
+    const phoneMatches: CandidateTask[] = [];
     for (const phoneNumber of terms.phoneNumbers)
-      searchGroups.push(
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+      phoneMatches.push(
+        ...(await this.dependencies.taskRepository.searchOpenTasksMentioning(
           project.taskRepository,
           phoneNumber,
-        ),
+        )),
       );
-    if (terms.senderAddress !== null)
-      searchGroups.push(
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
-          project.taskRepository,
-          terms.senderAddress,
-        ),
-      );
+    const senderAddressMatches =
+      terms.senderAddress === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.senderAddress,
+          );
+    const senderDisplayNameMatches =
+      terms.senderDisplayName === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.senderDisplayName,
+          );
+    const candidates = mergeCandidateTasks(threadMatched);
+    const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
+    const searchGroups: readonly (readonly CandidateTask[])[] = [
+      spaceMatches,
+      phoneMatches,
+      senderAddressMatches,
+      senderDisplayNameMatches,
+    ];
+    const groupIndexes = searchGroups.map(() => 0);
+    while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
+      let added = false;
+      for (const [groupIndex, group] of searchGroups.entries()) {
+        while (
+          groupIndexes[groupIndex] < group.length &&
+          takenIssueUrls.has(group[groupIndexes[groupIndex]].issueUrl)
+        )
+          groupIndexes[groupIndex] += 1;
+        if (groupIndexes[groupIndex] >= group.length) continue;
+        const task = group[groupIndexes[groupIndex]];
+        groupIndexes[groupIndex] += 1;
+        takenIssueUrls.add(task.issueUrl);
+        candidates.push(task);
+        added = true;
+        if (candidates.length === INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+          break;
+      }
+      if (!added) break;
+    }
     return {
-      kind: 'needsTriage',
       item: {
         message,
-        candidates: mergeCandidateTasks(threadMatched, ...searchGroups).slice(
-          0,
-          INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-        ),
+        candidates,
       },
     };
   }
