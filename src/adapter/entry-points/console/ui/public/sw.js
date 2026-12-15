@@ -653,17 +653,21 @@ self.addEventListener('fetch', (event) => {
     }
     return Response.error();
   };
+  const answerWithinBound = () => {
+    let fallbackTimer;
+    const fallbackFromCachedShell = new Promise((resolve) => {
+      fallbackTimer = setTimeout(resolve, NAVIGATION_NETWORK_TIMEOUT_MS);
+    }).then(async () => {
+      const shell = await caches.match(SHELL_DOCUMENT_URL);
+      return shell === undefined ? fromNetwork : shell;
+    });
+    const stopFallbackTimer = () => clearTimeout(fallbackTimer);
+    fromNetwork.then(stopFallbackTimer, stopFallbackTimer);
+    return Promise.race([fromNetwork, fallbackFromCachedShell]);
+  };
   event.respondWith(
-    isProjectRouteNavigation
-      ? Promise.race([
-          fromNetwork,
-          new Promise((resolve) =>
-            setTimeout(resolve, NAVIGATION_NETWORK_TIMEOUT_MS),
-          ).then(async () => {
-            const shell = await caches.match(SHELL_DOCUMENT_URL);
-            return shell === undefined ? fromNetwork : shell;
-          }),
-        ]).catch(respondFromCache)
-      : fromNetwork.catch(respondFromCache),
+    (isProjectRouteNavigation ? answerWithinBound() : fromNetwork).catch(
+      respondFromCache,
+    ),
   );
 });
