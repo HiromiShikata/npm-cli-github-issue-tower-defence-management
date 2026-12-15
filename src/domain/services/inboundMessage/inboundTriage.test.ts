@@ -278,7 +278,7 @@ describe('buildInboundTriagePrompt', () => {
       items,
     });
     expect(prompt).toContain(
-      `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
+      `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread, the chat space, a phone number in the message or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     );
   });
 
@@ -288,7 +288,7 @@ describe('buildInboundTriagePrompt', () => {
       items,
     });
     expect(prompt).toContain(
-      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
+      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
     );
   });
 
