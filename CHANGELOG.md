@@ -1,3 +1,10 @@
+## [2.260.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.0...v2.260.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **start-preparation:** keep dispatch running when a slow sweep or a per-issue REST call fails ([#4061](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4061)) ([2a2d29b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2a2d29b209c4f9bbdb7a90ec9598d21b7520c842))
+
 # [2.260.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.2...v2.260.0) (2026-12-15)
 
 
