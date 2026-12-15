@@ -4,6 +4,8 @@ export type InboundOutcome =
   | 'recorded'
   | 'actionOnExistingTask'
   | 'taskCreated'
+  | 'threadMatchedWoken'
+  | 'threadMatchedNotWoken'
   | 'ignored'
   | 'unjudged'
   | 'failed';

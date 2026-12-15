@@ -1,15 +1,15 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import { candidateSearchTermsOf } from './inboundCandidateSearchTerms';
 
-const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
-  messageId: 'm1',
+const messageWith = (overrides: Partial<InboundMessage>): InboundMessage => ({
+  messageId: 'message-1',
   channel: 'gmail',
-  conversationId: 'spaces/space-1/threads/thread-1',
+  conversationId: 'thread-1',
   senderAddress: 'sender@example.com',
-  senderDisplayName: null,
-  sentAtIso: '2026-12-15T00:00:00Z',
-  subject: 'subject',
-  body: 'body',
+  senderDisplayName: 'Sample Sender',
+  sentAtIso: '2026-12-01T00:00:00Z',
+  subject: 'Subject',
+  body: '',
   labelIds: [],
   isSentByMailbox: false,
   ...overrides,
@@ -18,97 +18,84 @@ const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
 describe('candidateSearchTermsOf', () => {
   it.each([
     {
-      name: 'extracts a space from a threaded conversation id',
-      overrides: {},
-      expected: {
-        conversationId: 'spaces/space-1/threads/thread-1',
-        spaceId: 'spaces/space-1',
-        phoneNumbers: [],
-        senderAddress: 'sender@example.com',
-        senderDisplayName: null,
-      },
-    },
-    {
-      name: 'extracts a space without a thread',
-      overrides: { conversationId: 'spaces/space-2' },
-      expected: {
-        conversationId: 'spaces/space-2',
-        spaceId: 'spaces/space-2',
-        phoneNumbers: [],
-        senderAddress: 'sender@example.com',
-        senderDisplayName: null,
-      },
-    },
-    {
-      name: 'returns null for empty identifiers and unrelated conversations',
-      overrides: { conversationId: '', senderAddress: ' ', subject: 'x' },
-      expected: {
-        conversationId: null,
-        spaceId: null,
-        phoneNumbers: [],
-        senderAddress: ' ',
-        senderDisplayName: null,
-      },
-    },
-    {
-      name: 'normalises phone formats in the subject and ignores body numbers',
+      name: 'gmail takes the first subject phone number and ignores the body',
       overrides: {
-        subject: 'Call +81 90 1234 5678',
-        body: 'Office (0312) 345-678 and 090-1111-2222',
+        subject: 'SMS from 090-1234-5678 and 03 1111 2222',
+        body: 'Call 080-9999-0000',
       },
       expected: {
-        conversationId: 'spaces/space-1/threads/thread-1',
-        spaceId: 'spaces/space-1',
-        phoneNumbers: ['09012345678'],
+        conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
-        senderDisplayName: null,
+        extraTerm: '09012345678',
       },
     },
     {
-      name: 'ignores long digit runs and keeps only three unique numbers',
+      name: 'gmail normalises a +81 subject number to a leading zero',
+      overrides: { subject: 'voicemail +81 90 1234 5678' },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: '09012345678',
+      },
+    },
+    {
+      name: 'gmail without a subject phone number has no extra term',
+      overrides: { subject: 'login notice', body: 'phone 090-1234-5678' },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: null,
+      },
+    },
+    {
+      name: 'chat uses the trimmed display name, not a phone number',
       overrides: {
-        subject:
-          '1234567890123456 0312345678 0312345678 09012345678 08012345678 07012345678',
+        channel: 'chat' as const,
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderDisplayName: '  Taro Sample  ',
+        subject: 'call 090-1234-5678',
       },
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
-        spaceId: 'spaces/space-1',
-        phoneNumbers: ['0312345678', '09012345678', '08012345678'],
         senderAddress: 'sender@example.com',
-        senderDisplayName: null,
+        extraTerm: 'Taro Sample',
       },
     },
     {
-      name: 'trims a display name when it is distinct and at least two characters',
-      overrides: { senderDisplayName: '  Fictional Sender  ' },
+      name: 'chat display name of one character has no extra term',
+      overrides: {
+        channel: 'chat' as const,
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderDisplayName: 'T',
+      },
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
-        spaceId: 'spaces/space-1',
-        phoneNumbers: [],
         senderAddress: 'sender@example.com',
-        senderDisplayName: 'Fictional Sender',
+        extraTerm: null,
       },
     },
-    ...[
-      { name: 'empty display name', senderDisplayName: '' },
-      { name: 'whitespace display name', senderDisplayName: '   ' },
-      { name: 'one-character display name', senderDisplayName: 'X' },
-      {
-        name: 'display name equal to sender address',
+    {
+      name: 'chat display name equal to the sender address has no extra term',
+      overrides: {
+        channel: 'chat' as const,
         senderDisplayName: 'sender@example.com',
       },
-    ].map(({ name, senderDisplayName }) => ({
-      name: `${name} becomes null`,
-      overrides: { senderDisplayName },
       expected: {
-        conversationId: 'spaces/space-1/threads/thread-1',
-        spaceId: 'spaces/space-1',
-        phoneNumbers: [],
+        conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
-        senderDisplayName: null,
+        extraTerm: null,
       },
-    })),
+    },
+    {
+      name: 'empty identifiers become null',
+      overrides: { conversationId: '', senderAddress: '', subject: '' },
+      expected: {
+        conversationId: null,
+        senderAddress: null,
+        extraTerm: null,
+      },
+    },
   ])('$name', ({ overrides, expected }) => {
-    expect(candidateSearchTermsOf(message(overrides))).toEqual(expected);
+    expect(candidateSearchTermsOf(messageWith(overrides))).toEqual(expected);
   });
 });

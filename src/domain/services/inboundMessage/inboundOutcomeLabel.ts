@@ -3,7 +3,10 @@ export const labelNameForOutcome = (
   outcome: InboundOutcome,
   names: { recorded: string; newTask: string; noAction: string },
 ): string | null =>
-  outcome === 'recorded' || outcome === 'actionOnExistingTask'
+  outcome === 'recorded' ||
+  outcome === 'actionOnExistingTask' ||
+  outcome === 'threadMatchedWoken' ||
+  outcome === 'threadMatchedNotWoken'
     ? names.recorded
     : outcome === 'taskCreated'
       ? names.newTask

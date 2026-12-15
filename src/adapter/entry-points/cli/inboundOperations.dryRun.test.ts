@@ -208,7 +208,7 @@ const readOpusCheckState = (statePath: string): OpusCheckState => {
 };
 
 describe('inbound operation command wrappers', () => {
-  test('serve ingest recorder persists recorded outcomes', async () => {
+  test('serve ingest recorder persists thread-matched woken outcomes', async () => {
     const fixture = createFixture();
     const message: InboundMessage = {
       messageId: 'message-1',
@@ -227,8 +227,9 @@ describe('inbound operation command wrappers', () => {
       outcomes: [
         {
           messageKey: 'gmail:message-1',
-          outcome: 'recorded',
+          outcome: 'threadMatchedWoken',
           issueUrl: issue.url,
+          createdTask: false,
         },
       ],
       messages: [message],
@@ -242,7 +243,14 @@ describe('inbound operation command wrappers', () => {
           'utf8',
         ),
       ),
-    ).toEqual({ pending: [] });
+    ).toEqual({
+      pending: [
+        {
+          issueUrl: issue.url,
+          recordedAtIso: '2026-12-13T01:30:00.000Z',
+        },
+      ],
+    });
     expect(
       JSON.parse(
         fs.readFileSync(
@@ -251,7 +259,9 @@ describe('inbound operation command wrappers', () => {
         ),
       ),
     ).toEqual({
-      records: [expect.objectContaining({ category: 'record' })],
+      records: [
+        expect.objectContaining({ category: 'action', issueUrl: issue.url }),
+      ],
     });
   });
 

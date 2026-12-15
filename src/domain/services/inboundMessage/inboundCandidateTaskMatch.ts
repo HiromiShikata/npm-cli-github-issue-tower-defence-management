@@ -1,4 +1,19 @@
-import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../entities/inboundMessage/InboundMessage';
+
+export type ThreadMatchResult =
+  | { kind: 'singleThreadMatch'; task: CandidateTask }
+  | { kind: 'noSingleThreadMatch' };
+
+export const findSingleThreadMatchedTask = (
+  message: InboundMessage,
+  threadMatchedTasks: readonly CandidateTask[],
+): ThreadMatchResult =>
+  threadMatchedTasks.length === 1 && message.conversationId !== ''
+    ? { kind: 'singleThreadMatch', task: threadMatchedTasks[0] }
+    : { kind: 'noSingleThreadMatch' };
 
 export const mergeCandidateTasks = (
   ...taskLists: readonly (readonly CandidateTask[])[]

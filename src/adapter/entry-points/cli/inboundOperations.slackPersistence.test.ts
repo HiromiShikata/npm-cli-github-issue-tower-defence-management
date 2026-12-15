@@ -773,8 +773,9 @@ describe('persistInboundRecords', () => {
       { messageKey: inboundMessageKeyOf(messages[3]), outcome: 'ignored' },
       {
         messageKey: inboundMessageKeyOf(messages[4]),
-        outcome: 'recorded',
+        outcome: 'threadMatchedWoken',
         issueUrl: issueUrls[4],
+        createdTask: false,
       },
       {
         messageKey: inboundMessageKeyOf(messages[5]),
@@ -799,13 +800,16 @@ describe('persistInboundRecords', () => {
         expect.objectContaining({ category: 'action', issueUrl: issueUrls[1] }),
         expect.objectContaining({ category: 'record', issueUrl: issueUrls[2] }),
         expect.objectContaining({ category: 'ignore', issueUrl: null }),
-        expect.objectContaining({ category: 'record', issueUrl: issueUrls[4] }),
+        expect.objectContaining({ category: 'action', issueUrl: issueUrls[4] }),
       ],
     });
     expect(
       await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
     ).toEqual({
-      pending: [{ issueUrl: issueUrls[1], recordedAtIso }],
+      pending: [
+        { issueUrl: issueUrls[1], recordedAtIso },
+        { issueUrl: issueUrls[4], recordedAtIso },
+      ],
     });
   });
 
