@@ -208,7 +208,7 @@ const readOpusCheckState = (statePath: string): OpusCheckState => {
 };
 
 describe('inbound operation command wrappers', () => {
-  test('serve ingest recorder persists recorded-without-triage outcomes', async () => {
+  test('serve ingest recorder persists recorded outcomes', async () => {
     const fixture = createFixture();
     const message: InboundMessage = {
       messageId: 'message-1',
@@ -227,7 +227,7 @@ describe('inbound operation command wrappers', () => {
       outcomes: [
         {
           messageKey: 'gmail:message-1',
-          outcome: 'recordedWithoutTriage',
+          outcome: 'recorded',
           issueUrl: issue.url,
         },
       ],
@@ -242,14 +242,7 @@ describe('inbound operation command wrappers', () => {
           'utf8',
         ),
       ),
-    ).toEqual({
-      pending: [
-        {
-          issueUrl: issue.url,
-          recordedAtIso: '2026-12-13T01:30:00.000Z',
-        },
-      ],
-    });
+    ).toEqual({ pending: [] });
     expect(
       JSON.parse(
         fs.readFileSync(
@@ -257,7 +250,9 @@ describe('inbound operation command wrappers', () => {
           'utf8',
         ),
       ),
-    ).toEqual({ records: [] });
+    ).toEqual({
+      records: [expect.objectContaining({ category: 'record' })],
+    });
   });
 
   test.each([

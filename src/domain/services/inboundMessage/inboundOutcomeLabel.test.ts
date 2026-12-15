@@ -4,7 +4,6 @@ import type { InboundOutcome } from '../../entities/inboundMessage/InboundOutcom
 describe('labelNameForOutcome', () => {
   const cases = [
     { outcome: 'recorded', expected: 'recorded-label' },
-    { outcome: 'recordedWithoutTriage', expected: 'recorded-label' },
     {
       outcome: 'recordedWithoutDestination',
       expected: 'no-action-label',
