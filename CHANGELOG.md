@@ -1,3 +1,10 @@
+# [2.261.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.2...v2.261.0) (2026-12-15)
+
+
+### Features
+
+* **inbound:** add optional new task label rules by title ([#4067](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4067)) ([1e29746](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1e29746b58ea6790ff0b08e2fb856e9160df7573))
+
 ## [2.260.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.260.1...v2.260.2) (2026-12-15)
 
 
