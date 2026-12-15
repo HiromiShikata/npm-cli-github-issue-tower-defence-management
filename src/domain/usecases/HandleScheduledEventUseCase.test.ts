@@ -3060,6 +3060,92 @@ describe('HandleScheduledEventUseCase', () => {
       });
     });
 
+    describe('slow sweep failure hand-off to dispatch (round 2)', () => {
+      const failingSweepInput = {
+        projectName: 'test-project',
+        org: 'test-org',
+        projectUrl: 'https://github.com/test-org/test-project',
+        manager: 'test-manager',
+        workingReport: {
+          repo: 'test-repo',
+          members: ['member1'],
+          spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+        },
+        urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+        disabled: false,
+        startPreparation: {
+          defaultAgentName: 'test-agent',
+          configFilePath: '/path/to/config.yml',
+          maximumPreparingIssuesCount: null,
+          defaultLlmModelName: null,
+          defaultLlmAgentName: null,
+        },
+      };
+
+      beforeEach(() => {
+        mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+        mockIssueRepository.searchIssue.mockResolvedValue([]);
+        mockSpreadsheetRepository.getSheet.mockResolvedValue([
+          ['LastExecutionDateTime'],
+          ['2024-01-01T00:00:00Z'],
+        ]);
+        mockDateRepository.now.mockResolvedValue(
+          new Date('2024-01-01T00:10:00Z'),
+        );
+      });
+
+      it('passes the URL of a candidate whose depended issue URL restore failed to StartPreparationUseCase.run as blockedIssueUrls, and still rethrows the sweep failure', async () => {
+        const blockedUrl = 'https://github.com/test-org/test-repo/issues/1';
+        mockDependedIssueURLRestoreUseCase.run.mockImplementationOnce(
+          async (input) => {
+            input.onIssueRestoreFailed?.(blockedUrl);
+            throw new Error(
+              `Failed to fetch comments for ${blockedUrl}: HTTP 403 GitHub rate limit exceeded`,
+            );
+          },
+        );
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(useCase.run(failingSweepInput)).rejects.toThrow(
+            'Failed 1 operation(s) in runSlowSweepUseCases',
+          );
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledWith(
+            expect.objectContaining({
+              blockedIssueUrls: new Set([blockedUrl]),
+            }),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+
+      it('rethrows the dispatch error unchanged when the slow sweep and the dispatch both fail', async () => {
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          new Error('slow sweep restore failed'),
+        );
+        const dispatchError = new Error('dispatch failed');
+        mockStartPreparationUseCase.run.mockRejectedValueOnce(dispatchError);
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(useCase.run(failingSweepInput)).rejects.toBe(
+            dispatchError,
+          );
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Slow sweep failed for project'),
+            expect.any(Error),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+    });
+
     describe('slow sweep cadence', () => {
       const baseInput = {
         projectName: 'test-project',
@@ -5695,11 +5781,13 @@ describe('HandleScheduledEventUseCase', () => {
           now,
         );
 
-        expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledWith({
-          project,
-          issues,
-          allowedIssueAuthors,
-        });
+        expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledWith(
+          expect.objectContaining({
+            project,
+            issues,
+            allowedIssueAuthors,
+          }),
+        );
       });
     });
 

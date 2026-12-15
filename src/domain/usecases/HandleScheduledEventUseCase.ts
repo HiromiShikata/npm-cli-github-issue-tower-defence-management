@@ -632,6 +632,7 @@ ${JSON.stringify(e)}
       failures,
     );
     let slowSweepFailure: Error | null = null;
+    const blockedIssueUrls = new Set<string>();
     if (runSlowSweep) {
       try {
         await this.runSlowSweepUseCases(
@@ -642,6 +643,7 @@ ${JSON.stringify(e)}
           targetDateTimes,
           storyObjectMap,
           now,
+          blockedIssueUrls,
         );
       } catch (error) {
         if (!(error instanceof Error)) {
@@ -867,34 +869,22 @@ ${JSON.stringify(e)}
         );
       }
       await this.issueNoStatusUpdateUseCase.run({ project, issues });
-      let preparationResult: Awaited<
-        ReturnType<StartPreparationUseCase['run']>
-      >;
-      try {
-        preparationResult = await this.startPreparationUseCase.run({
-          projectUrl: input.projectUrl,
-          defaultAgentName: startPreparation.defaultAgentName,
-          defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
-          defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
-          configFilePath: startPreparation.configFilePath,
-          maximumPreparingIssuesCount:
-            startPreparation.maximumPreparingIssuesCount,
-          allowedIssueAuthors,
-          manager: input.manager,
-          codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
-          labelsAsLlmAgentName,
-          agents: input.agents ?? null,
-          llmModelNameByAgentName: input.llmModelNameByAgentName,
-        });
-      } catch (preparationError) {
-        if (slowSweepFailure === null) {
-          throw preparationError;
-        }
-        throw createErrorAggregate(
-          [slowSweepFailure, preparationError],
-          `Slow sweep and dispatch both failed for project ${project.url}: ${slowSweepFailure.message}`,
-        );
-      }
+      const preparationResult = await this.startPreparationUseCase.run({
+        projectUrl: input.projectUrl,
+        defaultAgentName: startPreparation.defaultAgentName,
+        defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
+        defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
+        configFilePath: startPreparation.configFilePath,
+        maximumPreparingIssuesCount:
+          startPreparation.maximumPreparingIssuesCount,
+        allowedIssueAuthors,
+        manager: input.manager,
+        codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
+        labelsAsLlmAgentName,
+        agents: input.agents ?? null,
+        llmModelNameByAgentName: input.llmModelNameByAgentName,
+        ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
+      });
       if (slowSweepFailure !== null) {
         throw slowSweepFailure;
       }
@@ -957,6 +947,7 @@ ${JSON.stringify(e)}
     targetDateTimes: Date[],
     storyObjectMap: StoryObjectMap,
     now: Date,
+    blockedIssueUrls: Set<string> = new Set<string>(),
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1043,6 +1034,9 @@ ${JSON.stringify(e)}
           project,
           issues,
           allowedIssueAuthors,
+          onIssueRestoreFailed: (issueUrl) => {
+            blockedIssueUrls.add(issueUrl);
+          },
         }),
       failures,
     );

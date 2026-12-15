@@ -70,6 +70,7 @@ export class DependedIssueURLRestoreUseCase {
     project: Project;
     issues: Issue[];
     allowedIssueAuthors?: string[] | null;
+    onIssueRestoreFailed?: (issueUrl: string) => void;
   }): Promise<void> => {
     const dependedIssueUrlSeparatedByComma =
       input.project.dependedIssueUrlSeparatedByComma;
@@ -97,6 +98,7 @@ export class DependedIssueURLRestoreUseCase {
           );
           continue;
         }
+        input.onIssueRestoreFailed?.(issue.url);
         failures.push(error);
         failedIssueDescriptions.push(
           `${issue.url}: ${error instanceof Error ? error.message : String(error)}`,

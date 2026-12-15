@@ -354,17 +354,26 @@ export class StartPreparationUseCase {
     try {
       return { succeeded: true, value: await step() };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(
-        `[StartPreparation] Failed to ${stepName} for ${issueUrl}: ${message}`,
-        error,
-      );
-      failures.push({
-        description: `${stepName} for ${issueUrl}: ${message}`,
-        error,
-      });
+      this.recordIssueStepFailure(issueUrl, stepName, error, failures);
       return { succeeded: false };
     }
+  };
+
+  private recordIssueStepFailure = (
+    issueUrl: string,
+    stepName: string,
+    error: unknown,
+    failures: DispatchCycleFailure[],
+  ): void => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[StartPreparation] Failed to ${stepName} for ${issueUrl}: ${message}`,
+      error,
+    );
+    failures.push({
+      description: `${stepName} for ${issueUrl}: ${message}`,
+      error,
+    });
   };
 
   private buildIssueUrlsWithOpenPrs = (issues: Issue[]): Set<string> => {
@@ -594,6 +603,7 @@ export class StartPreparationUseCase {
     maxConcurrentWorkers?: number | null;
     graphqlRateLimitFloor?: number | null;
     minimumIssueAgeMs?: number;
+    blockedIssueUrls?: ReadonlySet<string>;
   }): Promise<{
     rotationOrder: RotationOrderEntry[] | null;
     launchedWorkerCount?: number;
@@ -689,6 +699,8 @@ export class StartPreparationUseCase {
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
+    const blockedIssueUrls: ReadonlySet<string> =
+      params.blockedIssueUrls ?? new Set<string>();
     const exclusionCounts = {
       dependedIssueUrls: 0,
       recentlyCreated: 0,
@@ -840,6 +852,12 @@ export class StartPreparationUseCase {
       i++
     ) {
       const issue = awaitingWorkspaceIssues[i];
+      if (blockedIssueUrls.has(issue.url)) {
+        console.warn(
+          `Skipping ${issue.url}: depended issue URL restore failed in this cycle, so its dependencies are unknown.`,
+        );
+        continue;
+      }
       if (issue.dependedIssueUrls.length > 0) {
         exclusionCounts.dependedIssueUrls++;
         continue;
@@ -1283,7 +1301,15 @@ export class StartPreparationUseCase {
           preparationStatusOption.id,
         );
       } catch (error) {
-        if (!(error instanceof StaleProjectItemError)) throw error;
+        if (!(error instanceof StaleProjectItemError)) {
+          this.recordIssueStepFailure(
+            issue.url,
+            'write the Preparation status',
+            error,
+            dispatchCycleFailures,
+          );
+          continue;
+        }
         console.warn(
           `Skipping stale project item while writing Preparation status: ${issue.url}`,
         );
@@ -1310,7 +1336,15 @@ export class StartPreparationUseCase {
             awaitingWorkspaceStatusOption.id,
           );
         } catch (error) {
-          if (!(error instanceof StaleProjectItemError)) throw error;
+          if (!(error instanceof StaleProjectItemError)) {
+            this.recordIssueStepFailure(
+              issue.url,
+              'revert the issue to Awaiting Workspace',
+              error,
+              dispatchCycleFailures,
+            );
+            return;
+          }
           console.warn(
             `Skipping stale project item while reverting to ${AWAITING_WORKSPACE_STATUS_NAME}: the revert could not be persisted because the project item is stale: ${issue.url}`,
           );
