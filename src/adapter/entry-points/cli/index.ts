@@ -33,6 +33,7 @@ import {
   ingestExitCodeOf,
   ingestInboundMessages,
 } from './ingestInboundMessages';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
   persistInboundIngestRecords,
   readInboundOperationsConfig,
@@ -2489,9 +2490,9 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
 
 inboundOperationCommand('runInboundTriageCheck').action(
   async (options: InboundOperationCliOptions) => {
-    const managerLogin = loadConfigFile(options.configFilePath).manager;
-    if (managerLogin === undefined || managerLogin.trim() === '')
-      throw new Error("config key 'manager' must be a non-blank GitHub login");
+    const managerLogin = inboundAssigneeLoginOf(
+      loadConfigFile(options.configFilePath).manager,
+    );
     const result = await runInboundTriageCheck(
       { ...options, nowIso: new Date().toISOString() },
       {

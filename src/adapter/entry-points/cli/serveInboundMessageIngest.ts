@@ -34,6 +34,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
@@ -155,9 +156,9 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://www.googleapis.com/auth/pubsub'],
   });
-  const managerLogin = loadConfigFile(configFilePath).manager;
-  if (managerLogin === undefined || managerLogin.trim() === '')
-    throw new Error("config key 'manager' must be a non-blank GitHub login");
+  const managerLogin = inboundAssigneeLoginOf(
+    loadConfigFile(configFilePath).manager,
+  );
   return {
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),

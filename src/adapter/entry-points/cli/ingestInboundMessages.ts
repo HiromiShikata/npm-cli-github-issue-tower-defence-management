@@ -18,6 +18,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -52,16 +53,12 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
-  if (
-    typeof configDocument !== 'object' ||
-    configDocument === null ||
-    !('manager' in configDocument) ||
-    typeof configDocument.manager !== 'string' ||
-    configDocument.manager.trim() === ''
-  ) {
-    throw new Error("config key 'manager' must be a non-blank GitHub login");
-  }
-  const managerLogin = configDocument.manager;
+  const managerLogin =
+    typeof configDocument === 'object' &&
+    configDocument !== null &&
+    'manager' in configDocument
+      ? inboundAssigneeLoginOf(configDocument.manager)
+      : inboundAssigneeLoginOf(undefined);
   const configuredTokenListJsonPath = loadConfigFile(
     options.tokenConfigFilePath ?? options.configFilePath,
   ).claudeCodeOauthTokenListJsonPath;
