@@ -1,3 +1,10 @@
+## [2.261.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.1...v2.261.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** reload triage criteria for each serve batch ([#4068](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4068)) ([d3a702c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d3a702cd67f8f452d39e3a90037ab2e88173b843))
+
 ## [2.261.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.0...v2.261.1) (2026-12-15)
 
 
