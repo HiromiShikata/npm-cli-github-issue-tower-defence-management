@@ -61,7 +61,7 @@ describe('inbound Opus check', () => {
       /correctCategory(?: must be|: one of)\s*(?:action\s*\|\s*record\s*\|\s*ignore|action,?\s*record,?\s*ignore)/i,
     );
     expect(prompt).toMatch(
-      /correctIssueUrl(?: must be|:)?[^.\n]*(?:null|https:\/\/github\.com\/<owner>\/<repo>\/issues\/\<n\>)/i,
+      /correctIssueUrl(?: must be|:)?[^.\n]*(?:null|https:\/\/github\.com\/<owner>\/<repo>\/issues\/<n>)/i,
     );
     expect(prompt).toMatch(/no errors[^.\n]*\[\]/i);
     expect(prompt).toMatch(/only JSON[^.\n]*no prose[^.\n]*no code fence/i);
