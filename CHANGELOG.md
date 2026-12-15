@@ -1,3 +1,15 @@
+# [2.259.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.3...v2.259.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** create ingest issues with the manager as assignee ([#4055](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4055)) ([e37bd01](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e37bd01514eb8330bb38fadd1f70f8fdab87a793))
+
+
+### Features
+
+* **start-preparation:** raise default per-token concurrent worker limit to 60 ([#4057](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4057)) ([69bd9c3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/69bd9c3ecc2a7e447e69620d45a7d2a4c9700d97))
+
 ## [2.258.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.2...v2.258.3) (2026-12-15)
 
 
