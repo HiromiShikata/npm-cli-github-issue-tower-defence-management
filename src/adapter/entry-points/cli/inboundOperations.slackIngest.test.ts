@@ -108,6 +108,7 @@ const createFixture = (input: {
   fs.writeFileSync(
     configFilePath,
     YAML.stringify({
+      manager: 'HiromiShikata',
       claudeCodeOauthTokenListJsonPath: tokenListJsonPath,
       inboundMessageIngest: {
         stateFilePath: path.join(stateDirectoryPath, 'processed.json'),

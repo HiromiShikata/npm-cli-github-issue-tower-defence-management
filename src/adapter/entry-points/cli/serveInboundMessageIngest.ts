@@ -34,6 +34,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
@@ -155,6 +156,9 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://www.googleapis.com/auth/pubsub'],
   });
+  const managerLogin = inboundAssigneeLoginOf(
+    loadConfigFile(configFilePath).manager,
+  );
   return {
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
@@ -172,8 +176,11 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     stateRepository: new NodeFileInboundServeStateRepository(
       config.stateFilePath,
     ),
-    stallIssueRepository: new GhCliInboundStallIssueRepository(runner),
-    taskRepository: new GhCliInboundTaskRepository(runner),
+    stallIssueRepository: new GhCliInboundStallIssueRepository(
+      runner,
+      managerLogin,
+    ),
+    taskRepository: new GhCliInboundTaskRepository(runner, managerLogin),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),

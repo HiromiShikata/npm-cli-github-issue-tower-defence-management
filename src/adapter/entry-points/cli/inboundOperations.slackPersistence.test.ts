@@ -49,6 +49,7 @@ const createTestPaths = async (): Promise<TestPaths> => {
     configFilePath,
     YAML.stringify({
       claudeCodeOauthTokenListJsonPath: tokenListJsonPath,
+      manager: 'HiromiShikata',
       inboundMessageIngest: {
         stateFilePath,
         stateDirectoryPath,

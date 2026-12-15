@@ -1,7 +1,14 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundStallIssueRepository } from '../../domain/usecases/adapter-interfaces/InboundStallIssueRepository';
 export class GhCliInboundStallIssueRepository implements InboundStallIssueRepository {
-  constructor(private readonly runner: LocalCommandRunner) {}
+  constructor(
+    private readonly runner: LocalCommandRunner,
+    private readonly assigneeLogin: string,
+  ) {
+    if (assigneeLogin.trim() === '') {
+      throw new Error('assigneeLogin must be a non-blank GitHub login');
+    }
+  }
   async findOpenStallIssueUrl(repo: string, title: string) {
     const r = await this.runner.runCommand('gh', [
       'api',
@@ -33,6 +40,8 @@ export class GhCliInboundStallIssueRepository implements InboundStallIssueReposi
       i.title,
       '--body',
       i.body,
+      '--assignee',
+      this.assigneeLogin,
     ]);
     if (r.exitCode !== 0) throw new Error('gh issue create failed');
     return r.stdout.trim();

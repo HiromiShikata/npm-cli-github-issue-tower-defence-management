@@ -33,6 +33,7 @@ import {
   ingestExitCodeOf,
   ingestInboundMessages,
 } from './ingestInboundMessages';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
   persistInboundIngestRecords,
   readInboundOperationsConfig,
@@ -2489,12 +2490,16 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
 
 inboundOperationCommand('runInboundTriageCheck').action(
   async (options: InboundOperationCliOptions) => {
+    const managerLogin = inboundAssigneeLoginOf(
+      loadConfigFile(options.configFilePath).manager,
+    );
     const result = await runInboundTriageCheck(
       { ...options, nowIso: new Date().toISOString() },
       {
         commandRunner: new NodeLocalCommandRunner(),
         taskRepository: new GhCliInboundTaskRepository(
           new NodeLocalCommandRunner(),
+          managerLogin,
         ),
       },
     );

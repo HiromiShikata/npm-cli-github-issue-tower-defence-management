@@ -18,6 +18,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
+import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -52,6 +53,12 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
+  const managerLogin =
+    typeof configDocument === 'object' &&
+    configDocument !== null &&
+    'manager' in configDocument
+      ? inboundAssigneeLoginOf(configDocument.manager)
+      : inboundAssigneeLoginOf(undefined);
   const configuredTokenListJsonPath = loadConfigFile(
     options.tokenConfigFilePath ?? options.configFilePath,
   ).claudeCodeOauthTokenListJsonPath;
@@ -122,7 +129,7 @@ export const ingestInboundMessages = async (
       commandRunner,
       new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
-    taskRepository: new GhCliInboundTaskRepository(commandRunner),
+    taskRepository: new GhCliInboundTaskRepository(commandRunner, managerLogin),
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),

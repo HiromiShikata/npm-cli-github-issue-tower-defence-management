@@ -31,6 +31,7 @@ describe('ingestInboundMessages', () => {
     fs.writeFileSync(
       configFilePath,
       [
+        'manager: HiromiShikata',
         'inboundMessageIngest:',
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
         '  triage:',
@@ -103,6 +104,24 @@ describe('ingestInboundMessages', () => {
       ].join('\n') + '\n',
     );
   };
+
+  it('rejects a configuration without a manager login', async () => {
+    const configFilePath = path.join(directory, 'config.yaml');
+    fs.writeFileSync(configFilePath, 'inboundMessageIngest: {}\n');
+
+    await expect(
+      ingestInboundMessages(
+        {
+          configFilePath,
+          projectCode: 'example',
+          messagesFilePath: path.join(directory, 'messages.json'),
+        },
+        { runCommand: jest.fn(), spawnInteractive: () => undefined },
+      ),
+    ).rejects.toThrow(
+      new Error("config key 'manager' must be a non-blank GitHub login"),
+    );
+  });
 
   it('runs skip-only messages end to end without calling any command', async () => {
     const runCommand = jest.fn();
