@@ -861,7 +861,6 @@ export const useConsoleActionQueue = (
               return;
             }
             for (const submit of persisted) {
-              removePersistedConsoleAction(submit.id, 'delivered');
               releasePersistedConsoleActions([submit.id]);
             }
             releaseReloadHoldFor(entryAction);
@@ -924,6 +923,7 @@ export const useConsoleActionQueue = (
           setFlushProgress((prev) =>
             prev === null ? null : { ...prev, sent: prev.sent + 1 },
           );
+          setWriteState({ status: 'succeeded', attempt: attemptRef.current });
         },
         onFailed: reportSubmitFailure,
       }).then((outcome) => {

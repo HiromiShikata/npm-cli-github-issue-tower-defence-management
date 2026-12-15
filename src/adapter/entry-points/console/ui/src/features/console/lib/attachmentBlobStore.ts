@@ -42,13 +42,24 @@ const transactionDone = (transaction: IDBTransaction): Promise<void> =>
     transaction.onabort = () => reject(transaction.error);
   });
 
-const openDatabase = (factory: IDBFactory): Promise<IDBDatabase> =>
+const openDatabase = (
+  factory: IDBFactory,
+  onClose: (database: IDBDatabase) => void,
+): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     const request = factory.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       request.result.createObjectStore(STORE_NAME);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onclose = () => onClose(database);
+      database.onversionchange = () => {
+        database.close();
+        onClose(database);
+      };
+      resolve(database);
+    };
     request.onerror = () => reject(request.error);
   });
 
@@ -56,6 +67,14 @@ export const createAttachmentBlobStore = (
   getFactory: () => IDBFactory | null,
 ): AttachmentBlobStore => {
   let databasePromise: Promise<IDBDatabase> | null = null;
+  let databaseConnection: IDBDatabase | null = null;
+  const dropDatabase = (database: IDBDatabase): void => {
+    if (databaseConnection === database) {
+      databaseConnection = null;
+      databasePromise = null;
+    }
+    database.close();
+  };
   const database = (): Promise<IDBDatabase> => {
     const factory = getFactory();
     if (factory === null) {
@@ -66,57 +85,90 @@ export const createAttachmentBlobStore = (
       );
     }
     if (databasePromise === null) {
-      databasePromise = openDatabase(factory).catch((error: unknown) => {
+      let opening: Promise<IDBDatabase>;
+      opening = openDatabase(factory, (closedDatabase) => {
+        if (
+          databaseConnection === closedDatabase ||
+          databasePromise === opening
+        ) {
+          databasePromise = null;
+        }
+        dropDatabase(closedDatabase);
+      }).then((openedDatabase) => {
+        databaseConnection = openedDatabase;
+        return openedDatabase;
+      });
+      databasePromise = opening.catch((error: unknown) => {
         databasePromise = null;
         throw error;
       });
     }
     return databasePromise;
   };
+  const isInvalidStateError = (cause: unknown): boolean =>
+    cause instanceof DOMException && cause.name === 'InvalidStateError';
+  const runTransaction = async <T>(
+    mode: IDBTransactionMode,
+    operation: (transaction: IDBTransaction) => Promise<T>,
+  ): Promise<T> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const db = await database();
+      let transaction: IDBTransaction;
+      try {
+        transaction = db.transaction(STORE_NAME, mode);
+      } catch (cause: unknown) {
+        if (!isInvalidStateError(cause) || attempt === 1) throw cause;
+        dropDatabase(db);
+        continue;
+      }
+      return operation(transaction);
+    }
+    throw new Error('Failed to create an IndexedDB transaction.');
+  };
 
   return {
     putAttachments: async (actionId, files) => {
-      const db = await database();
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      files.forEach((file, index) => {
-        const stored: StoredAttachment = {
-          name: file.name,
-          type: file.type,
-          blob: file,
-        };
-        store.put(stored, keyOf(actionId, index));
+      await runTransaction('readwrite', async (transaction) => {
+        const store = transaction.objectStore(STORE_NAME);
+        files.forEach((file, index) => {
+          const stored: StoredAttachment = {
+            name: file.name,
+            type: file.type,
+            blob: file,
+          };
+          store.put(stored, keyOf(actionId, index));
+        });
+        await transactionDone(transaction);
       });
-      await transactionDone(transaction);
     },
     loadAttachments: async (actionId, count) => {
-      const db = await database();
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const loaded: File[] = [];
-      for (let index = 0; index < count; index += 1) {
-        const stored = (await requestToPromise(
-          store.get(keyOf(actionId, index)),
-        )) as StoredAttachment | undefined;
-        if (stored === undefined) {
-          throw new AttachmentFilesMissingError();
+      return runTransaction('readonly', async (transaction) => {
+        const store = transaction.objectStore(STORE_NAME);
+        const loaded: File[] = [];
+        for (let index = 0; index < count; index += 1) {
+          const stored = (await requestToPromise(
+            store.get(keyOf(actionId, index)),
+          )) as StoredAttachment | undefined;
+          if (stored === undefined) {
+            throw new AttachmentFilesMissingError();
+          }
+          loaded.push(
+            new File([stored.blob], stored.name, { type: stored.type }),
+          );
         }
-        loaded.push(
-          new File([stored.blob], stored.name, { type: stored.type }),
-        );
-      }
-      return loaded;
+        return loaded;
+      });
     },
     deleteAttachments: async (actionId) => {
-      const db = await database();
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const range = IDBKeyRange.bound(
-        prefixOf(actionId),
-        `${prefixOf(actionId)}￿`,
-      );
-      store.delete(range);
-      await transactionDone(transaction);
+      await runTransaction('readwrite', async (transaction) => {
+        const store = transaction.objectStore(STORE_NAME);
+        const range = IDBKeyRange.bound(
+          prefixOf(actionId),
+          `${prefixOf(actionId)}￿`,
+        );
+        store.delete(range);
+        await transactionDone(transaction);
+      });
     },
   };
 };

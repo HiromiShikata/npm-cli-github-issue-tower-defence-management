@@ -36,7 +36,10 @@ const transactionDone = (transaction: IDBTransaction): Promise<void> =>
       );
   });
 
-const openDatabase = (factory: IDBFactory): Promise<IDBDatabase> =>
+const openDatabase = (
+  factory: IDBFactory,
+  onClose: (database: IDBDatabase) => void,
+): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     const request = factory.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
@@ -45,7 +48,15 @@ const openDatabase = (factory: IDBFactory): Promise<IDBDatabase> =>
       });
       store.createIndex(ID_INDEX_NAME, ID_KEY_PATH, { unique: true });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onclose = () => onClose(database);
+      database.onversionchange = () => {
+        database.close();
+        onClose(database);
+      };
+      resolve(database);
+    };
     request.onerror = () => reject(request.error);
   });
 
@@ -57,6 +68,9 @@ const createReadwriteTransaction = (db: IDBDatabase): IDBTransaction => {
     return db.transaction(STORE_NAME, 'readwrite');
   }
 };
+
+const isInvalidStateError = (cause: unknown): boolean =>
+  cause instanceof DOMException && cause.name === 'InvalidStateError';
 
 const upsertInTransaction = async (
   transaction: IDBTransaction,
@@ -90,6 +104,14 @@ export const createDurableSubmitQueueStore = (
   getFactory: () => IDBFactory | null,
 ): DurableSubmitQueueStore => {
   let databasePromise: Promise<IDBDatabase> | null = null;
+  let databaseConnection: IDBDatabase | null = null;
+  const dropDatabase = (database: IDBDatabase): void => {
+    if (databaseConnection === database) {
+      databaseConnection = null;
+      databasePromise = null;
+    }
+    database.close();
+  };
   const database = (): Promise<IDBDatabase> => {
     const factory = getFactory();
     if (factory === null) {
@@ -100,38 +122,83 @@ export const createDurableSubmitQueueStore = (
       );
     }
     if (databasePromise === null) {
-      databasePromise = openDatabase(factory).catch((cause: unknown): never => {
+      let opening: Promise<IDBDatabase>;
+      opening = openDatabase(factory, (closedDatabase) => {
+        if (
+          databaseConnection === closedDatabase ||
+          databasePromise === opening
+        ) {
+          databasePromise = null;
+        }
+        dropDatabase(closedDatabase);
+      }).then((openedDatabase) => {
+        databaseConnection = openedDatabase;
+        return openedDatabase;
+      });
+      databasePromise = opening.catch((cause: unknown): never => {
         databasePromise = null;
         throw cause;
       });
     }
     return databasePromise;
   };
+  const runTransaction = async <T>(
+    mode: IDBTransactionMode,
+    operation: (transaction: IDBTransaction) => Promise<T>,
+    onRetry?: () => void,
+  ): Promise<T> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const db = await database();
+      let transaction: IDBTransaction;
+      try {
+        transaction =
+          mode === 'readwrite'
+            ? createReadwriteTransaction(db)
+            : db.transaction(STORE_NAME, mode);
+      } catch (cause: unknown) {
+        if (!isInvalidStateError(cause) || attempt === 1) throw cause;
+        onRetry?.();
+        dropDatabase(db);
+        continue;
+      }
+      return operation(transaction);
+    }
+    throw new Error('Failed to create an IndexedDB transaction.');
+  };
 
   return {
     putAction: async (action) => {
-      const db = await database();
-      const transaction = createReadwriteTransaction(db);
-      await Promise.all([
-        upsertInTransaction(transaction, action),
-        transactionDone(transaction),
-      ]);
+      await runTransaction('readwrite', (transaction) =>
+        Promise.all([
+          upsertInTransaction(transaction, action),
+          transactionDone(transaction),
+        ]).then(() => undefined),
+      );
     },
     listActions: async () => {
-      const db = await database();
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const actions = (await requestToPromise(
-        transaction.objectStore(STORE_NAME).getAll(),
-      )) as ConsoleOfflineQueuedAction[];
-      return actions;
+      return runTransaction(
+        'readonly',
+        async (transaction) =>
+          (await requestToPromise(
+            transaction.objectStore(STORE_NAME).getAll(),
+          )) as ConsoleOfflineQueuedAction[],
+      );
     },
     removeAction: async (id) => {
-      const db = await database();
-      const transaction = createReadwriteTransaction(db);
-      await Promise.all([
-        removeInTransaction(transaction, id),
-        transactionDone(transaction),
-      ]);
+      let retrying = false;
+      await runTransaction(
+        'readwrite',
+        (transaction) =>
+          retrying
+            ? transactionDone(transaction)
+            : Promise.all([
+                removeInTransaction(transaction, id),
+                transactionDone(transaction),
+              ]).then(() => undefined),
+        () => {
+          retrying = true;
+        },
+      );
     },
   };
 };
