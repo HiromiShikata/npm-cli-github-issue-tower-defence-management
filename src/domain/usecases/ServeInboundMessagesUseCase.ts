@@ -20,6 +20,7 @@ import {
   inboundServeLogLine,
   redactInboundReason,
 } from '../services/inboundMessage/inboundServeLogLine';
+import { searchRateLimitWaitMillisecondsOf } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   withInboundOperation,
   withInboundOperationSync,
@@ -247,6 +248,7 @@ export class ServeInboundMessagesUseCase {
     chat: Promise.resolve(),
   };
   private readonly failedAttempts = new Map<string, number>();
+  private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
   private readonly dryRunReservations: string[] = [];
@@ -279,6 +281,13 @@ export class ServeInboundMessagesUseCase {
       ).toISOString();
       this.d.logWriter.write(
         `inbound ${source} serve holding ${deliveries.length} delivery(ies) until the new-task cap frees at ${freesAt}`,
+      );
+      return;
+    }
+    const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
+    if (searchWaitMilliseconds > 0) {
+      this.d.logWriter.write(
+        `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
       );
       return;
     }
@@ -316,6 +325,7 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     const gaveUp: string[] = [];
     let rateLimited = false;
+    let searchRateLimited = false;
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
@@ -426,6 +436,11 @@ export class ServeInboundMessagesUseCase {
           all = false;
           unitOk = false;
           rateLimited = true;
+        } else if (o.outcome === 'searchRateLimited') {
+          all = false;
+          unitOk = false;
+          searchRateLimited = true;
+          this.noteSearchRateLimit(o.resetAtEpochSeconds);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           const attempts = (this.failedAttempts.get(attemptKey) ?? 0) + 1;
           if (attempts >= MAX_FAILED_ATTEMPTS) {
@@ -451,7 +466,9 @@ export class ServeInboundMessagesUseCase {
         );
         if (!msg) continue;
         const name =
-          o.outcome !== 'rateLimited' && source === 'gmail'
+          o.outcome !== 'rateLimited' &&
+          o.outcome !== 'searchRateLimited' &&
+          source === 'gmail'
             ? labelNameForOutcome(
                 o.outcome,
                 this.d.config.gmail.receivedLabelNames,
@@ -478,7 +495,9 @@ export class ServeInboundMessagesUseCase {
             publishTimeIso: unit.publishTimeIso,
             processedAtIso: this.d.clock.nowIso(),
             outcome: o.outcome,
-            ...(o.outcome === 'failed' || o.outcome === 'unjudged'
+            ...(o.outcome === 'failed' ||
+            o.outcome === 'unjudged' ||
+            o.outcome === 'searchRateLimited'
               ? { reason: o.reason }
               : {}),
             triageInputTokens: result.triageUsages[0]?.inputTokens ?? 0,
@@ -487,7 +506,7 @@ export class ServeInboundMessagesUseCase {
           }),
         );
       }
-      if (rateLimited && !this.d.dryRun) break;
+      if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
     if (gaveUp.length > 0 && !this.d.dryRun) await this.reportGivenUp(gaveUp);
@@ -541,6 +560,24 @@ export class ServeInboundMessagesUseCase {
     await withInboundOperation('Ingest record persistence', null, () =>
       this.d.pendingIngestRecordRepository.save([...this.pendingIngestRecords]),
     );
+  }
+  searchRateLimitWaitMilliseconds(): number {
+    if (this.d.dryRun || this.searchRateLimitedUntilMilliseconds === null)
+      return 0;
+    return Math.max(
+      0,
+      this.searchRateLimitedUntilMilliseconds -
+        Date.parse(this.d.clock.nowIso()),
+    );
+  }
+  private noteSearchRateLimit(resetAtEpochSeconds: number | null): void {
+    const nowMilliseconds = Date.parse(this.d.clock.nowIso());
+    this.searchRateLimitedUntilMilliseconds =
+      nowMilliseconds +
+      searchRateLimitWaitMillisecondsOf({
+        resetAtEpochSeconds,
+        nowMilliseconds,
+      });
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;

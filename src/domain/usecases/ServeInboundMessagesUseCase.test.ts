@@ -1669,4 +1669,116 @@ describe('ServeInboundMessagesUseCase', () => {
     ).resolves.toBeUndefined();
     expect(logs.join('\n')).toContain('"outcome":"unjudged"');
   });
+  describe('search rate limit', () => {
+    const rateLimitedOutcome = (resetAtEpochSeconds: number | null) => ({
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'searchRateLimited',
+            reason:
+              'gh search failed with exit code 1: API rate limit exceeded',
+            resetAtEpochSeconds,
+          },
+        ],
+        triageUsages: [],
+      }),
+    });
+    const setup = (resetAtEpochSeconds: number | null) =>
+      dependencies({
+        processMessages: rateLimitedOutcome(resetAtEpochSeconds),
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        },
+      });
+    const deliver = (useCase: ServeInboundMessagesUseCase) =>
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+
+    it('never gives up on a message whose search is rate limited, however many times it is retried', async () => {
+      const { deps, acked, state } = setup(null);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        await expect(deliver(useCase)).resolves.toBeUndefined();
+      }
+      expect(acked).toEqual([]);
+      expect(state.state.gmailHistoryId).toBe('h0');
+      expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+      expect(
+        deps.stallIssueRepository.findOpenStallIssueUrl,
+      ).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('gave up'),
+      );
+    });
+
+    it('still gives up on other failures after the existing attempt limit', async () => {
+      const { deps, acked } = dependencies({
+        processMessages: {
+          execute: jest.fn().mockResolvedValue({
+            outcomes: [
+              { messageKey: 'gmail:m1', outcome: 'failed', reason: 'boom' },
+            ],
+            triageUsages: [],
+          }),
+        },
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await expect(deliver(useCase)).rejects.toThrow('boom');
+      }
+      await deliver(useCase);
+      expect(acked).toEqual(['ack-1']);
+    });
+
+    it('asks to wait at least 60 seconds when the reset time is unknown', async () => {
+      const { deps } = setup(null);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      expect(useCase.searchRateLimitWaitMilliseconds()).toBe(0);
+      await deliver(useCase);
+      expect(useCase.searchRateLimitWaitMilliseconds()).toBe(60000);
+    });
+
+    it.each([
+      {
+        name: 'ahead of the minimum backoff',
+        reset: '2026-12-13T00:03:00Z',
+        expected: 120000,
+      },
+      {
+        name: 'sooner than the minimum backoff',
+        reset: '2026-12-13T00:01:45Z',
+        expected: 60000,
+      },
+      {
+        name: 'already in the past',
+        reset: '2026-12-13T00:00:30Z',
+        expected: 60000,
+      },
+    ])(
+      'waits for the later of the reset time and 60 seconds when the reset is $name',
+      async ({ reset, expected }) => {
+        const { deps } = setup(Date.parse(reset) / 1000);
+        const useCase = new ServeInboundMessagesUseCase(deps);
+        await deliver(useCase);
+        expect(useCase.searchRateLimitWaitMilliseconds()).toBe(expected);
+      },
+    );
+
+    it('holds deliveries without processing them while the search limit has not reset', async () => {
+      const { deps, processMessages, logs } = setup(null);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await deliver(useCase);
+      processMessages.execute.mockClear();
+      await deliver(useCase);
+      expect(processMessages.execute).not.toHaveBeenCalled();
+      expect(logs.join('\n')).toContain('search rate limit');
+    });
+  });
 });

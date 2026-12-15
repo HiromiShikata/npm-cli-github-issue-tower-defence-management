@@ -1,4 +1,5 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   GhCliInboundTaskRepository,
   searchTermOf,
@@ -150,5 +151,112 @@ describe('GhCliInboundTaskRepository', () => {
       '--label',
       'b',
     ]);
+  });
+});
+
+describe('GhCliInboundTaskRepository search failures', () => {
+  const failingRunner = (
+    searchStderr: string,
+    rateLimitResult: { stdout: string; exitCode: number } = {
+      stdout: '1765767600\n',
+      exitCode: 0,
+    },
+  ) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('rate_limit')
+        ? {
+            stdout: rateLimitResult.stdout,
+            stderr: '',
+            exitCode: rateLimitResult.exitCode,
+          }
+        : { stdout: '', stderr: searchStderr, exitCode: 1 },
+    );
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+    return { runner, runCommand };
+  };
+
+  const searchRateLimitErrorOf = (
+    error: unknown,
+  ): InboundSearchRateLimitError => {
+    if (!(error instanceof InboundSearchRateLimitError)) {
+      throw new Error('expected an InboundSearchRateLimitError');
+    }
+    return error;
+  };
+
+  it('throws a search rate limit error carrying the stderr text and the search reset time', async () => {
+    const { runner, runCommand } = failingRunner(
+      'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
+    );
+    const error = await new GhCliInboundTaskRepository(runner)
+      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(searchRateLimitErrorOf(error).message).toContain(
+      'gh search failed with exit code 1: gh: API rate limit exceeded for installation ID 1. (HTTP 403)',
+    );
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(1765767600);
+    expect(runCommand.mock.calls[1][1]).toEqual([
+      'api',
+      'rate_limit',
+      '--jq',
+      '.resources.search.reset',
+    ]);
+  });
+
+  it('treats an HTTP 429 search failure as a rate limit and tolerates an unreadable reset time', async () => {
+    const { runner } = failingRunner('gh: Too Many Requests (HTTP 429)', {
+      stdout: '',
+      exitCode: 1,
+    });
+    const error = await new GhCliInboundTaskRepository(runner)
+      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBeNull();
+  });
+
+  it('keeps other search failures as plain errors that include the redacted stderr', async () => {
+    const { runner } = failingRunner(
+      'gh: Validation Failed (HTTP 422) ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    );
+    const error = await new GhCliInboundTaskRepository(runner)
+      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .catch((caught: unknown) => caught);
+    expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
+    expect(String(error)).toContain(
+      'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
+    );
+    expect(String(error)).not.toContain('ghp_');
+  });
+
+  it('includes the stderr text in the comment and issue creation failures', async () => {
+    const runCommand = jest.fn(async () => ({
+      stdout: '',
+      stderr: 'gh: Not Found (HTTP 404)\n',
+      exitCode: 1,
+    }));
+    const repository = new GhCliInboundTaskRepository({
+      runCommand,
+      spawnInteractive: () => undefined,
+    });
+    await expect(
+      repository.commentOnTask('https://github.com/o/r/issues/1', 'body'),
+    ).rejects.toThrow(
+      'gh comment failed with exit code 1: gh: Not Found (HTTP 404)',
+    );
+    await expect(
+      repository.createTask({
+        taskRepository: 'o/r',
+        title: 't',
+        body: 'b',
+        labelNames: [],
+      }),
+    ).rejects.toThrow(
+      'gh issue create failed with exit code 1: gh: Not Found (HTTP 404)',
+    );
   });
 });

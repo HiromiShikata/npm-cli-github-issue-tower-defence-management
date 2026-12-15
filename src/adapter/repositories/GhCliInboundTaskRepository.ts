@@ -1,6 +1,11 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
 import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import {
+  InboundSearchRateLimitError,
+  isSearchRateLimitStderr,
+} from '../../domain/services/inboundMessage/inboundSearchRateLimit';
+import { redactInboundReason } from '../../domain/services/inboundMessage/inboundServeLogLine';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -23,6 +28,16 @@ const issueRepositoryAndNumberOf = (
 
 export const searchTermOf = (text: string): string =>
   text.replace(/["\\\r\n]/g, ' ').trim();
+
+const failureMessageOf = (
+  action: string,
+  result: { stderr: string; exitCode: number },
+): string => {
+  const stderr = redactInboundReason(result.stderr.trim());
+  return stderr === ''
+    ? `${action} failed with exit code ${result.exitCode}`
+    : `${action} failed with exit code ${result.exitCode}: ${stderr}`;
+};
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
   constructor(
@@ -56,7 +71,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       `per_page=${GH_SEARCH_CANDIDATES_MAX_PER_SEARCH}`,
     ]);
     if (result.exitCode !== 0) {
-      throw new Error(`gh search failed with exit code ${result.exitCode}`);
+      const message = failureMessageOf('gh search', result);
+      if (isSearchRateLimitStderr(result.stderr)) {
+        throw new InboundSearchRateLimitError(
+          message,
+          await this.searchResetEpochSeconds(),
+        );
+      }
+      throw new Error(message);
     }
     const parsed: unknown = JSON.parse(result.stdout);
     if (
@@ -84,6 +106,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     });
   }
 
+  private async searchResetEpochSeconds(): Promise<number | null> {
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'rate_limit',
+      '--jq',
+      '.resources.search.reset',
+    ]);
+    if (result.exitCode !== 0) return null;
+    const reset = Number(result.stdout.trim());
+    return Number.isInteger(reset) && reset > 0 ? reset : null;
+  }
+
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
     const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
     const result = await this.commandRunner.runCommand('gh', [
@@ -95,7 +129,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       `body=${body}`,
     ]);
     if (result.exitCode !== 0) {
-      throw new Error(`gh comment failed with exit code ${result.exitCode}`);
+      throw new Error(failureMessageOf('gh comment', result));
     }
   }
 
@@ -120,9 +154,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ...labelArgs,
     ]);
     if (result.exitCode !== 0) {
-      throw new Error(
-        `gh issue create failed with exit code ${result.exitCode}`,
-      );
+      throw new Error(failureMessageOf('gh issue create', result));
     }
     const issueUrl = result.stdout.trim().split('\n').pop() ?? '';
     issueRepositoryAndNumberOf(issueUrl);

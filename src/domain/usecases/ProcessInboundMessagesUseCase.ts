@@ -23,6 +23,7 @@ import {
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
+import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -34,6 +35,11 @@ export type InboundOutcomeBody =
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
   | { outcome: 'rateLimited' }
+  | {
+      outcome: 'searchRateLimited';
+      reason: string;
+      resetAtEpochSeconds: number | null;
+    }
   | { outcome: 'ignored' }
   | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
@@ -95,6 +101,15 @@ export class ProcessInboundMessagesUseCase {
         }
         aiItems.push(item.item);
       } catch (error) {
+        if (error instanceof InboundSearchRateLimitError) {
+          outcomes.push({
+            messageKey,
+            outcome: 'searchRateLimited',
+            reason: error.message,
+            resetAtEpochSeconds: error.resetAtEpochSeconds,
+          });
+          continue;
+        }
         outcomes.push({
           messageKey,
           outcome: 'failed',

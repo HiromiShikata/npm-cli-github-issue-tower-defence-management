@@ -435,7 +435,10 @@ export const runIngestSlackInboundMessages = async (
           const kind = outcomeKindByKey.get(inboundMessageKeyOf(message));
           return (
             kind === undefined ||
-            (kind !== 'failed' && kind !== 'unjudged' && kind !== 'rateLimited')
+            (kind !== 'failed' &&
+              kind !== 'unjudged' &&
+              kind !== 'rateLimited' &&
+              kind !== 'searchRateLimited')
           );
         },
       }),
