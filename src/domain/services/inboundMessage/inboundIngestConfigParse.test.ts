@@ -6,6 +6,7 @@ const validProject = {
   criteriaFilePath: '/etc/example/criteria.md',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
 };
 
@@ -30,6 +31,53 @@ describe('parseInboundIngestConfig', () => {
     expect(
       parseInboundIngestConfig(raw).projects[0].maxNewTasksPer10Minutes,
     ).toBe(5);
+  });
+
+  it('defaults new-task label rules when absent and parses valid rules', () => {
+    expect(parseInboundIngestConfig(validRaw).projects[0].newTaskLabelRules).toEqual(
+      [],
+    );
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+            newTaskLabelRules: [
+              {
+                titleIncludesAny: ['voicemail', 'incoming call'],
+                labelNames: ['chore', 'status:awaiting-workspace'],
+              },
+            ],
+          },
+        ],
+      }).projects[0].newTaskLabelRules,
+    ).toEqual([
+      {
+        titleIncludesAny: ['voicemail', 'incoming call'],
+        labelNames: ['chore', 'status:awaiting-workspace'],
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'empty titleIncludesAny',
+      newTaskLabelRules: [{ titleIncludesAny: [], labelNames: [] }],
+    },
+    {
+      name: 'non-string titleIncludesAny entry',
+      newTaskLabelRules: [
+        { titleIncludesAny: ['voicemail', 1], labelNames: [] },
+      ],
+    },
+  ])('rejects invalid new-task label rule: $name', ({ newTaskLabelRules }) => {
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [{ ...validProject, newTaskLabelRules }],
+      }),
+    ).toThrow('inboundMessageIngest.projects[0].newTaskLabelRules');
   });
 
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '5', null])(

@@ -18,6 +18,7 @@ const project: InboundIngestProjectConfig = {
   criteriaFilePath: '/unused',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
 };
 
@@ -99,6 +100,19 @@ const useCaseWith = (fakes: Fakes) => {
 const run = (fakes: Fakes, messages: InboundMessage[]) =>
   useCaseWith(fakes).execute({
     project,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages,
+    reserveNewTask: () => true,
+  });
+
+const runWithProject = (
+  fakes: Fakes,
+  messages: InboundMessage[],
+  projectOverride: InboundIngestProjectConfig,
+) =>
+  useCaseWith(fakes).execute({
+    project: projectOverride,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
     messages,
@@ -361,6 +375,44 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
     expect(JSON.stringify(fakes.createTask.mock.calls)).toContain(
       'Conversation id: thread-m1',
+    );
+  });
+
+  it.each([
+    {
+      name: 'matching rule',
+      newTaskLabelRules: [
+        { titleIncludesAny: ['voicemail'], labelNames: ['chore'] },
+      ],
+      expectedLabels: ['inbound-message', 'chore'],
+    },
+    {
+      name: 'no matching rule',
+      newTaskLabelRules: [],
+      expectedLabels: ['inbound-message'],
+    },
+  ])('passes merged labels to createTask for $name', async ({
+    newTaskLabelRules,
+    expectedLabels,
+  }) => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    await runWithProject(
+      fakes,
+      [message('m1', { subject: 'voicemail from caller' })],
+      { ...project, newTaskLabelRules },
+    );
+    expect(fakes.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ labelNames: expectedLabels }),
     );
   });
 
