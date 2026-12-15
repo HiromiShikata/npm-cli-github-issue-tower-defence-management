@@ -155,6 +155,8 @@ describe('GhCliInboundTaskRepository', () => {
 });
 
 describe('GhCliInboundTaskRepository search failures', () => {
+  const assigneeLogin = 'hs-test-login';
+
   const failingRunner = (
     searchStderr: string,
     rateLimitResult: { stdout: string; exitCode: number } = {
@@ -191,7 +193,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
     const { runner, runCommand } = failingRunner(
       'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
     );
-    const error = await new GhCliInboundTaskRepository(runner)
+    const error = await new GhCliInboundTaskRepository(runner, assigneeLogin)
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
@@ -212,7 +214,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       stdout: '',
       exitCode: 1,
     });
-    const error = await new GhCliInboundTaskRepository(runner)
+    const error = await new GhCliInboundTaskRepository(runner, assigneeLogin)
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
@@ -223,7 +225,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
     const { runner } = failingRunner(
       'gh: Validation Failed (HTTP 422) ghp_abcdefghijklmnopqrstuvwxyz0123456789',
     );
-    const error = await new GhCliInboundTaskRepository(runner)
+    const error = await new GhCliInboundTaskRepository(runner, assigneeLogin)
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
@@ -239,10 +241,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
       stderr: 'gh: Not Found (HTTP 404)\n',
       exitCode: 1,
     }));
-    const repository = new GhCliInboundTaskRepository({
-      runCommand,
-      spawnInteractive: () => undefined,
-    });
+    const repository = new GhCliInboundTaskRepository(
+      {
+        runCommand,
+        spawnInteractive: () => undefined,
+      },
+      assigneeLogin,
+    );
     await expect(
       repository.commentOnTask('https://github.com/o/r/issues/1', 'body'),
     ).rejects.toThrow(
