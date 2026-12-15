@@ -292,7 +292,10 @@ export class RunInboundTriageCheckUseCase {
     for (const error of errors) {
       const record = recordsByMessageId.get(error.messageId);
       if (!record) continue;
-      if (error.correctCategory === 'ignore') {
+      if (
+        error.correctCategory === 'ignore' ||
+        (error.correctCategory === 'record' && error.correctIssueUrl === null)
+      ) {
         followUps.push({ messageId: error.messageId, kind: 'none' });
         continue;
       }

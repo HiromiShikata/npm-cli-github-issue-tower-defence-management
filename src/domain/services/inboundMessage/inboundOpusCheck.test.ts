@@ -153,3 +153,32 @@ describe('inbound Opus check', () => {
     expect(body).toContain('wrong');
   });
 });
+
+describe('Opus check null issue URL', () => {
+  it('accepts a record correction with a null issue URL', () => {
+    expect(
+      parseInboundOpusCheckOutput(
+        '[{"messageId":"m1","correctCategory":"record","correctIssueUrl":null,"reason":"notice"}]',
+        new Set(['m1']),
+      ),
+    ).toEqual([
+      {
+        messageId: 'm1',
+        correctCategory: 'record',
+        correctIssueUrl: null,
+        reason: 'notice',
+      },
+    ]);
+  });
+
+  it('tells the model that a record with a null issue URL is a notice with no destination', () => {
+    const prompt = buildInboundOpusCheckPrompt({
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      records: [record('m1')],
+    });
+    expect(prompt).toContain(
+      'correctCategory record with correctIssueUrl null means a notice that needs nothing and has no destination; correctCategory action with correctIssueUrl null means a new task is needed.',
+    );
+  });
+});
