@@ -60,7 +60,7 @@ export class ServeInboundMessagesUseCase {
       };
       project: InboundIngestProjectConfig;
       triageModel: string;
-      criteriaText: string;
+      loadCriteriaText: () => string;
       config: InboundServeConfig;
       pushSubscription: {
         pull(n: string, m: number): Promise<InboundPushDelivery[]>;
@@ -410,7 +410,7 @@ export class ServeInboundMessagesUseCase {
       const result = await this.processInbound({
         project: this.d.project,
         triageModel: this.d.triageModel,
-        criteriaText: this.d.criteriaText,
+        criteriaText: this.d.loadCriteriaText(),
         messages: processable,
         reserveNewTask,
         releaseNewTaskReservation,

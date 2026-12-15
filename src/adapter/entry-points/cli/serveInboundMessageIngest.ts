@@ -25,6 +25,7 @@ import {
   MAX_CONSECUTIVE_AUTH_FAILURES,
 } from '../../../domain/services/inboundMessage/inboundAuthFailure';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import { createInboundCriteriaTextLoader } from './inboundCriteriaTextLoader';
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
 import {
   inboundOperationCause,
@@ -237,6 +238,13 @@ export const serveInboundMessageIngest = async (
       `projectCode ${options.projectCode} is not in inboundMessageIngest.projects`,
     );
   const criteriaText = fs.readFileSync(project.criteriaFilePath, 'utf8');
+  const loadCriteriaText = createInboundCriteriaTextLoader({
+    projectCode: project.projectCode,
+    criteriaFilePath: project.criteriaFilePath,
+    initialText: criteriaText,
+    readCriteriaFile: (filePath) => fs.readFileSync(filePath, 'utf8'),
+    logError: (message) => process.stderr.write(`${message}\n`),
+  });
   const adapters = await factory({
     config,
     configFilePath: options.configFilePath,
@@ -260,7 +268,7 @@ export const serveInboundMessageIngest = async (
     processMessages,
     project,
     triageModel: ingest.triageModel,
-    criteriaText,
+    loadCriteriaText,
     config,
     pushSubscription: adapters.pushSubscription,
     gmailApi: adapters.gmailApi,
