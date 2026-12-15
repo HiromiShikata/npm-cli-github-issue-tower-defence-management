@@ -35,7 +35,11 @@ export const ingestExitCodeOf = (
 ): 0 | 1 | 3 =>
   outcomes.some((outcome) => outcome.outcome === 'failed')
     ? 1
-    : outcomes.some((outcome) => outcome.outcome === 'rateLimited')
+    : outcomes.some(
+          (outcome) =>
+            outcome.outcome === 'rateLimited' ||
+            outcome.outcome === 'searchRateLimited',
+        )
       ? 3
       : 0;
 

@@ -165,6 +165,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
     return { runner, runCommand };
   };
 
+  const searchRateLimitErrorOf = (
+    error: unknown,
+  ): InboundSearchRateLimitError => {
+    if (!(error instanceof InboundSearchRateLimitError)) {
+      throw new Error('expected an InboundSearchRateLimitError');
+    }
+    return error;
+  };
+
   it('throws a search rate limit error carrying the stderr text and the search reset time', async () => {
     const { runner, runCommand } = failingRunner(
       'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
@@ -173,12 +182,10 @@ describe('GhCliInboundTaskRepository search failures', () => {
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-    expect((error as InboundSearchRateLimitError).message).toContain(
+    expect(searchRateLimitErrorOf(error).message).toContain(
       'gh search failed with exit code 1: gh: API rate limit exceeded for installation ID 1. (HTTP 403)',
     );
-    expect((error as InboundSearchRateLimitError).resetAtEpochSeconds).toBe(
-      1765767600,
-    );
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(1765767600);
     expect(runCommand.mock.calls[1][1]).toEqual([
       'api',
       'rate_limit',
@@ -196,9 +203,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-    expect(
-      (error as InboundSearchRateLimitError).resetAtEpochSeconds,
-    ).toBeNull();
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBeNull();
   });
 
   it('keeps other search failures as plain errors that include the redacted stderr', async () => {
@@ -209,10 +214,10 @@ describe('GhCliInboundTaskRepository search failures', () => {
       .searchOpenTasksMentioning('o/r', 'thread-1')
       .catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
-    expect((error as Error).message).toContain(
+    expect(String(error)).toContain(
       'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
     );
-    expect((error as Error).message).not.toContain('ghp_');
+    expect(String(error)).not.toContain('ghp_');
   });
 
   it('includes the stderr text in the comment and issue creation failures', async () => {

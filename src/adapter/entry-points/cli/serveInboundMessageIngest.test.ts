@@ -4,7 +4,11 @@ import path from 'path';
 import YAML from 'yaml';
 import type { InboundPushDelivery } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
 import type { InboundServeState } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
-import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../../domain/entities/inboundMessage/InboundMessage';
+import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import {
   serveInboundMessageIngest,
@@ -116,6 +120,7 @@ const fakes = (
   pull: (name: string) => Promise<InboundPushDelivery[]>,
   recentNewTaskCreatedAtIso: string[] = [],
   beforeLoad: () => void = () => undefined,
+  searchOpenTasksMentioning: () => Promise<CandidateTask[]> = async () => [],
 ) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
@@ -207,7 +212,7 @@ const fakes = (
           'https://github.com/example/tasks/issues/1',
       },
       taskRepository: {
-        searchOpenTasksMentioning: async () => [],
+        searchOpenTasksMentioning,
         commentOnTask: async () => undefined,
         createTask: async (task) => ({
           issueUrl: 'https://github.com/example/tasks/issues/9',
@@ -346,6 +351,44 @@ describe('serveInboundMessageIngest', () => {
     expect(f.triageRun).not.toHaveBeenCalled();
     expect(f.acked).toEqual([]);
     expect(f.sleepCalls).toContain(541000);
+  });
+
+  it('sleeps at least 60 seconds without acking or advancing the cursor when the search rate limit is hit', async () => {
+    let gmailPulls = 0;
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) return [notification('h1')];
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      [],
+      () => undefined,
+      async () => {
+        throw new InboundSearchRateLimitError(
+          'gh search failed with exit code 1: gh: API rate limit exceeded (HTTP 403)',
+          null,
+        );
+      },
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.acked).toEqual([]);
+    expect(f.state().gmailHistoryId).toBe('h0');
+    expect(f.sleepCalls).toContain(61000);
   });
 
   it('names the Pub/Sub pull as the failing operation in the pull failure line', async () => {

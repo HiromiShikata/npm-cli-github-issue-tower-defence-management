@@ -272,7 +272,10 @@ export const serveInboundMessageIngest = async (
     ((milliseconds: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const waitForNewTaskCap = async (): Promise<void> => {
-    const wait = serve.newTaskCapWaitMilliseconds();
+    const wait = Math.max(
+      serve.newTaskCapWaitMilliseconds(),
+      serve.searchRateLimitWaitMilliseconds(),
+    );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
   const pullGmail = async (): Promise<void> => {
