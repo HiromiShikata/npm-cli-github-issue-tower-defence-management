@@ -34,6 +34,7 @@ const isSlackResponse = (value: unknown): value is SlackResponse =>
 
 export const requestSlackWebApi = async (input: {
   token: string;
+  cookie?: string;
   method: string;
   params: Record<string, string>;
   fetchFunction?: SlackFetchFunction;
@@ -46,7 +47,10 @@ export const requestSlackWebApi = async (input: {
     input.fetchFunction ?? ((requestUrl, init) => fetch(requestUrl, init))
   )(url.toString(), {
     method: 'GET',
-    headers: { Authorization: `Bearer ${input.token}` },
+    headers: {
+      Authorization: `Bearer ${input.token}`,
+      ...(input.cookie === undefined ? {} : { Cookie: `d=${input.cookie}` }),
+    },
   });
   if (!response.ok)
     throw new Error(`Slack request failed with status ${response.status}`);

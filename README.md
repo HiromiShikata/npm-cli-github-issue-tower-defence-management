@@ -34,6 +34,7 @@ inboundMessageIngest:
   slack:
     botTokenFilePath: /path/to/slack-bot-token
     userTokenFilePath: /path/to/slack-user-token
+    userTokenCookieFilePath: /path/to/slack-user-cookie
     botUserId: U0EXAMPLE
     channelTypes: [private_channel]
   projects:
@@ -51,6 +52,8 @@ The Slack bot token needs the read scope matching the configured channel types:
 The optional `userTokenFilePath` holds a Slack user token that reads the user's
 direct messages and mentions. It needs the scopes `im:read`, `mpim:read`,
 `im:history`, `mpim:history`, `search:read`, and the channel read scope above.
+For a web-client session token, configure `userTokenCookieFilePath` together
+with `userTokenFilePath`; the cookie file holds the value of the `d` cookie.
 
 The state directory contains `triage-log.json`, `wake-pending.json`,
 `ingest-record-retry.json`, `opus-check-state.json`, and `slack-cursors.json`.

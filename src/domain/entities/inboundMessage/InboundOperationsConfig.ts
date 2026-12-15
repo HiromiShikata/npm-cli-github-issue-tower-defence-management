@@ -8,6 +8,7 @@ export type InboundSlackConfig = {
   botUserId: string;
   channelTypes: ('public_channel' | 'private_channel')[];
   userTokenFilePath?: string;
+  userTokenCookieFilePath?: string;
 };
 export type InboundOperationsConfig = {
   stateDirectoryPath: string;

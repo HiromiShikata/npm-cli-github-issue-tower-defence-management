@@ -2528,6 +2528,13 @@ inboundOperationCommand('ingestSlackInboundMessages').action(
         ? undefined
         : new SlackWebApiInboundUserSourceRepository({
             userToken: fs.readFileSync(slack.userTokenFilePath, 'utf8').trim(),
+            ...(slack.userTokenCookieFilePath === undefined
+              ? {}
+              : {
+                  userTokenCookie: fs
+                    .readFileSync(slack.userTokenCookieFilePath, 'utf8')
+                    .trim(),
+                }),
           });
     const result = await runIngestSlackInboundMessages(
       { ...options, nowIso: new Date().toISOString() },

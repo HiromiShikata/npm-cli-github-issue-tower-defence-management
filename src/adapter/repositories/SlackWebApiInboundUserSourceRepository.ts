@@ -19,6 +19,7 @@ export class SlackWebApiInboundUserSourceRepository implements InboundUserSlackS
   constructor(
     private readonly input: {
       userToken: string;
+      userTokenCookie?: string;
       fetchFunction?: SlackFetchFunction;
     },
   ) {}
@@ -29,6 +30,7 @@ export class SlackWebApiInboundUserSourceRepository implements InboundUserSlackS
   ): Promise<SlackResponse> {
     return requestSlackWebApi({
       token: this.input.userToken,
+      cookie: this.input.userTokenCookie,
       method,
       params,
       fetchFunction: this.input.fetchFunction,
