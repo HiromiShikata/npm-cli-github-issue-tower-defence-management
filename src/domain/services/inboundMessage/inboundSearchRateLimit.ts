@@ -19,4 +19,7 @@ export const searchRateLimitWaitMillisecondsOf = (input: {
 }): number =>
   input.resetAtEpochSeconds === null
     ? SEARCH_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
-    : Math.max(0, input.resetAtEpochSeconds * 1000 - input.nowMilliseconds);
+    : Math.max(
+        SEARCH_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS,
+        input.resetAtEpochSeconds * 1000 - input.nowMilliseconds,
+      );
