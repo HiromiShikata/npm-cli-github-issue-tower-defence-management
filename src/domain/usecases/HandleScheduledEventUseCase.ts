@@ -492,37 +492,7 @@ export class HandleScheduledEventUseCase {
         if (e instanceof WorkerHostCredentialRejectedError) {
           throw e;
         }
-        const errorBody = `${e.message}
-\`\`\`
-${e.stack}
-\`\`\`
-\`\`\`
-${JSON.stringify(e)}
-\`\`\`
-
-`;
-        const existingIncidentIssues = await this.issueRepository.searchIssue({
-          owner: input.org,
-          repositoryName: input.workingReport.repo,
-          type: 'issue',
-          state: 'open',
-          title: WORKFLOW_INCIDENT_ISSUE_TITLE,
-        });
-        if (existingIncidentIssues.length > 0) {
-          await this.createCommentByUrlWithDedup(
-            existingIncidentIssues[0].url,
-            errorBody,
-          );
-        } else {
-          await this.issueRepository.createNewIssue(
-            input.org,
-            input.workingReport.repo,
-            WORKFLOW_INCIDENT_ISSUE_TITLE,
-            errorBody,
-            [input.manager],
-            ['error'],
-          );
-        }
+        await this.reportWorkflowIncident(input, e);
       }
       throw e;
     }
@@ -559,6 +529,43 @@ ${JSON.stringify(e)}
       () => new Date(),
       this.sleep,
     );
+  };
+
+  private reportWorkflowIncident = async (
+    input: Parameters<HandleScheduledEventUseCase['run']>[0],
+    error: Error,
+  ): Promise<void> => {
+    const errorBody = `${error.message}
+\`\`\`
+${error.stack}
+\`\`\`
+\`\`\`
+${JSON.stringify(error)}
+\`\`\`
+
+`;
+    const existingIncidentIssues = await this.issueRepository.searchIssue({
+      owner: input.org,
+      repositoryName: input.workingReport.repo,
+      type: 'issue',
+      state: 'open',
+      title: WORKFLOW_INCIDENT_ISSUE_TITLE,
+    });
+    if (existingIncidentIssues.length > 0) {
+      await this.createCommentByUrlWithDedup(
+        existingIncidentIssues[0].url,
+        errorBody,
+      );
+    } else {
+      await this.issueRepository.createNewIssue(
+        input.org,
+        input.workingReport.repo,
+        WORKFLOW_INCIDENT_ISSUE_TITLE,
+        errorBody,
+        [input.manager],
+        ['error'],
+      );
+    }
   };
 
   private refetchAndWriteStoryOption = async (input: {
@@ -631,16 +638,30 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
+    let slowSweepFailure: Error | null = null;
+    const blockedIssueUrls = new Set<string>();
     if (runSlowSweep) {
-      await this.runSlowSweepUseCases(
-        input,
-        project,
-        issues,
-        cacheUsed,
-        targetDateTimes,
-        storyObjectMap,
-        now,
-      );
+      try {
+        await this.runSlowSweepUseCases(
+          input,
+          project,
+          issues,
+          cacheUsed,
+          targetDateTimes,
+          storyObjectMap,
+          now,
+          blockedIssueUrls,
+        );
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+        console.error(
+          `[HandleScheduledEvent] Slow sweep failed for project ${project.url}; dispatch still runs in this cycle and the failure is rethrown after it: ${error.message}`,
+          error,
+        );
+        slowSweepFailure = error;
+      }
     } else {
       await this.runOperationIsolated(
         `remove resolved depended issue URLs for project ${project.url}`,
@@ -855,25 +876,51 @@ ${JSON.stringify(e)}
         );
       }
       await this.issueNoStatusUpdateUseCase.run({ project, issues });
-      const preparationResult = await this.startPreparationUseCase.run({
-        projectUrl: input.projectUrl,
-        defaultAgentName: startPreparation.defaultAgentName,
-        defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
-        defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
-        configFilePath: startPreparation.configFilePath,
-        maximumPreparingIssuesCount:
-          startPreparation.maximumPreparingIssuesCount,
-        allowedIssueAuthors,
-        manager: input.manager,
-        codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
-        labelsAsLlmAgentName,
-        agents: input.agents ?? null,
-        llmModelNameByAgentName: input.llmModelNameByAgentName,
-      });
+      let preparationResult: Awaited<
+        ReturnType<StartPreparationUseCase['run']>
+      >;
+      try {
+        preparationResult = await this.startPreparationUseCase.run({
+          projectUrl: input.projectUrl,
+          defaultAgentName: startPreparation.defaultAgentName,
+          defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
+          defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
+          configFilePath: startPreparation.configFilePath,
+          maximumPreparingIssuesCount:
+            startPreparation.maximumPreparingIssuesCount,
+          allowedIssueAuthors,
+          manager: input.manager,
+          codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
+          labelsAsLlmAgentName,
+          agents: input.agents ?? null,
+          llmModelNameByAgentName: input.llmModelNameByAgentName,
+          ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
+        });
+      } catch (preparationError) {
+        if (slowSweepFailure === null) {
+          throw preparationError;
+        }
+        if (preparationError instanceof WorkerHostCredentialRejectedError) {
+          if (!isTransientApiError(slowSweepFailure)) {
+            await this.reportWorkflowIncident(input, slowSweepFailure);
+          }
+          throw preparationError;
+        }
+        throw createErrorAggregate(
+          [slowSweepFailure, preparationError],
+          `Slow sweep and dispatch both failed for project ${project.url}: ${slowSweepFailure.message}`,
+        );
+      }
+      if (slowSweepFailure !== null) {
+        throw slowSweepFailure;
+      }
       return {
         rotationOrder: preparationResult.rotationOrder,
         launchedWorkerCount: preparationResult.launchedWorkerCount,
       };
+    }
+    if (slowSweepFailure !== null) {
+      throw slowSweepFailure;
     }
     return { rotationOrder: null };
   };
@@ -926,6 +973,7 @@ ${JSON.stringify(e)}
     targetDateTimes: Date[],
     storyObjectMap: StoryObjectMap,
     now: Date,
+    blockedIssueUrls: Set<string> = new Set<string>(),
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1012,6 +1060,9 @@ ${JSON.stringify(e)}
           project,
           issues,
           allowedIssueAuthors,
+          onIssueRestoreFailed: (issueUrl) => {
+            blockedIssueUrls.add(issueUrl);
+          },
         }),
       failures,
     );

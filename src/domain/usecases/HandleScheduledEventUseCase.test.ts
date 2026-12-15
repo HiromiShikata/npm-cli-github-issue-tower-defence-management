@@ -3002,6 +3002,272 @@ describe('HandleScheduledEventUseCase', () => {
       });
     });
 
+    describe('slow sweep failure isolation', () => {
+      it('still invokes StartPreparationUseCase in the same cycle when a slow-sweep use case hits a GitHub rate limit, then rethrows that failure', async () => {
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          new Error(
+            'Failed to fetch comments for https://github.com/test-org/test-repo/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2024-01-01T00:59:00.000Z)',
+          ),
+        );
+        mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+        mockIssueRepository.searchIssue.mockResolvedValue([]);
+        mockSpreadsheetRepository.getSheet.mockResolvedValue([
+          ['LastExecutionDateTime'],
+          ['2024-01-01T00:00:00Z'],
+        ]);
+        mockDateRepository.now.mockResolvedValue(
+          new Date('2024-01-01T00:10:00Z'),
+        );
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(
+            useCase.run({
+              projectName: 'test-project',
+              org: 'test-org',
+              projectUrl: 'https://github.com/test-org/test-project',
+              manager: 'test-manager',
+              workingReport: {
+                repo: 'test-repo',
+                members: ['member1'],
+                spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+              },
+              urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+              disabled: false,
+              startPreparation: {
+                defaultAgentName: 'test-agent',
+                configFilePath: '/path/to/config.yml',
+                maximumPreparingIssuesCount: null,
+                defaultLlmModelName: null,
+                defaultLlmAgentName: null,
+              },
+            }),
+          ).rejects.toThrow('Failed 1 operation(s) in runSlowSweepUseCases');
+
+          expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledTimes(
+            1,
+          );
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Slow sweep failed for project'),
+            expect.any(Error),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+    });
+
+    describe('slow sweep failure hand-off to dispatch (round 2)', () => {
+      const failingSweepInput = {
+        projectName: 'test-project',
+        org: 'test-org',
+        projectUrl: 'https://github.com/test-org/test-project',
+        manager: 'test-manager',
+        workingReport: {
+          repo: 'test-repo',
+          members: ['member1'],
+          spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+        },
+        urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+        disabled: false,
+        startPreparation: {
+          defaultAgentName: 'test-agent',
+          configFilePath: '/path/to/config.yml',
+          maximumPreparingIssuesCount: null,
+          defaultLlmModelName: null,
+          defaultLlmAgentName: null,
+        },
+      };
+
+      beforeEach(() => {
+        mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+        mockIssueRepository.searchIssue.mockResolvedValue([]);
+        mockSpreadsheetRepository.getSheet.mockResolvedValue([
+          ['LastExecutionDateTime'],
+          ['2024-01-01T00:00:00Z'],
+        ]);
+        mockDateRepository.now.mockResolvedValue(
+          new Date('2024-01-01T00:10:00Z'),
+        );
+      });
+
+      it('passes the URL of a candidate whose depended issue URL restore failed to StartPreparationUseCase.run as blockedIssueUrls, and still rethrows the sweep failure', async () => {
+        const blockedUrl = 'https://github.com/test-org/test-repo/issues/1';
+        mockDependedIssueURLRestoreUseCase.run.mockImplementationOnce(
+          async (input) => {
+            input.onIssueRestoreFailed?.(blockedUrl);
+            throw new Error(
+              `Failed to fetch comments for ${blockedUrl}: HTTP 403 GitHub rate limit exceeded`,
+            );
+          },
+        );
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(useCase.run(failingSweepInput)).rejects.toThrow(
+            'Failed 1 operation(s) in runSlowSweepUseCases',
+          );
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledWith(
+            expect.objectContaining({
+              blockedIssueUrls: new Set([blockedUrl]),
+            }),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+
+      it('rejects with both errors when the slow sweep and the dispatch both fail', async () => {
+        const sweepError = new Error('slow sweep restore failed');
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          sweepError,
+        );
+        const dispatchError = new Error('dispatch failed');
+        mockStartPreparationUseCase.run.mockRejectedValueOnce(dispatchError);
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          const thrown: unknown = await useCase.run(failingSweepInput).then(
+            () => null,
+            (error: unknown) => error,
+          );
+          expect(thrown).toBeInstanceOf(AggregateError);
+          const aggregatedErrors =
+            thrown instanceof AggregateError ? thrown.errors : [];
+          expect(aggregatedErrors).toHaveLength(2);
+          expect(aggregatedErrors[0]).toBeInstanceOf(Error);
+          expect(
+            aggregatedErrors[0] instanceof Error
+              ? aggregatedErrors[0].message
+              : '',
+          ).toContain(sweepError.message);
+          expect(aggregatedErrors[1]).toBe(dispatchError);
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Slow sweep failed for project'),
+            expect.any(Error),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+      it('rethrows a worker host credential rejection unchanged when the slow sweep also fails', async () => {
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          new Error('slow sweep restore failed'),
+        );
+        const credentialError = new WorkerHostCredentialRejectedError({
+          hostName: 'test-host',
+          exitCode: 1,
+          awStdoutLine: 'credential rejected',
+          occurredAt: '2024-01-01T00:00:00Z',
+        });
+        mockStartPreparationUseCase.run.mockRejectedValueOnce(credentialError);
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(useCase.run(failingSweepInput)).rejects.toBe(
+            credentialError,
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+
+      it('rethrows a worker host credential rejection unchanged and reports only a non-transient slow-sweep failure', async () => {
+        const cases = [
+          {
+            sweepError: new Error('slow sweep restore failed'),
+            reportsIncident: true,
+          },
+          {
+            sweepError: new Error(
+              'Failed to fetch comments for https://github.com/test-org/test-repo/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2024-01-01T00:59:00.000Z)',
+            ),
+            reportsIncident: false,
+          },
+        ];
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          for (const testCase of cases) {
+            jest.clearAllMocks();
+            mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+            mockIssueRepository.searchIssue.mockResolvedValue([]);
+            mockSpreadsheetRepository.getSheet.mockResolvedValue([
+              ['LastExecutionDateTime'],
+              ['2024-01-01T00:00:00Z'],
+            ]);
+            mockDateRepository.now.mockResolvedValue(
+              new Date('2024-01-01T00:10:00Z'),
+            );
+            mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+              testCase.sweepError,
+            );
+            const credentialError = new WorkerHostCredentialRejectedError({
+              hostName: 'test-host',
+              exitCode: 1,
+              awStdoutLine: 'credential rejected',
+              occurredAt: '2024-01-01T00:00:00Z',
+            });
+            mockStartPreparationUseCase.run.mockRejectedValueOnce(
+              credentialError,
+            );
+
+            await expect(useCase.run(failingSweepInput)).rejects.toBe(
+              credentialError,
+            );
+
+            if (testCase.reportsIncident) {
+              expect(mockIssueRepository.searchIssue).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  title: 'Error in HandleScheduledEvent / workflow incident',
+                }),
+              );
+              expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
+                'test-org',
+                'test-repo',
+                'Error in HandleScheduledEvent / workflow incident',
+                expect.stringContaining(testCase.sweepError.message),
+                ['test-manager'],
+                ['error'],
+              );
+            } else {
+              expect(mockIssueRepository.searchIssue).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                  title: 'Error in HandleScheduledEvent / workflow incident',
+                }),
+              );
+              expect(
+                mockIssueRepository.createNewIssue,
+              ).not.toHaveBeenCalledWith(
+                expect.anything(),
+                expect.anything(),
+                'Error in HandleScheduledEvent / workflow incident',
+                expect.anything(),
+                expect.anything(),
+                expect.anything(),
+              );
+              expect(
+                mockIssueRepository.createCommentByUrl,
+              ).not.toHaveBeenCalled();
+            }
+          }
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+    });
+
     describe('slow sweep cadence', () => {
       const baseInput = {
         projectName: 'test-project',
@@ -3429,7 +3695,7 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
-      it('defers updateIssueStatusByLabelUseCase.run, issueNoStatusUpdateUseCase.run, and startPreparationUseCase.run for the cycle when runSlowSweep is true and runSlowSweepUseCases rejects its aggregate error', async () => {
+      it('still runs updateIssueStatusByLabelUseCase.run, issueNoStatusUpdateUseCase.run and startPreparationUseCase.run in the cycle when runSlowSweepUseCases rejects its aggregate error', async () => {
         mockActionAnnouncementUseCase.run.mockRejectedValueOnce(
           new Error('ActionAnnouncementUseCase exploded'),
         );
@@ -3447,9 +3713,11 @@ describe('HandleScheduledEventUseCase', () => {
           ),
         ).rejects.toThrow('ActionAnnouncementUseCase exploded');
 
-        expect(mockUpdateIssueStatusByLabelUseCase.run).not.toHaveBeenCalled();
-        expect(mockIssueNoStatusUpdateUseCase.run).not.toHaveBeenCalled();
-        expect(mockStartPreparationUseCase.run).not.toHaveBeenCalled();
+        expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -3833,7 +4101,7 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
-      it('rejects, reports the workflow incident and starts no preparation when the full depended issue URL clear fails during the slow sweep', async () => {
+      it('rejects, reports the workflow incident and still starts preparation in the same cycle when the full depended issue URL clear fails during the slow sweep', async () => {
         scheduleSlowSweep();
         const clearError = new Error('clear mutation failed');
         mockClearDependedIssueURLUseCase.run.mockRejectedValueOnce(clearError);
@@ -3842,7 +4110,7 @@ describe('HandleScheduledEventUseCase', () => {
           clearError.message,
         );
 
-        expect(mockStartPreparationUseCase.run).not.toHaveBeenCalled();
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
         expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
           'test-org',
           'test-repo',
@@ -5635,11 +5903,13 @@ describe('HandleScheduledEventUseCase', () => {
           now,
         );
 
-        expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledWith({
-          project,
-          issues,
-          allowedIssueAuthors,
-        });
+        expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledWith(
+          expect.objectContaining({
+            project,
+            issues,
+            allowedIssueAuthors,
+          }),
+        );
       });
     });
 

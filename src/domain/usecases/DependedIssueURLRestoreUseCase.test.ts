@@ -620,6 +620,56 @@ describe('DependedIssueURLRestoreUseCase', () => {
       );
     });
 
+    it('reports the URL of each issue whose restore fails through onIssueRestoreFailed, and still restores a later issue in the same run', async () => {
+      jest.clearAllMocks();
+      const dependedIssue = buildDependedIssue({ url: DEP_10_URL });
+      const failingDependingIssue = buildDependingIssue([]);
+      const laterDependingIssue: Issue = {
+        ...mock<Issue>(),
+        url: SECOND_DEPENDING_ISSUE_URL,
+        dependedIssueUrls: [],
+        isClosed: false,
+      };
+      mockIssueRepository.getIssueOrPullRequestComments.mockImplementation(
+        async (url: string) => {
+          if (url === failingDependingIssue.url) {
+            throw new Error('GitHub API rate limit exceeded');
+          }
+          if (url === laterDependingIssue.url) {
+            return [
+              buildComment(
+                `${ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD}\n- ${DEP_10_URL}`,
+                T1,
+                1,
+              ),
+            ];
+          }
+          return [];
+        },
+      );
+      const onIssueRestoreFailed = jest.fn();
+      const useCase = new DependedIssueURLRestoreUseCase(mockIssueRepository);
+
+      await expect(
+        useCase.run({
+          project: basicProject,
+          issues: [dependedIssue, failingDependingIssue, laterDependingIssue],
+          allowedIssueAuthors: ['hs-bot-gh-app[bot]'],
+          onIssueRestoreFailed,
+        }),
+      ).rejects.toThrow(failingDependingIssue.url);
+
+      expect(onIssueRestoreFailed.mock.calls).toEqual([
+        [failingDependingIssue.url],
+      ]);
+      expect(mockIssueRepository.updateProjectTextField).toHaveBeenCalledWith(
+        basicProject,
+        'fieldId',
+        laterDependingIssue,
+        DEP_10_URL,
+      );
+    });
+
     it('should retry and succeed when createComment first fails with a transient 502 error, instead of aborting the sweep on the first transient failure (regression test mirroring ClearDependedIssueURLUseCase.createCommentWithDedup backoff retry)', async () => {
       jest.clearAllMocks();
       const dependedIssue = buildDependedIssue({ url: DEP_10_URL });
