@@ -9,6 +9,8 @@ export const labelNameForOutcome = (
     ? names.recorded
     : outcome === 'taskCreated'
       ? names.newTask
-      : outcome === 'ignored' || outcome === 'skipped'
+      : outcome === 'ignored' ||
+          outcome === 'skipped' ||
+          outcome === 'recordedWithoutDestination'
         ? names.noAction
         : null;

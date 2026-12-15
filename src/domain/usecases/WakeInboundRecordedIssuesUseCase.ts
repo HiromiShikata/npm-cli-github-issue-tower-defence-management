@@ -60,7 +60,9 @@ export class WakeInboundRecordedIssuesUseCase {
     nowIso: string;
     dryRun: boolean;
   }): Promise<WakeInboundRecordedIssuesResult> {
-    const pending = await this.dependencies.wakeStateRepository.readPending();
+    const pending = (
+      await this.dependencies.wakeStateRepository.readPending()
+    ).filter((entry) => entry.issueUrl !== null);
     const split = splitWakePendingDue(pending, input.nowIso);
     if (!split.due.length) return { woken: [], skipped: [], failed: [] };
     const projectId =

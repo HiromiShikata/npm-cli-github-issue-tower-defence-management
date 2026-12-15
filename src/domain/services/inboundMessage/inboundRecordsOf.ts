@@ -36,6 +36,13 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'recordedWithoutDestination')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'record',
+        issueUrl: null,
+        message: cappedMessage,
+      });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
       outcome.outcome === 'taskCreated'

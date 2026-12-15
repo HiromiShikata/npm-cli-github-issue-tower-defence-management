@@ -25,6 +25,7 @@ import {
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
+import { candidateSearchTermsOf } from '../services/inboundMessage/inboundCandidateSearchTerms';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -32,6 +33,7 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
   | { outcome: 'recordedWithoutTriage'; issueUrl: string }
+  | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
@@ -142,11 +144,14 @@ export class ProcessInboundMessagesUseCase {
     | { kind: 'recordedByThread'; issueUrl: string }
     | { kind: 'needsTriage'; item: InboundTriageBatchItem }
   > {
+    const terms = candidateSearchTermsOf(message);
     const threadMatched =
-      await this.dependencies.taskRepository.searchOpenTasksMentioning(
-        project.taskRepository,
-        message.conversationId,
-      );
+      terms.conversationId === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.conversationId,
+          );
     const match = findSingleThreadMatchedTask(message, threadMatched);
     if (match.kind === 'singleThreadMatch') {
       await this.dependencies.taskRepository.commentOnTask(
@@ -155,16 +160,33 @@ export class ProcessInboundMessagesUseCase {
       );
       return { kind: 'recordedByThread', issueUrl: match.task.issueUrl };
     }
-    const senderTasks =
-      await this.dependencies.taskRepository.searchOpenTasksMentioning(
-        project.taskRepository,
-        message.senderAddress,
+    const searchGroups: CandidateTask[][] = [];
+    if (terms.spaceId !== null)
+      searchGroups.push(
+        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          terms.spaceId,
+        ),
+      );
+    for (const phoneNumber of terms.phoneNumbers)
+      searchGroups.push(
+        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          phoneNumber,
+        ),
+      );
+    if (terms.senderAddress !== null)
+      searchGroups.push(
+        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          terms.senderAddress,
+        ),
       );
     return {
       kind: 'needsTriage',
       item: {
         message,
-        candidates: mergeCandidateTasks(threadMatched, senderTasks).slice(
+        candidates: mergeCandidateTasks(threadMatched, ...searchGroups).slice(
           0,
           INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
         ),
@@ -300,6 +322,9 @@ export class ProcessInboundMessagesUseCase {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
       return { outcome: 'ignored' };
+    }
+    if (judgement.destination.kind === 'withoutDestination') {
+      return { outcome: 'recordedWithoutDestination' };
     }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;

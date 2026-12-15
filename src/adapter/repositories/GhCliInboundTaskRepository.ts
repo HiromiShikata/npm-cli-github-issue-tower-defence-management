@@ -39,6 +39,15 @@ const failureMessageOf = (
     : `${action} failed with exit code ${result.exitCode}: ${stderr}`;
 };
 
+const summaryOf = (body: string | null): string => {
+  if (body === null) return '';
+  return body
+    .replace(/^\s*From:[^\r\n]*(?:\r?\n|$)/i, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 200);
+};
+
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
   constructor(
     private readonly commandRunner: LocalCommandRunner,
@@ -98,11 +107,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         !('html_url' in item) ||
         typeof item.html_url !== 'string' ||
         !('title' in item) ||
-        typeof item.title !== 'string'
+        typeof item.title !== 'string' ||
+        ('body' in item && item.body !== null && typeof item.body !== 'string')
       ) {
         throw new Error('gh search item has an unexpected shape');
       }
-      return { issueUrl: item.html_url, title: item.title };
+      const task: CandidateTask = {
+        issueUrl: item.html_url,
+        title: item.title,
+      };
+      if ('body' in item) {
+        if (item.body !== null && typeof item.body !== 'string')
+          throw new Error('gh search item has an unexpected shape');
+        task.summary = summaryOf(item.body);
+      }
+      return task;
     });
   }
 
