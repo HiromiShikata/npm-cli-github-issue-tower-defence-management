@@ -3487,7 +3487,7 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
-      it('defers updateIssueStatusByLabelUseCase.run, issueNoStatusUpdateUseCase.run, and startPreparationUseCase.run for the cycle when runSlowSweep is true and runSlowSweepUseCases rejects its aggregate error', async () => {
+      it('still runs updateIssueStatusByLabelUseCase.run, issueNoStatusUpdateUseCase.run and startPreparationUseCase.run in the cycle when runSlowSweepUseCases rejects its aggregate error', async () => {
         mockActionAnnouncementUseCase.run.mockRejectedValueOnce(
           new Error('ActionAnnouncementUseCase exploded'),
         );
@@ -3505,9 +3505,11 @@ describe('HandleScheduledEventUseCase', () => {
           ),
         ).rejects.toThrow('ActionAnnouncementUseCase exploded');
 
-        expect(mockUpdateIssueStatusByLabelUseCase.run).not.toHaveBeenCalled();
-        expect(mockIssueNoStatusUpdateUseCase.run).not.toHaveBeenCalled();
-        expect(mockStartPreparationUseCase.run).not.toHaveBeenCalled();
+        expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -3891,7 +3893,7 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
-      it('rejects, reports the workflow incident and starts no preparation when the full depended issue URL clear fails during the slow sweep', async () => {
+      it('rejects, reports the workflow incident and still starts preparation in the same cycle when the full depended issue URL clear fails during the slow sweep', async () => {
         scheduleSlowSweep();
         const clearError = new Error('clear mutation failed');
         mockClearDependedIssueURLUseCase.run.mockRejectedValueOnce(clearError);
@@ -3900,7 +3902,7 @@ describe('HandleScheduledEventUseCase', () => {
           clearError.message,
         );
 
-        expect(mockStartPreparationUseCase.run).not.toHaveBeenCalled();
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
         expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
           'test-org',
           'test-repo',

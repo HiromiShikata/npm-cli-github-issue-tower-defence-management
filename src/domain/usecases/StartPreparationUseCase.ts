@@ -20,6 +20,7 @@ import {
 } from '../services/commentCreateWithDedupRetry';
 import { adoptIssueAgentDesignationLabel } from './AgentDesignationLabelAdoptUseCase';
 import { pullRequestReferencedIssueUrls } from './pullRequestReferencedIssueUrls';
+import { createErrorAggregate } from './isTransientApiError';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { DISABLED_STORY_OPTION_COLOR } from './storyGate/storyValueClassify';
 import { INBOUND_MESSAGE_TASK_LABEL } from '../services/inboundMessage/inboundTaskLabel';
@@ -66,6 +67,11 @@ const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
   /rate_limit failed|Bad credentials|HTTP 401/;
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
+
+export type DispatchCycleFailure = {
+  description: string;
+  error: unknown;
+};
 
 export type SpawnCandidateExclusionReason =
   | 'dependedIssueUrls'
@@ -339,6 +345,28 @@ export class StartPreparationUseCase {
     return { selectedIssue: null, offProjectBoardIssueUrls };
   };
 
+  private isolateIssueStep = async <T>(
+    issueUrl: string,
+    stepName: string,
+    step: () => Promise<T>,
+    failures: DispatchCycleFailure[],
+  ): Promise<{ succeeded: true; value: T } | { succeeded: false }> => {
+    try {
+      return { succeeded: true, value: await step() };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(
+        `[StartPreparation] Failed to ${stepName} for ${issueUrl}: ${message}`,
+        error,
+      );
+      failures.push({
+        description: `${stepName} for ${issueUrl}: ${message}`,
+        error,
+      });
+      return { succeeded: false };
+    }
+  };
+
   private buildIssueUrlsWithOpenPrs = (issues: Issue[]): Set<string> => {
     const issueUrlsWithOpenPrs = new Set<string>();
     for (const issue of issues) {
@@ -355,6 +383,7 @@ export class StartPreparationUseCase {
   fetchSpawnCandidateBranchSources = async (
     issueUrls: string[],
     issueUrlsWithKnownOpenPrs: ReadonlySet<string>,
+    failures: DispatchCycleFailure[] = [],
   ): Promise<Map<string, SpawnCandidateBranchSource>> => {
     const branchSourceByIssueUrl = new Map<
       string,
@@ -366,11 +395,18 @@ export class StartPreparationUseCase {
         const issueUrl = issueUrls[nextIndex];
         nextIndex += 1;
         if (issueUrlsWithKnownOpenPrs.has(issueUrl)) {
-          branchSourceByIssueUrl.set(issueUrl, {
-            openPullRequest: null,
-            relatedOpenPullRequests:
-              await this.issueRepository.findRelatedOpenPRs(issueUrl),
-          });
+          const related = await this.isolateIssueStep(
+            issueUrl,
+            'fetch related open pull requests',
+            () => this.issueRepository.findRelatedOpenPRs(issueUrl),
+            failures,
+          );
+          if (related.succeeded) {
+            branchSourceByIssueUrl.set(issueUrl, {
+              openPullRequest: null,
+              relatedOpenPullRequests: related.value,
+            });
+          }
         } else {
           branchSourceByIssueUrl.set(issueUrl, {
             openPullRequest: null,
@@ -652,6 +688,7 @@ export class StartPreparationUseCase {
     let startedInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
+    const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const exclusionCounts = {
       dependedIssueUrls: 0,
       recentlyCreated: 0,
@@ -760,6 +797,7 @@ export class StartPreparationUseCase {
           ),
         ),
       issueUrlsWithOpenPrs,
+      dispatchCycleFailures,
     );
 
     let workerHostCredentialRejection: WorkerHostCredentialRejectedError | null =
@@ -779,11 +817,17 @@ export class StartPreparationUseCase {
         );
         if (exclusionReason !== 'authorNotAllowed') continue;
         const commentBody = `This issue's author (${issue.author}) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.`;
-        await this.createCommentByUrlWithDedup(
+        await this.isolateIssueStep(
           issue.url,
-          commentBody,
-          () => now,
-          null,
+          'post the author-not-allowed comment',
+          () =>
+            this.createCommentByUrlWithDedup(
+              issue.url,
+              commentBody,
+              () => now,
+              null,
+            ),
+          dispatchCycleFailures,
         );
       }
     }
@@ -825,10 +869,16 @@ export class StartPreparationUseCase {
         continue;
       }
       if (storyColorByIssueUrl.get(issue.url) === DISABLED_STORY_OPTION_COLOR) {
-        await this.moveDisabledStoryIssueToIcebox(
-          issue,
-          project,
-          iceboxStatusOption,
+        await this.isolateIssueStep(
+          issue.url,
+          'move the disabled-story issue to Icebox',
+          () =>
+            this.moveDisabledStoryIssueToIcebox(
+              issue,
+              project,
+              iceboxStatusOption,
+            ),
+          dispatchCycleFailures,
         );
         continue;
       }
@@ -838,6 +888,7 @@ export class StartPreparationUseCase {
           await this.fetchSpawnCandidateBranchSources(
             [issue.url],
             issueUrlsWithOpenPrs,
+            dispatchCycleFailures,
           );
         const onDemandBranchSource = onDemandBranchSourceByIssueUrl.get(
           issue.url,
@@ -853,13 +904,22 @@ export class StartPreparationUseCase {
         );
         continue;
       }
-      await adoptIssueAgentDesignationLabel(
-        issue,
-        project,
-        params.agents ?? [],
-        this.projectRepository,
-        this.issueRepository,
+      const adoption = await this.isolateIssueStep(
+        issue.url,
+        'adopt the agent designation label',
+        () =>
+          adoptIssueAgentDesignationLabel(
+            issue,
+            project,
+            params.agents ?? [],
+            this.projectRepository,
+            this.issueRepository,
+          ),
+        dispatchCycleFailures,
       );
+      if (!adoption.succeeded) {
+        continue;
+      }
       const isNoStory = isUnstoriedAwaitingWorkspaceIssue(issue);
       let agent =
         (isNoStory && issue.agent === null
@@ -867,29 +927,40 @@ export class StartPreparationUseCase {
           : agentNameFromDesignation(issue.agent ?? '')) ||
         params.defaultAgentName;
       if (issue.agent === null && !isNoStory) {
-        const staleness = await issueSnapshotStalenessCheck({
-          issueRepository: this.issueRepository,
-          project,
-          snapshotIssue: issue,
-          checkedFieldNames: ['agent'],
-          skippedWriteDescription: `the default Agent write for a spawn candidate`,
-        });
-        if (staleness.type === 'removedFromProject') {
-          continue;
-        }
-        if (staleness.type === 'current') {
-          const agentOptionId = await ensureAgentOptionAndGetId(
-            this.projectRepository,
-            project,
-            agent,
-          );
-          if (agentOptionId !== null) {
-            await this.issueRepository.setIssueAgentField(
-              issue.url,
+        const defaultAgentWrite = await this.isolateIssueStep(
+          issue.url,
+          'write the default Agent field',
+          async () => {
+            const staleness = await issueSnapshotStalenessCheck({
+              issueRepository: this.issueRepository,
               project,
-              agentOptionId,
-            );
-          }
+              snapshotIssue: issue,
+              checkedFieldNames: ['agent'],
+              skippedWriteDescription: `the default Agent write for a spawn candidate`,
+            });
+            if (staleness.type === 'current') {
+              const agentOptionId = await ensureAgentOptionAndGetId(
+                this.projectRepository,
+                project,
+                agent,
+              );
+              if (agentOptionId !== null) {
+                await this.issueRepository.setIssueAgentField(
+                  issue.url,
+                  project,
+                  agentOptionId,
+                );
+              }
+            }
+            return staleness.type;
+          },
+          dispatchCycleFailures,
+        );
+        if (
+          !defaultAgentWrite.succeeded ||
+          defaultAgentWrite.value === 'removedFromProject'
+        ) {
+          continue;
         }
       }
       const labelModelName = issue.labels
@@ -930,58 +1001,72 @@ export class StartPreparationUseCase {
         (pr) => !isPullRequestInIssueRepository(pr),
       );
       if (sameRepoRelatedPRs.length > 1) {
-        const latestSessionBranchName =
-          await this.issueLatestSessionBranchRepository.findBranchNameByIssue(
-            issue,
-          );
-        const canonicalPullRequestSelection = canonicalPullRequestSelect(
-          [sameRepoRelatedPRs[0], ...sameRepoRelatedPRs.slice(1)],
-          latestSessionBranchName,
-        );
-        const canonicalPR = canonicalPullRequestSelection.canonicalPullRequest;
-        const duplicatePRs =
-          canonicalPullRequestSelection.duplicatePullRequests;
-        const adoptionReasonSentence =
-          canonicalPullRequestAdoptionReasonSentence(
-            canonicalPullRequestSelection,
-          );
-        for (const duplicatePR of duplicatePRs) {
-          await this.issueRepository.closePullRequest(duplicatePR.url);
-          if (duplicatePR.branchName !== null) {
-            await this.issueRepository.deletePullRequestBranch(
-              duplicatePR.url,
-              duplicatePR.branchName,
-            );
-          }
-          const duplicatePrCommentBody = [
-            `This PR was automatically closed to resolve multiple-open-PR ambiguity for issue ${issue.url}. The adopted canonical PR is ${canonicalPR.url}.`,
-            ...(adoptionReasonSentence === null
-              ? []
-              : [adoptionReasonSentence]),
-          ].join(' ');
-          await this.createCommentByUrlWithDedup(
-            duplicatePR.url,
-            duplicatePrCommentBody,
-            () => new Date(),
-          );
-        }
-        const removedPrUrls = duplicatePRs.map((pr) => pr.url).join(', ');
-        const issueCommentBody = [
-          `${duplicatePRs.length} duplicate PR(s) were automatically closed to resolve multiple-open-PR ambiguity.\n\nRemoved PRs: ${removedPrUrls}\nAdopted PR: ${canonicalPR.url}`,
-          ...(adoptionReasonSentence === null ? [] : [adoptionReasonSentence]),
-        ].join('\n');
-        await this.createCommentByUrlWithDedup(
+        const canonicalHead = await this.isolateIssueStep(
           issue.url,
-          issueCommentBody,
-          () => new Date(),
+          'close duplicate open pull requests',
+          async (): Promise<string | null> => {
+            const latestSessionBranchName =
+              await this.issueLatestSessionBranchRepository.findBranchNameByIssue(
+                issue,
+              );
+            const canonicalPullRequestSelection = canonicalPullRequestSelect(
+              [sameRepoRelatedPRs[0], ...sameRepoRelatedPRs.slice(1)],
+              latestSessionBranchName,
+            );
+            const canonicalPR =
+              canonicalPullRequestSelection.canonicalPullRequest;
+            const duplicatePRs =
+              canonicalPullRequestSelection.duplicatePullRequests;
+            const adoptionReasonSentence =
+              canonicalPullRequestAdoptionReasonSentence(
+                canonicalPullRequestSelection,
+              );
+            for (const duplicatePR of duplicatePRs) {
+              await this.issueRepository.closePullRequest(duplicatePR.url);
+              if (duplicatePR.branchName !== null) {
+                await this.issueRepository.deletePullRequestBranch(
+                  duplicatePR.url,
+                  duplicatePR.branchName,
+                );
+              }
+              const duplicatePrCommentBody = [
+                `This PR was automatically closed to resolve multiple-open-PR ambiguity for issue ${issue.url}. The adopted canonical PR is ${canonicalPR.url}.`,
+                ...(adoptionReasonSentence === null
+                  ? []
+                  : [adoptionReasonSentence]),
+              ].join(' ');
+              await this.createCommentByUrlWithDedup(
+                duplicatePR.url,
+                duplicatePrCommentBody,
+                () => new Date(),
+              );
+            }
+            const removedPrUrls = duplicatePRs.map((pr) => pr.url).join(', ');
+            const issueCommentBody = [
+              `${duplicatePRs.length} duplicate PR(s) were automatically closed to resolve multiple-open-PR ambiguity.\n\nRemoved PRs: ${removedPrUrls}\nAdopted PR: ${canonicalPR.url}`,
+              ...(adoptionReasonSentence === null
+                ? []
+                : [adoptionReasonSentence]),
+            ].join('\n');
+            await this.createCommentByUrlWithDedup(
+              issue.url,
+              issueCommentBody,
+              () => new Date(),
+            );
+            return canonicalPR.branchName;
+          },
+          dispatchCycleFailures,
         );
-        if (canonicalPR.branchName === null) {
+        if (!canonicalHead.succeeded) {
+          continue;
+        }
+        if (canonicalHead.value === null) {
           console.warn(
             `Skipping issue ${issue.url}: adopted canonical PR has unavailable head branch.`,
           );
           continue;
         }
-        branchName = canonicalPR.branchName;
+        branchName = canonicalHead.value;
       } else if (sameRepoRelatedPRs.length === 1) {
         if (sameRepoRelatedPRs[0].branchName === null) {
           console.warn(
@@ -1009,13 +1094,23 @@ export class StartPreparationUseCase {
         continue;
       }
 
-      const staleness = await issueSnapshotStalenessCheck({
-        issueRepository: this.issueRepository,
-        project,
-        snapshotIssue: issue,
-        checkedFieldNames: ['status', 'isClosed'],
-        skippedWriteDescription: `the Preparation status write for a spawn candidate`,
-      });
+      const stalenessCheck = await this.isolateIssueStep(
+        issue.url,
+        're-fetch the Preparation status snapshot',
+        () =>
+          issueSnapshotStalenessCheck({
+            issueRepository: this.issueRepository,
+            project,
+            snapshotIssue: issue,
+            checkedFieldNames: ['status', 'isClosed'],
+            skippedWriteDescription: `the Preparation status write for a spawn candidate`,
+          }),
+        dispatchCycleFailures,
+      );
+      if (!stalenessCheck.succeeded) {
+        continue;
+      }
+      const staleness = stalenessCheck.value;
       if (staleness.type === 'removedFromProject') {
         continue;
       }
@@ -1465,6 +1560,12 @@ export class StartPreparationUseCase {
     );
     if (workerHostCredentialRejection !== null) {
       throw workerHostCredentialRejection;
+    }
+    if (dispatchCycleFailures.length > 0) {
+      throw createErrorAggregate(
+        dispatchCycleFailures.map(({ error }) => error),
+        `Failed ${dispatchCycleFailures.length} operation(s) while dispatching for project ${params.projectUrl}: ${dispatchCycleFailures.map(({ description }) => description).join('; ')}`,
+      );
     }
     return { rotationOrder, launchedWorkerCount: startedInThisRunCount };
   };

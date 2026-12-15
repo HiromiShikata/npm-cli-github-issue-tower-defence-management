@@ -44,8 +44,10 @@ describe('StartPreparationUseCase.run isolates per-issue REST failures', () => {
     );
 
     expect(thrown).toBeInstanceOf(AggregateError);
-    expect((thrown as AggregateError).message).toContain(strangerIssue.url);
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(1);
+    expect(thrown instanceof AggregateError ? thrown.message : '').toContain(
+      strangerIssue.url,
+    );
+    expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(
       harness.issueRepository.updateStatus.mock.calls.map(
         ([, issue]) => issue.url,

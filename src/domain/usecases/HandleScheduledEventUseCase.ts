@@ -631,16 +631,28 @@ ${JSON.stringify(e)}
         }),
       failures,
     );
+    let slowSweepFailure: Error | null = null;
     if (runSlowSweep) {
-      await this.runSlowSweepUseCases(
-        input,
-        project,
-        issues,
-        cacheUsed,
-        targetDateTimes,
-        storyObjectMap,
-        now,
-      );
+      try {
+        await this.runSlowSweepUseCases(
+          input,
+          project,
+          issues,
+          cacheUsed,
+          targetDateTimes,
+          storyObjectMap,
+          now,
+        );
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+        console.error(
+          `[HandleScheduledEvent] Slow sweep failed for project ${project.url}; dispatch still runs in this cycle and the failure is rethrown after it: ${error.message}`,
+          error,
+        );
+        slowSweepFailure = error;
+      }
     } else {
       await this.runOperationIsolated(
         `remove resolved depended issue URLs for project ${project.url}`,
@@ -855,25 +867,44 @@ ${JSON.stringify(e)}
         );
       }
       await this.issueNoStatusUpdateUseCase.run({ project, issues });
-      const preparationResult = await this.startPreparationUseCase.run({
-        projectUrl: input.projectUrl,
-        defaultAgentName: startPreparation.defaultAgentName,
-        defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
-        defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
-        configFilePath: startPreparation.configFilePath,
-        maximumPreparingIssuesCount:
-          startPreparation.maximumPreparingIssuesCount,
-        allowedIssueAuthors,
-        manager: input.manager,
-        codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
-        labelsAsLlmAgentName,
-        agents: input.agents ?? null,
-        llmModelNameByAgentName: input.llmModelNameByAgentName,
-      });
+      let preparationResult: Awaited<
+        ReturnType<StartPreparationUseCase['run']>
+      >;
+      try {
+        preparationResult = await this.startPreparationUseCase.run({
+          projectUrl: input.projectUrl,
+          defaultAgentName: startPreparation.defaultAgentName,
+          defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
+          defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
+          configFilePath: startPreparation.configFilePath,
+          maximumPreparingIssuesCount:
+            startPreparation.maximumPreparingIssuesCount,
+          allowedIssueAuthors,
+          manager: input.manager,
+          codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
+          labelsAsLlmAgentName,
+          agents: input.agents ?? null,
+          llmModelNameByAgentName: input.llmModelNameByAgentName,
+        });
+      } catch (preparationError) {
+        if (slowSweepFailure === null) {
+          throw preparationError;
+        }
+        throw createErrorAggregate(
+          [slowSweepFailure, preparationError],
+          `Slow sweep and dispatch both failed for project ${project.url}: ${slowSweepFailure.message}`,
+        );
+      }
+      if (slowSweepFailure !== null) {
+        throw slowSweepFailure;
+      }
       return {
         rotationOrder: preparationResult.rotationOrder,
         launchedWorkerCount: preparationResult.launchedWorkerCount,
       };
+    }
+    if (slowSweepFailure !== null) {
+      throw slowSweepFailure;
     }
     return { rotationOrder: null };
   };
