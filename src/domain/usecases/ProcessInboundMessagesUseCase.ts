@@ -15,6 +15,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
+import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import {
   buildInboundTriagePrompt,
   chunkInboundItems,
@@ -322,11 +323,12 @@ export class ProcessInboundMessagesUseCase {
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
     let created: CandidateTask;
     try {
+      const title = inboundNewTaskTitleOf(message);
       created = await tasks.createTask({
         taskRepository: project.taskRepository,
-        title: inboundNewTaskTitleOf(message),
+        title,
         body: inboundNewTaskBodyOf(message),
-        labelNames: project.newTaskLabelNames,
+        labelNames: newTaskLabelNamesOf({ title, project }),
       });
     } catch (error) {
       releaseNewTaskReservation?.();

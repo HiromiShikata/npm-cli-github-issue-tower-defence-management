@@ -19,6 +19,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     criteriaFilePath: 'criteria.md',
     skipLabelIds: [],
     newTaskLabelNames: [],
+    newTaskLabelRules: [],
   };
   const makeRecord = (
     messageId: string,

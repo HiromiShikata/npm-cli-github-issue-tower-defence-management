@@ -1,6 +1,7 @@
 import type {
   InboundIngestConfig,
   InboundIngestProjectConfig,
+  InboundNewTaskLabelRule,
 } from '../../entities/inboundMessage/InboundIngestConfig';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -40,6 +41,36 @@ const stringArray = (
   return strings;
 };
 
+const newTaskLabelRulesOf = (
+  record: Record<string, unknown>,
+  path: string,
+): InboundNewTaskLabelRule[] => {
+  const value = record.newTaskLabelRules;
+  if (value === undefined) return [];
+  if (!isUnknownArray(value)) {
+    throw new Error(`${path}.newTaskLabelRules must be an array of objects`);
+  }
+  return value.map((rule) => {
+    if (!isRecord(rule)) {
+      throw new Error(`${path}.newTaskLabelRules must be an array of objects`);
+    }
+    const titleIncludesAny = stringArray(
+      rule,
+      'titleIncludesAny',
+      `${path}.newTaskLabelRules`,
+    );
+    if (titleIncludesAny.length === 0) {
+      throw new Error(
+        `${path}.newTaskLabelRules.titleIncludesAny must be a non-empty array of non-empty strings`,
+      );
+    }
+    return {
+      titleIncludesAny,
+      labelNames: stringArray(rule, 'labelNames', `${path}.newTaskLabelRules`),
+    };
+  });
+};
+
 const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!isRecord(raw)) throw new Error(`${path} must be an object`);
   const taskRepository = requiredString(raw, 'taskRepository', path);
@@ -61,6 +92,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     criteriaFilePath: requiredString(raw, 'criteriaFilePath', path),
     skipLabelIds: stringArray(raw, 'skipLabelIds', path),
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
+    newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
   };
 };

@@ -133,6 +133,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
       criteriaFilePath: '/tmp/criteria',
       skipLabelIds: [],
       newTaskLabelNames: [],
+      newTaskLabelRules: [],
     },
     triageModel: 'model',
     criteriaText: 'criteria',
