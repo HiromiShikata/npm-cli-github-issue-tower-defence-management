@@ -168,12 +168,26 @@ describe('ProcessInboundMessagesUseCase', () => {
         subject: 'Call 0312-345-678',
       }),
     ]);
-    expect(fakes.search.mock.calls.map((call) => call[1])).toEqual([
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      1,
+      project.taskRepository,
       'spaces/space-1/threads/thread-m1',
+    );
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      2,
+      project.taskRepository,
       'spaces/space-1',
+    );
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      3,
+      project.taskRepository,
       '0312345678',
+    );
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      4,
+      project.taskRepository,
       'sender@example.com',
-    ]);
+    );
     expect(triagePromptAt(fakes.triage, 0)).toEqual(
       expect.stringMatching(/https:\/\/github\.com\/o\/r\/issues\/(1|2|3|4)/),
     );
@@ -242,9 +256,11 @@ describe('ProcessInboundMessagesUseCase', () => {
       ),
     });
     const result = await run(fakes, [message('m1')]);
-    expect(fakes.search.mock.calls.map((call) => call[1])).toEqual([
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      1,
+      project.taskRepository,
       'thread-m1',
-    ]);
+    );
     expect(result.outcomes[0]).toEqual({
       messageKey: 'gmail:m1',
       outcome: 'recordedWithoutTriage',

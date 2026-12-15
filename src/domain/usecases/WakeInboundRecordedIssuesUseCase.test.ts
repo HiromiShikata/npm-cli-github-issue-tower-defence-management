@@ -6,13 +6,13 @@ import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/N
 describe('WakeInboundRecordedIssuesUseCase', () => {
   it('does not wake a destination-free pending entry', async () => {
     const updateStatus = jest.fn(async () => undefined);
+    const pendingEntry = {
+      issueUrl: 'placeholder',
+      recordedAtIso: '2026-12-13T11:10:00.000Z',
+    };
+    Object.defineProperty(pendingEntry, 'issueUrl', { value: null });
     const wakeState = {
-      readPending: jest.fn(async () => [
-        {
-          issueUrl: null as unknown as string,
-          recordedAtIso: '2026-12-13T11:10:00.000Z',
-        },
-      ]),
+      readPending: jest.fn(async () => [pendingEntry]),
       removePending: jest.fn(async () => undefined),
       writePending: jest.fn(),
     };

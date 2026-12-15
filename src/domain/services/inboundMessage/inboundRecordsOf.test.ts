@@ -107,12 +107,12 @@ describe('inbound records', () => {
 
   it('records a destination-free record without waking an issue', () => {
     const messageValue = message('m8');
-    const outcomes = [
+    const outcomes: InboundMessageOutcome[] = [
       {
         messageKey: inboundMessageKeyOf(messageValue),
         outcome: 'recordedWithoutDestination',
       },
-    ] as unknown as InboundMessageOutcome[];
+    ];
     expect(
       inboundTriageRecordsOf({
         outcomes,

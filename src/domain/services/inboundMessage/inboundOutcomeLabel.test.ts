@@ -6,7 +6,7 @@ describe('labelNameForOutcome', () => {
     { outcome: 'recorded', expected: 'recorded-label' },
     { outcome: 'recordedWithoutTriage', expected: 'recorded-label' },
     {
-      outcome: 'recordedWithoutDestination' as unknown as InboundOutcome,
+      outcome: 'recordedWithoutDestination',
       expected: 'no-action-label',
     },
     { outcome: 'actionOnExistingTask', expected: 'recorded-label' },

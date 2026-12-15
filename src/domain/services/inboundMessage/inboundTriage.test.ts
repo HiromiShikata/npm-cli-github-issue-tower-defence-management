@@ -32,11 +32,11 @@ const taskB: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/2',
   title: 'Task B',
 };
-const taskWithSummary = {
+const taskWithSummary: CandidateTask & { summary: string } = {
   issueUrl: 'https://github.com/o/r/issues/3',
   title: 'Task C',
   summary: 'Existing matter summary',
-} as CandidateTask;
+};
 
 const items: InboundTriageBatchItem[] = [
   { message: message('m1'), candidates: [taskA, taskB] },
@@ -254,7 +254,7 @@ describe('buildInboundTriagePrompt', () => {
       ],
     });
     expect(prompt).toContain(
-      `  - ${taskWithSummary.issueUrl} ${taskWithSummary.title} | ${(taskWithSummary as unknown as { summary: string }).summary}`,
+      `  - ${taskWithSummary.issueUrl} ${taskWithSummary.title} | ${taskWithSummary.summary}`,
     );
     expect(prompt).toContain(`  - ${taskA.issueUrl} ${taskA.title}`);
     expect(prompt).not.toContain(`  - ${taskA.issueUrl} ${taskA.title} |`);

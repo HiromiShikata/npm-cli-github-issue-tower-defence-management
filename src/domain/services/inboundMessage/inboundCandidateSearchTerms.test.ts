@@ -1,18 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-
-type CandidateSearchTerms = {
-  conversationId: string | null;
-  spaceId: string | null;
-  phoneNumbers: string[];
-  senderAddress: string | null;
-};
-
-const candidateSearchTermsOf = (
-  messageValue: InboundMessage,
-): CandidateSearchTerms =>
-  jest
-    .requireActual('./inboundCandidateSearchTerms')
-    .candidateSearchTermsOf(messageValue);
+import { candidateSearchTermsOf } from './inboundCandidateSearchTerms';
 
 const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   messageId: 'm1',
