@@ -174,7 +174,7 @@ const trackPersistedWrite = (
           reason: 'stored_count_unavailable',
         }),
     );
-    persistedSubmitFailureHandler?.(action, cause);
+    if (kind === 'put') persistedSubmitFailureHandler?.(action, cause);
     refreshPersistedConsoleActions().catch((refreshCause: unknown) => {
       console.error('Failed to re-read the saved submits:', refreshCause);
     });

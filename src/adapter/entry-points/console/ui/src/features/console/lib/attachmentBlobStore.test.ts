@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory } from 'fake-indexeddb';
 import { createAttachmentBlobStore } from './attachmentBlobStore';
 
 if (typeof globalThis.structuredClone === 'undefined') {
@@ -20,6 +20,121 @@ const readText = (file: File): Promise<string> =>
   });
 
 describe('attachmentBlobStore', () => {
+  it.each([
+    [
+      'putAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.putAttachments('closed', [makeFile('closed.txt', 'closed')]),
+    ],
+    [
+      'loadAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.loadAttachments('closed', 1),
+    ],
+    [
+      'deleteAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.deleteAttachments('closed'),
+    ],
+  ])(
+    'reopens the cached database after it closes before %s',
+    async (_operation, operation) => {
+      const factory = new IDBFactory();
+      const openSpy = jest.spyOn(factory, 'open');
+      const store = createAttachmentBlobStore(() => factory);
+      await store.putAttachments('closed', [
+        makeFile('existing.txt', 'existing'),
+      ]);
+      const firstDatabase = openSpy.mock.results[0]?.value
+        .result as IDBDatabase;
+      firstDatabase.close();
+      const originalTransaction = IDBDatabase.prototype.transaction;
+      const transactionSpy = jest
+        .spyOn(IDBDatabase.prototype, 'transaction')
+        .mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
+          if (this === firstDatabase) {
+            throw new DOMException('database is closing', 'InvalidStateError');
+          }
+          return originalTransaction.apply(this, args);
+        });
+
+      try {
+        await operation(store);
+        expect(openSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        transactionSpy.mockRestore();
+      }
+    },
+  );
+
+  it('retries a put once when its transaction throws InvalidStateError', async () => {
+    const factory = new IDBFactory();
+    const store = createAttachmentBlobStore(() => factory);
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    let transactionCalls = 0;
+    const transactionSpy = jest
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(function (
+        this: IDBDatabase,
+        ...args: Parameters<IDBDatabase['transaction']>
+      ) {
+        transactionCalls += 1;
+        if (transactionCalls === 1) {
+          throw new DOMException('database is closing', 'InvalidStateError');
+        }
+        return originalTransaction.apply(this, args);
+      });
+
+    try {
+      await store.putAttachments('retry', [makeFile('retry.txt', 'retry')]);
+    } finally {
+      transactionSpy.mockRestore();
+    }
+
+    expect(transactionCalls).toBe(2);
+    expect(
+      (await store.loadAttachments('retry', 1)).map((file) => file.name),
+    ).toEqual(['retry.txt']);
+  });
+
+  it.each([
+    [
+      'putAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.putAttachments('error', []),
+    ],
+    [
+      'loadAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.loadAttachments('error', 0),
+    ],
+    [
+      'deleteAttachments',
+      async (store: ReturnType<typeof createAttachmentBlobStore>) =>
+        store.deleteAttachments('error'),
+    ],
+  ])(
+    'rethrows a non-InvalidStateError from %s',
+    async (_operation, operation) => {
+      const store = createAttachmentBlobStore(() => new IDBFactory());
+      const failure = new Error('transaction refused');
+      const transactionSpy = jest
+        .spyOn(IDBDatabase.prototype, 'transaction')
+        .mockImplementation(() => {
+          throw failure;
+        });
+
+      try {
+        await expect(operation(store)).rejects.toBe(failure);
+      } finally {
+        transactionSpy.mockRestore();
+      }
+    },
+  );
+
   it('retries IndexedDB opening after the first open fails', async () => {
     let openCount = 0;
     const factory = {

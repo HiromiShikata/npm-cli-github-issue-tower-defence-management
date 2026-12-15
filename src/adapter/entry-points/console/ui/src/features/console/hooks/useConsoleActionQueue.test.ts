@@ -446,6 +446,69 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
+  it('removes every offline payload after a direct send succeeds despite a partial persistence failure', async () => {
+    const storedActions = new Map<string, Record<string, unknown>>();
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(new Error('IndexedDB is unavailable'))
+      .mockImplementationOnce(async (action) => {
+        storedActions.set(action.id, action);
+      });
+    const listActions = jest
+      .spyOn(durableSubmitQueueStore, 'listActions')
+      .mockImplementation(async () => [...storedActions.values()] as never);
+    const removeAction = jest
+      .spyOn(durableSubmitQueueStore, 'removeAction')
+      .mockImplementation(async (id) => {
+        storedActions.delete(id);
+      });
+    let resolveSubmit!: () => void;
+    const fetchMock = jest.fn(async () => {
+      await new Promise<void>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      act(() => {
+        result.current.enqueue(
+          makeAction({
+            commit: directCommit('/api/direct'),
+            offline: [
+              commentOfflinePayload,
+              {
+                ...closeOfflinePayload,
+                requestBody: { ...closeOfflinePayload.requestBody },
+              },
+            ],
+          }),
+        );
+      });
+
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(putAction).toHaveBeenCalledTimes(2);
+      expect(storedActions.size).toBe(1);
+      resolveSubmit();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+      expect(fetchMock).toHaveBeenCalledWith('/api/direct', {
+        method: 'POST',
+      });
+      expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+    } finally {
+      putAction.mockRestore();
+      listActions.mockRestore();
+      removeAction.mockRestore();
+    }
+  });
+
   it('surfaces the server elapsed-comment pending signal through the queue error', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -866,6 +929,128 @@ describe('useConsoleActionQueue', () => {
       queued: ['offline-network'],
       failed: [],
     });
+  });
+
+  it('does not report a successful server submit as failed when removing its persisted record fails', async () => {
+    const persistenceFailure = new Error('IndexedDB is unavailable');
+    const removeAction = jest
+      .spyOn(durableSubmitQueueStore, 'removeAction')
+      .mockRejectedValue(persistenceFailure);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'persist-after-submit',
+        actionId: 'persist-after-submit',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
+
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      await act(async () => {
+        for (let tick = 0; tick < 10; tick += 1) {
+          await flushMicrotasks();
+        }
+      });
+
+      expect(result.current.error).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            reason: expect.stringContaining('Could not save to this browser'),
+          }),
+        ]),
+      );
+      expect(result.current.writeState.status).toBe('succeeded');
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to save a submit in IndexedDB:',
+        persistenceFailure,
+      );
+      expect(removeAction).toHaveBeenCalledWith('persist-after-submit');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('keeps the persisted entry until the server submit resolves', async () => {
+    let resolveSubmit: (() => void) | undefined;
+    global.fetch = jest.fn(async () => {
+      await new Promise<void>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }) as unknown as typeof fetch;
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'persist-until-resolved',
+        actionId: 'persist-until-resolved',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
+    await whenPersistedWritesSettled();
+    const removeAction = jest.spyOn(durableSubmitQueueStore, 'removeAction');
+
+    try {
+      renderHook(() => useConsoleActionQueue());
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(removeAction).not.toHaveBeenCalledWith('persist-until-resolved');
+      expect(
+        (await durableSubmitQueueStore.listActions()).map(
+          (action) => action.id,
+        ),
+      ).toContain('persist-until-resolved');
+
+      await act(async () => {
+        resolveSubmit?.();
+        await flushMicrotasks();
+      });
+      expect(removeAction).toHaveBeenCalledWith('persist-until-resolved');
+    } finally {
+      removeAction.mockRestore();
+    }
+  });
+
+  it('keeps a server submit failure as a failed write', async () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          commit: jest
+            .fn<Promise<void>, []>()
+            .mockRejectedValue(new Error('server rejected')),
+        }),
+      );
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+      await flushMicrotasks();
+    });
+
+    expect(result.current.writeState).toEqual({
+      status: 'failed',
+      attempt: 1,
+    });
+    expect(result.current.error).toEqual([
+      expect.objectContaining({ message: 'Approved — PR #851' }),
+    ]);
   });
 
   it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
@@ -2938,4 +3123,29 @@ describe('client diagnostics reconnect flush in the console action queue', () =>
     expect(flushMock).toHaveBeenCalled();
     unmount();
   });
+});
+
+it('surfaces a stored listActions rejection from console action hydration', async () => {
+  jest.resetModules();
+  const failure = new Error('stored queue unavailable');
+  jest.doMock('../lib/durableSubmitQueueStore', () => {
+    const actual = jest.requireActual('../lib/durableSubmitQueueStore');
+    return {
+      ...actual,
+      durableSubmitQueueStore: {
+        ...actual.durableSubmitQueueStore,
+        listActions: jest.fn().mockRejectedValue(failure),
+      },
+    };
+  });
+
+  try {
+    await jest.isolateModulesAsync(async () => {
+      const { hydrateConsoleActionQueue } =
+        await import('./consoleActionDelivery');
+      await expect(hydrateConsoleActionQueue()).rejects.toBe(failure);
+    });
+  } finally {
+    jest.dontMock('../lib/durableSubmitQueueStore');
+  }
 });

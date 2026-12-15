@@ -108,6 +108,7 @@ export type ConsoleQueuedAction = {
     actionId: string,
   ) => Promise<void>;
   commitActionId?: string;
+  persistedSubmitIds?: string[];
   advance: () => void;
   revertAdvance?: () => void;
   optimistic?: () => void;
@@ -612,8 +613,13 @@ export const useConsoleActionQueue = (
         .then(() => {
           setError((prev) => prev.filter((error) => error.id !== errorId));
           releaseReloadHoldFor(action);
-          for (const payload of offlinePayloads) {
-            const id = payload.id ?? '';
+          const persistedSubmitIds = new Set([
+            ...offlinePayloads.flatMap((payload) =>
+              payload.id === undefined ? [] : [payload.id],
+            ),
+            ...(action.persistedSubmitIds ?? []),
+          ]);
+          for (const id of persistedSubmitIds) {
             removePersistedConsoleAction(id, 'delivered');
           }
           setWriteState({ status: 'succeeded', attempt });
@@ -861,7 +867,6 @@ export const useConsoleActionQueue = (
               return;
             }
             for (const submit of persisted) {
-              removePersistedConsoleAction(submit.id, 'delivered');
               releasePersistedConsoleActions([submit.id]);
             }
             releaseReloadHoldFor(entryAction);
@@ -869,6 +874,7 @@ export const useConsoleActionQueue = (
               ...action,
               offline: undefined,
               commitActionId: persisted[0]?.id,
+              persistedSubmitIds: persisted.map((submit) => submit.id),
             };
             const currentEntry = pendingEntriesRef.current.get(id);
             if (currentEntry !== undefined) {
@@ -924,6 +930,7 @@ export const useConsoleActionQueue = (
           setFlushProgress((prev) =>
             prev === null ? null : { ...prev, sent: prev.sent + 1 },
           );
+          setWriteState({ status: 'succeeded', attempt: attemptRef.current });
         },
         onFailed: reportSubmitFailure,
       }).then((outcome) => {
