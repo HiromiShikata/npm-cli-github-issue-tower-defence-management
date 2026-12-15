@@ -2157,8 +2157,11 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
       url: `${ORIGIN}/projects/umino/queued`,
       mode: 'navigate',
     });
+    const startedAt = Date.now();
     const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+    const answeredAfterMs = Date.now() - startedAt;
 
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+    expect(answeredAfterMs).toBeLessThan(2000);
   }, 10_000);
 });

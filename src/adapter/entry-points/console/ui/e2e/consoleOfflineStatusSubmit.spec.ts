@@ -4,6 +4,7 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
+const SAVED_BOARD_ITEM_TITLE = 'Add telemetry to the TDPM cost dashboard';
 const FURTHER_COMMENT_BODY = 'written after reloading while offline';
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
@@ -124,8 +125,11 @@ test.describe('console offline submit is queued until the server confirms it', (
     await expectQueuedAndNotSent(page);
 
     await page.locator('.console-tab', { hasText: 'Queued' }).click();
-    await expect(page.locator('.console-item-row').first()).toBeVisible();
-    await page.locator('.console-item-row').first().click();
+    const savedBoardRow = page.locator('.console-item-row', {
+      hasText: SAVED_BOARD_ITEM_TITLE,
+    });
+    await expect(savedBoardRow).toBeVisible();
+    await savedBoardRow.click();
     const queuedBefore = (await readPersistedSubmits(page)).length;
     await page.locator('.console-composer-input').fill(FURTHER_COMMENT_BODY);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
