@@ -269,7 +269,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     },
   );
 
-  it('creates a task for a single thread match when triage chooses new, and queues a wake for it', async () => {
+  it('records an action on the single thread match without creating a task', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [],
@@ -285,27 +285,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       })),
     });
     const result = await run(fakes, [message('m1')]);
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(result.outcomes).toEqual([
-      {
-        messageKey: 'gmail:m1',
-        outcome: 'threadMatchedWoken',
-        issueUrl: 'https://github.com/o/r/issues/9',
-        createdTask: true,
-      },
-    ]);
-  });
-
-  it('comments and wakes a single thread match when triage fails, so nothing is lost', async () => {
-    const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [],
-      ),
-      triage: jest.fn(async () => {
-        throw new Error('model unavailable');
-      }),
-    });
-    const result = await run(fakes, [message('m1')]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
       expect.stringContaining('Conversation id: thread-m1'),
@@ -318,10 +298,30 @@ describe('ProcessInboundMessagesUseCase', () => {
         createdTask: false,
       },
     ]);
-    expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
-  it('comments and wakes a single thread match when triage gives no judgement, so nothing is lost', async () => {
+  it('retries a single thread match when triage fails without commenting or waking', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'thread-m1' ? [taskA] : [],
+      ),
+      triage: jest.fn(async () => {
+        throw new Error('model unavailable');
+      }),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'failed',
+        reason: 'model unavailable',
+      },
+    ]);
+    expect([...fakes.processed]).toEqual([]);
+  });
+
+  it('retries a single thread match when triage gives no judgement without commenting or waking', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [],
@@ -329,12 +329,13 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [message('m1')]);
     expect(fakes.triage).toHaveBeenCalledTimes(2);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
-        outcome: 'threadMatchedWoken',
-        issueUrl: taskA.issueUrl,
-        createdTask: false,
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
       },
     ]);
   });

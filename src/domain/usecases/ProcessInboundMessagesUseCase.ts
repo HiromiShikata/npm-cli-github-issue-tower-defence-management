@@ -245,7 +245,6 @@ export class ProcessInboundMessagesUseCase {
       for (const item of aiItems) {
         await this.settleWithoutJudgement(
           item,
-          threadTaskByMessageKey,
           { outcome: 'failed', reason },
           outcomes,
         );
@@ -280,7 +279,6 @@ export class ProcessInboundMessagesUseCase {
         for (const item of unjudgedItems) {
           await this.settleWithoutJudgement(
             item,
-            threadTaskByMessageKey,
             { outcome: 'failed', reason },
             outcomes,
           );
@@ -295,7 +293,6 @@ export class ProcessInboundMessagesUseCase {
       if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
       await this.settleWithoutJudgement(
         item,
-        threadTaskByMessageKey,
         {
           outcome: 'unjudged',
           reason: 'triage returned no judgement for this message',
@@ -332,37 +329,11 @@ export class ProcessInboundMessagesUseCase {
 
   private async settleWithoutJudgement(
     item: InboundTriageBatchItem,
-    threadTaskByMessageKey: Map<string, string>,
     fallbackOutcome: { outcome: 'failed' | 'unjudged'; reason: string },
     outcomes: InboundMessageOutcome[],
   ): Promise<void> {
     const messageKey = inboundMessageKeyOf(item.message);
-    const threadTaskUrl = threadTaskByMessageKey.get(messageKey);
-    if (threadTaskUrl === undefined) {
-      outcomes.push({ messageKey, ...fallbackOutcome });
-      return;
-    }
-    try {
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(item.message),
-      );
-      await this.dependencies.processedStateRepository.markProcessed([
-        messageKey,
-      ]);
-      outcomes.push({
-        messageKey,
-        outcome: 'threadMatchedWoken',
-        issueUrl: threadTaskUrl,
-        createdTask: false,
-      });
-    } catch (error) {
-      outcomes.push({
-        messageKey,
-        outcome: 'failed',
-        reason: errorReasonOf(error),
-      });
-    }
+    outcomes.push({ messageKey, ...fallbackOutcome });
   }
 
   private async act(
@@ -385,6 +356,17 @@ export class ProcessInboundMessagesUseCase {
         outcome: 'threadMatchedNotWoken',
         issueUrl: threadTaskUrl,
         category: 'ignore',
+      };
+    }
+    if (threadTaskUrl !== null && judgement.category === 'action') {
+      await tasks.commentOnTask(
+        threadTaskUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      return {
+        outcome: 'threadMatchedWoken',
+        issueUrl: threadTaskUrl,
+        createdTask: false,
       };
     }
     if (
