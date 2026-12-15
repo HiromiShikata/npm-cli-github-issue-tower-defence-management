@@ -446,6 +446,69 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
+  it('removes every offline payload after a direct send succeeds despite a partial persistence failure', async () => {
+    const storedActions = new Map<string, Record<string, unknown>>();
+    const putAction = jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementationOnce(async (action) => {
+        storedActions.set(action.id, action);
+      })
+      .mockRejectedValueOnce(new Error('IndexedDB is unavailable'));
+    const listActions = jest
+      .spyOn(durableSubmitQueueStore, 'listActions')
+      .mockImplementation(async () => [...storedActions.values()] as never);
+    const removeAction = jest
+      .spyOn(durableSubmitQueueStore, 'removeAction')
+      .mockImplementation(async (id) => {
+        storedActions.delete(id);
+      });
+    let resolveSubmit!: () => void;
+    const fetchMock = jest.fn(async () => {
+      await new Promise<void>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      act(() => {
+        result.current.enqueue(
+          makeAction({
+            commit: directCommit('/api/direct'),
+            offline: [
+              commentOfflinePayload,
+              {
+                ...closeOfflinePayload,
+                requestBody: { ...closeOfflinePayload.requestBody },
+              },
+            ],
+          }),
+        );
+      });
+
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(putAction).toHaveBeenCalledTimes(2);
+      expect(storedActions.size).toBe(1);
+      resolveSubmit();
+      await act(async () => {
+        await flushMicrotasks();
+      });
+      expect(fetchMock).toHaveBeenCalledWith('/api/direct', {
+        method: 'POST',
+      });
+      expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+    } finally {
+      putAction.mockRestore();
+      listActions.mockRestore();
+      removeAction.mockRestore();
+    }
+  });
+
   it('surfaces the server elapsed-comment pending signal through the queue error', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
