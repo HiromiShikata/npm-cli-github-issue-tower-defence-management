@@ -1,3 +1,11 @@
+## [2.259.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.0...v2.259.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** hold messages instead of giving up when the GitHub search rate limit is hit ([#4058](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4058)) ([1f0e83a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f0e83af5d1c25027acd4f3f51f770e5a8a7dc56))
+* **inbound:** pass the assignee login in the search failure repository tests ([#4062](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4062)) ([06eeef6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/06eeef6544e5029e25fa0659df9c91e596eb21ae))
+
 # [2.259.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.3...v2.259.0) (2026-12-15)
 
 
