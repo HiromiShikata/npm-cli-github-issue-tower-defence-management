@@ -72,10 +72,11 @@ test.describe('console offline submit is queued until the server confirms it', (
     await waitForServiceWorkerControl(page);
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
-    await page.waitForTimeout(1500);
     await context.setOffline(true);
     await page.getByRole('button', { name: 'OK & Close', exact: true }).click();
-    await page.waitForTimeout(8_000);
+    await expect(page.getByText(/Offline/).first()).toBeVisible({
+      timeout: 20_000,
+    });
   };
 
   const expectQueuedAndNotSent = async (page: Page): Promise<void> => {
@@ -112,12 +113,13 @@ test.describe('console offline submit is queued until the server confirms it', (
     page,
     context,
   }) => {
-    test.setTimeout(120_000);
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
 
     await page.reload();
-    await page.waitForTimeout(3_000);
+    await expect(page.getByText(/Offline/).first()).toBeVisible({
+      timeout: 20_000,
+    });
     await expectQueuedAndNotSent(page);
 
     await reconnect(page, context);
@@ -128,7 +130,6 @@ test.describe('console offline submit is queued until the server confirms it', (
     page,
     context,
   }) => {
-    test.setTimeout(120_000);
     await page.clock.install({ time: Date.now() });
     await openItemAndPressOkCloseOffline(page, context);
     await page.clock.runFor(30 * 60 * 1000);
@@ -143,7 +144,6 @@ test.describe('console offline submit is queued until the server confirms it', (
     page,
     context,
   }) => {
-    test.setTimeout(120_000);
     await page.addInitScript(closeEveryOpenedDatabaseSoon);
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
