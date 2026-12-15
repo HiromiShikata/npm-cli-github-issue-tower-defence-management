@@ -1745,12 +1745,31 @@ describe('ServeInboundMessagesUseCase', () => {
       expect(useCase.searchRateLimitWaitMilliseconds()).toBe(60000);
     });
 
-    it('asks to wait until the reported search reset time', async () => {
-      const { deps } = setup(Date.parse('2026-12-13T00:01:45Z') / 1000);
-      const useCase = new ServeInboundMessagesUseCase(deps);
-      await deliver(useCase);
-      expect(useCase.searchRateLimitWaitMilliseconds()).toBe(45000);
-    });
+    it.each([
+      {
+        name: 'ahead of the minimum backoff',
+        reset: '2026-12-13T00:03:00Z',
+        expected: 120000,
+      },
+      {
+        name: 'sooner than the minimum backoff',
+        reset: '2026-12-13T00:01:45Z',
+        expected: 60000,
+      },
+      {
+        name: 'already in the past',
+        reset: '2026-12-13T00:00:30Z',
+        expected: 60000,
+      },
+    ])(
+      'waits for the later of the reset time and 60 seconds when the reset is $name',
+      async ({ reset, expected }) => {
+        const { deps } = setup(Date.parse(reset) / 1000);
+        const useCase = new ServeInboundMessagesUseCase(deps);
+        await deliver(useCase);
+        expect(useCase.searchRateLimitWaitMilliseconds()).toBe(expected);
+      },
+    );
 
     it('holds deliveries without processing them while the search limit has not reset', async () => {
       const { deps, processMessages, logs } = setup(null);
