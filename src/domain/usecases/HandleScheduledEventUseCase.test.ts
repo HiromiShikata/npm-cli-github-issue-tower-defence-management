@@ -3002,6 +3002,64 @@ describe('HandleScheduledEventUseCase', () => {
       });
     });
 
+    describe('slow sweep failure isolation', () => {
+      it('still invokes StartPreparationUseCase in the same cycle when a slow-sweep use case hits a GitHub rate limit, then rethrows that failure', async () => {
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          new Error(
+            'Failed to fetch comments for https://github.com/test-org/test-repo/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2024-01-01T00:59:00.000Z)',
+          ),
+        );
+        mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+        mockIssueRepository.searchIssue.mockResolvedValue([]);
+        mockSpreadsheetRepository.getSheet.mockResolvedValue([
+          ['LastExecutionDateTime'],
+          ['2024-01-01T00:00:00Z'],
+        ]);
+        mockDateRepository.now.mockResolvedValue(
+          new Date('2024-01-01T00:10:00Z'),
+        );
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(
+            useCase.run({
+              projectName: 'test-project',
+              org: 'test-org',
+              projectUrl: 'https://github.com/test-org/test-project',
+              manager: 'test-manager',
+              workingReport: {
+                repo: 'test-repo',
+                members: ['member1'],
+                spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+              },
+              urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+              disabled: false,
+              startPreparation: {
+                defaultAgentName: 'test-agent',
+                configFilePath: '/path/to/config.yml',
+                maximumPreparingIssuesCount: null,
+                defaultLlmModelName: null,
+                defaultLlmAgentName: null,
+              },
+            }),
+          ).rejects.toThrow('Failed 1 operation(s) in runSlowSweepUseCases');
+
+          expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledTimes(
+            1,
+          );
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Slow sweep failed for project'),
+            expect.any(Error),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+    });
+
     describe('slow sweep cadence', () => {
       const baseInput = {
         projectName: 'test-project',
