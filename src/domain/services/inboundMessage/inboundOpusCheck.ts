@@ -44,7 +44,7 @@ export const buildInboundOpusCheckPrompt = (input: {
         `linked issue: ${record.issueUrl ?? 'none'}`,
       ].join('\n'),
     ),
-    'Output only a JSON array, with no prose and no code fence, shaped as:',
+    'Output only JSON, no prose, no code fence, as a JSON array shaped as:',
     `[${JSON.stringify({
       messageId: '<id>',
       correctCategory: INBOUND_OPUS_CHECK_CATEGORIES.join('|'),
@@ -52,11 +52,11 @@ export const buildInboundOpusCheckPrompt = (input: {
       reason: '<non-empty explanation>',
     })}]`,
     `Each error item must be an object with exactly the four keys ${INBOUND_OPUS_CHECK_ERROR_KEYS.join(', ')}`,
+    'messageId must be one of the messageId values listed above',
     `correctCategory: one of ${INBOUND_OPUS_CHECK_CATEGORIES.join(' | ')}`,
     'correctIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>',
     'Example: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]',
     'If there are no errors, output [] only.',
-    'Output only JSON, no prose, no code fence.',
   ].join('\n');
 export const packInboundOpusCheckBatches = (input: {
   rulesText: string;
