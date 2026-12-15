@@ -1,3 +1,10 @@
+## [2.258.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.2...v2.258.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** state the item schema in the Opus check prompt ([#4056](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4056)) ([c64bcb1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c64bcb1806878c69fcaad0226e5a8177ec845e4b))
+
 ## [2.258.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.1...v2.258.2) (2026-12-15)
 
 
