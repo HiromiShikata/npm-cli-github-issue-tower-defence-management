@@ -450,10 +450,10 @@ describe('useConsoleActionQueue', () => {
     const storedActions = new Map<string, Record<string, unknown>>();
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(new Error('IndexedDB is unavailable'))
       .mockImplementationOnce(async (action) => {
         storedActions.set(action.id, action);
-      })
-      .mockRejectedValueOnce(new Error('IndexedDB is unavailable'));
+      });
     const listActions = jest
       .spyOn(durableSubmitQueueStore, 'listActions')
       .mockImplementation(async () => [...storedActions.values()] as never);
