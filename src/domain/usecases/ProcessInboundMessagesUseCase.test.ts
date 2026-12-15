@@ -247,7 +247,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(candidateUrls).toEqual([
       ...spaceTasks.slice(0, 1).map((task) => task.issueUrl),
       senderTask.issueUrl,
-      ...spaceTasks.slice(1, 10).map((task) => task.issueUrl),
+      ...spaceTasks.slice(1, 9).map((task) => task.issueUrl),
     ]);
   });
 
