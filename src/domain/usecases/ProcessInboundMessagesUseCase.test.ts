@@ -137,6 +137,120 @@ const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {
 };
 
 describe('ProcessInboundMessagesUseCase', () => {
+  it('queries thread, space, phone and sender terms in that order and merges candidates once', async () => {
+    const taskC: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/3',
+      title: 'C',
+    };
+    const taskD: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/4',
+      title: 'D',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) => {
+        const results: Record<string, CandidateTask[]> = {
+          'spaces/space-1/threads/thread-m1': [taskA, taskC],
+          'spaces/space-1': [taskB, taskA],
+          '0312345678': [taskC],
+          'sender@example.com': [taskD, taskB],
+        };
+        return results[text] ?? [];
+      }),
+      triage: jest.fn(async () => ({
+        rawText: '{"judgements":[]}',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    await run(fakes, [
+      message('m1', {
+        conversationId: 'spaces/space-1/threads/thread-m1',
+        subject: 'Call 0312-345-678',
+      }),
+    ]);
+    expect(fakes.search.mock.calls.map((call) => call[1])).toEqual([
+      'spaces/space-1/threads/thread-m1',
+      'spaces/space-1',
+      '0312345678',
+      'sender@example.com',
+    ]);
+    expect(triagePromptAt(fakes.triage, 0)).toEqual(
+      expect.stringMatching(/https:\/\/github\.com\/o\/r\/issues\/(1|2|3|4)/),
+    );
+    const candidateLines = triagePromptAt(fakes.triage, 0)
+      .split('\n')
+      .filter((line) => line.startsWith('  - https://'));
+    expect(candidateLines.map((line) => line.trim().split(' ')[1])).toEqual([
+      taskA.issueUrl,
+      taskC.issueUrl,
+      taskB.issueUrl,
+      taskD.issueUrl,
+    ]);
+  });
+
+  it('caps merged candidates at ten after preserving search-group order', async () => {
+    const tasks = Array.from({ length: 11 }, (_unused, index) => ({
+      issueUrl: `https://github.com/o/r/issues/${index + 20}`,
+      title: `Task ${index}`,
+    }));
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'thread-m1' ? tasks.slice(0, 4) : tasks.slice(4),
+      ),
+      triage: jest.fn(async (input: { prompt: string }) => ({
+        rawText: '{"judgements":[]}',
+        inputTokens: input.prompt.length,
+        outputTokens: 1,
+      })),
+    });
+    await run(fakes, [message('m1')]);
+    expect(
+      triagePromptAt(fakes.triage, 0)
+        .split('\n')
+        .filter((line) => line.startsWith('  - https://')),
+    ).toHaveLength(10);
+  });
+
+  it('accepts a record without a destination, marks it processed, and writes no task', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'recordedWithoutDestination',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('keeps the single thread match shortcut limited to the conversation search', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'thread-m1' ? [taskA] : [taskB],
+      ),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(fakes.search.mock.calls.map((call) => call[1])).toEqual([
+      'thread-m1',
+    ]);
+    expect(result.outcomes[0]).toEqual({
+      messageKey: 'gmail:m1',
+      outcome: 'recordedWithoutTriage',
+      issueUrl: taskA.issueUrl,
+    });
+  });
   it('never sends a skipped message to triage and marks it processed', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [

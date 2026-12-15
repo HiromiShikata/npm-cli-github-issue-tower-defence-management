@@ -104,4 +104,34 @@ describe('inbound records', () => {
       },
     ]);
   });
+
+  it('records a destination-free record without waking an issue', () => {
+    const messageValue = message('m8');
+    const outcomes = [
+      {
+        messageKey: inboundMessageKeyOf(messageValue),
+        outcome: 'recordedWithoutDestination',
+      },
+    ] as unknown as InboundMessageOutcome[];
+    expect(
+      inboundTriageRecordsOf({
+        outcomes,
+        messages: [messageValue],
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+      }),
+    ).toEqual([
+      {
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+        category: 'record',
+        issueUrl: null,
+        message: messageValue,
+      },
+    ]);
+    expect(
+      inboundWakePendingOf({
+        outcomes,
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+      }),
+    ).toEqual([]);
+  });
 });

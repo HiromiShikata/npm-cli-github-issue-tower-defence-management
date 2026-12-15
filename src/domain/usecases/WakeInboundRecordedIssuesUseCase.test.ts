@@ -4,6 +4,45 @@ import path from 'path';
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/NodeFileInboundWakeStateRepository';
 describe('WakeInboundRecordedIssuesUseCase', () => {
+  it('does not wake a destination-free pending entry', async () => {
+    const updateStatus = jest.fn(async () => undefined);
+    const wakeState = {
+      readPending: jest.fn(async () => [
+        {
+          issueUrl: null as unknown as string,
+          recordedAtIso: '2026-12-13T11:10:00.000Z',
+        },
+      ]),
+      removePending: jest.fn(async () => undefined),
+      writePending: jest.fn(),
+    };
+    const useCase = new WakeInboundRecordedIssuesUseCase({
+      wakeStateRepository: wakeState,
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'P1'),
+        getProject: jest.fn(async () => ({
+          id: 'P1',
+          status: {
+            statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+          },
+          nextActionHour: null,
+          nextActionDate: null,
+        })),
+      },
+      issueRepository: {
+        getAllIssues: jest.fn(async () => ({ issues: [] })),
+        updateStatus,
+        clearProjectField: jest.fn(async () => undefined),
+      },
+    });
+    const result = await useCase.execute({
+      projectUrl: 'https://github.com/orgs/example/projects/1',
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result).toEqual({ woken: [], skipped: [], failed: [] });
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
   it('wakes a task once when several pending entries share its hour', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
     const wakeState = {

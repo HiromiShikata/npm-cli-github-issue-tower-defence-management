@@ -32,6 +32,11 @@ const taskB: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/2',
   title: 'Task B',
 };
+const taskWithSummary = {
+  issueUrl: 'https://github.com/o/r/issues/3',
+  title: 'Task C',
+  summary: 'Existing matter summary',
+} as CandidateTask;
 
 const items: InboundTriageBatchItem[] = [
   { message: message('m1'), candidates: [taskA, taskB] },
@@ -86,6 +91,42 @@ describe('parseInboundTriageOutput', () => {
         },
       ],
       expectedUnjudged: ['m2'],
+    },
+    {
+      name: 'record without a destination is valid with no candidates',
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'record', candidateIssueUrl: 'none' },
+          { messageId: 'm2', category: 'record', candidateIssueUrl: null },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'record',
+          destination: { kind: 'withoutDestination' },
+        },
+        {
+          messageId: 'm2',
+          category: 'record',
+          destination: { kind: 'withoutDestination' },
+        },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'record with an unlisted URL remains invalid',
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'record',
+            candidateIssueUrl: 'https://github.com/o/r/issues/99',
+          },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
     },
     {
       name: 'ignore needs no candidate',
@@ -204,6 +245,33 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('prints candidate summaries only when they are non-empty', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        { message: message('m1'), candidates: [taskWithSummary] },
+        { message: message('m2'), candidates: [taskA] },
+      ],
+    });
+    expect(prompt).toContain(
+      `  - ${taskWithSummary.issueUrl} ${taskWithSummary.title} | ${(taskWithSummary as unknown as { summary: string }).summary}`,
+    );
+    expect(prompt).toContain(`  - ${taskA.issueUrl} ${taskA.title}`);
+    expect(prompt).not.toContain(`  - ${taskA.issueUrl} ${taskA.title} |`);
+  });
+
+  it('instructs automatic notices without candidates to use record with null', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain(
+      'record with candidateIssueUrl null for an automatic notice that needs nothing',
+    );
+    expect(prompt).toContain(
+      'candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"',
+    );
+  });
   it('explains the bounded candidate list and how to handle older matches', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',

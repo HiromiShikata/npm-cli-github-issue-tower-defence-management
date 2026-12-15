@@ -29,6 +29,10 @@ describe('DryRunInboundTaskRepository', () => {
       'commentOnTask https://github.com/example-org/example-tasks/issues/1',
       'createTask example-org/example-tasks title',
     ]);
-    expect(created).toEqual({ issueUrl: 'dry-run://new-task', title: 'title' });
+    expect(created).toEqual({
+      issueUrl: 'dry-run://new-task',
+      title: 'title',
+      summary: '',
+    });
   });
 });

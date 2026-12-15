@@ -5,6 +5,10 @@ describe('labelNameForOutcome', () => {
   const cases = [
     { outcome: 'recorded', expected: 'recorded-label' },
     { outcome: 'recordedWithoutTriage', expected: 'recorded-label' },
+    {
+      outcome: 'recordedWithoutDestination' as unknown as InboundOutcome,
+      expected: 'no-action-label',
+    },
     { outcome: 'actionOnExistingTask', expected: 'recorded-label' },
     { outcome: 'taskCreated', expected: 'new-task-label' },
     { outcome: 'ignored', expected: 'no-action-label' },
