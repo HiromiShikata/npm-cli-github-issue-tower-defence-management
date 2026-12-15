@@ -12271,20 +12271,20 @@ describe('StartPreparationUseCase.run maximumPreparingIssuesCount fallback pinne
   );
 });
 
-describe('StartPreparationUseCase default per-token normal concurrent limit of 30', () => {
-  const FULL_LIMIT_NORMAL_CONCURRENT_LIMIT = 30;
+describe('StartPreparationUseCase default per-token normal concurrent limit of 60', () => {
+  const FULL_LIMIT_NORMAL_CONCURRENT_LIMIT = 60;
 
   it.each([
     {
-      name: 'one token at low utilization gets 30 slots',
+      name: 'one token at low utilization gets 60 slots',
       tokenNames: ['token-a'],
-      awaitingIssueCount: 40,
+      awaitingIssueCount: 70,
       expectedSpawnsPerToken: { 'token-a': FULL_LIMIT_NORMAL_CONCURRENT_LIMIT },
     },
     {
-      name: 'two tokens at low utilization each get 30 slots',
+      name: 'two tokens at low utilization each get 60 slots',
       tokenNames: ['token-a', 'token-b'],
-      awaitingIssueCount: 70,
+      awaitingIssueCount: 130,
       expectedSpawnsPerToken: {
         'token-a': FULL_LIMIT_NORMAL_CONCURRENT_LIMIT,
         'token-b': FULL_LIMIT_NORMAL_CONCURRENT_LIMIT,
@@ -12304,8 +12304,8 @@ describe('StartPreparationUseCase default per-token normal concurrent limit of 3
   );
 
   it.each([
-    { sevenDayUtilization: 0.1, expectedLimit: 30 },
-    { sevenDayUtilization: 0.9, expectedLimit: 15 },
+    { sevenDayUtilization: 0.1, expectedLimit: 60 },
+    { sevenDayUtilization: 0.9, expectedLimit: 30 },
   ])(
     'getTokenConcurrentLimit with no normalConcurrentLimit gives $expectedLimit at 7-day utilization $sevenDayUtilization',
     ({ sevenDayUtilization, expectedLimit }) => {
