@@ -65,11 +65,25 @@ export const parseInboundOperationsConfig = (
       raw.slack.userTokenFilePath === undefined
         ? undefined
         : requiredString(raw.slack, 'userTokenFilePath');
+    const userTokenCookieFilePath =
+      raw.slack.userTokenCookieFilePath === undefined
+        ? undefined
+        : requiredString(raw.slack, 'userTokenCookieFilePath');
+    if (
+      userTokenCookieFilePath !== undefined &&
+      userTokenFilePath === undefined
+    )
+      throw new Error(
+        'userTokenCookieFilePath requires userTokenFilePath; both fields must be configured together',
+      );
     slack = {
       botTokenFilePath: requiredString(raw.slack, 'botTokenFilePath'),
       botUserId: requiredString(raw.slack, 'botUserId'),
       channelTypes: requiredSlackChannelTypes(raw.slack),
       ...(userTokenFilePath === undefined ? {} : { userTokenFilePath }),
+      ...(userTokenCookieFilePath === undefined
+        ? {}
+        : { userTokenCookieFilePath }),
     };
   }
   return { stateDirectoryPath, opusCheck, slack, projects };
