@@ -301,6 +301,79 @@ describe('serveInboundMessageIngest', () => {
     });
   });
 
+  it('reloads the criteria file between processing batches', async () => {
+    const configFilePath = writeConfig();
+    const criteriaFilePath = path.join(directory, 'criteria.md');
+    fs.writeFileSync(criteriaFilePath, 'criteria v1');
+    let gmailPulls = 0;
+    let chatPulls = 0;
+    let chatBatchReady = false;
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) {
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [notification('h1')];
+        if (!chatBatchReady) return [];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      }
+      chatPulls += 1;
+      if (chatPulls === 1) return [];
+      if (chatPulls === 2) {
+        fs.writeFileSync(criteriaFilePath, 'criteria v2');
+        chatBatchReady = true;
+        return [
+          {
+            ackId: 'ack-chat-1',
+            publishTimeIso: '2026-12-13T00:00:00Z',
+            attributes: {
+              'ce-type': 'google.workspace.chat.message.v1.created',
+            },
+            dataBase64: Buffer.from(
+              JSON.stringify({
+                message: {
+                  name: 'spaces/s/messages/m2',
+                  sender: { name: 'users/2' },
+                  createTime: '2026-12-13T00:03:00Z',
+                  text: 'second',
+                },
+              }),
+            ).toString('base64'),
+          },
+        ];
+      }
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    const promptContaining = (text: string): unknown =>
+      expect.stringContaining(text);
+    expect(f.triageRun).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        prompt: promptContaining('criteria v1'),
+      }),
+    );
+    expect(f.triageRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: promptContaining('criteria v2'),
+      }),
+    );
+  });
+
   it('performs one read-only cycle in dry run without acking or writing state', async () => {
     const f = fakes(async (name) =>
       name.endsWith('/gmail') ? [notification('h1')] : [],
