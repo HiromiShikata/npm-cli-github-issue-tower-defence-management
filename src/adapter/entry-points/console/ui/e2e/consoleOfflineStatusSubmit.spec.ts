@@ -4,6 +4,7 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
+const FURTHER_COMMENT_BODY = 'written after reloading while offline';
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
 
@@ -122,8 +123,24 @@ test.describe('console offline submit is queued until the server confirms it', (
     });
     await expectQueuedAndNotSent(page);
 
+    await page.locator('.console-tab', { hasText: 'Queued' }).click();
+    await expect(page.locator('.console-item-row').first()).toBeVisible();
+    await page.locator('.console-item-row').first().click();
+    const queuedBefore = (await readPersistedSubmits(page)).length;
+    await page.locator('.console-composer-input').fill(FURTHER_COMMENT_BODY);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBeGreaterThan(queuedBefore);
+    expect(harness.commentCalls).toHaveLength(0);
+
     await reconnect(page, context);
     await expectSentExactlyOnceAndDrained(page);
+    expect(
+      harness.commentCalls.filter((call) =>
+        call.body.includes(FURTHER_COMMENT_BODY),
+      ),
+    ).toHaveLength(1);
   });
 
   test('keeps an OK & Close pressed offline queued through a long offline period and sends it once after reconnecting', async ({
