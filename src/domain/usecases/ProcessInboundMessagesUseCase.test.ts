@@ -6,6 +6,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
@@ -531,5 +532,46 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
       outcome: 'actionOnExistingTask',
       issueUrl: 'https://github.com/o/r/issues/9',
     });
+  });
+});
+
+describe('ProcessInboundMessagesUseCase search rate limit', () => {
+  it('reports a search rate limit as its own outcome with the reset time, not as a failure, and leaves the message unprocessed', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => {
+        throw new InboundSearchRateLimitError(
+          'gh search failed with exit code 1: gh: API rate limit exceeded (HTTP 403)',
+          1765767600,
+        );
+      }),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'searchRateLimited',
+        reason:
+          'gh search failed with exit code 1: gh: API rate limit exceeded (HTTP 403)',
+        resetAtEpochSeconds: 1765767600,
+      },
+    ]);
+    expect(fakes.markProcessed).not.toHaveBeenCalled();
+    expect(fakes.triage).not.toHaveBeenCalled();
+  });
+
+  it('still reports other search errors as failed', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => {
+        throw new Error('gh search failed with exit code 1: boom');
+      }),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'failed',
+        reason: 'gh search failed with exit code 1: boom',
+      },
+    ]);
   });
 });
