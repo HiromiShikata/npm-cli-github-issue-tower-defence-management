@@ -3180,6 +3180,92 @@ describe('HandleScheduledEventUseCase', () => {
           consoleErrorSpy.mockRestore();
         }
       });
+
+      it('rethrows a worker host credential rejection unchanged and reports only a non-transient slow-sweep failure', async () => {
+        const cases = [
+          {
+            sweepError: new Error('slow sweep restore failed'),
+            reportsIncident: true,
+          },
+          {
+            sweepError: new Error(
+              'Failed to fetch comments for https://github.com/test-org/test-repo/issues/1: HTTP 403 GitHub rate limit exceeded, please retry shortly (resets at 2024-01-01T00:59:00.000Z)',
+            ),
+            reportsIncident: false,
+          },
+        ];
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          for (const testCase of cases) {
+            jest.clearAllMocks();
+            mockProjectRepository.getProject.mockResolvedValue(mock<Project>());
+            mockIssueRepository.searchIssue.mockResolvedValue([]);
+            mockSpreadsheetRepository.getSheet.mockResolvedValue([
+              ['LastExecutionDateTime'],
+              ['2024-01-01T00:00:00Z'],
+            ]);
+            mockDateRepository.now.mockResolvedValue(
+              new Date('2024-01-01T00:10:00Z'),
+            );
+            mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+              testCase.sweepError,
+            );
+            const credentialError = new WorkerHostCredentialRejectedError({
+              hostName: 'test-host',
+              exitCode: 1,
+              awStdoutLine: 'credential rejected',
+              occurredAt: '2024-01-01T00:00:00Z',
+            });
+            mockStartPreparationUseCase.run.mockRejectedValueOnce(
+              credentialError,
+            );
+
+            await expect(useCase.run(failingSweepInput)).rejects.toBe(
+              credentialError,
+            );
+
+            if (testCase.reportsIncident) {
+              expect(mockIssueRepository.searchIssue).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  title: 'Error in HandleScheduledEvent / workflow incident',
+                }),
+              );
+              expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
+                'test-org',
+                'test-repo',
+                'Error in HandleScheduledEvent / workflow incident',
+                expect.stringContaining(testCase.sweepError.message),
+                ['test-manager'],
+                ['error'],
+              );
+            } else {
+              expect(mockIssueRepository.searchIssue).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                  title: 'Error in HandleScheduledEvent / workflow incident',
+                }),
+              );
+              expect(
+                mockIssueRepository.createNewIssue,
+              ).not.toHaveBeenCalledWith(
+                expect.anything(),
+                expect.anything(),
+                'Error in HandleScheduledEvent / workflow incident',
+                expect.anything(),
+                expect.anything(),
+                expect.anything(),
+              );
+              expect(
+                mockIssueRepository.createCommentByUrl,
+              ).not.toHaveBeenCalled();
+            }
+          }
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
     });
 
     describe('slow sweep cadence', () => {
