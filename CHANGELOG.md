@@ -1,3 +1,10 @@
+# [2.260.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.2...v2.260.0) (2026-12-15)
+
+
+### Features
+
+* **inbound:** support Slack user session cookie for the user token ([#4064](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4064)) ([60db746](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/60db7464128a1a6c415eada9cf64cd6778741fd6))
+
 ## [2.259.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.259.1...v2.259.2) (2026-12-15)
 
 
