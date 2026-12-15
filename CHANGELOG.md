@@ -1,3 +1,10 @@
+## [2.258.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.1...v2.258.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbound:** process the messages a Gmail sweep lists ([#4054](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4054)) ([7ccf684](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7ccf684d3ff1b53f30a3dc375d6923735e4ee5f1))
+
 ## [2.258.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.258.0...v2.258.1) (2026-12-14)
 
 
