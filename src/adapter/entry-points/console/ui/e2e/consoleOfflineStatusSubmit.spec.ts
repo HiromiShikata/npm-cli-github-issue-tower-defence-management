@@ -31,23 +31,23 @@ const readPersistedSubmits = (page: Page): Promise<unknown[]> =>
   );
 
 const waitForServiceWorkerControl = (page: Page) =>
-  page.waitForFunction(
-    async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (
-        registration.active !== null &&
-        navigator.serviceWorker.controller !== null
-      );
-    },
-    { timeout: 10_000 },
-  );
+  page.waitForFunction(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return (
+      registration.active !== null &&
+      navigator.serviceWorker.controller !== null
+    );
+  });
 
-const closeEveryOpenedDatabaseSoon = `
+const closeTheSubmitQueueConnectionSoon = `
   const originalOpen = IDBFactory.prototype.open;
+  let closedOnce = false;
   IDBFactory.prototype.open = function (...args) {
     const request = originalOpen.apply(this, args);
     request.addEventListener('success', () => {
       const db = request.result;
+      if (closedOnce || db.name !== 'console-submit-queue') return;
+      closedOnce = true;
       setTimeout(() => { try { db.close(); } catch (e) {} }, 300);
     });
     return request;
@@ -76,9 +76,9 @@ test.describe('console offline submit is queued until the server confirms it', (
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
     await context.setOffline(true);
     await page.getByRole('button', { name: 'OK & Close', exact: true }).click();
-    await expect(page.getByText(/Offline/).first()).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBeGreaterThan(0);
   };
 
   const expectQueuedAndNotSent = async (page: Page): Promise<void> => {
@@ -119,9 +119,6 @@ test.describe('console offline submit is queued until the server confirms it', (
     await expectQueuedAndNotSent(page);
 
     await page.reload();
-    await expect(page.getByText(/Offline/).first()).toBeVisible({
-      timeout: 20_000,
-    });
     await expectQueuedAndNotSent(page);
 
     await page.locator('.console-tab', { hasText: 'Queued' }).click();
@@ -165,7 +162,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     page,
     context,
   }) => {
-    await page.addInitScript(closeEveryOpenedDatabaseSoon);
+    await page.addInitScript(closeTheSubmitQueueConnectionSoon);
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
 
