@@ -70,6 +70,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     page: Page,
     context: BrowserContext,
   ): Promise<void> => {
+    await page.clock.install({ time: Date.now() });
     await page.goto(harness.appRootUrl);
     await waitForServiceWorkerControl(page);
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
@@ -79,6 +80,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     await expect
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBeGreaterThan(0);
+    await page.clock.runFor(6_000);
   };
 
   const expectQueuedAndNotSent = async (page: Page): Promise<void> => {
@@ -93,6 +95,7 @@ test.describe('console offline submit is queued until the server confirms it', (
   ): Promise<void> => {
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.clock.resume();
   };
 
   const expectSentExactlyOnceAndDrained = async (page: Page): Promise<void> => {
@@ -144,22 +147,23 @@ test.describe('console offline submit is queued until the server confirms it', (
     page,
     context,
   }) => {
-    await page.clock.install({ time: Date.now() });
     await openItemAndPressOkCloseOffline(page, context);
     await page.clock.runFor(30 * 60 * 1000);
     await expectQueuedAndNotSent(page);
 
     await reconnect(page, context);
-    await page.clock.resume();
     await expectSentExactlyOnceAndDrained(page);
   });
 
-  test('keeps an OK & Close pressed offline queued when the IndexedDB connection was closed by the browser', async ({
+  test('keeps an OK & Close pressed offline queued when the IndexedDB connection was closed by the browser and sends it once after reconnecting', async ({
     page,
     context,
   }) => {
     await page.addInitScript(closeTheSubmitQueueConnectionSoon);
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
+
+    await reconnect(page, context);
+    await expectSentExactlyOnceAndDrained(page);
   });
 });

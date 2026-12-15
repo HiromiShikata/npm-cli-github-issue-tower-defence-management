@@ -2163,5 +2163,5 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
 
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
     expect(answeredAfterMs).toBeLessThan(2000);
-  }, 10_000);
+  });
 });
