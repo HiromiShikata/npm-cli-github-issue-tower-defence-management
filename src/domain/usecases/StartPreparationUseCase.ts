@@ -56,7 +56,7 @@ import {
   WorkerHostCredentialRejectedError,
 } from './workerHostCredentialRejection';
 
-export const NORMAL_CONCURRENT_LIMIT = 30;
+export const NORMAL_CONCURRENT_LIMIT = 60;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
