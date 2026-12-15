@@ -868,6 +868,83 @@ describe('useConsoleActionQueue', () => {
     });
   });
 
+  it('does not report a successful server submit as failed when removing its persisted record fails', async () => {
+    const persistenceFailure = new Error('IndexedDB is unavailable');
+    const removeAction = jest
+      .spyOn(durableSubmitQueueStore, 'removeAction')
+      .mockRejectedValue(persistenceFailure);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'persist-after-submit',
+        actionId: 'persist-after-submit',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
+
+    try {
+      const { result } = renderHook(() => useConsoleActionQueue());
+      await act(async () => {
+        for (let tick = 0; tick < 10; tick += 1) {
+          await flushMicrotasks();
+        }
+      });
+
+      expect(result.current.error).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            reason: expect.stringContaining('Could not save to this browser'),
+          }),
+        ]),
+      );
+      expect(result.current.writeState.status).toBe('succeeded');
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to save a submit in IndexedDB:',
+        persistenceFailure,
+      );
+      expect(removeAction).toHaveBeenCalledWith('persist-after-submit');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('keeps a server submit failure as a failed write', async () => {
+    const { result } = renderHook(() => useConsoleActionQueue());
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          commit: jest
+            .fn<Promise<void>, []>()
+            .mockRejectedValue(new Error('server rejected')),
+        }),
+      );
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+      await flushMicrotasks();
+    });
+
+    expect(result.current.writeState).toEqual({
+      status: 'failed',
+      attempt: 1,
+    });
+    expect(result.current.error).toEqual([
+      expect.objectContaining({ message: 'Approved — PR #851' }),
+    ]);
+  });
+
   it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
     const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
       resumeConsoleItemDetailPrefetch: jest.Mock;
