@@ -208,7 +208,7 @@ const readOpusCheckState = (statePath: string): OpusCheckState => {
 };
 
 describe('inbound operation command wrappers', () => {
-  test('serve ingest recorder persists recorded-without-triage outcomes', async () => {
+  test('serve ingest recorder persists thread-matched woken outcomes', async () => {
     const fixture = createFixture();
     const message: InboundMessage = {
       messageId: 'message-1',
@@ -227,8 +227,9 @@ describe('inbound operation command wrappers', () => {
       outcomes: [
         {
           messageKey: 'gmail:message-1',
-          outcome: 'recordedWithoutTriage',
+          outcome: 'threadMatchedWoken',
           issueUrl: issue.url,
+          createdTask: false,
         },
       ],
       messages: [message],
@@ -257,7 +258,11 @@ describe('inbound operation command wrappers', () => {
           'utf8',
         ),
       ),
-    ).toEqual({ records: [] });
+    ).toEqual({
+      records: [
+        expect.objectContaining({ category: 'action', issueUrl: issue.url }),
+      ],
+    });
   });
 
   test.each([

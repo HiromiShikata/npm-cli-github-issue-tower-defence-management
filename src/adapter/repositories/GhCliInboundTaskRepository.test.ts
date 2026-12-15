@@ -60,6 +60,33 @@ describe('GhCliInboundTaskRepository', () => {
     );
   });
 
+  it('returns a compact body summary without the report prefix', async () => {
+    const { runner } = runnerReturning(
+      JSON.stringify({
+        total_count: 1,
+        items: [
+          {
+            html_url: 'https://github.com/o/r/issues/8',
+            title: 'Task 8',
+            body: 'From: :robot: general (test-model)\n\n  First   line\nsecond line',
+          },
+        ],
+      }),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/8',
+        title: 'Task 8',
+        summary: 'First line second line',
+      },
+    ]);
+  });
+
   it('returns the most recently updated bounded candidates when many matches exist', async () => {
     const items = Array.from({ length: 10 }, (_unused, index) => ({
       html_url: `https://github.com/o/r/issues/${index + 1}`,

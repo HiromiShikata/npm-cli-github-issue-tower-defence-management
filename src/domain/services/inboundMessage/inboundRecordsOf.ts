@@ -36,9 +36,24 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'recordedWithoutDestination')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'record',
+        issueUrl: null,
+        message: cappedMessage,
+      });
+    else if (outcome.outcome === 'threadMatchedNotWoken')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: outcome.category,
+        issueUrl: outcome.issueUrl,
+        message: cappedMessage,
+      });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
-      outcome.outcome === 'taskCreated'
+      outcome.outcome === 'taskCreated' ||
+      outcome.outcome === 'threadMatchedWoken'
     )
       records.push({
         recordedAtIso: input.recordedAtIso,
@@ -55,7 +70,7 @@ export const inboundWakePendingOf = (input: {
 }): InboundWakePending[] =>
   input.outcomes.flatMap((outcome) =>
     outcome.outcome === 'actionOnExistingTask' ||
-    outcome.outcome === 'recordedWithoutTriage'
+    outcome.outcome === 'threadMatchedWoken'
       ? [{ issueUrl: outcome.issueUrl, recordedAtIso: input.recordedAtIso }]
       : [],
   );

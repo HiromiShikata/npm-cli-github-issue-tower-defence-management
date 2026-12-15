@@ -16,16 +16,21 @@ export type InboundMessage = {
 export type CandidateTask = {
   issueUrl: string;
   title: string;
+  summary?: string;
 };
 
 export type InboundDestination =
-  { kind: 'newTask' } | { kind: 'existingTask'; issueUrl: string };
+  | { kind: 'newTask' }
+  | { kind: 'existingTask'; issueUrl: string }
+  | { kind: 'withoutDestination' };
 
 export type InboundTriageJudgement =
   | { messageId: string; category: 'action'; destination: InboundDestination }
   | {
       messageId: string;
       category: 'record';
-      destination: { kind: 'existingTask'; issueUrl: string };
+      destination:
+        | { kind: 'existingTask'; issueUrl: string }
+        | { kind: 'withoutDestination' };
     }
   | { messageId: string; category: 'ignore' };

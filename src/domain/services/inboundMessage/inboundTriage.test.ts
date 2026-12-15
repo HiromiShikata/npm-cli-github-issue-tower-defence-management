@@ -6,7 +6,6 @@ import {
   buildInboundTriagePrompt,
   inboundBodyExcerptOf,
   INBOUND_BODY_EXCERPT_MAX_CHARACTERS,
-  INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from './inboundTriage';
@@ -31,6 +30,11 @@ const taskA: CandidateTask = {
 const taskB: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/2',
   title: 'Task B',
+};
+const taskWithSummary: CandidateTask & { summary: string } = {
+  issueUrl: 'https://github.com/o/r/issues/3',
+  title: 'Task C',
+  summary: 'Existing matter summary',
 };
 
 const items: InboundTriageBatchItem[] = [
@@ -86,6 +90,42 @@ describe('parseInboundTriageOutput', () => {
         },
       ],
       expectedUnjudged: ['m2'],
+    },
+    {
+      name: 'record without a destination is valid with no candidates',
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'record', candidateIssueUrl: 'none' },
+          { messageId: 'm2', category: 'record', candidateIssueUrl: null },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'm1',
+          category: 'record',
+          destination: { kind: 'withoutDestination' },
+        },
+        {
+          messageId: 'm2',
+          category: 'record',
+          destination: { kind: 'withoutDestination' },
+        },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'record with an unlisted URL remains invalid',
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'record',
+            candidateIssueUrl: 'https://github.com/o/r/issues/99',
+          },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['m1', 'm2'],
     },
     {
       name: 'ignore needs no candidate',
@@ -204,13 +244,40 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('prints candidate summaries only when they are non-empty', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        { message: message('m1'), candidates: [taskWithSummary] },
+        { message: message('m2'), candidates: [taskA] },
+      ],
+    });
+    expect(prompt).toContain(
+      `  - ${taskWithSummary.issueUrl} ${taskWithSummary.title} | ${taskWithSummary.summary}`,
+    );
+    expect(prompt).toContain(`  - ${taskA.issueUrl} ${taskA.title}`);
+    expect(prompt).not.toContain(`  - ${taskA.issueUrl} ${taskA.title} |`);
+  });
+
+  it('instructs automatic notices without candidates to use record with null', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+    expect(prompt).toContain(
+      'record with candidateIssueUrl null for an automatic notice that needs nothing',
+    );
+    expect(prompt).toContain(
+      'candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"',
+    );
+  });
   it('explains the bounded candidate list and how to handle older matches', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
       items,
     });
     expect(prompt).toContain(
-      `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
+      'Each message lists at most 10 candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning the sender address and the extra term (the sender display name for a chat message, or the first phone number in the subject). Thread matches come first; the remaining candidates are balanced across the sender address and the extra term. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.',
     );
   });
 
@@ -220,7 +287,7 @@ describe('buildInboundTriagePrompt', () => {
       items,
     });
     expect(prompt).toContain(
-      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
+      'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
     );
   });
 

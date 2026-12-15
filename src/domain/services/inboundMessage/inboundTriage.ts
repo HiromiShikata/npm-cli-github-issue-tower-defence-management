@@ -55,7 +55,7 @@ export const buildInboundTriagePrompt = (input: {
         : item.candidates
             .map(
               (task) =>
-                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}`,
+                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}`,
             )
             .join('\n');
     return [
@@ -73,10 +73,10 @@ export const buildInboundTriagePrompt = (input: {
   const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
-    '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for ignore>"}]}',
+    '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"}]}',
     'Give exactly one judgement per messageId listed.',
-    `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the most recently updated open tasks mentioning the thread or the sender. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
-    'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message. When that message lists no candidate task, use category action with candidateIssueUrl new, or category ignore.',
+    `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning the sender address and the extra term (the sender display name for a chat message, or the first phone number in the subject). Thread matches come first; the remaining candidates are balanced across the sender address and the extra term. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
+    'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
     '',
     '## Criteria',
     input.criteriaText,
@@ -138,6 +138,12 @@ const judgementOf = (
       : { messageId, category: 'action', destination };
   }
   if (category === 'record') {
+    if (candidateIssueUrl === null || candidateIssueUrl === 'none')
+      return {
+        messageId,
+        category: 'record',
+        destination: { kind: 'withoutDestination' },
+      };
     const destination = destinationOf(
       category,
       candidateIssueUrl,

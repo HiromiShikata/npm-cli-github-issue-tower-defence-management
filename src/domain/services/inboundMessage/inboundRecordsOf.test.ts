@@ -70,7 +70,7 @@ describe('inbound records', () => {
     );
     expect(records[0].message.body).toHaveLength(4000);
   });
-  it('wakes existing-task actions and thread-matched records, but not operation results', () => {
+  it('wakes existing-task actions, but not records or operation results', () => {
     const outcomes: InboundMessageOutcome[] = [
       {
         messageKey: 'slack:m1',
@@ -79,7 +79,7 @@ describe('inbound records', () => {
       },
       {
         messageKey: 'slack:m2',
-        outcome: 'recordedWithoutTriage',
+        outcome: 'recorded',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
       },
       {
@@ -98,10 +98,36 @@ describe('inbound records', () => {
         issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
         recordedAtIso: '2026-12-13T01:00:00.000Z',
       },
+    ]);
+  });
+
+  it('records a destination-free record without waking an issue', () => {
+    const messageValue = message('m8');
+    const outcomes: InboundMessageOutcome[] = [
       {
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
-        recordedAtIso: '2026-12-13T01:00:00.000Z',
+        messageKey: inboundMessageKeyOf(messageValue),
+        outcome: 'recordedWithoutDestination',
+      },
+    ];
+    expect(
+      inboundTriageRecordsOf({
+        outcomes,
+        messages: [messageValue],
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+      }),
+    ).toEqual([
+      {
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+        category: 'record',
+        issueUrl: null,
+        message: messageValue,
       },
     ]);
+    expect(
+      inboundWakePendingOf({
+        outcomes,
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+      }),
+    ).toEqual([]);
   });
 });

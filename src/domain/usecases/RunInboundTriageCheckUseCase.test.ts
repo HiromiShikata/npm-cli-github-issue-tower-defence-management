@@ -2,6 +2,7 @@ import { RunInboundTriageCheckUseCase } from './RunInboundTriageCheckUseCase';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
+import { inboundNewTaskTitleOf } from '../services/inboundMessage/inboundTaskComment';
 
 const stringContainingMatcher = (value: string): unknown =>
   expect.stringContaining(value);
@@ -1174,6 +1175,124 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({ consumedRecordCount: 2 }),
+    );
+  });
+  const correctionOutput = (
+    messageId: string,
+    correctCategory: string,
+    correctIssueUrl: string | null,
+  ) =>
+    JSON.stringify([
+      {
+        messageId,
+        correctCategory,
+        correctIssueUrl,
+        reason: 'judgement was wrong',
+      },
+    ]);
+  const checkWithCorrection = (rawText: string, taskRepository: typeof tasks) =>
+    new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: {
+        readAll: jest.fn(async () => [
+          makeRecord('message', '2026-12-13T01:00:00.000Z'),
+        ]),
+      },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText,
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+  it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
+    const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
+        title: 'rule fix',
+      })),
+    };
+    const result = await checkWithCorrection(
+      correctionOutput('message', 'record', null),
+      taskRepository,
+    );
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: [{ messageId: 'message', kind: 'none' }],
+      }),
+    );
+    expect(taskRepository.createTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: inboundNewTaskTitleOf(record.message),
+      }),
+    );
+    expect(taskRepository.commentOnTask).not.toHaveBeenCalled();
+  });
+
+  it('creates a task for an action correction with no issue URL', async () => {
+    const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
+        title: 'new task',
+      })),
+    };
+    const result = await checkWithCorrection(
+      correctionOutput('message', 'action', null),
+      taskRepository,
+    );
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: [{ messageId: 'message', kind: 'createTask' }],
+      }),
+    );
+    expect(taskRepository.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: inboundNewTaskTitleOf(record.message),
+      }),
+    );
+  });
+
+  it('comments on the linked issue for a record correction with an issue URL', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => ({ issueUrl, title: 'rule fix' })),
+    };
+    const result = await checkWithCorrection(
+      correctionOutput('message', 'record', issueUrl),
+      taskRepository,
+    );
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: [{ messageId: 'message', kind: 'commentOnTask', issueUrl }],
+      }),
+    );
+    expect(taskRepository.commentOnTask).toHaveBeenCalledWith(
+      issueUrl,
+      stringContainingMatcher('Conversation id: conversation-message'),
     );
   });
 });

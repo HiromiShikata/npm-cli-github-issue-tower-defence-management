@@ -25,16 +25,23 @@ import {
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
+import { candidateSearchTermsOf } from '../services/inboundMessage/inboundCandidateSearchTerms';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
-  | { outcome: 'recordedWithoutTriage'; issueUrl: string }
+  | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
+  | { outcome: 'threadMatchedWoken'; issueUrl: string; createdTask: boolean }
+  | {
+      outcome: 'threadMatchedNotWoken';
+      issueUrl: string;
+      category: 'record' | 'ignore';
+    }
   | { outcome: 'rateLimited' }
   | {
       outcome: 'searchRateLimited';
@@ -79,6 +86,7 @@ export class ProcessInboundMessagesUseCase {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
+    const threadTaskByMessageKey = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
@@ -91,15 +99,8 @@ export class ProcessInboundMessagesUseCase {
       }
       try {
         const item = await this.candidatesOf(message, input.project);
-        if (item.kind === 'recordedByThread') {
-          await state.markProcessed([messageKey]);
-          outcomes.push({
-            messageKey,
-            outcome: 'recordedWithoutTriage',
-            issueUrl: item.issueUrl,
-          });
-          continue;
-        }
+        if (item.singleThreadMatchUrl !== null)
+          threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
         aiItems.push(item.item);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -128,6 +129,7 @@ export class ProcessInboundMessagesUseCase {
         outcomes,
         triageUsages,
         createdBySameMatter,
+        threadTaskByMessageKey,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
       );
@@ -138,37 +140,70 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
-  ): Promise<
-    | { kind: 'recordedByThread'; issueUrl: string }
-    | { kind: 'needsTriage'; item: InboundTriageBatchItem }
-  > {
+  ): Promise<{
+    item: InboundTriageBatchItem;
+    singleThreadMatchUrl: string | null;
+  }> {
+    const terms = candidateSearchTermsOf(message);
     const threadMatched =
-      await this.dependencies.taskRepository.searchOpenTasksMentioning(
-        project.taskRepository,
-        message.conversationId,
-      );
+      terms.conversationId === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.conversationId,
+          );
     const match = findSingleThreadMatchedTask(message, threadMatched);
-    if (match.kind === 'singleThreadMatch') {
-      await this.dependencies.taskRepository.commentOnTask(
-        match.task.issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
-      return { kind: 'recordedByThread', issueUrl: match.task.issueUrl };
+    if (match.kind === 'singleThreadMatch')
+      return {
+        item: { message, candidates: [match.task] },
+        singleThreadMatchUrl: match.task.issueUrl,
+      };
+    const senderAddressMatches =
+      terms.senderAddress === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.senderAddress,
+          );
+    const extraTermMatches =
+      terms.extraTerm === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.extraTerm,
+          );
+    const candidates = mergeCandidateTasks(threadMatched);
+    const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
+    const searchGroups: readonly (readonly CandidateTask[])[] = [
+      senderAddressMatches,
+      extraTermMatches,
+    ];
+    const groupIndexes = searchGroups.map(() => 0);
+    while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
+      let added = false;
+      for (const [groupIndex, group] of searchGroups.entries()) {
+        while (
+          groupIndexes[groupIndex] < group.length &&
+          takenIssueUrls.has(group[groupIndexes[groupIndex]].issueUrl)
+        )
+          groupIndexes[groupIndex] += 1;
+        if (groupIndexes[groupIndex] >= group.length) continue;
+        const task = group[groupIndexes[groupIndex]];
+        groupIndexes[groupIndex] += 1;
+        takenIssueUrls.add(task.issueUrl);
+        candidates.push(task);
+        added = true;
+        if (candidates.length === INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+          break;
+      }
+      if (!added) break;
     }
-    const senderTasks =
-      await this.dependencies.taskRepository.searchOpenTasksMentioning(
-        project.taskRepository,
-        message.senderAddress,
-      );
     return {
-      kind: 'needsTriage',
       item: {
         message,
-        candidates: mergeCandidateTasks(threadMatched, senderTasks).slice(
-          0,
-          INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-        ),
+        candidates,
       },
+      singleThreadMatchUrl: null,
     };
   }
 
@@ -182,6 +217,7 @@ export class ProcessInboundMessagesUseCase {
     outcomes: InboundMessageOutcome[],
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
+    threadTaskByMessageKey: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<void> {
@@ -207,11 +243,11 @@ export class ProcessInboundMessagesUseCase {
     } catch (error) {
       const reason = errorReasonOf(error);
       for (const item of aiItems) {
-        outcomes.push({
-          messageKey: inboundMessageKeyOf(item.message),
-          outcome: 'failed',
-          reason,
-        });
+        await this.settleWithoutJudgement(
+          item,
+          { outcome: 'failed', reason },
+          outcomes,
+        );
       }
       return;
     }
@@ -241,11 +277,11 @@ export class ProcessInboundMessagesUseCase {
       } catch (error) {
         const reason = errorReasonOf(error);
         for (const item of unjudgedItems) {
-          outcomes.push({
-            messageKey: inboundMessageKeyOf(item.message),
-            outcome: 'failed',
-            reason,
-          });
+          await this.settleWithoutJudgement(
+            item,
+            { outcome: 'failed', reason },
+            outcomes,
+          );
         }
         unjudgedMessageIds = [];
       }
@@ -253,15 +289,16 @@ export class ProcessInboundMessagesUseCase {
     const messageById = new Map(
       aiItems.map((item) => [item.message.messageId, item.message]),
     );
-    for (const unjudgedId of unjudgedMessageIds) {
-      const message = messageById.get(unjudgedId);
-      if (message !== undefined) {
-        outcomes.push({
-          messageKey: inboundMessageKeyOf(message),
+    for (const item of aiItems) {
+      if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
+      await this.settleWithoutJudgement(
+        item,
+        {
           outcome: 'unjudged',
           reason: 'triage returned no judgement for this message',
-        });
-      }
+        },
+        outcomes,
+      );
     }
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
@@ -273,6 +310,7 @@ export class ProcessInboundMessagesUseCase {
           judgement,
           input.project,
           createdBySameMatter,
+          threadTaskByMessageKey.get(messageKey) ?? null,
           reserveNewTask,
           releaseNewTaskReservation,
         );
@@ -289,21 +327,71 @@ export class ProcessInboundMessagesUseCase {
     }
   }
 
+  private async settleWithoutJudgement(
+    item: InboundTriageBatchItem,
+    fallbackOutcome: { outcome: 'failed' | 'unjudged'; reason: string },
+    outcomes: InboundMessageOutcome[],
+  ): Promise<void> {
+    const messageKey = inboundMessageKeyOf(item.message);
+    outcomes.push({ messageKey, ...fallbackOutcome });
+  }
+
   private async act(
     message: InboundMessage,
     judgement: InboundTriageJudgement,
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
+    threadTaskUrl: string | null,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
-      return { outcome: 'ignored' };
+      if (threadTaskUrl === null) return { outcome: 'ignored' };
+      await tasks.commentOnTask(
+        threadTaskUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      return {
+        outcome: 'threadMatchedNotWoken',
+        issueUrl: threadTaskUrl,
+        category: 'ignore',
+      };
+    }
+    if (threadTaskUrl !== null && judgement.category === 'action') {
+      await tasks.commentOnTask(
+        threadTaskUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      return {
+        outcome: 'threadMatchedWoken',
+        issueUrl: threadTaskUrl,
+        createdTask: false,
+      };
+    }
+    if (
+      threadTaskUrl !== null &&
+      (judgement.category === 'record' ||
+        judgement.destination.kind === 'withoutDestination')
+    ) {
+      await tasks.commentOnTask(
+        threadTaskUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      return {
+        outcome: 'threadMatchedNotWoken',
+        issueUrl: threadTaskUrl,
+        category: 'record',
+      };
+    }
+    if (judgement.destination.kind === 'withoutDestination') {
+      return { outcome: 'recordedWithoutDestination' };
     }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
+      if (threadTaskUrl !== null)
+        return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };
       return judgement.category === 'record'
         ? { outcome: 'recorded', issueUrl }
         : { outcome: 'actionOnExistingTask', issueUrl };
@@ -315,10 +403,16 @@ export class ProcessInboundMessagesUseCase {
         alreadyCreated.issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      return {
-        outcome: 'actionOnExistingTask',
-        issueUrl: alreadyCreated.issueUrl,
-      };
+      return threadTaskUrl !== null
+        ? {
+            outcome: 'threadMatchedWoken',
+            issueUrl: alreadyCreated.issueUrl,
+            createdTask: false,
+          }
+        : {
+            outcome: 'actionOnExistingTask',
+            issueUrl: alreadyCreated.issueUrl,
+          };
     }
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
     let created: CandidateTask;
@@ -335,6 +429,12 @@ export class ProcessInboundMessagesUseCase {
       throw error;
     }
     createdBySameMatter.set(matterKey, created);
-    return { outcome: 'taskCreated', issueUrl: created.issueUrl };
+    return threadTaskUrl !== null
+      ? {
+          outcome: 'threadMatchedWoken',
+          issueUrl: created.issueUrl,
+          createdTask: true,
+        }
+      : { outcome: 'taskCreated', issueUrl: created.issueUrl };
   }
 }

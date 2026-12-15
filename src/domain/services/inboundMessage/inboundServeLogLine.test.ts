@@ -1,6 +1,22 @@
 import { inboundServeLogLine } from './inboundServeLogLine';
 
 describe('inboundServeLogLine', () => {
+  it('serializes a destination-free record outcome like no action', () => {
+    const line = inboundServeLogLine({
+      source: 'gmail',
+      messageId: 'm1',
+      receivedAtIso: '2026-12-15T00:00:00Z',
+      publishTimeIso: '2026-12-15T00:00:01Z',
+      processedAtIso: '2026-12-15T00:00:02Z',
+      outcome: 'recordedWithoutDestination',
+      triageInputTokens: 0,
+      triageOutputTokens: 0,
+      dryRun: true,
+    });
+    expect(JSON.parse(line)).toMatchObject({
+      outcome: 'recordedWithoutDestination',
+    });
+  });
   it('writes one JSON line with processing metadata and no message content', () => {
     const line = inboundServeLogLine({
       source: 'gmail',

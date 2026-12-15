@@ -1,9 +1,11 @@
 export type InboundOutcome =
   | 'skipped'
-  | 'recordedWithoutTriage'
+  | 'recordedWithoutDestination'
   | 'recorded'
   | 'actionOnExistingTask'
   | 'taskCreated'
+  | 'threadMatchedWoken'
+  | 'threadMatchedNotWoken'
   | 'ignored'
   | 'unjudged'
   | 'failed';

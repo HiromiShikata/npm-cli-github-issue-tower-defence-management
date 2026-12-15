@@ -28,6 +28,6 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     this.intendedActions.push(
       `createTask ${input.taskRepository} ${input.title}`,
     );
-    return { issueUrl: 'dry-run://new-task', title: input.title };
+    return { issueUrl: 'dry-run://new-task', title: input.title, summary: '' };
   }
 }

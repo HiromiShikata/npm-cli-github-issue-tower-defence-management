@@ -16,12 +16,13 @@ describe('DryRunInboundTaskRepository', () => {
       'https://github.com/example-org/example-tasks/issues/1',
       'body',
     );
-    const created = await r.createTask({
+    const createdWithSummary = await r.createTask({
       taskRepository: 'example-org/example-tasks',
       title: 'title',
       body: 'body',
       labelNames: ['inbound-message'],
     });
+    const { summary, ...created } = createdWithSummary;
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalled();
     expect(reader.commentOnTask).not.toHaveBeenCalled();
     expect(reader.createTask).not.toHaveBeenCalled();
@@ -30,5 +31,6 @@ describe('DryRunInboundTaskRepository', () => {
       'createTask example-org/example-tasks title',
     ]);
     expect(created).toEqual({ issueUrl: 'dry-run://new-task', title: 'title' });
+    expect(summary).toBe('');
   });
 });

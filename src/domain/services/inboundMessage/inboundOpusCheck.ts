@@ -55,6 +55,7 @@ export const buildInboundOpusCheckPrompt = (input: {
     'messageId must be one of the messageId values listed above',
     `correctCategory: one of ${INBOUND_OPUS_CHECK_CATEGORIES.join(' | ')}`,
     'correctIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>',
+    'correctCategory record with correctIssueUrl null means a notice that needs nothing and has no destination; correctCategory action with correctIssueUrl null means a new task is needed.',
     'Example: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]',
     'If there are no errors, output [] only.',
   ].join('\n');

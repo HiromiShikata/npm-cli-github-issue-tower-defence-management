@@ -1,0 +1,101 @@
+import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import { candidateSearchTermsOf } from './inboundCandidateSearchTerms';
+
+const messageWith = (overrides: Partial<InboundMessage>): InboundMessage => ({
+  messageId: 'message-1',
+  channel: 'gmail',
+  conversationId: 'thread-1',
+  senderAddress: 'sender@example.com',
+  senderDisplayName: 'Sample Sender',
+  sentAtIso: '2026-12-01T00:00:00Z',
+  subject: 'Subject',
+  body: '',
+  labelIds: [],
+  isSentByMailbox: false,
+  ...overrides,
+});
+
+describe('candidateSearchTermsOf', () => {
+  it.each([
+    {
+      name: 'gmail takes the first subject phone number and ignores the body',
+      overrides: {
+        subject: 'SMS from 090-1234-5678 and 03 1111 2222',
+        body: 'Call 080-9999-0000',
+      },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: '09012345678',
+      },
+    },
+    {
+      name: 'gmail normalises a +81 subject number to a leading zero',
+      overrides: { subject: 'voicemail +81 90 1234 5678' },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: '09012345678',
+      },
+    },
+    {
+      name: 'gmail without a subject phone number has no extra term',
+      overrides: { subject: 'login notice', body: 'phone 090-1234-5678' },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: null,
+      },
+    },
+    {
+      name: 'chat uses the trimmed display name, not a phone number',
+      overrides: {
+        channel: 'chat' as const,
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderDisplayName: '  Taro Sample  ',
+        subject: 'call 090-1234-5678',
+      },
+      expected: {
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: 'Taro Sample',
+      },
+    },
+    {
+      name: 'chat display name of one character has no extra term',
+      overrides: {
+        channel: 'chat' as const,
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderDisplayName: 'T',
+      },
+      expected: {
+        conversationId: 'spaces/space-1/threads/thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: null,
+      },
+    },
+    {
+      name: 'chat display name equal to the sender address has no extra term',
+      overrides: {
+        channel: 'chat' as const,
+        senderDisplayName: 'sender@example.com',
+      },
+      expected: {
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        extraTerm: null,
+      },
+    },
+    {
+      name: 'empty identifiers become null',
+      overrides: { conversationId: '', senderAddress: '', subject: '' },
+      expected: {
+        conversationId: null,
+        senderAddress: null,
+        extraTerm: null,
+      },
+    },
+  ])('$name', ({ overrides, expected }) => {
+    expect(candidateSearchTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});

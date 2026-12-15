@@ -4,11 +4,14 @@ export const labelNameForOutcome = (
   names: { recorded: string; newTask: string; noAction: string },
 ): string | null =>
   outcome === 'recorded' ||
-  outcome === 'recordedWithoutTriage' ||
-  outcome === 'actionOnExistingTask'
+  outcome === 'actionOnExistingTask' ||
+  outcome === 'threadMatchedWoken' ||
+  outcome === 'threadMatchedNotWoken'
     ? names.recorded
     : outcome === 'taskCreated'
       ? names.newTask
-      : outcome === 'ignored' || outcome === 'skipped'
+      : outcome === 'ignored' ||
+          outcome === 'skipped' ||
+          outcome === 'recordedWithoutDestination'
         ? names.noAction
         : null;
