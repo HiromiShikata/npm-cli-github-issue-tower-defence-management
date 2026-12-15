@@ -2489,12 +2489,16 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
 
 inboundOperationCommand('runInboundTriageCheck').action(
   async (options: InboundOperationCliOptions) => {
+    const managerLogin = loadConfigFile(options.configFilePath).manager;
+    if (managerLogin === undefined || managerLogin.trim() === '')
+      throw new Error("config key 'manager' must be a non-blank GitHub login");
     const result = await runInboundTriageCheck(
       { ...options, nowIso: new Date().toISOString() },
       {
         commandRunner: new NodeLocalCommandRunner(),
         taskRepository: new GhCliInboundTaskRepository(
           new NodeLocalCommandRunner(),
+          managerLogin,
         ),
       },
     );

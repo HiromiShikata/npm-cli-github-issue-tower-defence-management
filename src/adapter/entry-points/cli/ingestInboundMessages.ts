@@ -52,6 +52,16 @@ export const ingestInboundMessages = async (
   const configDocument: unknown = YAML.parse(
     fs.readFileSync(options.configFilePath, 'utf8'),
   );
+  if (
+    typeof configDocument !== 'object' ||
+    configDocument === null ||
+    !('manager' in configDocument) ||
+    typeof configDocument.manager !== 'string' ||
+    configDocument.manager.trim() === ''
+  ) {
+    throw new Error("config key 'manager' must be a non-blank GitHub login");
+  }
+  const managerLogin = configDocument.manager;
   const configuredTokenListJsonPath = loadConfigFile(
     options.tokenConfigFilePath ?? options.configFilePath,
   ).claudeCodeOauthTokenListJsonPath;
@@ -122,7 +132,7 @@ export const ingestInboundMessages = async (
       commandRunner,
       new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
-    taskRepository: new GhCliInboundTaskRepository(commandRunner),
+    taskRepository: new GhCliInboundTaskRepository(commandRunner, managerLogin),
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),

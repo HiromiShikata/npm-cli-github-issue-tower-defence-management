@@ -25,7 +25,14 @@ export const searchTermOf = (text: string): string =>
   text.replace(/["\\\r\n]/g, ' ').trim();
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
-  constructor(private readonly commandRunner: LocalCommandRunner) {}
+  constructor(
+    private readonly commandRunner: LocalCommandRunner,
+    private readonly assigneeLogin: string,
+  ) {
+    if (assigneeLogin.trim() === '') {
+      throw new Error('assigneeLogin must be a non-blank GitHub login');
+    }
+  }
 
   async searchOpenTasksMentioning(
     taskRepository: string,
@@ -108,6 +115,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       input.title,
       '--body',
       input.body,
+      '--assignee',
+      this.assigneeLogin,
       ...labelArgs,
     ]);
     if (result.exitCode !== 0) {

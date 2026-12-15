@@ -155,6 +155,9 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://www.googleapis.com/auth/pubsub'],
   });
+  const managerLogin = loadConfigFile(configFilePath).manager;
+  if (managerLogin === undefined || managerLogin.trim() === '')
+    throw new Error("config key 'manager' must be a non-blank GitHub login");
   return {
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
@@ -172,8 +175,11 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     stateRepository: new NodeFileInboundServeStateRepository(
       config.stateFilePath,
     ),
-    stallIssueRepository: new GhCliInboundStallIssueRepository(runner),
-    taskRepository: new GhCliInboundTaskRepository(runner),
+    stallIssueRepository: new GhCliInboundStallIssueRepository(
+      runner,
+      managerLogin,
+    ),
+    taskRepository: new GhCliInboundTaskRepository(runner, managerLogin),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),

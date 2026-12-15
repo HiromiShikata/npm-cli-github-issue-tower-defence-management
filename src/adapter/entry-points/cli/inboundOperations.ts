@@ -55,6 +55,7 @@ import {
 } from '../../../domain/services/inboundMessage/inboundSlackCursor';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
+import { loadConfigFile } from './projectConfig';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -318,7 +319,13 @@ export const runIngestSlackInboundMessages = async (
     botUserId: config.operations.slack.botUserId,
   });
   const intendedActions: string[] = [];
-  const taskReader = new GhCliInboundTaskRepository(deps.commandRunner);
+  const managerLogin = loadConfigFile(options.configFilePath).manager;
+  if (managerLogin === undefined || managerLogin.trim() === '')
+    throw new Error("config key 'manager' must be a non-blank GitHub login");
+  const taskReader = new GhCliInboundTaskRepository(
+    deps.commandRunner,
+    managerLogin,
+  );
   const processedStateRepository = new NodeFileInboundProcessedStateRepository(
     config.ingest.stateFilePath,
   );
