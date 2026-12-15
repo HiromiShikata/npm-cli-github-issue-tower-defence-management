@@ -492,37 +492,7 @@ export class HandleScheduledEventUseCase {
         if (e instanceof WorkerHostCredentialRejectedError) {
           throw e;
         }
-        const errorBody = `${e.message}
-\`\`\`
-${e.stack}
-\`\`\`
-\`\`\`
-${JSON.stringify(e)}
-\`\`\`
-
-`;
-        const existingIncidentIssues = await this.issueRepository.searchIssue({
-          owner: input.org,
-          repositoryName: input.workingReport.repo,
-          type: 'issue',
-          state: 'open',
-          title: WORKFLOW_INCIDENT_ISSUE_TITLE,
-        });
-        if (existingIncidentIssues.length > 0) {
-          await this.createCommentByUrlWithDedup(
-            existingIncidentIssues[0].url,
-            errorBody,
-          );
-        } else {
-          await this.issueRepository.createNewIssue(
-            input.org,
-            input.workingReport.repo,
-            WORKFLOW_INCIDENT_ISSUE_TITLE,
-            errorBody,
-            [input.manager],
-            ['error'],
-          );
-        }
+        await this.reportWorkflowIncident(input, e);
       }
       throw e;
     }
@@ -559,6 +529,43 @@ ${JSON.stringify(e)}
       () => new Date(),
       this.sleep,
     );
+  };
+
+  private reportWorkflowIncident = async (
+    input: Parameters<HandleScheduledEventUseCase['run']>[0],
+    error: Error,
+  ): Promise<void> => {
+    const errorBody = `${error.message}
+\`\`\`
+${error.stack}
+\`\`\`
+\`\`\`
+${JSON.stringify(error)}
+\`\`\`
+
+`;
+    const existingIncidentIssues = await this.issueRepository.searchIssue({
+      owner: input.org,
+      repositoryName: input.workingReport.repo,
+      type: 'issue',
+      state: 'open',
+      title: WORKFLOW_INCIDENT_ISSUE_TITLE,
+    });
+    if (existingIncidentIssues.length > 0) {
+      await this.createCommentByUrlWithDedup(
+        existingIncidentIssues[0].url,
+        errorBody,
+      );
+    } else {
+      await this.issueRepository.createNewIssue(
+        input.org,
+        input.workingReport.repo,
+        WORKFLOW_INCIDENT_ISSUE_TITLE,
+        errorBody,
+        [input.manager],
+        ['error'],
+      );
+    }
   };
 
   private refetchAndWriteStoryOption = async (input: {
@@ -890,10 +897,13 @@ ${JSON.stringify(e)}
           ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
         });
       } catch (preparationError) {
-        if (
-          slowSweepFailure === null ||
-          preparationError instanceof WorkerHostCredentialRejectedError
-        ) {
+        if (slowSweepFailure === null) {
+          throw preparationError;
+        }
+        if (preparationError instanceof WorkerHostCredentialRejectedError) {
+          if (!isTransientApiError(slowSweepFailure)) {
+            await this.reportWorkflowIncident(input, slowSweepFailure);
+          }
           throw preparationError;
         }
         throw createErrorAggregate(
