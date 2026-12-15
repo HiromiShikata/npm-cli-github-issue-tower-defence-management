@@ -59,9 +59,8 @@ describe('createInboundCriteriaTextLoader', () => {
   });
 
   it('falls back to initialText when the first reload fails', () => {
-    const { loader, readCriteriaFile, logError } = input({
-      readCriteriaFile: () => { throw new Error('missing'); },
-    });
+    const readCriteriaFile = jest.fn().mockImplementation(() => { throw new Error('missing'); });
+    const { loader, logError } = input({ readCriteriaFile });
 
     expect(loader()).toBe('initial criteria');
     expect(logError).toHaveBeenCalledTimes(1);
