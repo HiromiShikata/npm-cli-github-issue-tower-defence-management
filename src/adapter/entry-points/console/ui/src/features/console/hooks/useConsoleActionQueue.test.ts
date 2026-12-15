@@ -919,6 +919,51 @@ describe('useConsoleActionQueue', () => {
     }
   });
 
+  it('keeps the persisted entry until the server submit resolves', async () => {
+    let resolveSubmit: (() => void) | undefined;
+    global.fetch = jest.fn(async () => {
+      await new Promise<void>((resolve) => {
+        resolveSubmit = resolve;
+      });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }) as unknown as typeof fetch;
+    setPersistedConsoleActionsForStory([
+      {
+        id: 'persist-until-resolved',
+        actionId: 'persist-until-resolved',
+        message: 'Commented',
+        color: 'green',
+        enqueuedAt: 1,
+        ...commentOfflinePayload,
+        composerDraftBody: 'Checked during the flight.',
+      },
+    ]);
+    await whenPersistedWritesSettled();
+    const removeAction = jest.spyOn(durableSubmitQueueStore, 'removeAction');
+
+    try {
+      renderHook(() => useConsoleActionQueue());
+      await act(async () => {
+        await flushMicrotasks();
+      });
+
+      expect(removeAction).not.toHaveBeenCalledWith('persist-until-resolved');
+      expect(
+        (await durableSubmitQueueStore.listActions()).map(
+          (action) => action.id,
+        ),
+      ).toContain('persist-until-resolved');
+
+      await act(async () => {
+        resolveSubmit?.();
+        await flushMicrotasks();
+      });
+      expect(removeAction).toHaveBeenCalledWith('persist-until-resolved');
+    } finally {
+      removeAction.mockRestore();
+    }
+  });
+
   it('keeps a server submit failure as a failed write', async () => {
     const { result } = renderHook(() => useConsoleActionQueue());
     act(() => {
@@ -3015,4 +3060,29 @@ describe('client diagnostics reconnect flush in the console action queue', () =>
     expect(flushMock).toHaveBeenCalled();
     unmount();
   });
+});
+
+it('surfaces a stored listActions rejection from console action hydration', async () => {
+  jest.resetModules();
+  const failure = new Error('stored queue unavailable');
+  jest.doMock('../lib/durableSubmitQueueStore', () => {
+    const actual = jest.requireActual('../lib/durableSubmitQueueStore');
+    return {
+      ...actual,
+      durableSubmitQueueStore: {
+        ...actual.durableSubmitQueueStore,
+        listActions: jest.fn().mockRejectedValue(failure),
+      },
+    };
+  });
+
+  try {
+    await jest.isolateModulesAsync(async () => {
+      const { hydrateConsoleActionQueue } =
+        await import('./consoleActionDelivery');
+      await expect(hydrateConsoleActionQueue()).rejects.toBe(failure);
+    });
+  } finally {
+    jest.dontMock('../lib/durableSubmitQueueStore');
+  }
 });

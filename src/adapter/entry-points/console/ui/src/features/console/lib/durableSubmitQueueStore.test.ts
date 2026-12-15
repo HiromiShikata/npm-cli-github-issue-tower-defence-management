@@ -80,7 +80,11 @@ describe('durableSubmitQueueStore', () => {
       try {
         await operation(store);
         expect(openSpy).toHaveBeenCalledTimes(2);
-        expect(await listIds(store)).toContain('closed-remove');
+        if (_operation === 'removeAction') {
+          expect(await listIds(store)).not.toContain('closed-remove');
+        } else {
+          expect(await listIds(store)).toContain('closed-remove');
+        }
       } finally {
         transactionSpy.mockRestore();
       }
@@ -114,6 +118,70 @@ describe('durableSubmitQueueStore', () => {
     expect(transactionCalls).toBe(2);
     expect(await listIds(store)).toEqual(['retry-put']);
   });
+
+  it('removes an action after retrying a transaction that throws InvalidStateError once', async () => {
+    const factory = new IDBFactory();
+    const openSpy = jest.spyOn(factory, 'open');
+    const store = createDurableSubmitQueueStore(() => factory);
+    await store.putAction(makeAction('retry-remove'));
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    const firstOpenedDatabase = openSpy.mock.results[0]?.value
+      .result as IDBDatabase;
+    firstOpenedDatabase.close();
+    const transactionSpy = jest
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(function (
+        this: IDBDatabase,
+        ...args: Parameters<IDBDatabase['transaction']>
+      ) {
+        if (this === firstOpenedDatabase) {
+          throw new DOMException('database is closing', 'InvalidStateError');
+        }
+        return originalTransaction.apply(this, args);
+      });
+
+    try {
+      await store.removeAction('retry-remove');
+    } finally {
+      transactionSpy.mockRestore();
+      openSpy.mockRestore();
+    }
+
+    expect(await listIds(store)).not.toContain('retry-remove');
+  });
+
+  it.each([
+    ['listActions', (store: DurableSubmitQueueStore) => store.listActions()],
+    [
+      'putAction',
+      (store: DurableSubmitQueueStore) =>
+        store.putAction(makeAction('retry-error')),
+    ],
+    [
+      'removeAction',
+      (store: DurableSubmitQueueStore) => store.removeAction('retry-error'),
+    ],
+  ])(
+    'rejects %s when both transaction attempts throw InvalidStateError',
+    async (_operation, operation) => {
+      const store = createDurableSubmitQueueStore(() => new IDBFactory());
+      const failure = new DOMException(
+        'database is closing',
+        'InvalidStateError',
+      );
+      const transactionSpy = jest
+        .spyOn(IDBDatabase.prototype, 'transaction')
+        .mockImplementation(() => {
+          throw failure;
+        });
+
+      try {
+        await expect(operation(store)).rejects.toBe(failure);
+      } finally {
+        transactionSpy.mockRestore();
+      }
+    },
+  );
 
   it.each([
     [
