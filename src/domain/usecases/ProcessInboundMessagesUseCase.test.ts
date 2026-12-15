@@ -137,7 +137,7 @@ const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {
 };
 
 describe('ProcessInboundMessagesUseCase', () => {
-  it('queries thread, space, phone and sender terms in that order and merges candidates once', async () => {
+  it('queries every candidate term and merges non-thread candidates round-robin', async () => {
     const taskC: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/3',
       title: 'C',
@@ -153,6 +153,12 @@ describe('ProcessInboundMessagesUseCase', () => {
           'spaces/space-1': [taskB, taskA],
           '0312345678': [taskC],
           'sender@example.com': [taskD, taskB],
+          'Display Sender': [
+            {
+              issueUrl: 'https://github.com/o/r/issues/5',
+              title: 'E',
+            },
+          ],
         };
         return results[text] ?? [];
       }),
@@ -166,6 +172,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       message('m1', {
         conversationId: 'spaces/space-1/threads/thread-m1',
         subject: 'Call 0312-345-678',
+        senderDisplayName: 'Display Sender',
       }),
     ]);
     expect(fakes.search).toHaveBeenNthCalledWith(
@@ -188,6 +195,11 @@ describe('ProcessInboundMessagesUseCase', () => {
       project.taskRepository,
       'sender@example.com',
     );
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      5,
+      project.taskRepository,
+      'Display Sender',
+    );
     expect(triagePromptAt(fakes.triage, 0)).toEqual(
       expect.stringMatching(/https:\/\/github\.com\/o\/r\/issues\/(1|2|3|4)/),
     );
@@ -199,30 +211,70 @@ describe('ProcessInboundMessagesUseCase', () => {
       taskC.issueUrl,
       taskB.issueUrl,
       taskD.issueUrl,
+      'https://github.com/o/r/issues/5',
     ]);
   });
 
-  it('caps merged candidates at ten after preserving search-group order', async () => {
-    const tasks = Array.from({ length: 11 }, (_unused, index) => ({
+  it('keeps sender matches in the cap when space matches alone exceed it', async () => {
+    const spaceTasks = Array.from({ length: 11 }, (_unused, index) => ({
       issueUrl: `https://github.com/o/r/issues/${index + 20}`,
-      title: `Task ${index}`,
+      title: `Space task ${index}`,
     }));
+    const senderTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/99',
+      title: 'Sender task',
+    };
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? tasks.slice(0, 4) : tasks.slice(4),
-      ),
+      search: jest.fn(async (_repo: string, text: string) => {
+        if (text === 'spaces/space-1') return spaceTasks;
+        if (text === 'sender@example.com') return [senderTask];
+        return [];
+      }),
       triage: jest.fn(async (input: { prompt: string }) => ({
         rawText: '{"judgements":[]}',
         inputTokens: input.prompt.length,
         outputTokens: 1,
       })),
     });
-    await run(fakes, [message('m1')]);
-    expect(
-      triagePromptAt(fakes.triage, 0)
-        .split('\n')
-        .filter((line) => line.startsWith('  - https://')),
-    ).toHaveLength(10);
+    await run(fakes, [
+      message('m1', { conversationId: 'spaces/space-1/threads/thread-1' }),
+    ]);
+    const candidateUrls = triagePromptAt(fakes.triage, 0)
+      .split('\n')
+      .filter((line) => line.startsWith('  - https://'))
+      .map((line) => line.trim().split(' ')[1]);
+    expect(candidateUrls).toHaveLength(10);
+    expect(candidateUrls).toEqual([
+      ...spaceTasks.slice(0, 1).map((task) => task.issueUrl),
+      senderTask.issueUrl,
+      ...spaceTasks.slice(1, 10).map((task) => task.issueUrl),
+    ]);
+  });
+
+  it('puts all thread matches before the round-robin candidate groups', async () => {
+    const threadTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/101',
+      title: 'Thread task',
+    };
+    const spaceTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/102',
+      title: 'Space task',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) => {
+        if (text === 'spaces/space-1/threads/thread-m1') return [threadTask];
+        if (text === 'spaces/space-1') return [spaceTask];
+        return [];
+      }),
+    });
+    await run(fakes, [
+      message('m1', { conversationId: 'spaces/space-1/threads/thread-m1' }),
+    ]);
+    const candidateUrls = triagePromptAt(fakes.triage, 0)
+      .split('\n')
+      .filter((line) => line.startsWith('  - https://'))
+      .map((line) => line.trim().split(' ')[1]);
+    expect(candidateUrls).toEqual([threadTask.issueUrl, spaceTask.issueUrl]);
   });
 
   it('accepts a record without a destination, marks it processed, and writes no task', async () => {
