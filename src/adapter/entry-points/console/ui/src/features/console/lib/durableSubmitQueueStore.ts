@@ -145,7 +145,6 @@ export const createDurableSubmitQueueStore = (
   const runTransaction = async <T>(
     mode: IDBTransactionMode,
     operation: (transaction: IDBTransaction) => Promise<T>,
-    onRetry?: () => void,
   ): Promise<T> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const db = await database();
@@ -157,7 +156,6 @@ export const createDurableSubmitQueueStore = (
             : db.transaction(STORE_NAME, mode);
       } catch (cause: unknown) {
         if (!isInvalidStateError(cause) || attempt === 1) throw cause;
-        onRetry?.();
         dropDatabase(db);
         continue;
       }
