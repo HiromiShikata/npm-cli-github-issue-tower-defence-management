@@ -66,6 +66,16 @@ describe('inbound Opus check', () => {
     expect(prompt).toMatch(/no errors[^.\n]*\[\]/i);
     expect(prompt).toMatch(/only JSON[^.\n]*no prose[^.\n]*no code fence/i);
   });
+  it('states that error message IDs must come from the listed records', () => {
+    const prompt = buildInboundOpusCheckPrompt({
+      rulesText: 'RULES',
+      criteriaText: 'CRITERIA',
+      records: [record('m1'), record('m2')],
+    });
+    expect(prompt).toContain(
+      'messageId must be one of the messageId values listed above',
+    );
+  });
   it('accepts an item shaped exactly as the documented schema example', () => {
     expect(
       parseInboundOpusCheckOutput(
