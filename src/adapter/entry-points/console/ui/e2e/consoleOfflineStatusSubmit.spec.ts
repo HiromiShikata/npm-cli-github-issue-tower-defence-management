@@ -1,0 +1,154 @@
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import {
+  type ConsoleE2eHarness,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
+
+const ITEM_TITLE =
+  'Resolve the shared GitHub token rate-limit exhaustion blocker';
+
+const readPersistedSubmits = (page: Page): Promise<unknown[]> =>
+  page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const open = indexedDB.open('console-submit-queue', 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db
+            .transaction('submits', 'readonly')
+            .objectStore('submits')
+            .getAll();
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result);
+          };
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
+
+const waitForServiceWorkerControl = (page: Page) =>
+  page.waitForFunction(
+    async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (
+        registration.active !== null &&
+        navigator.serviceWorker.controller !== null
+      );
+    },
+    { timeout: 10_000 },
+  );
+
+const closeEveryOpenedDatabaseSoon = `
+  const originalOpen = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (...args) {
+    const request = originalOpen.apply(this, args);
+    request.addEventListener('success', () => {
+      const db = request.result;
+      setTimeout(() => { try { db.close(); } catch (e) {} }, 300);
+    });
+    return request;
+  };
+`;
+
+test.describe('console offline submit is queued until the server confirms it', () => {
+  let harness: ConsoleE2eHarness;
+
+  test.beforeEach(async () => {
+    harness = await startConsoleE2eHarness();
+  });
+
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'wait' });
+    await harness.stop();
+  });
+
+  const openItemAndPressOkCloseOffline = async (
+    page: Page,
+    context: BrowserContext,
+  ): Promise<void> => {
+    await page.goto(harness.appRootUrl);
+    await waitForServiceWorkerControl(page);
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+    await page.waitForTimeout(1500);
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'OK & Close', exact: true }).click();
+    await page.waitForTimeout(8_000);
+  };
+
+  const expectQueuedAndNotSent = async (page: Page): Promise<void> => {
+    expect((await readPersistedSubmits(page)).length).toBeGreaterThan(0);
+    expect(harness.closeIssueCalls).toHaveLength(0);
+    expect(harness.commentCalls).toHaveLength(0);
+  };
+
+  const reconnect = async (
+    page: Page,
+    context: BrowserContext,
+  ): Promise<void> => {
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  };
+
+  const expectSentExactlyOnceAndDrained = async (page: Page): Promise<void> => {
+    await expect
+      .poll(() => harness.closeIssueCalls.length, { timeout: 30_000 })
+      .toBe(1);
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length, {
+        timeout: 30_000,
+      })
+      .toBe(0);
+    await page.waitForTimeout(3_000);
+    expect(harness.closeIssueCalls).toHaveLength(1);
+    expect(
+      harness.commentCalls.filter((call) => call.body.startsWith('ok')),
+    ).toHaveLength(1);
+  };
+
+  test('keeps an OK & Close pressed offline queued across a reload while offline and sends it once after reconnecting', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await openItemAndPressOkCloseOffline(page, context);
+    await expectQueuedAndNotSent(page);
+
+    await page.reload();
+    await page.waitForTimeout(3_000);
+    await expectQueuedAndNotSent(page);
+
+    await reconnect(page, context);
+    await expectSentExactlyOnceAndDrained(page);
+  });
+
+  test('keeps an OK & Close pressed offline queued through a long offline period and sends it once after reconnecting', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await page.clock.install({ time: Date.now() });
+    await openItemAndPressOkCloseOffline(page, context);
+    await page.clock.runFor(30 * 60 * 1000);
+    await expectQueuedAndNotSent(page);
+
+    await reconnect(page, context);
+    await page.clock.resume();
+    await expectSentExactlyOnceAndDrained(page);
+  });
+
+  test('keeps an OK & Close pressed offline queued when the IndexedDB connection was closed by the browser and sends it once after reconnecting', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(closeEveryOpenedDatabaseSoon);
+    await openItemAndPressOkCloseOffline(page, context);
+    await expectQueuedAndNotSent(page);
+
+    await reconnect(page, context);
+    await expectSentExactlyOnceAndDrained(page);
+  });
+});
