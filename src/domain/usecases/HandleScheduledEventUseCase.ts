@@ -869,22 +869,38 @@ ${JSON.stringify(e)}
         );
       }
       await this.issueNoStatusUpdateUseCase.run({ project, issues });
-      const preparationResult = await this.startPreparationUseCase.run({
-        projectUrl: input.projectUrl,
-        defaultAgentName: startPreparation.defaultAgentName,
-        defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
-        defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
-        configFilePath: startPreparation.configFilePath,
-        maximumPreparingIssuesCount:
-          startPreparation.maximumPreparingIssuesCount,
-        allowedIssueAuthors,
-        manager: input.manager,
-        codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
-        labelsAsLlmAgentName,
-        agents: input.agents ?? null,
-        llmModelNameByAgentName: input.llmModelNameByAgentName,
-        ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
-      });
+      let preparationResult: Awaited<
+        ReturnType<StartPreparationUseCase['run']>
+      >;
+      try {
+        preparationResult = await this.startPreparationUseCase.run({
+          projectUrl: input.projectUrl,
+          defaultAgentName: startPreparation.defaultAgentName,
+          defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
+          defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
+          configFilePath: startPreparation.configFilePath,
+          maximumPreparingIssuesCount:
+            startPreparation.maximumPreparingIssuesCount,
+          allowedIssueAuthors,
+          manager: input.manager,
+          codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
+          labelsAsLlmAgentName,
+          agents: input.agents ?? null,
+          llmModelNameByAgentName: input.llmModelNameByAgentName,
+          ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
+        });
+      } catch (preparationError) {
+        if (
+          slowSweepFailure === null ||
+          preparationError instanceof WorkerHostCredentialRejectedError
+        ) {
+          throw preparationError;
+        }
+        throw createErrorAggregate(
+          [slowSweepFailure, preparationError],
+          `Slow sweep and dispatch both failed for project ${project.url}: ${slowSweepFailure.message}`,
+        );
+      }
       if (slowSweepFailure !== null) {
         throw slowSweepFailure;
       }

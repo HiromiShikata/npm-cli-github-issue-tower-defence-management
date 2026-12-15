@@ -3122,9 +3122,10 @@ describe('HandleScheduledEventUseCase', () => {
         }
       });
 
-      it('rethrows the dispatch error unchanged when the slow sweep and the dispatch both fail', async () => {
+      it('rejects with both errors when the slow sweep and the dispatch both fail', async () => {
+        const sweepError = new Error('slow sweep restore failed');
         mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
-          new Error('slow sweep restore failed'),
+          sweepError,
         );
         const dispatchError = new Error('dispatch failed');
         mockStartPreparationUseCase.run.mockRejectedValueOnce(dispatchError);
@@ -3133,12 +3134,47 @@ describe('HandleScheduledEventUseCase', () => {
           .mockImplementation(() => {});
 
         try {
-          await expect(useCase.run(failingSweepInput)).rejects.toBe(
-            dispatchError,
+          const thrown: unknown = await useCase.run(failingSweepInput).then(
+            () => null,
+            (error: unknown) => error,
           );
+          expect(thrown).toBeInstanceOf(AggregateError);
+          const aggregatedErrors =
+            thrown instanceof AggregateError ? thrown.errors : [];
+          expect(aggregatedErrors).toHaveLength(2);
+          expect(aggregatedErrors[0]).toBeInstanceOf(Error);
+          expect(
+            aggregatedErrors[0] instanceof Error
+              ? aggregatedErrors[0].message
+              : '',
+          ).toContain(sweepError.message);
+          expect(aggregatedErrors[1]).toBe(dispatchError);
           expect(consoleErrorSpy).toHaveBeenCalledWith(
             expect.stringContaining('Slow sweep failed for project'),
             expect.any(Error),
+          );
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+      it('rethrows a worker host credential rejection unchanged when the slow sweep also fails', async () => {
+        mockDependedIssueURLRestoreUseCase.run.mockRejectedValueOnce(
+          new Error('slow sweep restore failed'),
+        );
+        const credentialError = new WorkerHostCredentialRejectedError({
+          hostName: 'test-host',
+          exitCode: 1,
+          awStdoutLine: 'credential rejected',
+          occurredAt: '2024-01-01T00:00:00Z',
+        });
+        mockStartPreparationUseCase.run.mockRejectedValueOnce(credentialError);
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+
+        try {
+          await expect(useCase.run(failingSweepInput)).rejects.toBe(
+            credentialError,
           );
         } finally {
           consoleErrorSpy.mockRestore();
