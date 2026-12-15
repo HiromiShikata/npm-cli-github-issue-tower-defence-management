@@ -76,4 +76,49 @@ describe('parseInboundOperationsConfig slack section (pinned)', () => {
       }
     }
   });
+
+  it('accepts a userTokenCookieFilePath only with userTokenFilePath (table-driven)', () => {
+    const rows: {
+      name: string;
+      slack: unknown;
+      expectedError: RegExp | null;
+      expectedCookiePath: string | undefined;
+    }[] = [
+      {
+        name: 'user token without cookie',
+        slack: { ...validSlack, userTokenFilePath: '/user-token' },
+        expectedError: null,
+        expectedCookiePath: undefined,
+      },
+      {
+        name: 'user token with cookie',
+        slack: {
+          ...validSlack,
+          userTokenFilePath: '/user-token',
+          userTokenCookieFilePath: '/user-cookie',
+        },
+        expectedError: null,
+        expectedCookiePath: '/user-cookie',
+      },
+      {
+        name: 'cookie without user token',
+        slack: { ...validSlack, userTokenCookieFilePath: '/user-cookie' },
+        expectedError:
+          /userTokenCookieFilePath.*userTokenFilePath|userTokenFilePath.*userTokenCookieFilePath/,
+        expectedCookiePath: undefined,
+      },
+    ];
+    for (const row of rows) {
+      if (row.expectedError !== null) {
+        expect(() =>
+          parseInboundOperationsConfig(rawWithSlack(row.slack)),
+        ).toThrow(row.expectedError);
+        continue;
+      }
+      const parsed = parseInboundOperationsConfig(rawWithSlack(row.slack));
+      expect(parsed.slack?.userTokenCookieFilePath).toBe(
+        row.expectedCookiePath,
+      );
+    }
+  });
 });

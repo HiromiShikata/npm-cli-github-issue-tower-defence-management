@@ -36,6 +36,7 @@ type SlackCall = {
   method: string;
   params: URLSearchParams;
   authorization: string | null;
+  cookie: string | null;
 };
 type SlackAnswers = Record<
   string,
@@ -72,6 +73,7 @@ const ingestCommand = () => {
 const createFixture = (input: {
   mode: SlackConfigMode;
   cursors?: Record<string, string>;
+  userTokenCookie?: string;
 }): Fixture => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-test-'));
   createdRoots.push(root);
@@ -82,6 +84,7 @@ const createFixture = (input: {
   const tokenListJsonPath = path.join(root, 'triage-tokens.json');
   const botTokenFilePath = path.join(root, 'slack-bot-token');
   const userTokenFilePath = path.join(root, 'slack-user-token');
+  const userTokenCookieFilePath = path.join(root, 'slack-user-cookie');
   const configFilePath = path.join(root, 'config.yaml');
   fs.writeFileSync(criteriaFilePath, 'Neutral criteria.');
   fs.writeFileSync(rulesFilePath, 'Neutral rules.');
@@ -91,6 +94,8 @@ const createFixture = (input: {
   );
   fs.writeFileSync(botTokenFilePath, `${BOT_TOKEN}\n`);
   fs.writeFileSync(userTokenFilePath, `${USER_TOKEN}\n`);
+  if (input.userTokenCookie !== undefined)
+    fs.writeFileSync(userTokenCookieFilePath, `${input.userTokenCookie}\n`);
   if (input.cursors !== undefined)
     fs.writeFileSync(
       path.join(stateDirectoryPath, 'slack-cursors.json'),
@@ -104,6 +109,9 @@ const createFixture = (input: {
           botUserId: BOT_USER_ID,
           channelTypes: ['private_channel'],
           ...(input.mode === 'botAndUser' ? { userTokenFilePath } : {}),
+          ...(input.userTokenCookie === undefined
+            ? {}
+            : { userTokenCookieFilePath }),
         };
   fs.writeFileSync(
     configFilePath,
@@ -284,6 +292,7 @@ beforeEach(() => {
         method: url.pathname.replace(/^\/api\//, ''),
         params: url.searchParams,
         authorization: new Headers(init?.headers).get('authorization'),
+        cookie: new Headers(init?.headers).get('cookie'),
       };
       slackCalls.push(call);
       const answer = slackAnswers[call.method];
@@ -587,6 +596,31 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     );
     expect(dmHistoryCall?.authorization).toBe(`Bearer ${USER_TOKEN}`);
     expect(outcomeCount(output, `D_TEST_1/${tsAt(40)}`)).toBe(1);
+  });
+
+  it('AC-I reads the user cookie file for user requests, excludes it from bot requests and output', async () => {
+    const cookie = 'encoded-cookie';
+    const fixture = createFixture({
+      mode: 'botAndUser',
+      cursors: userCursors,
+      userTokenCookie: cookie,
+    });
+    slackAnswers = userTokenAnswers();
+
+    const { stdoutText, output } = await runIngestCli(fixture);
+
+    const userCalls = slackCalls.filter((call) =>
+      call.authorization?.includes(USER_TOKEN),
+    );
+    expect(userCalls.length).toBeGreaterThan(0);
+    expect(userCalls.every((call) => call.cookie === `d=${cookie}`)).toBe(true);
+    const botCalls = slackCalls.filter((call) =>
+      call.authorization?.includes(BOT_TOKEN),
+    );
+    expect(botCalls.length).toBeGreaterThan(0);
+    expect(botCalls.every((call) => call.cookie === null)).toBe(true);
+    expect(stdoutText).not.toContain(cookie);
+    expect(JSON.stringify(output)).not.toContain(cookie);
   });
 
   it('keeps the bot path ingesting the user own message in a bot-visible channel', async () => {
