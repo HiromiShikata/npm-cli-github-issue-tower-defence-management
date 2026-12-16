@@ -55,6 +55,24 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
+      name: 'slack subject with a calendar prefix',
+      message: {
+        ...baseMessage,
+        channel: 'slack' as const,
+        subject: 'New invitation: Weekly sync',
+      },
+      expected: false,
+    },
+    {
+      name: 'chat subject with a calendar prefix',
+      message: {
+        ...baseMessage,
+        channel: 'chat' as const,
+        subject: 'New invitation: Weekly sync',
+      },
+      expected: false,
+    },
+    {
       name: 'normal message',
       message: baseMessage,
       expected: false,

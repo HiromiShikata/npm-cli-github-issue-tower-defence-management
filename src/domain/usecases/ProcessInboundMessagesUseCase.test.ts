@@ -384,6 +384,23 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('triages a Slack message whose subject starts with a calendar prefix', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('slack-1', {
+        channel: 'slack',
+        senderAddress: 'someone@example.com',
+        subject: 'New invitation: Weekly sync',
+      }),
+    ]);
+    expect(fakes.triage).toHaveBeenCalled();
+    expect(result.outcomes).not.toContainEqual({
+      messageKey: 'slack:slack-1',
+      outcome: 'calendarNotificationExcluded',
+    });
+    expect([...fakes.processed]).not.toContain('slack:slack-1');
+  });
+
   it('skips a draft message without triaging it and marks it processed', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
