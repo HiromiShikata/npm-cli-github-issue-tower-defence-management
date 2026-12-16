@@ -9,6 +9,7 @@ import {
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
 import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
+import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   inboundMessageKeyOf,
   inboundNewTaskBodyOf,
@@ -32,6 +33,7 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
+  | { outcome: 'calendarNotificationExcluded' }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
@@ -95,6 +97,14 @@ export class ProcessInboundMessagesUseCase {
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
         await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, outcome: 'skipped' });
+        continue;
+      }
+      if (isCalendarNotificationInboundMessage(message)) {
+        await state.markProcessed([messageKey]);
+        outcomes.push({
+          messageKey,
+          outcome: 'calendarNotificationExcluded',
+        });
         continue;
       }
       try {
