@@ -1,3 +1,10 @@
+## [2.261.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.2...v2.261.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **inbound:** exclude calendar notifications before triage ([#4071](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4071)) ([8db7ad5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8db7ad5307be11008cceba62982e6e1ab26d72e6))
+
 ## [2.261.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.1...v2.261.2) (2026-12-15)
 
 
