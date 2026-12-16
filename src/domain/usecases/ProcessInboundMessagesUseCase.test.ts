@@ -355,6 +355,36 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1', 'gmail:m2']);
   });
 
+  it('excludes calendar notifications before triage while processing plain messages', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-1', {
+        subject:
+          'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+      message('plain-1', { subject: 'Weekly sync' }),
+    ]);
+    expect(fakes.triage).toHaveBeenCalledTimes(2);
+    const searchedTexts = fakes.search.mock.calls.map(([, text]) => text);
+    expect(searchedTexts).not.toContain('thread-calendar-1');
+    expect(searchedTexts).toContain('thread-plain-1');
+    expect([...fakes.processed].sort()).toEqual([
+      'gmail:calendar-1',
+      'gmail:plain-1',
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-1',
+        outcome: 'calendarNotificationExcluded',
+      },
+      {
+        messageKey: 'gmail:plain-1',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
+    ]);
+  });
+
   it('skips a draft message without triaging it and marks it processed', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
