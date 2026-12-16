@@ -365,13 +365,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       message('plain-1', { subject: 'Weekly sync' }),
     ]);
     expect(fakes.triage).toHaveBeenCalledTimes(2);
-    const searchedTexts = fakes.search.mock.calls.map(([, text]) => text);
+    const searchedTexts = fakes.search.mock.calls.map(([, text]) =>
+      String(text),
+    );
     expect(searchedTexts).not.toContain('thread-calendar-1');
     expect(searchedTexts).toContain('thread-plain-1');
-    expect([...fakes.processed].sort()).toEqual([
-      'gmail:calendar-1',
-      'gmail:plain-1',
-    ]);
+    expect([...fakes.processed]).toEqual(['gmail:calendar-1']);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-1',
