@@ -21,9 +21,10 @@ export const isCalendarNotificationInboundMessage = (
     .slice(message.senderAddress.lastIndexOf('@') + 1)
     .toLowerCase();
   return (
-    CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain) ||
-    CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some((prefix) =>
-      message.subject.startsWith(prefix),
-    )
+    message.channel === 'gmail' &&
+    (CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain) ||
+      CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some((prefix) =>
+        message.subject.startsWith(prefix),
+      ))
   );
 };
