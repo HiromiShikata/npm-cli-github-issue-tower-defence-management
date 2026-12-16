@@ -1,5 +1,6 @@
 export type InboundOutcome =
   | 'skipped'
+  | 'calendarNotificationExcluded'
   | 'recordedWithoutDestination'
   | 'recorded'
   | 'actionOnExistingTask'

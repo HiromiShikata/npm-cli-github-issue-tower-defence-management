@@ -12,6 +12,7 @@ export const labelNameForOutcome = (
       ? names.newTask
       : outcome === 'ignored' ||
           outcome === 'skipped' ||
+          outcome === 'calendarNotificationExcluded' ||
           outcome === 'recordedWithoutDestination'
         ? names.noAction
         : null;
