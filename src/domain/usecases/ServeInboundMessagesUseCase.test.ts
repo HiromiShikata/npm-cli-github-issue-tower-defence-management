@@ -213,6 +213,9 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask: jest.fn(),
           },
@@ -592,6 +595,9 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
             commentOnTask,
             createTask,
           },
@@ -1331,6 +1337,9 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },
@@ -1446,6 +1455,9 @@ describe('ServeInboundMessagesUseCase', () => {
           },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },
@@ -1521,6 +1533,9 @@ describe('ServeInboundMessagesUseCase', () => {
           },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },

@@ -5,6 +5,10 @@ export interface InboundTaskRepository {
     taskRepository: string,
     searchText: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingConversation(
+    taskRepository: string,
+    conversationId: string,
+  ): Promise<CandidateTask[]>;
   commentOnTask(issueUrl: string, body: string): Promise<void>;
   createTask(input: {
     taskRepository: string;
