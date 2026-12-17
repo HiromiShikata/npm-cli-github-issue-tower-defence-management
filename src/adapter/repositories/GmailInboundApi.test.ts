@@ -64,7 +64,7 @@ describe('GmailInboundApi', () => {
     );
   });
 
-  it('does not list messages from history records that only change labels', async () => {
+  it('lists messages of history records that change labels, so unprocessed inbox mail is not dropped', async () => {
     const client = {
       users: {
         history: {
@@ -99,7 +99,7 @@ describe('GmailInboundApi', () => {
     await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
       kind: 'ok',
       historyId: 'h2',
-      messageIds: [],
+      messageIds: ['m9', 'm10'],
     });
   });
 
