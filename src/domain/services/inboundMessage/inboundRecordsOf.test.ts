@@ -106,7 +106,8 @@ describe('inbound records', () => {
     const outcomes: InboundMessageOutcome[] = [
       {
         messageKey: inboundMessageKeyOf(messageValue),
-        outcome: 'recordedWithoutDestination',
+        outcome: 'recordedToDigest',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
     ];
     expect(

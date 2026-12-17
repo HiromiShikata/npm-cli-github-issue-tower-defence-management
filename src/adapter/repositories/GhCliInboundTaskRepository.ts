@@ -109,6 +109,49 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       });
   }
 
+  async findTaskByExactTitleUpdatedSince(input: {
+    taskRepository: string;
+    title: string;
+    updatedSinceIso: string;
+  }): Promise<CandidateTask | null> {
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '--paginate',
+      `repos/${input.taskRepository}/issues?state=all&since=${input.updatedSinceIso}&per_page=100`,
+      '--jq',
+      '.[]',
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh issue lookup', result);
+      if (isSearchRateLimitStderr(result.stderr)) {
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('search')),
+        );
+      }
+      throw new Error(message);
+    }
+    const items = jsonValuesOf(result.stdout).flatMap((value) =>
+      isUnknownArray(value) ? value : [value],
+    );
+    for (const item of items) {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        !('html_url' in item) ||
+        typeof item.html_url !== 'string' ||
+        !('title' in item) ||
+        typeof item.title !== 'string'
+      )
+        throw new Error('gh issue lookup item has an unexpected shape');
+      if ('pull_request' in item) continue;
+      if (item.title === input.title)
+        return { issueUrl: item.html_url, title: item.title };
+    }
+    return null;
+  }
+
   private async searchOpenTasksByTerm(
     taskRepository: string,
     searchText: string,
@@ -253,6 +296,35 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return { issueUrl, title: input.title };
   }
 }
+
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const jsonValuesOf = (text: string): unknown[] => {
+  const values: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{' || char === '[') {
+      if (depth === 0) start = index;
+      depth += 1;
+    } else if (char === '}' || char === ']') {
+      depth -= 1;
+      if (depth === 0) values.push(JSON.parse(text.slice(start, index + 1)));
+    }
+  }
+  return values;
+};
 
 type SearchItem = {
   htmlUrl: string;

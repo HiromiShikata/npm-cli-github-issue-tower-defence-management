@@ -27,6 +27,10 @@ import {
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import { candidateSearchTermsOf } from '../services/inboundMessage/inboundCandidateSearchTerms';
+import {
+  inboundDigestIssueBody,
+  inboundDigestIssueTitleOf,
+} from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -35,6 +39,7 @@ export type InboundOutcomeBody =
   | { outcome: 'skipped' }
   | { outcome: 'calendarNotificationExcluded' }
   | { outcome: 'recordedWithoutDestination' }
+  | { outcome: 'recordedToDigest'; issueUrl: string }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
@@ -67,6 +72,7 @@ export type ProcessInboundMessagesDependencies = {
   triageRepository: InboundTriageRepository;
   taskRepository: InboundTaskRepository;
   processedStateRepository: InboundProcessedStateRepository;
+  clock?: () => Date;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -76,6 +82,8 @@ export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
   ) {}
+
+  private readonly digestIssueUrlByDate = new Map<string, string>();
 
   async execute(input: {
     project: InboundIngestProjectConfig;
@@ -431,6 +439,36 @@ export class ProcessInboundMessagesUseCase {
             outcome: 'actionOnExistingTask',
             issueUrl: alreadyCreated.issueUrl,
           };
+    }
+    if (
+      judgement.category === 'record' &&
+      judgement.destination.kind === 'withoutDestination'
+    ) {
+      const dateKey = (this.dependencies.clock?.() ?? new Date())
+        .toISOString()
+        .slice(0, 10);
+      const cacheKey = `${project.taskRepository}\n${dateKey}`;
+      let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
+      if (issueUrl === undefined) {
+        const title = inboundDigestIssueTitleOf(dateKey);
+        const existing = await tasks.findTaskByExactTitleUpdatedSince({
+          taskRepository: project.taskRepository,
+          title,
+          updatedSinceIso: `${dateKey}T00:00:00Z`,
+        });
+        if (existing === null) {
+          const created = await tasks.createTask({
+            taskRepository: project.taskRepository,
+            title,
+            body: inboundDigestIssueBody,
+            labelNames: newTaskLabelNamesOf({ title, project }),
+          });
+          issueUrl = created.issueUrl;
+        } else issueUrl = existing.issueUrl;
+        this.digestIssueUrlByDate.set(cacheKey, issueUrl);
+      }
+      await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
+      return { outcome: 'recordedToDigest', issueUrl };
     }
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
     let created: CandidateTask;

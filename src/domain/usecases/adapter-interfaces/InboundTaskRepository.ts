@@ -9,6 +9,11 @@ export interface InboundTaskRepository {
     taskRepository: string,
     conversationId: string,
   ): Promise<CandidateTask[]>;
+  findTaskByExactTitleUpdatedSince(input: {
+    taskRepository: string;
+    title: string;
+    updatedSinceIso: string;
+  }): Promise<CandidateTask | null>;
   commentOnTask(issueUrl: string, body: string): Promise<void>;
   createTask(input: {
     taskRepository: string;

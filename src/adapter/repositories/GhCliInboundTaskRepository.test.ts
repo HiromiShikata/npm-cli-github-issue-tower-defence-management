@@ -61,6 +61,70 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
+  it('returns the exact-title closed issue while excluding pull requests and near titles', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify([
+        {
+          html_url: 'https://github.com/o/r/issues/11',
+          title: '連絡の記録（宛先なし） 2026-12-13',
+          state: 'closed',
+        },
+        {
+          html_url: 'https://github.com/o/r/pull/12',
+          title: '連絡の記録（宛先なし） 2026-12-13',
+          pull_request: { url: 'https://api.github.com/repos/o/r/pulls/12' },
+        },
+        {
+          html_url: 'https://github.com/o/r/issues/13',
+          title: '連絡の記録（宛先なし） 2026-12-14',
+          state: 'open',
+        },
+      ]),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: '連絡の記録（宛先なし） 2026-12-13',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).resolves.toEqual({
+      issueUrl: 'https://github.com/o/r/issues/11',
+      title: '連絡の記録（宛先なし） 2026-12-13',
+    });
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledWith('gh', [
+      'api',
+      '--paginate',
+      'repos/o/r/issues?state=all&since=2026-12-13T00:00:00Z&per_page=100',
+      '--jq',
+      expect.any(String),
+    ]);
+  });
+
+  it('returns null when no exact-title issue matches', async () => {
+    const { runner } = runnerReturning(
+      JSON.stringify([
+        {
+          html_url: 'https://github.com/o/r/issues/13',
+          title: 'another title',
+        },
+      ]),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: 'target title',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).resolves.toBeNull();
+  });
+
   it('returns a compact body summary without the report prefix', async () => {
     const { runner } = runnerReturning(
       JSON.stringify({
@@ -393,6 +457,22 @@ describe('GhCliInboundTaskRepository search failures', () => {
       '--jq',
       '.resources.search.reset',
     ]);
+  });
+
+  it('throws a search rate limit error for an exact-title lookup failure', async () => {
+    const { runner, runCommand } = failingRunner(
+      'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
+    );
+    const error = await new GhCliInboundTaskRepository(runner, assigneeLogin)
+      .findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: 'target title',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(1765767600);
+    expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
   it('treats an HTTP 429 search failure as a rate limit and tolerates an unreadable reset time', async () => {

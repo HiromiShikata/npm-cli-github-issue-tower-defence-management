@@ -13,6 +13,7 @@ export const labelNameForOutcome = (
       : outcome === 'ignored' ||
           outcome === 'skipped' ||
           outcome === 'calendarNotificationExcluded' ||
-          outcome === 'recordedWithoutDestination'
+          outcome === 'recordedWithoutDestination' ||
+          outcome === 'recordedToDigest'
         ? names.noAction
         : null;
