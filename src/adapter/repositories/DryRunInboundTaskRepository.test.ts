@@ -3,6 +3,7 @@ describe('DryRunInboundTaskRepository', () => {
   it('delegates search but records writes without calling the reader', async () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
       commentOnTask: jest.fn(),
       createTask: jest.fn(),
     };
@@ -12,6 +13,10 @@ describe('DryRunInboundTaskRepository', () => {
       intendedActions: actions,
     });
     await r.searchOpenTasksMentioning('example-org/example-tasks', 'sender');
+    await r.searchOpenTasksRecordingConversation(
+      'example-org/example-tasks',
+      'conversation-1',
+    );
     await r.commentOnTask(
       'https://github.com/example-org/example-tasks/issues/1',
       'body',
@@ -24,6 +29,10 @@ describe('DryRunInboundTaskRepository', () => {
     });
     const { summary, ...created } = createdWithSummary;
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalled();
+    expect(reader.searchOpenTasksRecordingConversation).toHaveBeenCalledWith(
+      'example-org/example-tasks',
+      'conversation-1',
+    );
     expect(reader.commentOnTask).not.toHaveBeenCalled();
     expect(reader.createTask).not.toHaveBeenCalled();
     expect(actions).toEqual([

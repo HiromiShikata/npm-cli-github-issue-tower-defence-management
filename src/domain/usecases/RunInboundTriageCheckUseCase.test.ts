@@ -81,6 +81,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     commentOnTask: jest.fn(),
     createTask: jest.fn(),
     searchOpenTasksMentioning: jest.fn(),
+    searchOpenTasksRecordingConversation: jest.fn(),
   };
 
   it('initializes and persists schedule state without calling Opus when no records are due', async () => {

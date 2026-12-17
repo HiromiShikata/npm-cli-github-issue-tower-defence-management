@@ -121,6 +121,9 @@ const fakes = (
   recentNewTaskCreatedAtIso: string[] = [],
   beforeLoad: () => void = () => undefined,
   searchOpenTasksMentioning: () => Promise<CandidateTask[]> = async () => [],
+  searchOpenTasksRecordingConversation: () => Promise<
+    CandidateTask[]
+  > = async () => [],
 ) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
@@ -213,6 +216,7 @@ const fakes = (
       },
       taskRepository: {
         searchOpenTasksMentioning,
+        searchOpenTasksRecordingConversation,
         commentOnTask: async () => undefined,
         createTask: async (task) => ({
           issueUrl: 'https://github.com/example/tasks/issues/9',

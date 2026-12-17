@@ -51,6 +51,7 @@ const taskB: CandidateTask = {
 type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
+  recordingSearch: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
   processed: Set<string>;
@@ -66,6 +67,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
       outputTokens: 2,
     })),
     search: jest.fn(async () => []),
+    recordingSearch: jest.fn(async () => []),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
@@ -83,6 +85,7 @@ const useCaseWith = (fakes: Fakes) => {
   const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksRecordingConversation: fakes.recordingSearch,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
   };
@@ -147,11 +150,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       title: 'D',
     };
     const searchedTerms: string[] = [];
+    const recordingSearch = jest.fn(async () => [taskA, taskC]);
     const fakes = fakesWith({
+      recordingSearch,
       search: jest.fn(async (_repo: string, text: string) => {
         searchedTerms.push(text);
         const results: Record<string, CandidateTask[]> = {
-          'spaces/space-1/threads/thread-m1': [taskA, taskC],
           'sender@example.com': [taskB, taskA],
           'Taro Sample': [taskD],
         };
@@ -165,11 +169,11 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderDisplayName: 'Taro Sample',
       }),
     ]);
-    expect(searchedTerms).toEqual([
+    expect(recordingSearch).toHaveBeenCalledWith(
+      project.taskRepository,
       'spaces/space-1/threads/thread-m1',
-      'sender@example.com',
-      'Taro Sample',
-    ]);
+    );
+    expect(searchedTerms).toEqual(['sender@example.com', 'Taro Sample']);
     const candidateUrls = triagePromptAt(fakes.triage, 0)
       .split('\n')
       .filter((line) => line.startsWith('  - https://'))
@@ -226,6 +230,30 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
+  it('does not match a task returned only by the conversation mention search', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'thread-m1' ? [taskA] : [],
+      ),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes[0]).not.toMatchObject({
+      outcome: expect.stringMatching(/^threadMatched/),
+    });
+  });
+
+  it('does not produce a single thread match when recording search returns two tasks', async () => {
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA, taskB]),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes[0]).not.toMatchObject({
+      outcome: expect.stringMatching(/^threadMatched/),
+    });
+  });
+
   it.each([
     {
       name: 'record',
@@ -241,7 +269,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     'comments a single thread match without a wake when triage answers $name',
     async ({ judgement, expectedCategory }) => {
       const fakes = fakesWith({
-        search: jest.fn(async (_repo: string, text: string) =>
+        recordingSearch: jest.fn(async (_repo: string, text: string) =>
           text === 'thread-m1' ? [taskA] : [],
         ),
         triage: jest.fn(async () => ({
@@ -271,7 +299,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('records an action on the single thread match without creating a task', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
+      recordingSearch: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [],
       ),
       triage: jest.fn(async () => ({
@@ -302,7 +330,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('retries a single thread match when triage fails without commenting or waking', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
+      recordingSearch: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [],
       ),
       triage: jest.fn(async () => {
@@ -323,7 +351,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('retries a single thread match when triage gives no judgement without commenting or waking', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
+      recordingSearch: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [],
       ),
     });
@@ -453,7 +481,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('queues a wake when triage chooses action on the single thread match', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
+      recordingSearch: jest.fn(async (_repo: string, text: string) =>
         text === 'thread-m1' ? [taskA] : [taskB],
       ),
       triage: jest.fn(async () => ({
