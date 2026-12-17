@@ -1,3 +1,10 @@
+## [2.262.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.0...v2.262.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **startPreparation:** include unassigned awaiting-workspace issues in early dispatch ([#4076](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4076)) ([214c07b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/214c07b5b21ee95b19147fe4174650584ef7b240))
+
 # [2.262.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.4...v2.262.0) (2026-12-17)
 
 
