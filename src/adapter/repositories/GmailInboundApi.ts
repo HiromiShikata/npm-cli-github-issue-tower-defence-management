@@ -12,7 +12,7 @@ export class GmailInboundApi implements InboundGmailApi {
     try {
       let pageToken: string | undefined;
       let historyId = id;
-      const messageIds: string[] = [];
+      const messageIds = new Set<string>();
       do {
         const r = await this.client.users.history.list({
           userId: 'me',
@@ -21,22 +21,22 @@ export class GmailInboundApi implements InboundGmailApi {
         });
         const h = r.data;
         historyId = h.historyId ?? historyId;
-        for (const history of h.history ?? [])
+        for (const history of h.history ?? []) {
+          const isLabelChange =
+            (history.labelsAdded ?? []).length > 0 ||
+            (history.labelsRemoved ?? []).length > 0;
           for (const messageId of [
-            ...(history.messages ?? []).map((x) => x.id),
+            ...(isLabelChange ? [] : (history.messages ?? []).map((x) => x.id)),
             ...(history.messagesAdded ?? []).map((x) => x.message?.id),
           ])
-            if (
-              typeof messageId === 'string' &&
-              !messageIds.includes(messageId)
-            )
-              messageIds.push(messageId);
+            if (typeof messageId === 'string') messageIds.add(messageId);
+        }
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
       return {
         kind: 'ok',
         historyId,
-        messageIds,
+        messageIds: [...messageIds],
       };
     } catch (e) {
       if (isResponseError(e) && e.response?.status === 404)
@@ -157,6 +157,10 @@ type GmailClient = {
                 messagesAdded?:
                   { message?: { id?: string | null } | null }[] | null;
                 messages?: { id?: string | null }[] | null;
+                labelsAdded?:
+                  { message?: { id?: string | null } | null }[] | null;
+                labelsRemoved?:
+                  { message?: { id?: string | null } | null }[] | null;
               }[]
             | null;
         };
