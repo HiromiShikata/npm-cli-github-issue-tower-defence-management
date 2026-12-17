@@ -1,3 +1,10 @@
+## [2.262.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.2...v2.262.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **startPreparation:** dispatch young human-created issues without the age guard ([#4079](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4079)) ([1cd4842](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1cd48427269667fc27e8f5aef03eacfeebb6361b))
+
 ## [2.262.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.1...v2.262.2) (2026-12-17)
 
 
