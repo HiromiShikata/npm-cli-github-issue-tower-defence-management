@@ -140,7 +140,10 @@ export class AgentDesignationLabelAdoptUseCase {
       return;
     }
     for (const issue of params.issues) {
-      if (params.earlyLaunchedIssueUrls?.has(issue.url)) {
+      if (
+        params.earlyLaunchedIssueUrls?.has(issue.url) &&
+        issue.labels.some((label) => params.agents?.includes(label))
+      ) {
         continue;
       }
       if (issue.isClosed) {
