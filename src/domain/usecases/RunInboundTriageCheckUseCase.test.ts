@@ -348,7 +348,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(result.errors).toHaveLength(2);
     expect(
       taskRepository.createTask.mock.calls.filter(
-        ([task]) =>
+        ([task]: [{ title: string }]) =>
           task.title === inboundRuleFixTaskTitleOf('2026-12-13T02:00:00.000Z'),
       ),
     ).toHaveLength(1);
