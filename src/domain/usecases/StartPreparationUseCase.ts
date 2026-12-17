@@ -604,9 +604,20 @@ export class StartPreparationUseCase {
     graphqlRateLimitFloor?: number | null;
     minimumIssueAgeMs?: number;
     blockedIssueUrls?: ReadonlySet<string>;
+    onlyIssueUrls?: ReadonlySet<string>;
+    spawnRecord?: {
+      issueUrls: string[];
+      countByToken: Record<string, number>;
+    };
+    preSpawned?: {
+      issueUrls: ReadonlySet<string>;
+      countByToken: Readonly<Record<string, number>>;
+    };
   }): Promise<{
     rotationOrder: RotationOrderEntry[] | null;
     launchedWorkerCount?: number;
+    spawnedIssueUrls?: string[];
+    spawnedCountByToken?: Record<string, number>;
   }> => {
     const normalConcurrentLimit =
       params.normalConcurrentLimit ?? NORMAL_CONCURRENT_LIMIT;
@@ -621,7 +632,9 @@ export class StartPreparationUseCase {
       secondsUntilSevenDayReset: number;
       sevenDayFreeRatio: number;
     }> = [];
-    let tokenInFlightCounts: Record<string, number> = {};
+    let tokenInFlightCounts: Record<string, number> = {
+      ...(params.preSpawned?.countByToken ?? {}),
+    };
     let tokenInFlightCountsLoaded = false;
     let claudeRotationUnavailable = false;
     let claudeSlotsExhausted = false;
@@ -678,7 +691,12 @@ export class StartPreparationUseCase {
       console.error(
         `Preparation status option '${PREPARATION_STATUS_NAME}' not found in project.`,
       );
-      return { rotationOrder, launchedWorkerCount: 0 };
+      return {
+        rotationOrder,
+        launchedWorkerCount: 0,
+        spawnedIssueUrls: [],
+        spawnedCountByToken: {},
+      };
     }
     const iceboxStatusOption = project.status.statuses.find(
       (s) => s.name === ICEBOX_STATUS_NAME,
@@ -692,9 +710,15 @@ export class StartPreparationUseCase {
     );
     const allProjectOpenIssues =
       await this.issueRepository.getAllOpened(project);
-    const currentPreparationIssueCount = allOpenedIssues.filter(
-      (issue) => issue.status === PREPARATION_STATUS_NAME,
-    ).length;
+    const preparationIssueUrls = new Set(
+      allOpenedIssues
+        .filter((issue) => issue.status === PREPARATION_STATUS_NAME)
+        .map((issue) => issue.url),
+    );
+    for (const issueUrl of params.preSpawned?.issueUrls ?? []) {
+      preparationIssueUrls.add(issueUrl);
+    }
+    const currentPreparationIssueCount = preparationIssueUrls.size;
     let startedInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
     let tokenInFlightCountsRefreshed = false;
@@ -774,7 +798,12 @@ export class StartPreparationUseCase {
         console.warn(
           `GraphQL rate limit low (${graphqlRemaining} remaining, floor: ${graphqlRateLimitFloor}); skipping preparation cycle.`,
         );
-        return { rotationOrder, launchedWorkerCount: 0 };
+        return {
+          rotationOrder,
+          launchedWorkerCount: 0,
+          spawnedIssueUrls: [],
+          spawnedCountByToken: {},
+        };
       }
       if (graphqlRemaining === null) {
         console.warn(
@@ -787,8 +816,15 @@ export class StartPreparationUseCase {
       ...allOpenedIssues,
       ...allProjectOpenIssues,
     ]);
+    const spawnCandidateIssues = awaitingWorkspaceIssues.filter(
+      (issue) =>
+        (params.onlyIssueUrls === undefined ||
+          params.onlyIssueUrls.has(issue.url)) &&
+        !(params.preSpawned?.issueUrls.has(issue.url) ?? false),
+    );
+    const spawnedIssueUrls: string[] = [];
     const branchSourceByIssueUrl = await this.fetchSpawnCandidateBranchSources(
-      awaitingWorkspaceIssues
+      spawnCandidateIssues
         .filter(
           (issue) =>
             !runningIssueUrls.has(issue.url) &&
@@ -818,7 +854,7 @@ export class StartPreparationUseCase {
       params.allowedIssueAuthors !== null &&
       params.allowedIssueAuthors.length > 0
     ) {
-      for (const issue of awaitingWorkspaceIssues) {
+      for (const issue of spawnCandidateIssues) {
         if (runningIssueUrls.has(issue.url)) continue;
         const exclusionReason = this.spawnCandidateExclusionReasonOf(
           issue,
@@ -846,12 +882,12 @@ export class StartPreparationUseCase {
 
     for (
       let i = 0;
-      i < awaitingWorkspaceIssues.length &&
+      i < spawnCandidateIssues.length &&
       currentPreparationIssueCount + startedInThisRunCount <
         effectiveMaxPreparingIssuesCount;
       i++
     ) {
-      const issue = awaitingWorkspaceIssues[i];
+      const issue = spawnCandidateIssues[i];
       if (blockedIssueUrls.has(issue.url)) {
         console.warn(
           `Skipping ${issue.url}: depended issue URL restore failed in this cycle, so its dependencies are unknown.`,
@@ -1258,6 +1294,14 @@ export class StartPreparationUseCase {
         await this.claudeTokenUsageRepository.ensureObservable();
         tokenInFlightCounts =
           await this.claudeTokenUsageRepository.getTokenInFlightCounts();
+        for (const [token, count] of Object.entries(
+          params.preSpawned?.countByToken ?? {},
+        )) {
+          tokenInFlightCounts[token] = Math.max(
+            tokenInFlightCounts[token] ?? 0,
+            count,
+          );
+        }
         tokenInFlightCountsLoaded = true;
       }
       const previousTokenRunningCount =
@@ -1291,6 +1335,20 @@ export class StartPreparationUseCase {
           previousTokenCandidate !== null
         )
       ) {
+        continue;
+      }
+      if (
+        params.preSpawned !== undefined &&
+        isClaudeTask &&
+        selectedTokensWithLimits.length > 0 &&
+        selectedTokensWithLimits.every(
+          ({ token, limit }) =>
+            (tokenInFlightCounts[token] ?? 0) +
+              (spawnedInThisRunByToken[token] ?? 0) >=
+            limit,
+        )
+      ) {
+        claudeSlotsExhausted = true;
         continue;
       }
       const resolvedLiveIssue: Issue = staleness.liveIssue;
@@ -1421,6 +1479,14 @@ export class StartPreparationUseCase {
             tokenInFlightCountsRefreshed = true;
             tokenInFlightCounts =
               await this.claudeTokenUsageRepository.getTokenInFlightCounts();
+            for (const [token, count] of Object.entries(
+              params.preSpawned?.countByToken ?? {},
+            )) {
+              tokenInFlightCounts[token] = Math.max(
+                tokenInFlightCounts[token] ?? 0,
+                count,
+              );
+            }
             candidate = tokenToFillOf();
           }
           if (candidate === null) {
@@ -1586,7 +1652,13 @@ export class StartPreparationUseCase {
       if (selectedTokenName !== null) {
         spawnedInThisRunByToken[selectedTokenName] =
           (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
+        if (params.spawnRecord !== undefined) {
+          params.spawnRecord.countByToken[selectedTokenName] =
+            (params.spawnRecord.countByToken[selectedTokenName] ?? 0) + 1;
+        }
       }
+      spawnedIssueUrls.push(issue.url);
+      params.spawnRecord?.issueUrls.push(issue.url);
       startedInThisRunCount++;
     }
     console.log(
@@ -1601,6 +1673,11 @@ export class StartPreparationUseCase {
         `Failed ${dispatchCycleFailures.length} operation(s) while dispatching for project ${params.projectUrl}: ${dispatchCycleFailures.map(({ description }) => description).join('; ')}`,
       );
     }
-    return { rotationOrder, launchedWorkerCount: startedInThisRunCount };
+    return {
+      rotationOrder,
+      launchedWorkerCount: startedInThisRunCount,
+      spawnedIssueUrls,
+      spawnedCountByToken: { ...spawnedInThisRunByToken },
+    };
   };
 }

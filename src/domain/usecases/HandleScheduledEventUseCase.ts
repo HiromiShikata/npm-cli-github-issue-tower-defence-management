@@ -57,7 +57,10 @@ import {
   realSleep,
   Sleep,
 } from '../services/commentCreateWithDedupRetry';
-import { PREPARATION_STATUS_NAME } from '../entities/WorkflowStatus';
+import {
+  AWAITING_WORKSPACE_STATUS_NAME,
+  PREPARATION_STATUS_NAME,
+} from '../entities/WorkflowStatus';
 import {
   createErrorAggregate,
   isTransientApiError,
@@ -629,6 +632,72 @@ ${JSON.stringify(error)}
     launchedWorkerCount?: number;
   }> => {
     const failures: string[] = [];
+    let earlyPreparationResult: Awaited<
+      ReturnType<StartPreparationUseCase['run']>
+    > | null = null;
+    let earlyPreparationFailure: Error | null = null;
+    const earlySpawnRecord = { issueUrls: [], countByToken: {} };
+    const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
+      topLevel: input.labelsAsLlmAgentName,
+      startPreparation: input.startPreparation?.labelsAsLlmAgentName,
+    });
+    const allowedIssueAuthors = resolveAllowedIssueAuthors({
+      topLevel: input.allowedIssueAuthors,
+      startPreparation: input.startPreparation?.allowedIssueAuthors,
+    });
+    if (input.startPreparation && !runSlowSweep) {
+      const startPreparation = input.startPreparation;
+      const earlyDispatchIssueUrls = new Set(
+        issues
+          .filter(
+            (issue) =>
+              issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+              issue.agent !== null &&
+              !issue.labels.some((label) =>
+                (input.agents ?? []).includes(label),
+              ) &&
+              !issue.labels.some((label) =>
+                label
+                  .toLowerCase()
+                  .startsWith(
+                    UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
+                  ),
+              ),
+          )
+          .map((issue) => issue.url),
+      );
+      if (earlyDispatchIssueUrls.size > 0) {
+        try {
+          earlyPreparationResult = await this.startPreparationUseCase.run({
+            projectUrl: input.projectUrl,
+            defaultAgentName: startPreparation.defaultAgentName,
+            defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
+            defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
+            configFilePath: startPreparation.configFilePath,
+            maximumPreparingIssuesCount:
+              startPreparation.maximumPreparingIssuesCount,
+            allowedIssueAuthors,
+            manager: input.manager,
+            codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
+            labelsAsLlmAgentName,
+            agents: input.agents ?? null,
+            llmModelNameByAgentName: input.llmModelNameByAgentName,
+            onlyIssueUrls: earlyDispatchIssueUrls,
+            spawnRecord: earlySpawnRecord,
+          });
+        } catch (error) {
+          const failure =
+            error instanceof Error
+              ? error
+              : new Error(String(error), { cause: error });
+          console.error(
+            `[HandleScheduledEvent] Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${failure.message}`,
+            failure,
+          );
+          earlyPreparationFailure = failure;
+        }
+      }
+    }
     await this.runOperationIsolated(
       `set depended issue URL for open task PRs for project ${project.url}`,
       () =>
@@ -691,14 +760,6 @@ ${JSON.stringify(error)}
       repo: input.workingReport.repo,
       storyObjectMap,
       issues,
-    });
-    const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
-      topLevel: input.labelsAsLlmAgentName,
-      startPreparation: input.startPreparation?.labelsAsLlmAgentName,
-    });
-    const allowedIssueAuthors = resolveAllowedIssueAuthors({
-      topLevel: input.allowedIssueAuthors,
-      startPreparation: input.startPreparation?.allowedIssueAuthors,
     });
     await this.agentDesignationLabelAdoptUseCase.run({
       project,
@@ -894,29 +955,74 @@ ${JSON.stringify(error)}
           labelsAsLlmAgentName,
           agents: input.agents ?? null,
           llmModelNameByAgentName: input.llmModelNameByAgentName,
+          ...(earlySpawnRecord.issueUrls.length > 0
+            ? {
+                preSpawned: {
+                  issueUrls: new Set(earlySpawnRecord.issueUrls),
+                  countByToken: earlySpawnRecord.countByToken,
+                },
+              }
+            : {}),
           ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
         });
       } catch (preparationError) {
-        if (slowSweepFailure === null) {
+        const precedingFailures = [
+          slowSweepFailure,
+          earlyPreparationFailure,
+        ].filter((failure): failure is Error => failure !== null);
+        if (precedingFailures.length === 0) {
           throw preparationError;
         }
-        if (preparationError instanceof WorkerHostCredentialRejectedError) {
-          if (!isTransientApiError(slowSweepFailure)) {
-            await this.reportWorkflowIncident(input, slowSweepFailure);
+        const credentialFailure = [...precedingFailures, preparationError].find(
+          (failure): failure is WorkerHostCredentialRejectedError =>
+            failure instanceof WorkerHostCredentialRejectedError,
+        );
+        if (credentialFailure !== undefined) {
+          for (const failure of [...precedingFailures, preparationError]) {
+            if (failure === credentialFailure || !(failure instanceof Error)) {
+              continue;
+            }
+            if (!isTransientApiError(failure)) {
+              await this.reportWorkflowIncident(input, failure);
+            }
           }
-          throw preparationError;
+          if (preparationError !== credentialFailure) {
+            console.error(
+              `[HandleScheduledEvent] The late dispatch also failed after the early credential rejection for project ${project.url}; the credential rejection is rethrown so its alert is written: ${String(preparationError)}`,
+              preparationError,
+            );
+          }
+          throw credentialFailure;
         }
         throw createErrorAggregate(
-          [slowSweepFailure, preparationError],
-          `Slow sweep and dispatch both failed for project ${project.url}: ${slowSweepFailure.message}`,
+          [...precedingFailures, preparationError],
+          `Preparation dispatch failures occurred for project ${project.url}: ${precedingFailures.map((failure) => failure.message).join('; ')}`,
         );
       }
-      if (slowSweepFailure !== null) {
-        throw slowSweepFailure;
+      const completedFailures = [
+        slowSweepFailure,
+        earlyPreparationFailure,
+      ].filter((failure): failure is Error => failure !== null);
+      if (completedFailures.length > 0) {
+        if (completedFailures.length === 1) {
+          throw completedFailures[0];
+        }
+        throw createErrorAggregate(
+          completedFailures,
+          `Preparation dispatch failures occurred for project ${project.url}: ${completedFailures.map((failure) => failure.message).join('; ')}`,
+        );
       }
+      const earlyLaunchedWorkerCount =
+        earlyPreparationResult?.launchedWorkerCount ?? 0;
+      const launchedWorkerCount =
+        preparationResult.launchedWorkerCount !== undefined
+          ? earlyLaunchedWorkerCount + preparationResult.launchedWorkerCount
+          : earlyLaunchedWorkerCount > 0
+            ? earlyLaunchedWorkerCount
+            : undefined;
       return {
         rotationOrder: preparationResult.rotationOrder,
-        launchedWorkerCount: preparationResult.launchedWorkerCount,
+        ...(launchedWorkerCount === undefined ? {} : { launchedWorkerCount }),
       };
     }
     if (slowSweepFailure !== null) {
