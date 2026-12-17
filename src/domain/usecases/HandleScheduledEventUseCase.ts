@@ -973,13 +973,26 @@ ${JSON.stringify(error)}
         if (precedingFailures.length === 0) {
           throw preparationError;
         }
-        if (preparationError instanceof WorkerHostCredentialRejectedError) {
-          for (const failure of precedingFailures) {
+        const credentialFailure = [...precedingFailures, preparationError].find(
+          (failure): failure is WorkerHostCredentialRejectedError =>
+            failure instanceof WorkerHostCredentialRejectedError,
+        );
+        if (credentialFailure !== undefined) {
+          for (const failure of [...precedingFailures, preparationError]) {
+            if (failure === credentialFailure || !(failure instanceof Error)) {
+              continue;
+            }
             if (!isTransientApiError(failure)) {
               await this.reportWorkflowIncident(input, failure);
             }
           }
-          throw preparationError;
+          if (preparationError !== credentialFailure) {
+            console.error(
+              `[HandleScheduledEvent] The late dispatch also failed after the early credential rejection for project ${project.url}; the credential rejection is rethrown so its alert is written: ${String(preparationError)}`,
+              preparationError,
+            );
+          }
+          throw credentialFailure;
         }
         throw createErrorAggregate(
           [...precedingFailures, preparationError],

@@ -441,6 +441,9 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       occurredAt: '2024-01-01T00:00:00Z',
     });
     const lateError = new Error('late plain failure');
+    const issueRepository = harness.dependencies[32];
+    const searchIssue = jest.fn().mockResolvedValue([]);
+    issueRepository.searchIssue = searchIssue;
     harness.startPreparation
       .mockRejectedValueOnce(credentialError)
       .mockRejectedValueOnce(lateError);
@@ -449,6 +452,7 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       credentialError,
     );
     expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+    expect(searchIssue).toHaveBeenCalledTimes(1);
     expect(consoleError).toHaveBeenCalledWith(
       expect.stringContaining('late dispatch also failed'),
       lateError,
