@@ -242,8 +242,7 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual(['ack-1']);
   });
 
-  it('acknowledges a Gmail message before service start without triaging or marking it processed', async () => {
-    const processed = new Set<string>();
+  it('triages a Gmail message listed by history before service start, marks it processed, and acknowledges it', async () => {
     const processMessages = {
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
@@ -266,8 +265,7 @@ describe('ServeInboundMessagesUseCase', () => {
       delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
     ]);
 
-    expect(processMessages.execute).not.toHaveBeenCalled();
-    expect(processed).toEqual(new Set());
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
     expect(acked).toEqual(['ack-1']);
   });
 
