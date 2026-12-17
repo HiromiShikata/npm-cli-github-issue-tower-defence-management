@@ -1,3 +1,10 @@
+## [2.262.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.1...v2.262.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **console:** console UI E2E consoleOfflineStatusSubmit fails non-deterministically on the default branch ([#4078](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4078)) ([547fee9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/547fee921e239f58d07595bc81b346820838e6e6))
+
 ## [2.262.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.0...v2.262.1) (2026-12-17)
 
 
