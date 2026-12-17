@@ -12,32 +12,27 @@ export class GmailInboundApi implements InboundGmailApi {
     try {
       let pageToken: string | undefined;
       let historyId = id;
-      const messageIds: string[] = [];
+      const messageIds = new Set<string>();
       do {
         const r = await this.client.users.history.list({
           userId: 'me',
           startHistoryId: id,
-          historyTypes: ['messageAdded'],
           pageToken,
         });
         const h = r.data;
         historyId = h.historyId ?? historyId;
-        messageIds.push(
-          ...(h.history ?? []).flatMap((x) =>
-            (x.messagesAdded ?? [])
-              .map((y) => y.message?.id)
-              .filter(
-                (messageId): messageId is string =>
-                  typeof messageId === 'string',
-              ),
-          ),
-        );
+        for (const history of h.history ?? [])
+          for (const messageId of [
+            ...(history.messages ?? []).map((x) => x.id),
+            ...(history.messagesAdded ?? []).map((x) => x.message?.id),
+          ])
+            if (typeof messageId === 'string') messageIds.add(messageId);
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
       return {
         kind: 'ok',
         historyId,
-        messageIds,
+        messageIds: [...messageIds],
       };
     } catch (e) {
       if (isResponseError(e) && e.response?.status === 404)
@@ -147,7 +142,7 @@ type GmailClient = {
       list(input: {
         userId: string;
         startHistoryId: string;
-        historyTypes: string[];
+        historyTypes?: string[];
         pageToken?: string;
       }): Promise<{
         data: {
@@ -157,6 +152,7 @@ type GmailClient = {
             | {
                 messagesAdded?:
                   { message?: { id?: string | null } | null }[] | null;
+                messages?: { id?: string | null }[] | null;
               }[]
             | null;
         };

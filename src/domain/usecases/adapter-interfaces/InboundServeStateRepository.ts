@@ -10,6 +10,7 @@ export type InboundServeState = {
   lastSweepAtIso: string | null;
   chatBaselineAtIso: string | null;
   recentNewTaskCreatedAtIso: string[];
+  gmailListFloorIso?: string | null;
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;

@@ -18,6 +18,16 @@ describe('NodeFileInboundServeStateRepository', () => {
     expect(loaded.chatSubscriptionName).toBe('subscriptions/chat');
   });
 
+  it('keeps the persisted list floor and service start across a restart', () => {
+    const file = path.join(directory, 'floor.json');
+    const first = new NodeFileInboundServeStateRepository(file);
+    const startedAtIso = first.load().serviceStartedAtIso;
+    first.update(() => ({ gmailListFloorIso: '2026-12-12T00:00:00Z' }));
+    const restarted = new NodeFileInboundServeStateRepository(file).load();
+    expect(restarted.gmailListFloorIso).toBe('2026-12-12T00:00:00Z');
+    expect(restarted.serviceStartedAtIso).toBe(startedAtIso);
+  });
+
   it('fills fields missing from a state file written by an earlier version', () => {
     const file = path.join(directory, 'legacy.json');
     fs.writeFileSync(
