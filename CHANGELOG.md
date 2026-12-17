@@ -1,3 +1,10 @@
+# [2.262.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.4...v2.262.0) (2026-12-17)
+
+
+### Features
+
+* **dispatch:** spawn awaiting-workspace issues before housekeeping ([#4074](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4074)) ([f5bfc45](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f5bfc450183e76f21fd8843bf5b949b59a36b0a7))
+
 ## [2.261.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.3...v2.261.4) (2026-12-17)
 
 
