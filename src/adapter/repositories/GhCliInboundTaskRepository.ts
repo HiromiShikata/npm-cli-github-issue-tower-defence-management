@@ -96,7 +96,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       taskRepository,
       conversationId,
       100,
-      'body',
     );
     return items
       .filter((item) => hasConversationRecordLine(item.body, conversationId))
@@ -114,11 +113,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     searchText: string,
     perPage: number,
-    scope: 'body' | 'body,comments' = 'body,comments',
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "${term}" in:${scope}`;
+    const query = `repo:${taskRepository} is:issue is:open "${term}" in:body`;
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',

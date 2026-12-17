@@ -404,7 +404,21 @@ export class ProcessInboundMessagesUseCase {
       };
     }
     if (judgement.destination.kind === 'withoutDestination') {
-      return { outcome: 'recordedWithoutDestination' };
+      if (!reserveNewTask()) return { outcome: 'rateLimited' };
+      let created: CandidateTask;
+      try {
+        const title = inboundNewTaskTitleOf(message);
+        created = await tasks.createTask({
+          taskRepository: project.taskRepository,
+          title,
+          body: inboundNewTaskBodyOf(message),
+          labelNames: newTaskLabelNamesOf({ title, project }),
+        });
+      } catch (error) {
+        releaseNewTaskReservation?.();
+        throw error;
+      }
+      return { outcome: 'taskCreated', issueUrl: created.issueUrl };
     }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
