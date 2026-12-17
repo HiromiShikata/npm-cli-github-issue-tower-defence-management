@@ -149,6 +149,11 @@ const makeHarness = () => {
       : [...(params.preSpawned?.issueUrls ?? new Set<string>())];
     const spawnedCountByToken: Record<string, number> =
       issueUrls.length > 0 ? { token: issueUrls.length } : {};
+    if (params.onlyIssueUrls && hasSpawnRecord(params)) {
+      params.spawnRecord.issueUrls.push(...issueUrls);
+      params.spawnRecord.countByToken.token =
+        (params.spawnRecord.countByToken.token ?? 0) + issueUrls.length;
+    }
     return {
       rotationOrder: null,
       launchedWorkerCount: issueUrls.length,
