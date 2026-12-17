@@ -652,7 +652,9 @@ ${JSON.stringify(error)}
           .filter(
             (issue) =>
               issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
-              issue.agent !== null &&
+              (issue.agent !== null ||
+                (typeof startPreparation.defaultAgentName === 'string' &&
+                  startPreparation.defaultAgentName.length > 0)) &&
               !issue.labels.some((label) =>
                 (input.agents ?? []).includes(label),
               ) &&

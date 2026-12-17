@@ -195,9 +195,16 @@ const runEach = (
   harness: ReturnType<typeof makeHarness>,
   issues: Issue[],
   runSlowSweep = false,
+  startPreparationOverrides: Partial<typeof input.startPreparation> = {},
 ) =>
   harness.useCase.runEachUseCases(
-    input,
+    {
+      ...input,
+      startPreparation: {
+        ...input.startPreparation,
+        ...startPreparationOverrides,
+      },
+    },
     {
       id: 'project',
       url: 'https://github.com/orgs/org/projects/1',
@@ -250,7 +257,7 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
   });
 
   it.each([
-    { name: 'missing agent', issue: { agent: null }, eligible: false },
+    { name: 'missing agent', issue: { agent: null }, eligible: true },
     {
       name: 'configured agent label',
       issue: { labels: ['agent'] },
@@ -293,6 +300,38 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       );
     },
   );
+
+  it.each([
+    { name: 'undefined default agent', defaultAgentName: undefined },
+    { name: 'empty default agent', defaultAgentName: '' },
+  ])(
+    'does not early-dispatch a missing agent when the default is $name',
+    async ({ defaultAgentName }) => {
+      const harness = makeHarness();
+      await runEach(harness, [makeIssue('candidate', { agent: null })], false, {
+        defaultAgentName,
+      });
+
+      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
+      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+        'onlyIssueUrls',
+      );
+    },
+  );
+
+  it('passes the default agent and missing-agent issue to housekeeping after early dispatch', async () => {
+    const harness = makeHarness();
+    const issue = makeIssue('candidate', { agent: null });
+
+    await runEach(harness, [issue]);
+
+    expect(harness.dependencies[23].run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultAgentName: 'agent',
+        issues: [issue],
+      }),
+    );
+  });
 
   it.each(['Status:Icebox', 'STATUS:icebox'])(
     'does not early-dispatch a case-insensitive status label: %s',
