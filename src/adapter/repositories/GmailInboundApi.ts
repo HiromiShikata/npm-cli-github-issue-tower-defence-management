@@ -21,16 +21,12 @@ export class GmailInboundApi implements InboundGmailApi {
         });
         const h = r.data;
         historyId = h.historyId ?? historyId;
-        for (const history of h.history ?? []) {
-          const isLabelChange =
-            (history.labelsAdded ?? []).length > 0 ||
-            (history.labelsRemoved ?? []).length > 0;
+        for (const history of h.history ?? [])
           for (const messageId of [
-            ...(isLabelChange ? [] : (history.messages ?? []).map((x) => x.id)),
+            ...(history.messages ?? []).map((x) => x.id),
             ...(history.messagesAdded ?? []).map((x) => x.message?.id),
           ])
             if (typeof messageId === 'string') messageIds.add(messageId);
-        }
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
       return {
@@ -157,10 +153,6 @@ type GmailClient = {
                 messagesAdded?:
                   { message?: { id?: string | null } | null }[] | null;
                 messages?: { id?: string | null }[] | null;
-                labelsAdded?:
-                  { message?: { id?: string | null } | null }[] | null;
-                labelsRemoved?:
-                  { message?: { id?: string | null } | null }[] | null;
               }[]
             | null;
         };
