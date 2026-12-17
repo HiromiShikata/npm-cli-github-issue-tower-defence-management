@@ -39,6 +39,7 @@ export type RunInboundTriageCheckResult =
       followUps: InboundOpusFollowUp[];
       ruleFixTaskTitle: string | null;
       failedFollowUps: { messageId: string; reason: string }[];
+      batchFailureReason: string | null;
       inputTokens: number;
       outputTokens: number;
       nextDueAtIso: string | null;
@@ -220,6 +221,7 @@ export class RunInboundTriageCheckUseCase {
         followUps: [],
         ruleFixTaskTitle: null,
         failedFollowUps,
+        batchFailureReason: null,
         inputTokens: 0,
         outputTokens: 0,
         nextDueAtIso: next.nextDueAtIso,
@@ -227,36 +229,19 @@ export class RunInboundTriageCheckUseCase {
       };
     }
     let sentRecords: InboundTriageRecord[] = [];
-    let outputReceived = false;
-    let errors: InboundOpusError[];
+    let errors: InboundOpusError[] = [];
     let inputTokens = 0;
     let outputTokens = 0;
+    let batchFailureReason: string | null = null;
+    let successfulBatchCount = 0;
+    const isolationMode = (state.consecutiveFailedChecks ?? 0) > 0;
+    let batches: InboundTriageRecord[][];
     try {
-      const batches = packInboundOpusCheckBatches({
+      batches = packInboundOpusCheckBatches({
         rulesText: input.rulesText,
         criteriaText: input.criteriaText,
         records: window,
       });
-      sentRecords =
-        state.consecutiveFailedChecks === undefined ||
-        state.consecutiveFailedChecks === 0
-          ? (batches[0] ?? [])
-          : (batches[0] ?? []).slice(0, 1);
-      const run = await this.dependencies.triageRepository.runTriage({
-        model: input.opusModel,
-        prompt: buildInboundOpusCheckPrompt({
-          rulesText: input.rulesText,
-          criteriaText: input.criteriaText,
-          records: sentRecords,
-        }),
-      });
-      inputTokens += run.inputTokens;
-      outputTokens += run.outputTokens;
-      outputReceived = true;
-      errors = parseInboundOpusCheckOutput(
-        run.rawText,
-        new Set(sentRecords.map((record) => record.message.messageId)),
-      );
     } catch (error) {
       const next = opusCheckStateAfter({
         state,
@@ -264,7 +249,7 @@ export class RunInboundTriageCheckUseCase {
         outcome: {
           kind: 'failed',
           reason: reasonOf(error),
-          unparseable: outputReceived && sentRecords.length > 0,
+          unparseable: false,
         },
         usage: { inputTokens, outputTokens },
         sentRecordCount: sentRecords.length,
@@ -283,6 +268,64 @@ export class RunInboundTriageCheckUseCase {
         dryRun: input.dryRun,
         ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
       };
+    }
+    const batchesToSend = isolationMode
+      ? [(batches[0] ?? []).slice(0, 1)]
+      : batches.length > 0
+        ? batches
+        : [[]];
+    for (const batch of batchesToSend) {
+      let outputReceived = false;
+      try {
+        const run = await this.dependencies.triageRepository.runTriage({
+          model: input.opusModel,
+          prompt: buildInboundOpusCheckPrompt({
+            rulesText: input.rulesText,
+            criteriaText: input.criteriaText,
+            records: batch,
+          }),
+        });
+        inputTokens += run.inputTokens;
+        outputTokens += run.outputTokens;
+        outputReceived = true;
+        const batchErrors = parseInboundOpusCheckOutput(
+          run.rawText,
+          new Set(batch.map((record) => record.message.messageId)),
+        );
+        sentRecords = [...sentRecords, ...batch];
+        errors = [...errors, ...batchErrors];
+        successfulBatchCount += 1;
+      } catch (error) {
+        if (successfulBatchCount === 0) {
+          const next = opusCheckStateAfter({
+            state,
+            checkedAtIso: input.nowIso,
+            outcome: {
+              kind: 'failed',
+              reason: reasonOf(error),
+              unparseable: outputReceived && batch.length > 0,
+            },
+            usage: { inputTokens, outputTokens },
+            sentRecordCount: batch.length,
+            hasLeftover: false,
+          });
+          stateWithPendingFollowUps(next, pendingFollowUps);
+          next.pendingRuleFixTask = pendingRuleFixTask;
+          if (!input.dryRun)
+            await this.dependencies.opusCheckStateRepository.write(next);
+          const skippedRecordCount =
+            next.consumedRecordCount - state.consumedRecordCount;
+          return {
+            kind: 'failed',
+            reason: reasonOf(error),
+            nextDueAtIso: next.nextDueAtIso ?? input.nowIso,
+            dryRun: input.dryRun,
+            ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
+          };
+        }
+        batchFailureReason = reasonOf(error);
+        break;
+      }
     }
     const recordsByMessageId = new Map(
       sentRecords.map((record) => [record.message.messageId, record]),
@@ -373,7 +416,7 @@ export class RunInboundTriageCheckUseCase {
           : { kind: 'errors', errorCount: errors.length },
       usage: { inputTokens, outputTokens },
       sentRecordCount: sentRecords.length,
-      hasLeftover: leftoverRecordCount > 0,
+      hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
     });
     stateWithPendingFollowUps(next, pendingFollowUps);
     next.pendingRuleFixTask = pendingRuleFixTask;
@@ -392,6 +435,7 @@ export class RunInboundTriageCheckUseCase {
       followUps,
       ruleFixTaskTitle,
       failedFollowUps,
+      batchFailureReason,
       inputTokens,
       outputTokens,
       nextDueAtIso: next.nextDueAtIso,
