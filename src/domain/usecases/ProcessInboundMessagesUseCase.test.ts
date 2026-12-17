@@ -384,6 +384,44 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it.each([
+    {
+      name: 'accepted reply from the guest address',
+      senderAddress: 'guest@example.com',
+      subject:
+        'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+    },
+    {
+      name: 'declined reply from another sender domain',
+      senderAddress: 'guest@another.example.net',
+      subject:
+        'Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
+    },
+    {
+      name: 'tentatively accepted reply with a negative offset',
+      senderAddress: 'guest@example.com',
+      subject:
+        'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+    },
+  ])(
+    'excludes the $name before triage and marks it processed',
+    async ({ senderAddress, subject }) => {
+      const fakes = fakesWith();
+      const result = await run(fakes, [
+        message('calendar-rsvp-1', { senderAddress, subject }),
+      ]);
+      expect(fakes.triage).not.toHaveBeenCalled();
+      expect(fakes.search).not.toHaveBeenCalled();
+      expect([...fakes.processed]).toEqual(['gmail:calendar-rsvp-1']);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:calendar-rsvp-1',
+          outcome: 'calendarNotificationExcluded',
+        },
+      ]);
+    },
+  );
+
   it('triages a Slack message whose subject starts with a calendar prefix', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
