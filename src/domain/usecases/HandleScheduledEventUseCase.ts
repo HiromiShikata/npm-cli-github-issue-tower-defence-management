@@ -686,17 +686,15 @@ ${JSON.stringify(error)}
             spawnRecord: earlySpawnRecord,
           });
         } catch (error) {
-          if (error instanceof WorkerHostCredentialRejectedError) {
-            throw error;
-          }
-          if (!(error instanceof Error)) {
-            throw new Error(String(error), { cause: error });
-          }
+          const failure =
+            error instanceof Error
+              ? error
+              : new Error(String(error), { cause: error });
           console.error(
-            `[HandleScheduledEvent] Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${error.message}`,
-            error,
+            `[HandleScheduledEvent] Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${failure.message}`,
+            failure,
           );
-          earlyPreparationFailure = error;
+          earlyPreparationFailure = failure;
         }
       }
     }
