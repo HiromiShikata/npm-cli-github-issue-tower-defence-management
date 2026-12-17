@@ -896,6 +896,9 @@ export const postConsoleComment = async (
   request: ConsoleCommentRequest,
 ): Promise<ConsoleCommentResult> => {
   assertNoUnfinishedUploadPlaceholder(request.body);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ConsoleNetworkError('The browser is offline.');
+  }
   const response = await fetch(COMMENT_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
