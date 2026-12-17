@@ -645,7 +645,7 @@ ${JSON.stringify(error)}
       topLevel: input.allowedIssueAuthors,
       startPreparation: input.startPreparation?.allowedIssueAuthors,
     });
-    if (input.startPreparation) {
+    if (input.startPreparation && !runSlowSweep) {
       const startPreparation = input.startPreparation;
       const earlyDispatchIssueUrls = new Set(
         issues
