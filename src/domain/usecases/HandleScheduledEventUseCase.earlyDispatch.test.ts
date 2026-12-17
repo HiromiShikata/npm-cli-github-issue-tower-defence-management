@@ -1,41 +1,22 @@
+import { mock } from 'jest-mock-extended';
 import { HandleScheduledEventUseCase } from './HandleScheduledEventUseCase';
 import type { Issue } from '../entities/Issue';
 import type { Project } from '../entities/Project';
-import type { StoryObjectMap } from '../entities/StoryObjectMap';
-import type { StartPreparationUseCase } from './StartPreparationUseCase';
+import type { StoryObject } from '../entities/StoryObjectMap';
 import { UpdateIssueStatusByLabelUseCase } from './UpdateIssueStatusByLabelUseCase';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 
-type FutureStartPreparationParams = {
-  projectUrl: string;
-  defaultAgentName: string;
-  defaultLlmModelName: string | null;
-  defaultLlmAgentName: string | null;
-  configFilePath: string;
-  maximumPreparingIssuesCount: number | null;
-  allowedIssueAuthors: string[] | null;
-  manager: string;
-  codexHomeCandidates: string[] | null;
-  labelsAsLlmAgentName: string[] | null;
-  agents: string[] | null;
-  onlyIssueUrls?: ReadonlySet<string>;
-  preSpawned?: {
-    issueUrls: ReadonlySet<string>;
-    countByToken: Readonly<Record<string, number>>;
-  };
+type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
+type StartPreparationRun = Dependencies[16]['run'];
+
+const makeDependency = <Index extends keyof Dependencies>(
+  index: Index,
+): Dependencies[Index] => {
+  void index;
+  return mock<Dependencies[Index]>();
 };
 
-type FutureStartPreparationResult = {
-  rotationOrder: null;
-  launchedWorkerCount: number;
-  spawnedIssueUrls: string[];
-  spawnedCountByToken: Record<string, number>;
-};
-
-const makeIssue = (
-  url: string,
-  overrides: Partial<Issue> = {},
-): Issue => ({
+const makeIssue = (url: string, overrides: Partial<Issue> = {}): Issue => ({
   nameWithOwner: 'org/repo',
   number: 1,
   title: 'Issue',
@@ -68,24 +49,82 @@ const makeIssue = (
 
 const makeHarness = () => {
   const callOrder: string[] = [];
-  const dependencies = Array.from({ length: 35 }, () => ({
-    run: jest.fn().mockImplementation(async () => {
+  const dependencies: Dependencies = [
+    makeDependency(0),
+    makeDependency(1),
+    makeDependency(2),
+    makeDependency(3),
+    makeDependency(4),
+    makeDependency(5),
+    makeDependency(6),
+    makeDependency(7),
+    makeDependency(8),
+    makeDependency(9),
+    makeDependency(10),
+    makeDependency(11),
+    makeDependency(12),
+    makeDependency(13),
+    makeDependency(14),
+    makeDependency(15),
+    makeDependency(16),
+    makeDependency(17),
+    makeDependency(18),
+    makeDependency(19),
+    makeDependency(20),
+    makeDependency(21),
+    makeDependency(22),
+    makeDependency(23),
+    makeDependency(24),
+    makeDependency(25),
+    makeDependency(26),
+    makeDependency(27),
+    makeDependency(28),
+    makeDependency(29),
+    makeDependency(30),
+    makeDependency(31),
+    makeDependency(32),
+    makeDependency(33),
+  ];
+  const runnableDependencies: Array<{ run: (...args: never[]) => unknown }> = [
+    dependencies[0],
+    dependencies[1],
+    dependencies[2],
+    dependencies[3],
+    dependencies[4],
+    dependencies[5],
+    dependencies[6],
+    dependencies[7],
+    dependencies[8],
+    dependencies[9],
+    dependencies[10],
+    dependencies[11],
+    dependencies[12],
+    dependencies[13],
+    dependencies[14],
+    dependencies[15],
+    dependencies[16],
+    dependencies[17],
+    dependencies[18],
+    dependencies[19],
+    dependencies[20],
+    dependencies[21],
+    dependencies[22],
+    dependencies[23],
+  ];
+  runnableDependencies.forEach((dependency) => {
+    dependency.run = jest.fn().mockImplementation(async () => {
       callOrder.push('housekeeping');
-    }),
-  }));
-  (
-    dependencies[5] as unknown as {
-      removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue: jest.Mock;
-    }
-  ).removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue =
-    jest.fn().mockResolvedValue(undefined);
-  dependencies[18].run.mockResolvedValue({ stoppedScopeUnitNames: [] });
+    });
+  });
+  const dependencyFive = jest.fn().mockResolvedValue(undefined);
+  dependencies[5].removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue =
+    dependencyFive;
+  const dependencyEighteen = jest
+    .fn()
+    .mockResolvedValue({ stoppedScopeUnitNames: [] });
+  dependencies[18].run = dependencyEighteen;
   const startPreparation = dependencies[16];
-  const futureRun = startPreparation.run as unknown as jest.MockedFunction<
-    (
-      params: FutureStartPreparationParams,
-    ) => Promise<FutureStartPreparationResult>
-  >;
+  const futureRun: jest.MockedFunction<StartPreparationRun> = jest.fn();
   futureRun.mockImplementation(async (params) => {
     callOrder.push(params.onlyIssueUrls ? 'early' : 'late');
     const issueUrls = params.onlyIssueUrls
@@ -100,11 +139,8 @@ const makeHarness = () => {
       spawnedCountByToken,
     };
   });
-  const useCase = new HandleScheduledEventUseCase(
-    ...(dependencies as unknown as ConstructorParameters<
-      typeof HandleScheduledEventUseCase
-    >),
-  );
+  startPreparation.run = futureRun;
+  const useCase = new HandleScheduledEventUseCase(...dependencies);
   return {
     useCase,
     startPreparation: futureRun,
@@ -133,17 +169,27 @@ const input = {
   },
 };
 
-const runEach = (
-  harness: ReturnType<typeof makeHarness>,
-  issues: Issue[],
-) =>
+const runEach = (harness: ReturnType<typeof makeHarness>, issues: Issue[]) =>
   harness.useCase.runEachUseCases(
     input,
-    { url: 'https://github.com/orgs/org/projects/1' } as Project,
+    {
+      id: 'project',
+      url: 'https://github.com/orgs/org/projects/1',
+      databaseId: 1,
+      name: 'Project',
+      status: { name: 'Status', fieldId: 'status', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: null,
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    },
     issues,
     false,
     [],
-    new Map() as StoryObjectMap,
+    new Map<NonNullable<Project['story']>['stories'][0]['id'], StoryObject>(),
     false,
     new Date('2024-01-01T00:00:00Z'),
   );
@@ -179,40 +225,53 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
 
   it.each([
     { name: 'missing agent', issue: { agent: null }, eligible: false },
-    { name: 'configured agent label', issue: { labels: ['agent'] }, eligible: false },
+    {
+      name: 'configured agent label',
+      issue: { labels: ['agent'] },
+      eligible: false,
+    },
     {
       name: 'status label',
-      issue: { labels: [UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX + 'Preparation'] },
+      issue: {
+        labels: [
+          UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX + 'Preparation',
+        ],
+      },
       eligible: false,
     },
     { name: 'fixed agent without control labels', issue: {}, eligible: true },
-  ])('selects only $name according to the pass-start labels', async ({ issue, eligible }) => {
-    const harness = makeHarness();
-    await runEach(harness, [makeIssue('candidate', issue)]);
+  ])(
+    'selects only $name according to the pass-start labels',
+    async ({ issue, eligible }) => {
+      const harness = makeHarness();
+      await runEach(harness, [makeIssue('candidate', issue)]);
 
-    const callsWithIssues = harness.startPreparation.mock.calls.filter(
-      ([options]) => (options.onlyIssueUrls?.size ?? 0) > 0,
-    );
-    expect(callsWithIssues).toHaveLength(eligible ? 1 : 0);
-
-    if (eligible) {
-      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
-        new Set(['candidate']),
+      const callsWithIssues = harness.startPreparation.mock.calls.filter(
+        ([options]) => (options.onlyIssueUrls?.size ?? 0) > 0,
       );
-      return;
-    }
+      expect(callsWithIssues).toHaveLength(eligible ? 1 : 0);
 
-    const callsWithEarlyOptions = harness.startPreparation.mock.calls.filter(
-      ([options]) => 'onlyIssueUrls' in options,
-    );
-    const earlyCallAbsent =
-      harness.startPreparation.mock.calls.length === 1 &&
-      !('onlyIssueUrls' in harness.startPreparation.mock.calls[0][0]);
-    const earlyCallPresentEmpty =
-      callsWithEarlyOptions.length > 0 &&
-      callsWithEarlyOptions.every(([options]) => options.onlyIssueUrls?.size === 0);
-    expect(earlyCallAbsent || earlyCallPresentEmpty).toBe(true);
-  });
+      if (eligible) {
+        expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+          new Set(['candidate']),
+        );
+        return;
+      }
+
+      const callsWithEarlyOptions = harness.startPreparation.mock.calls.filter(
+        ([options]) => 'onlyIssueUrls' in options,
+      );
+      const earlyCallAbsent =
+        harness.startPreparation.mock.calls.length === 1 &&
+        !('onlyIssueUrls' in harness.startPreparation.mock.calls[0][0]);
+      const earlyCallPresentEmpty =
+        callsWithEarlyOptions.length > 0 &&
+        callsWithEarlyOptions.every(
+          ([options]) => options.onlyIssueUrls?.size === 0,
+        );
+      expect(earlyCallAbsent || earlyCallPresentEmpty).toBe(true);
+    },
+  );
 
   it.each([
     {
@@ -232,22 +291,25 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       expectedCalls: 1,
       logsError: false,
     },
-  ])('handles early $expected according to its error class', async ({
-    error,
-    expectedCalls,
-    logsError,
-  }) => {
-    const harness = makeHarness();
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-    harness.startPreparation.mockRejectedValueOnce(error);
+  ])(
+    'handles early $expected according to its error class',
+    async ({ error, expectedCalls, logsError }) => {
+      const harness = makeHarness();
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      harness.startPreparation.mockRejectedValueOnce(error);
 
-    await expect(runEach(harness, [makeIssue('candidate')])).rejects.toThrow(
-      error,
-    );
-    expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toBeDefined();
-    expect(harness.startPreparation).toHaveBeenCalledTimes(expectedCalls);
-    if (logsError) expect(consoleError).toHaveBeenCalled();
-    else expect(consoleError).not.toHaveBeenCalled();
-    consoleError.mockRestore();
-  });
+      await expect(runEach(harness, [makeIssue('candidate')])).rejects.toThrow(
+        error,
+      );
+      expect(
+        harness.startPreparation.mock.calls[0][0].onlyIssueUrls,
+      ).toBeDefined();
+      expect(harness.startPreparation).toHaveBeenCalledTimes(expectedCalls);
+      if (logsError) expect(consoleError).toHaveBeenCalled();
+      else expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    },
+  );
 });
