@@ -1,3 +1,10 @@
+## [2.262.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.7...v2.262.8) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** link a message to a task only when its record carries the conversation id ([#4085](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4085)) ([867cc9d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/867cc9dfddb3427939413face6fde9772c465c3d))
+
 ## [2.262.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.6...v2.262.7) (2026-12-17)
 
 
