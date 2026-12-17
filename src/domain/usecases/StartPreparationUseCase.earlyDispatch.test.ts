@@ -130,10 +130,11 @@ const createHarness = (
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   issueRepository.closePullRequest.mockResolvedValue(undefined);
   issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
+  const runCommand = jest
+    .fn()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest
-      .fn()
-      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    runCommand,
     spawnInteractive: jest.fn(),
   };
   const tokenRepository: ClaudeTokenUsageRepository = {
@@ -173,6 +174,7 @@ const createHarness = (
     useCase,
     issueRepository,
     localCommandRunner,
+    runCommand,
   };
 };
 
@@ -239,6 +241,48 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
     expect(harness.localCommandRunner.runCommand.mock.calls[0]?.[1][1]).toBe(
       'configured-default',
     );
+  });
+
+  it('spawns a young human-created issue but excludes a young agent-created issue', async () => {
+    const humanIssue = {
+      ...createIssue(1),
+      body: 'Human-created issue',
+      createdAt: new Date(Date.now() - 30 * 1000),
+    };
+    const agentIssue = {
+      ...createIssue(2),
+      body: 'From: :robot: developer (m)\n',
+      createdAt: new Date(Date.now() - 30 * 1000),
+    };
+    const harness = createHarness([humanIssue, agentIssue]);
+
+    const result = await runEarlyDispatch(harness.useCase, {
+      ...parameters(2),
+      minimumIssueAgeMs: 5 * 60 * 1000,
+      onlyIssueUrls: new Set([humanIssue.url, agentIssue.url]),
+    });
+
+    expect(result.spawnedIssueUrls).toEqual([humanIssue.url]);
+  });
+
+  it('skips a candidate when the pre-spawn re-fetch finds a depended issue URL', async () => {
+    const issue = createIssue(1);
+    const liveIssue = {
+      ...issue,
+      dependedIssueUrls: ['https://github.com/user/repo/issues/99'],
+    };
+    const harness = createHarness([issue]);
+    harness.issueRepository.get
+      .mockResolvedValueOnce(issue)
+      .mockResolvedValue(liveIssue);
+
+    const result = await runEarlyDispatch(harness.useCase, {
+      ...parameters(1),
+      onlyIssueUrls: new Set([issue.url]),
+    });
+
+    expect(harness.runCommand).not.toHaveBeenCalled();
+    expect(result.spawnedIssueUrls).toEqual([]);
   });
 
   it('does not spawn an issue already present in preSpawned.issueUrls', async () => {

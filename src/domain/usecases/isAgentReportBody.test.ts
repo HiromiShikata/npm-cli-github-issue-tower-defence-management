@@ -1,9 +1,23 @@
 import {
   extractAgentNameFromReportBody,
+  hasAgentReportPrefix,
   isAgentReportBody,
   isAgentReportBodyFromAgent,
   stripLeadingFencedBlocks,
 } from './isAgentReportBody';
+
+describe('hasAgentReportPrefix', () => {
+  it.each([
+    ['empty body', '', false],
+    ['human text', 'Human-created issue', false],
+    ['prefix in prose', 'Text From: :robot: agent', false],
+    ['leading newline', '\nFrom: :robot: agent', false],
+    ['agent prefix', 'From: :robot: agent', true],
+    ['agent prefix with CRLF', 'From: :robot: agent\r\nReport', true],
+  ])('%s', (_description, body, expected) => {
+    expect(hasAgentReportPrefix(body)).toBe(expected);
+  });
+});
 
 describe('extractAgentNameFromReportBody', () => {
   it('extracts the agent name from a standard From: :robot: prefix', () => {

@@ -44,6 +44,7 @@ import { ensureAgentOptionAndGetId } from './ensureAgentOptionAndGetId';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
+import { hasAgentReportPrefix } from './isAgentReportBody';
 import {
   DEFAULT_SELECTION_WEIGHT,
   FIVE_HOUR_WINDOW_HOURS,
@@ -277,6 +278,7 @@ export class StartPreparationUseCase {
     }
     if (
       !issue.labels.includes(INBOUND_MESSAGE_TASK_LABEL) &&
+      hasAgentReportPrefix(issue.body) &&
       now.getTime() - issue.createdAt.getTime() < minimumIssueAgeMs
     ) {
       return 'recentlyCreated';
