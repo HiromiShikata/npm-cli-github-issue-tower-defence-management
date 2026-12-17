@@ -221,7 +221,7 @@ describe('GhCliInboundTaskRepository', () => {
       '--jq',
       '.[] | .body | @base64',
     ]);
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenCalledTimes(3);
   });
 
   it('applies recording search failures to search and comment requests', async () => {
