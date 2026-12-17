@@ -447,6 +447,9 @@ describe('previous console access token web server behavior', () => {
     request.method = 'GET';
     request.url = url;
     request.headers = headers;
+    Object.defineProperty(request, 'socket', {
+      value: { remoteAddress: '203.0.113.10' },
+    });
     return request;
   };
 
@@ -454,8 +457,6 @@ describe('previous console access token web server behavior', () => {
     const response = mock<TestServerResponse>();
     return response;
   };
-  const responseMockCalls = (value: unknown): unknown =>
-    jest.isMockFunction(value) ? value.mock.calls : [];
 
   const optionsFor = (
     overrides: Partial<{
@@ -499,12 +500,12 @@ describe('previous console access token web server behavior', () => {
       expect(
         formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
       ).toBe(
-        `consoleAuth: accepted previous access token path=${pathname} via=${via} userAgent=${expectedUserAgent}`,
+        `consoleAuth: issued current access token to previous token client path=${pathname} via=${via} userAgent=${expectedUserAgent} remoteAddress=`,
       );
     },
   );
 
-  it('authorizes a previous token on HTTPS without returning the current token', async () => {
+  it('hands the current token to a previous-token HTTPS client', async () => {
     const staticDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'dashboard-static-'),
     );
@@ -524,8 +525,12 @@ describe('previous console access token web server behavior', () => {
       expect(response.writeHead).toHaveBeenCalledWith(
         200,
         expect.objectContaining({
-          'Set-Cookie': buildTokenCookie(previousToken, true),
+          'Set-Cookie': buildTokenCookie(currentToken, true),
         }),
+      );
+      expect(response.setHeader).toHaveBeenCalledWith(
+        'X-Tdpm-Console-Current-Access-Token',
+        currentToken,
       );
     } finally {
       fs.rmSync(staticDir, { recursive: true, force: true });
@@ -533,7 +538,7 @@ describe('previous console access token web server behavior', () => {
   });
 
   it.each([{ pathname: '/data/situation.json' }, { pathname: '/api/review' }])(
-    'authorizes the previous token for $pathname without returning the current token and logs',
+    'hands the current token to a previous-token $pathname request and logs',
     async ({ pathname }) => {
       const consoleInfoSpy = jest
         .spyOn(console, 'info')
@@ -554,13 +559,17 @@ describe('previous console access token web server behavior', () => {
         );
         expect(response.setHeader).toHaveBeenCalledWith(
           'Set-Cookie',
-          buildTokenCookie(previousToken, true),
+          buildTokenCookie(currentToken, true),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'X-Tdpm-Console-Current-Access-Token',
+          currentToken,
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
         expect(previousLog).toEqual(
           expect.stringContaining(
-            `consoleAuth: accepted previous access token path=${pathname}`,
+            `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent= remoteAddress=203.0.113.10`,
           ),
         );
         expect(previousLog).not.toContain(previousToken);
@@ -580,6 +589,10 @@ describe('previous console access token web server behavior', () => {
     expect(response.writeHead).toHaveBeenCalledWith(
       401,
       expect.objectContaining({ 'Cache-Control': 'no-store' }),
+    );
+    expect(response.setHeader).not.toHaveBeenCalledWith(
+      'X-Tdpm-Console-Current-Access-Token',
+      expect.anything(),
     );
   });
 
@@ -661,7 +674,10 @@ describe('previous console access token web server behavior', () => {
         302,
         expect.objectContaining({
           Location: '/',
-          'Set-Cookie': buildTokenCookie(expectedCookie, true),
+          'Set-Cookie': buildTokenCookie(
+            token === previousToken ? currentToken : expectedCookie,
+            true,
+          ),
         }),
       );
     },
@@ -687,11 +703,7 @@ describe('previous console access token web server behavior', () => {
       expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
       const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
       expect(previousLog).toBe(
-        formatPreviousConsoleAccessTokenLog({
-          pathname: '/tdpm.txt',
-          via: 'query',
-          userAgent: 'test-agent',
-        }),
+        'consoleAuth: issued current access token to previous token client path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
       );
       expect(previousLog).not.toContain(previousToken);
       expect(previousLog).not.toContain(currentToken);
@@ -718,6 +730,43 @@ describe('previous console access token web server behavior', () => {
       fs.rmSync(staticDir, { recursive: true, force: true });
     }
   });
+
+  it.each(['/', '/index.html'])(
+    'hands the current token and logs once when %s redirects a previous token',
+    async (pathname) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+      try {
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(`${pathname}?k=${previousToken}`, {
+            'user-agent': 'redirect-agent',
+          }),
+          response,
+          true,
+        );
+
+        expect(response.writeHead).toHaveBeenCalledWith(
+          302,
+          expect.objectContaining({
+            'Set-Cookie': buildTokenCookie(currentToken, true),
+          }),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'X-Tdpm-Console-Current-Access-Token',
+          currentToken,
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
+          `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent=redirect-agent remoteAddress=203.0.113.10`,
+        );
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
 
   it.each<{
     name: string;
@@ -749,8 +798,11 @@ describe('previous console access token web server behavior', () => {
       },
     },
   ])(
-    'accepts a previous token through the $name without returning the current token',
+    'hands the current token through the $name',
     async ({ pathname, headers }) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
       const staticDir = fs.mkdtempSync(
         path.join(os.tmpdir(), 'dashboard-static-'),
       );
@@ -764,18 +816,27 @@ describe('previous console access token web server behavior', () => {
           true,
         );
 
-        const responseCalls = JSON.stringify({
-          writeHead: responseMockCalls(response.writeHead),
-          setHeader: responseMockCalls(response.setHeader),
-          write: responseMockCalls(response.write),
-          end: responseMockCalls(response.end),
-        });
-        expect(responseCalls).not.toContain(currentToken);
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'X-Tdpm-Console-Current-Access-Token',
+          currentToken,
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        expect(consoleInfoSpy.mock.calls[0]?.[0]).toEqual(
+          expect.stringMatching(
+            /^consoleAuth: issued current access token to previous token client path=.* via=(header|cookie) userAgent= remoteAddress=203\.0\.113\.10$/,
+          ),
+        );
+        expect(response.writeHead).toHaveBeenCalled();
         expect(response.writeHead).not.toHaveBeenCalledWith(
           401,
           expect.anything(),
         );
       } finally {
+        consoleInfoSpy.mockRestore();
         fs.rmSync(staticDir, { recursive: true, force: true });
       }
     },
@@ -832,6 +893,10 @@ describe('previous console access token web server behavior', () => {
       401,
       expect.anything(),
     );
+    expect(acceptedResponse.setHeader).not.toHaveBeenCalledWith(
+      'X-Tdpm-Console-Current-Access-Token',
+      expect.anything(),
+    );
 
     const rejectedResponse = responseFor();
     await handleWebRequest(
@@ -846,7 +911,47 @@ describe('previous console access token web server behavior', () => {
       401,
       expect.objectContaining({ 'Cache-Control': 'no-store' }),
     );
+    expect(rejectedResponse.setHeader).not.toHaveBeenCalledWith(
+      'X-Tdpm-Console-Current-Access-Token',
+      expect.anything(),
+    );
   });
+
+  it.each([
+    '/api/attachment-kind?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fabc-123',
+    '/api/attachment-media?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fabc-123',
+  ])(
+    'hands the current token on previous-token attachment requests: %s',
+    async (url) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+      try {
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(url, { [CONSOLE_TOKEN_HEADER]: previousToken }),
+          response,
+          true,
+        );
+
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'X-Tdpm-Console-Current-Access-Token',
+          currentToken,
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
+          `consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
+        );
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
 
   it('marks a dashboard-row recomputation failure instead of publishing zero counts', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-row-error-'));
