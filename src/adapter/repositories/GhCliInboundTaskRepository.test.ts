@@ -172,9 +172,9 @@ describe('GhCliInboundTaskRepository', () => {
           stderr: '',
           exitCode: 0,
         };
-      if (args.includes('issues/2/comments'))
+      if (args.some((arg) => arg.endsWith('issues/2/comments')))
         return { stdout: comments, stderr: '', exitCode: 0 };
-      if (args.includes('issues/3/comments'))
+      if (args.some((arg) => arg.endsWith('issues/3/comments')))
         return {
           stdout: Buffer.from('Conversation id: thread-1X').toString('base64'),
           stderr: '',
