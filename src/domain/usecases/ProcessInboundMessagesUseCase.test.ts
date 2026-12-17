@@ -59,6 +59,7 @@ type Fakes = {
   recordingSearch: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
+  findTaskByExactTitleUpdatedSince: jest.Mock;
   processed: Set<string>;
   markProcessed: jest.Mock;
 };
@@ -78,6 +79,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
       issueUrl: 'https://github.com/o/r/issues/9',
       title: 'new',
     })),
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     processed,
     markProcessed: jest.fn(async (keys: string[]) => {
       keys.forEach((key) => processed.add(key));
@@ -86,11 +88,12 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
   };
 };
 
-const useCaseWith = (fakes: Fakes) => {
+const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
   const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
   };
@@ -102,6 +105,7 @@ const useCaseWith = (fakes: Fakes) => {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    ...(clock === undefined ? {} : { clock }),
   });
 };
 
@@ -121,6 +125,19 @@ const runWithProject = (
 ) =>
   useCaseWith(fakes).execute({
     project: projectOverride,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages,
+    reserveNewTask: () => true,
+  });
+
+const executeWithClock = (
+  fakes: Fakes,
+  clock: () => Date,
+  messages: InboundMessage[],
+) =>
+  useCaseWith(fakes, clock).execute({
+    project,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
     messages,
@@ -211,7 +228,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(candidateLines).toHaveLength(10);
   });
 
-  it('creates a new task when triage records a message without an existing destination', async () => {
+  it('records a message without a destination on the daily digest issue', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -223,26 +240,41 @@ describe('ProcessInboundMessagesUseCase', () => {
         outputTokens: 1,
       })),
     });
-    const result = await run(fakes, [message('m1')]);
+    const result = await executeWithClock(
+      fakes,
+      () => new Date('2026-12-13T12:00:00Z'),
+      [message('m1')],
+    );
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
-        outcome: 'taskCreated',
+        outcome: 'recordedToDigest',
         issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
-    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: '連絡の記録（宛先なし） 2026-12-13',
+      updatedSinceIso: '2026-12-13T00:00:00Z',
+    });
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(fakes.createTask).toHaveBeenCalledWith({
       taskRepository: project.taskRepository,
-      title: inboundNewTaskTitleOf(message('m1')),
-      body: inboundNewTaskBodyOf(message('m1')),
+      title: '連絡の記録（宛先なし） 2026-12-13',
+      body: expect.not.stringContaining('Conversation id:'),
       labelNames: project.newTaskLabelNames,
     });
+    expect(fakes.comment).toHaveBeenCalledWith(
+      'https://github.com/o/r/issues/9',
+      inboundTaskCommentBodyOf(message('m1')),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: inboundNewTaskTitleOf(message('m1')) }),
+    );
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
-  it('creates one task for two messages of the same matter that triage records without a destination', async () => {
+  it('uses one digest for two messages of the same matter in one batch', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -265,9 +297,19 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'same@example.com',
       }),
     ];
-    const result = await run(fakes, messages);
+    const result = await executeWithClock(
+      fakes,
+      () => new Date('2026-12-13T12:00:00Z'),
+      messages,
+    );
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledTimes(2);
+    expect(fakes.comment).toHaveBeenNthCalledWith(
+      1,
+      'https://github.com/o/r/issues/9',
+      inboundTaskCommentBodyOf(messages[0]),
+    );
     expect(fakes.comment).toHaveBeenCalledWith(
       'https://github.com/o/r/issues/9',
       inboundTaskCommentBodyOf(messages[1]),
@@ -275,12 +317,12 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
-        outcome: 'taskCreated',
+        outcome: 'recordedToDigest',
         issueUrl: 'https://github.com/o/r/issues/9',
       },
       {
         messageKey: 'gmail:m2',
-        outcome: 'recorded',
+        outcome: 'recordedToDigest',
         issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
@@ -290,6 +332,165 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes.map((o) => o.outcome)).not.toContain(
       'threadMatchedWoken',
     );
+  });
+
+  it('reuses an open digest returned by the exact-title lookup', async () => {
+    const digest = {
+      issueUrl: 'https://github.com/o/r/issues/20',
+      title: '連絡の記録（宛先なし） 2026-12-13',
+    };
+    const fakes = fakesWith({
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => digest),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const result = await executeWithClock(
+      fakes,
+      () => new Date('2026-12-13T12:00:00Z'),
+      [message('m1')],
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).toHaveBeenCalledWith(
+      digest.issueUrl,
+      inboundTaskCommentBodyOf(message('m1')),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'recordedToDigest',
+        issueUrl: digest.issueUrl,
+      },
+    ]);
+  });
+
+  it('caches a digest across execute calls for the same UTC date', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const useCase = useCaseWith(fakes, () => new Date('2026-12-13T12:00:00Z'));
+    const input = {
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [message('m1')],
+      reserveNewTask: () => true,
+    };
+    await useCase.execute(input);
+    await useCase.execute({ ...input, messages: [message('m2')] });
+    expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts a new digest lookup when the UTC date changes', async () => {
+    let now = new Date('2026-12-13T12:00:00Z');
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const useCase = useCaseWith(fakes, () => now);
+    const input = {
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [message('m1')],
+      reserveNewTask: () => true,
+    };
+    await useCase.execute(input);
+    now = new Date('2026-12-14T00:00:00Z');
+    await useCase.execute({ ...input, messages: [message('m2')] });
+    expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenNthCalledWith(2, {
+      taskRepository: project.taskRepository,
+      title: '連絡の記録（宛先なし） 2026-12-14',
+      updatedSinceIso: '2026-12-14T00:00:00Z',
+    });
+    expect(fakes.createTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a digest lookup rate limit without processing the message', async () => {
+    const error = new InboundSearchRateLimitError('rate limited', 1765767600);
+    const fakes = fakesWith({
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => {
+        throw error;
+      }),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const result = await executeWithClock(
+      fakes,
+      () => new Date('2026-12-13T12:00:00Z'),
+      [message('m1')],
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'searchRateLimited',
+        reason: 'rate limited',
+        resetAtEpochSeconds: 1765767600,
+      },
+    ]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.markProcessed).not.toHaveBeenCalled();
+  });
+
+  it('reports a digest creation failure without waking or processing the message', async () => {
+    const fakes = fakesWith({
+      createTask: jest.fn(async () => {
+        throw new Error('digest creation failed');
+      }),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const result = await executeWithClock(
+      fakes,
+      () => new Date('2026-12-13T12:00:00Z'),
+      [message('m1')],
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'failed',
+        reason: 'digest creation failed',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.markProcessed).not.toHaveBeenCalled();
   });
 
   it('does not match a task returned only by the conversation mention search', async () => {
