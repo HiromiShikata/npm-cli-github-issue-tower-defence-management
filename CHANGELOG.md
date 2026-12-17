@@ -1,3 +1,10 @@
+## [2.261.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.3...v2.261.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** wait out GitHub quota refusals at every triage step ([#4073](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4073)) ([f874ef8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f874ef84af80e8643da6aec7195de3a05c553a03))
+
 ## [2.261.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.261.2...v2.261.3) (2026-12-16)
 
 
