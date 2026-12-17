@@ -130,10 +130,11 @@ const createHarness = (
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   issueRepository.closePullRequest.mockResolvedValue(undefined);
   issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
+  const runCommand = jest
+    .fn()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest
-      .fn()
-      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    runCommand,
     spawnInteractive: jest.fn(),
   };
   const tokenRepository: ClaudeTokenUsageRepository = {
@@ -173,6 +174,7 @@ const createHarness = (
     useCase,
     issueRepository,
     localCommandRunner,
+    runCommand,
   };
 };
 
@@ -279,7 +281,7 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
       onlyIssueUrls: new Set([issue.url]),
     });
 
-    expect(harness.localCommandRunner.runCommand).not.toHaveBeenCalled();
+    expect(harness.runCommand).not.toHaveBeenCalled();
     expect(result.spawnedIssueUrls).toEqual([]);
   });
 

@@ -1,12 +1,12 @@
 import {
   extractAgentNameFromReportBody,
-  isAgentCreatedIssueBody,
+  hasAgentReportPrefix,
   isAgentReportBody,
   isAgentReportBodyFromAgent,
   stripLeadingFencedBlocks,
 } from './isAgentReportBody';
 
-describe('isAgentCreatedIssueBody', () => {
+describe('hasAgentReportPrefix', () => {
   it.each([
     ['empty body', '', false],
     ['human text', 'Human-created issue', false],
@@ -15,7 +15,7 @@ describe('isAgentCreatedIssueBody', () => {
     ['agent prefix', 'From: :robot: agent', true],
     ['agent prefix with CRLF', 'From: :robot: agent\r\nReport', true],
   ])('%s', (_description, body, expected) => {
-    expect(isAgentCreatedIssueBody(body)).toBe(expected);
+    expect(hasAgentReportPrefix(body)).toBe(expected);
   });
 });
 
