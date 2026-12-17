@@ -96,60 +96,29 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       taskRepository,
       conversationId,
       100,
+      'body',
     );
-    const matchingItems: SearchItem[] = [];
-    for (const item of items) {
-      if (hasConversationRecordLine(item.body, conversationId)) {
-        matchingItems.push(item);
-        continue;
-      }
-      const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
-      const result = await this.commandRunner.runCommand('gh', [
-        'api',
-        '--paginate',
-        `repos/${repository}/issues/${number}/comments`,
-        '--jq',
-        '.[] | .body | @base64',
-      ]);
-      if (result.exitCode !== 0) {
-        const message = failureMessageOf('gh comments', result);
-        if (isSearchRateLimitStderr(result.stderr))
-          throw new InboundSearchRateLimitError(
-            message,
-            rateLimitResetEpochSecondsOf(result.stderr) ??
-              (await this.rateLimitResetEpochSeconds('core')),
-          );
-        throw new Error(message);
-      }
-      const hasMatchingComment = result.stdout
-        .split('\n')
-        .filter((line) => line !== '')
-        .some((line) =>
-          hasConversationRecordLine(
-            Buffer.from(line, 'base64').toString('utf8'),
-            conversationId,
-          ),
-        );
-      if (hasMatchingComment) matchingItems.push(item);
-    }
-    return matchingItems.map((item) => {
-      const task: CandidateTask = {
-        issueUrl: item.htmlUrl,
-        title: item.title,
-      };
-      if (item.hasBody) task.summary = summaryOf(item.body);
-      return task;
-    });
+    return items
+      .filter((item) => hasConversationRecordLine(item.body, conversationId))
+      .map((item) => {
+        const task: CandidateTask = {
+          issueUrl: item.htmlUrl,
+          title: item.title,
+        };
+        if (item.hasBody) task.summary = summaryOf(item.body);
+        return task;
+      });
   }
 
   private async searchOpenTasksByTerm(
     taskRepository: string,
     searchText: string,
     perPage: number,
+    scope: 'body' | 'body,comments' = 'body,comments',
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "${term}" in:body,comments`;
+    const query = `repo:${taskRepository} is:issue is:open "${term}" in:${scope}`;
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',
