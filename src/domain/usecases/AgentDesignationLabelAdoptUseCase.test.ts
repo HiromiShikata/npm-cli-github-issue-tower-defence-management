@@ -300,6 +300,82 @@ describe('AgentDesignationLabelAdoptUseCase', () => {
     expect(issue.labels).toEqual(['bug', 'feature']);
   });
 
+  it('does not adopt an agent label for an early-launched issue', async () => {
+    const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
+    const issue = createIssue({ labels: ['chore'], agent: null });
+    mockProjectRepository.getByUrl.mockResolvedValue(project);
+
+    await useCase.run({
+      project,
+      issues: [issue],
+      agents: ['chore'],
+      earlyLaunchedIssueUrls: new Set([issue.url]),
+    });
+
+    expect(mockIssueRepository.setIssueAgentField).not.toHaveBeenCalled();
+    expect(mockIssueRepository.removeLabel).not.toHaveBeenCalled();
+    expect(issue.agent).toBeNull();
+    expect(issue.labels).toEqual(['chore']);
+  });
+
+  it('writes the default Agent for an early-launched issue with no agent label', async () => {
+    const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
+    const issue = createIssue({ labels: [], agent: null });
+    mockProjectRepository.getByUrl.mockResolvedValue(project);
+
+    await useCase.run({
+      project,
+      issues: [issue],
+      agents: ['chore'],
+      defaultAgentName: 'chore',
+      earlyLaunchedIssueUrls: new Set([issue.url]),
+    });
+
+    expect(mockIssueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(mockIssueRepository.setIssueAgentField).toHaveBeenCalledWith(
+      issue.url,
+      project,
+      'option-chore-id',
+    );
+    expect(mockIssueRepository.removeLabel).not.toHaveBeenCalled();
+    expect(issue.agent).toBe('chore');
+  });
+
+  it('does not write a default Agent for an early-launched issue with an existing Agent', async () => {
+    const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
+    const issue = createIssue({ labels: [], agent: 'developer' });
+
+    await useCase.run({
+      project,
+      issues: [issue],
+      agents: ['chore'],
+      defaultAgentName: 'chore',
+      earlyLaunchedIssueUrls: new Set([issue.url]),
+    });
+
+    expect(mockIssueRepository.setIssueAgentField).not.toHaveBeenCalled();
+    expect(mockIssueRepository.removeLabel).not.toHaveBeenCalled();
+    expect(issue.agent).toBe('developer');
+  });
+
+  it('adopts an agent label for an issue outside the early-launched set', async () => {
+    const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
+    const issue = createIssue({ labels: ['chore'], agent: null });
+    mockProjectRepository.getByUrl.mockResolvedValue(project);
+
+    await useCase.run({
+      project,
+      issues: [issue],
+      agents: ['chore'],
+      earlyLaunchedIssueUrls: new Set(),
+    });
+
+    expect(mockIssueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(mockIssueRepository.removeLabel).toHaveBeenCalledTimes(1);
+    expect(issue.agent).toBe('chore');
+    expect(issue.labels).toEqual([]);
+  });
+
   it('should not modify an item whose Agent field already matches the designation label', async () => {
     const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
     const issue = createIssue({

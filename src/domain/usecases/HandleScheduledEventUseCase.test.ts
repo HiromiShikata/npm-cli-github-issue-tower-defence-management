@@ -253,6 +253,7 @@ describe('HandleScheduledEventUseCase', () => {
       expect(mockUpdateIssueStatusByLabelUseCase.run).toHaveBeenCalledWith({
         project: mockProject,
         issues: [],
+        earlyLaunchedIssueUrls: new Set(),
       });
     });
 

@@ -17,7 +17,11 @@ export class UpdateIssueStatusByLabelUseCase {
   static normalizeStatus = (status: string): string =>
     status.toLowerCase().replace(/[\s\-_]/g, '');
 
-  run = async (input: { project: Project; issues: Issue[] }): Promise<void> => {
+  run = async (input: {
+    project: Project;
+    issues: Issue[];
+    earlyLaunchedIssueUrls?: ReadonlySet<string>;
+  }): Promise<void> => {
     const failedIssueDescriptions: string[] = [];
     const failures: unknown[] = [];
     for (const issue of input.issues) {
@@ -38,6 +42,16 @@ export class UpdateIssueStatusByLabelUseCase {
           UpdateIssueStatusByLabelUseCase.normalizeStatus(targetStatusName),
       );
       if (!targetStatus) {
+        if (input.earlyLaunchedIssueUrls?.has(issue.url)) {
+          try {
+            await this.issueRepository.removeLabel(issue, statusLabel);
+          } catch (error) {
+            failures.push(error);
+            failedIssueDescriptions.push(
+              `${issue.url}: Failed to remove label ${statusLabel}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
         continue;
       }
       const currentStatusNormalized = issue.status
@@ -45,7 +59,10 @@ export class UpdateIssueStatusByLabelUseCase {
         : null;
       const targetStatusNormalized =
         UpdateIssueStatusByLabelUseCase.normalizeStatus(targetStatus.name);
-      if (currentStatusNormalized !== targetStatusNormalized) {
+      if (
+        currentStatusNormalized !== targetStatusNormalized &&
+        !input.earlyLaunchedIssueUrls?.has(issue.url)
+      ) {
         try {
           await this.issueRepository.updateStatus(
             input.project,
