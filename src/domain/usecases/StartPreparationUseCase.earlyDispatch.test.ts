@@ -282,7 +282,6 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
   );
 
   it('spawns nothing in the late call when an early spawn has taken the last preparation slot', async () => {
-    // The issue list is the pass-start snapshot, so the early spawn still reads as Awaiting Workspace.
     const preSpawnedIssue = createIssue(1);
     const waitingIssue = createIssue(2);
     const harness = createHarness([preSpawnedIssue, waitingIssue]);
