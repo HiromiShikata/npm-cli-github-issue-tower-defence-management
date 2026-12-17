@@ -162,7 +162,6 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write(
         `dryRun Gmail history from ${start} lists ${ids.length} message(s)`,
       );
-    const serviceStartedAtMilliseconds = Date.parse(s.serviceStartedAtIso);
     const messages: InboundMessage[] = [];
     for (const id of ids) {
       const raw = await withInboundOperation('Gmail message get', id, () =>
@@ -173,12 +172,7 @@ export class ServeInboundMessagesUseCase {
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
       } else {
-        const message = gmailMessageToInboundMessage(raw);
-        if (
-          typeof raw.internalDate !== 'string' ||
-          Date.parse(message.sentAtIso) >= serviceStartedAtMilliseconds
-        )
-          messages.push(message);
+        messages.push(gmailMessageToInboundMessage(raw));
       }
     }
     const skipped =
