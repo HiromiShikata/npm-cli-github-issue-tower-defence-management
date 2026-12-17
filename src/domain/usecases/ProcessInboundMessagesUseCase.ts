@@ -403,9 +403,6 @@ export class ProcessInboundMessagesUseCase {
         category: 'record',
       };
     }
-    if (judgement.destination.kind === 'withoutDestination') {
-      return { outcome: 'recordedWithoutDestination' };
-    }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
@@ -422,12 +419,14 @@ export class ProcessInboundMessagesUseCase {
         alreadyCreated.issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      return threadTaskUrl !== null
-        ? {
-            outcome: 'threadMatchedWoken',
-            issueUrl: alreadyCreated.issueUrl,
-            createdTask: false,
-          }
+      if (threadTaskUrl !== null)
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: alreadyCreated.issueUrl,
+          createdTask: false,
+        };
+      return judgement.category === 'record'
+        ? { outcome: 'recorded', issueUrl: alreadyCreated.issueUrl }
         : {
             outcome: 'actionOnExistingTask',
             issueUrl: alreadyCreated.issueUrl,

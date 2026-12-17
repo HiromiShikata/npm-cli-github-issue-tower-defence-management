@@ -8,6 +8,11 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
+  inboundNewTaskBodyOf,
+  inboundNewTaskTitleOf,
+  inboundTaskCommentBodyOf,
+} from '../services/inboundMessage/inboundTaskComment';
+import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
 } from './ProcessInboundMessagesUseCase';
@@ -206,7 +211,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(candidateLines).toHaveLength(10);
   });
 
-  it('accepts a record without a destination, marks it processed, and writes no task', async () => {
+  it('creates a new task when triage records a message without an existing destination', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -222,12 +227,69 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
-        outcome: 'recordedWithoutDestination',
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: inboundNewTaskTitleOf(message('m1')),
+      body: inboundNewTaskBodyOf(message('m1')),
+      labelNames: project.newTaskLabelNames,
+    });
     expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('creates one task for two messages of the same matter that triage records without a destination', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+            { messageId: 'm2', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const messages = [
+      message('m1', {
+        conversationId: 'same-conversation',
+        senderAddress: 'same@example.com',
+      }),
+      message('m2', {
+        conversationId: 'same-conversation',
+        senderAddress: 'same@example.com',
+      }),
+    ];
+    const result = await run(fakes, messages);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      'https://github.com/o/r/issues/9',
+      inboundTaskCommentBodyOf(messages[1]),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/o/r/issues/9',
+      },
+      {
+        messageKey: 'gmail:m2',
+        outcome: 'recorded',
+        issueUrl: 'https://github.com/o/r/issues/9',
+      },
+    ]);
+    expect(result.outcomes.map((o) => o.outcome)).not.toContain(
+      'actionOnExistingTask',
+    );
+    expect(result.outcomes.map((o) => o.outcome)).not.toContain(
+      'threadMatchedWoken',
+    );
   });
 
   it('does not match a task returned only by the conversation mention search', async () => {
