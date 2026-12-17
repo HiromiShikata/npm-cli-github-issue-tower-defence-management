@@ -731,7 +731,7 @@ describe('previous console access token web server behavior', () => {
     }
   });
 
-  it.each(['/', '/index.html', '/app'])(
+  it.each(['/', '/index.html'])(
     'hands the current token and logs once when %s redirects a previous token',
     async (pathname) => {
       const consoleInfoSpy = jest
