@@ -43,6 +43,9 @@ export const stripLeadingFencedBlocks = (body: string): string => {
 
 const AGENT_PREFIX_REGEX = /^From: :robot: (.+?)(?: \([^)]*\))?$/m;
 
+export const isAgentCreatedIssueBody = (body: string): boolean =>
+  normalizeReportBody(body).startsWith('From: :robot: ');
+
 export const extractAgentNameFromReportBody = (body: string): string | null => {
   const match = AGENT_PREFIX_REGEX.exec(normalizeReportBody(body));
   return match ? match[1] : null;
