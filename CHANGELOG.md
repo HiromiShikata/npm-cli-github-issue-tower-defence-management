@@ -1,3 +1,10 @@
+## [2.262.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.5...v2.262.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* **gmail:** list history records that carry messages without messagesAdded ([#4083](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4083)) ([ba06d44](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ba06d4453e96b66165f0944bf924890388895964))
+
 ## [2.262.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.4...v2.262.5) (2026-12-17)
 
 
