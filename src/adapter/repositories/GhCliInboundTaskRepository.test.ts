@@ -56,8 +56,9 @@ describe('GhCliInboundTaskRepository', () => {
       { issueUrl: 'https://github.com/o/r/issues/7', title: 'Task 7' },
     ]);
     expect(runCommand.mock.calls[0][1]).toContain(
-      'q=repo:o/r is:issue is:open "thread-1" in:body,comments',
+      'q=repo:o/r is:issue is:open "thread-1" in:body',
     );
+    expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
   it('returns a compact body summary without the report prefix', async () => {
