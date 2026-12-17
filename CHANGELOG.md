@@ -1,3 +1,10 @@
+## [2.262.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.6...v2.262.7) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** exclude Google Calendar RSVP replies from triage ([#4084](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4084)) ([62eeb65](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/62eeb6593aa4ae4b08d6214d79b4f275b3124929))
+
 ## [2.262.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.5...v2.262.6) (2026-12-17)
 
 
