@@ -636,6 +636,7 @@ ${JSON.stringify(error)}
       ReturnType<StartPreparationUseCase['run']>
     > | null = null;
     let earlyPreparationFailure: Error | null = null;
+    const earlySpawnRecord = { issueUrls: [], countByToken: {} };
     const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
       topLevel: input.labelsAsLlmAgentName,
       startPreparation: input.startPreparation?.labelsAsLlmAgentName,
@@ -656,9 +657,11 @@ ${JSON.stringify(error)}
                 (input.agents ?? []).includes(label),
               ) &&
               !issue.labels.some((label) =>
-                label.startsWith(
-                  UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
-                ),
+                label
+                  .toLowerCase()
+                  .startsWith(
+                    UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
+                  ),
               ),
           )
           .map((issue) => issue.url),
@@ -680,6 +683,7 @@ ${JSON.stringify(error)}
             agents: input.agents ?? null,
             llmModelNameByAgentName: input.llmModelNameByAgentName,
             onlyIssueUrls: earlyDispatchIssueUrls,
+            spawnRecord: earlySpawnRecord,
           });
         } catch (error) {
           if (error instanceof WorkerHostCredentialRejectedError) {
@@ -953,15 +957,11 @@ ${JSON.stringify(error)}
           labelsAsLlmAgentName,
           agents: input.agents ?? null,
           llmModelNameByAgentName: input.llmModelNameByAgentName,
-          ...(earlyPreparationResult !== null &&
-          (earlyPreparationResult.spawnedIssueUrls?.length ?? 0) > 0
+          ...(earlySpawnRecord.issueUrls.length > 0
             ? {
                 preSpawned: {
-                  issueUrls: new Set(
-                    earlyPreparationResult.spawnedIssueUrls ?? [],
-                  ),
-                  countByToken:
-                    earlyPreparationResult.spawnedCountByToken ?? {},
+                  issueUrls: new Set(earlySpawnRecord.issueUrls),
+                  countByToken: earlySpawnRecord.countByToken,
                 },
               }
             : {}),

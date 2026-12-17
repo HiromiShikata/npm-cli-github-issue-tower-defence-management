@@ -605,6 +605,10 @@ export class StartPreparationUseCase {
     minimumIssueAgeMs?: number;
     blockedIssueUrls?: ReadonlySet<string>;
     onlyIssueUrls?: ReadonlySet<string>;
+    spawnRecord?: {
+      issueUrls: string[];
+      countByToken: Record<string, number>;
+    };
     preSpawned?: {
       issueUrls: ReadonlySet<string>;
       countByToken: Readonly<Record<string, number>>;
@@ -1648,8 +1652,13 @@ export class StartPreparationUseCase {
       if (selectedTokenName !== null) {
         spawnedInThisRunByToken[selectedTokenName] =
           (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
+        if (params.spawnRecord !== undefined) {
+          params.spawnRecord.countByToken[selectedTokenName] =
+            (params.spawnRecord.countByToken[selectedTokenName] ?? 0) + 1;
+        }
       }
       spawnedIssueUrls.push(issue.url);
+      params.spawnRecord?.issueUrls.push(issue.url);
       startedInThisRunCount++;
     }
     console.log(
