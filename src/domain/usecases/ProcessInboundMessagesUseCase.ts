@@ -158,7 +158,7 @@ export class ProcessInboundMessagesUseCase {
     const threadMatched =
       terms.conversationId === null
         ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
             project.taskRepository,
             terms.conversationId,
           );

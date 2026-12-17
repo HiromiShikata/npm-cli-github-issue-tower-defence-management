@@ -16,6 +16,15 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     return this.reader.searchOpenTasksMentioning(taskRepository, searchText);
   }
+  searchOpenTasksRecordingConversation(
+    taskRepository: string,
+    conversationId: string,
+  ): Promise<CandidateTask[]> {
+    return this.reader.searchOpenTasksRecordingConversation(
+      taskRepository,
+      conversationId,
+    );
+  }
   async commentOnTask(issueUrl: string, _body: string): Promise<void> {
     this.intendedActions.push(`commentOnTask ${issueUrl}`);
   }

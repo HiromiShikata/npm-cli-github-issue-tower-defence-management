@@ -86,6 +86,7 @@ const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
+  searchOpenTasksRecordingConversation: async () => [],
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
   createTask: async (input) => {
     logWriter.write(`would create task: ${input.title}`);

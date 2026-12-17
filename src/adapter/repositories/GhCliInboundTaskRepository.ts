@@ -30,6 +30,15 @@ const issueRepositoryAndNumberOf = (
 export const searchTermOf = (text: string): string =>
   text.replace(/["\\\r\n]/g, ' ').trim();
 
+const hasConversationRecordLine = (
+  text: string | null,
+  conversationId: string,
+): boolean =>
+  text !== null &&
+  text
+    .split('\n')
+    .some((line) => line.trim() === `Conversation id: ${conversationId}`);
+
 const failureMessageOf = (
   action: string,
   result: { stderr: string; exitCode: number },
@@ -63,6 +72,81 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     searchText: string,
   ): Promise<CandidateTask[]> {
+    const items = await this.searchOpenTasksByTerm(
+      taskRepository,
+      searchText,
+      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+    );
+    return items.map((item) => {
+      const task: CandidateTask = {
+        issueUrl: item.htmlUrl,
+        title: item.title,
+      };
+      if (item.hasBody) task.summary = summaryOf(item.body);
+      return task;
+    });
+  }
+
+  async searchOpenTasksRecordingConversation(
+    taskRepository: string,
+    conversationId: string,
+  ): Promise<CandidateTask[]> {
+    if (conversationId.trim() === '') return [];
+    const items = await this.searchOpenTasksByTerm(
+      taskRepository,
+      conversationId,
+      100,
+    );
+    const matchingItems: SearchItem[] = [];
+    for (const item of items) {
+      if (hasConversationRecordLine(item.body, conversationId)) {
+        matchingItems.push(item);
+        continue;
+      }
+      const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        '--paginate',
+        `repos/${repository}/issues/${number}/comments`,
+        '--jq',
+        '.[] | .body | @base64',
+      ]);
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh comments', result);
+        if (isSearchRateLimitStderr(result.stderr))
+          throw new InboundSearchRateLimitError(
+            message,
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+              (await this.rateLimitResetEpochSeconds('core')),
+          );
+        throw new Error(message);
+      }
+      const hasMatchingComment = result.stdout
+        .split('\n')
+        .filter((line) => line !== '')
+        .some((line) =>
+          hasConversationRecordLine(
+            Buffer.from(line, 'base64').toString('utf8'),
+            conversationId,
+          ),
+        );
+      if (hasMatchingComment) matchingItems.push(item);
+    }
+    return matchingItems.map((item) => {
+      const task: CandidateTask = {
+        issueUrl: item.htmlUrl,
+        title: item.title,
+      };
+      if (item.hasBody) task.summary = summaryOf(item.body);
+      return task;
+    });
+  }
+
+  private async searchOpenTasksByTerm(
+    taskRepository: string,
+    searchText: string,
+    perPage: number,
+  ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
     const query = `repo:${taskRepository} is:issue is:open "${term}" in:body,comments`;
@@ -78,7 +162,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       '-f',
       'order=desc',
       '-f',
-      `per_page=${GH_SEARCH_CANDIDATES_MAX_PER_SEARCH}`,
+      `per_page=${perPage}`,
     ]);
     if (result.exitCode !== 0) {
       const message = failureMessageOf('gh search', result);
@@ -102,7 +186,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     ) {
       throw new Error('gh search returned an unexpected shape');
     }
-    return parsed.items.map((item: unknown) => {
+    return parsed.items.map((item: unknown): SearchItem => {
       if (
         typeof item !== 'object' ||
         item === null ||
@@ -114,16 +198,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ) {
         throw new Error('gh search item has an unexpected shape');
       }
-      const task: CandidateTask = {
-        issueUrl: item.html_url,
-        title: item.title,
-      };
+      let body: string | null = null;
       if ('body' in item) {
         if (item.body !== null && typeof item.body !== 'string')
           throw new Error('gh search item has an unexpected shape');
-        task.summary = summaryOf(item.body);
+        body = item.body;
       }
-      return task;
+      return {
+        htmlUrl: item.html_url,
+        title: item.title,
+        hasBody: 'body' in item,
+        body,
+      };
     });
   }
 
@@ -200,3 +286,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return { issueUrl, title: input.title };
   }
 }
+
+type SearchItem = {
+  htmlUrl: string;
+  title: string;
+  hasBody: boolean;
+  body: string | null;
+};
