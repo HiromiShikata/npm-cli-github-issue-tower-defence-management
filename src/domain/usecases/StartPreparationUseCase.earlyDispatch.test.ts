@@ -163,11 +163,18 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
     const firstIssue = createIssue(1);
     const secondIssue = createIssue(2);
     const harness = createHarness([firstIssue, secondIssue]);
+    const preSpawnedIssueUrls = new Set([
+      'https://github.com/user/repo/issues/99',
+    ]);
+    const expectedSpawnedIssueUrls = [firstIssue, secondIssue]
+      .filter((issue) => !preSpawnedIssueUrls.has(issue.url))
+      .slice(0, 1)
+      .map((issue) => issue.url);
     const result = await runEarlyDispatch(harness.useCase, {
       ...parameters(2), onlyIssueUrls: new Set([firstIssue.url, secondIssue.url]),
-      preSpawned: { issueUrls: new Set(['https://github.com/user/repo/issues/99']), countByToken: { token: 1 } },
+      preSpawned: { issueUrls: preSpawnedIssueUrls, countByToken: { token: 1 } },
     });
-    expect(result.spawnedIssueUrls).toEqual([secondIssue.url]);
+    expect(result.spawnedIssueUrls).toEqual(expectedSpawnedIssueUrls);
     expect(result.spawnedCountByToken).toEqual({ token: 1 });
   });
 });

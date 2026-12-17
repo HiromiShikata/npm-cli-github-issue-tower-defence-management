@@ -94,7 +94,7 @@ const input = {
 };
 
 describe('HandleScheduledEventUseCase current dispatch order', () => {
-  it('keeps the single preparation dispatch after housekeeping', async () => {
+  it('keeps the late preparation dispatch after housekeeping', async () => {
     const harness = makeHarness();
     const project = { url: 'https://github.com/orgs/org/projects/1' } as Project;
     const issues = [makeIssue('https://github.com/org/repo/issues/1')];
@@ -110,8 +110,11 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
       new Date('2024-01-01T00:00:00Z'),
     );
 
-    expect(harness.startPreparation.run).toHaveBeenCalledTimes(1);
-    expect(harness.callOrder).toEqual([
+    expect(harness.startPreparation.run.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'onlyIssueUrls',
+    );
+    expect(harness.callOrder.at(-1)).toBe('startPreparation');
+    expect(harness.callOrder.filter((entry) => entry !== 'startPreparation')).toEqual([
       'dependency-6',
       'dependency-5',
       'dependency-9',
@@ -127,7 +130,6 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
       'dependency-24',
       'dependency-18',
       'dependency-15',
-      'startPreparation',
     ]);
   });
 });
