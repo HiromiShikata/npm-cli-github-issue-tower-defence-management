@@ -67,7 +67,7 @@ describe('consoleActionDelivery persisted flush browser online gate', () => {
       online: false,
       expectedOutcome: 'offline',
       expectedStoredActions: [
-        expect.objectContaining({ id: 'a', failedReason: undefined }),
+        expect.objectContaining({ id: 'a' }),
       ],
       expectedFetchCalls: 0,
     },
@@ -91,7 +91,13 @@ describe('consoleActionDelivery persisted flush browser online gate', () => {
 
       expect(await flushPersistedConsoleActions()).toBe(expectedOutcome);
       expect(fetchMock).toHaveBeenCalledTimes(expectedFetchCalls);
-      expect(loadPersistedConsoleActions()).toEqual(expectedStoredActions);
+      const storedActions = loadPersistedConsoleActions();
+      expect(storedActions).toEqual(expectedStoredActions);
+      expect(storedActions).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ failedReason: expect.anything() }),
+        ]),
+      );
     },
   );
 });
