@@ -1001,11 +1001,17 @@ ${JSON.stringify(error)}
           `Preparation dispatch failures occurred for project ${project.url}: ${completedFailures.map((failure) => failure.message).join('; ')}`,
         );
       }
+      const earlyLaunchedWorkerCount =
+        earlyPreparationResult?.launchedWorkerCount ?? 0;
+      const launchedWorkerCount =
+        preparationResult.launchedWorkerCount !== undefined
+          ? earlyLaunchedWorkerCount + preparationResult.launchedWorkerCount
+          : earlyLaunchedWorkerCount > 0
+            ? earlyLaunchedWorkerCount
+            : undefined;
       return {
         rotationOrder: preparationResult.rotationOrder,
-        launchedWorkerCount:
-          (earlyPreparationResult?.launchedWorkerCount ?? 0) +
-          (preparationResult.launchedWorkerCount ?? 0),
+        ...(launchedWorkerCount === undefined ? {} : { launchedWorkerCount }),
       };
     }
     if (slowSweepFailure !== null) {
