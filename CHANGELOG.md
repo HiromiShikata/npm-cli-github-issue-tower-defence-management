@@ -1,3 +1,11 @@
+## [2.262.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.4...v2.262.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* **console:** hand the current access token to previous-token clients ([#4082](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4082)) ([9854965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9854965930624d6c975fbffb151232bb77931528))
+* **startPreparation:** dispatch labelled awaiting workspace issues early ([#4081](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4081)) ([cf8af13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf8af13e6a465fd624399e1812b74ea11537212e))
+
 ## [2.262.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.3...v2.262.4) (2026-12-17)
 
 
