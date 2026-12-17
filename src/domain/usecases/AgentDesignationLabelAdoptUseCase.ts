@@ -133,12 +133,16 @@ export class AgentDesignationLabelAdoptUseCase {
     agents: string[] | null;
     agentDesignationLabelsToKeep?: string[] | null;
     defaultAgentName?: string | null;
+    earlyLaunchedIssueUrls?: ReadonlySet<string>;
   }): Promise<void> => {
     const hasAgents = params.agents && params.agents.length > 0;
     if (!hasAgents && !params.defaultAgentName) {
       return;
     }
     for (const issue of params.issues) {
+      if (params.earlyLaunchedIssueUrls?.has(issue.url)) {
+        continue;
+      }
       if (issue.isClosed) {
         continue;
       }

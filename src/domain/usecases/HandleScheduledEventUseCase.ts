@@ -653,18 +653,31 @@ ${JSON.stringify(error)}
             (issue) =>
               issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
               (issue.agent !== null ||
+                issue.labels.some((label) =>
+                  (input.agents ?? []).includes(label),
+                ) ||
                 (typeof startPreparation.defaultAgentName === 'string' &&
                   startPreparation.defaultAgentName.length > 0)) &&
-              !issue.labels.some((label) =>
-                (input.agents ?? []).includes(label),
-              ) &&
-              !issue.labels.some((label) =>
-                label
-                  .toLowerCase()
-                  .startsWith(
-                    UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
-                  ),
-              ),
+              issue.labels
+                .filter((label) =>
+                  label
+                    .toLowerCase()
+                    .startsWith(
+                      UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
+                    ),
+                )
+                .every(
+                  (label) =>
+                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
+                      label.slice(
+                        UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX
+                          .length,
+                      ),
+                    ) ===
+                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
+                      issue.status ?? '',
+                    ),
+                ),
           )
           .map((issue) => issue.url),
       );
@@ -769,6 +782,7 @@ ${JSON.stringify(error)}
       agents: input.agents ?? null,
       agentDesignationLabelsToKeep: input.agentDesignationLabelsToKeep ?? null,
       defaultAgentName: input.startPreparation?.defaultAgentName ?? null,
+      earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
     });
     await this.runOperationIsolated(
       `set workflow-management issues to Story for project ${project.url}`,
@@ -794,7 +808,12 @@ ${JSON.stringify(error)}
     );
     await this.runOperationIsolated(
       `update issue status by label for project ${project.url}`,
-      () => this.updateIssueStatusByLabelUseCase.run({ project, issues }),
+      () =>
+        this.updateIssueStatusByLabelUseCase.run({
+          project,
+          issues,
+          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
+        }),
       failures,
     );
     await this.runOperationIsolated(
