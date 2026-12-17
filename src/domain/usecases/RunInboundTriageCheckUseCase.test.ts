@@ -3,6 +3,10 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import { inboundNewTaskTitleOf } from '../services/inboundMessage/inboundTaskComment';
+import {
+  inboundRuleFixTaskTitleOf,
+  packInboundOpusCheckBatches,
+} from '../services/inboundMessage/inboundOpusCheck';
 
 const stringContainingMatcher = (value: string): unknown =>
   expect.stringContaining(value);
@@ -146,7 +150,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('sends one batch, advances by sent count, and sends leftovers at the next due time', async () => {
+  it('sends every unchecked record exactly once across all prompt batches', async () => {
     const records = Array.from({ length: 40 }, (_, index) =>
       makeRecord(
         `message-${index}`,
@@ -161,12 +165,16 @@ describe('RunInboundTriageCheckUseCase', () => {
         currentState = next;
       }),
     };
+    const prompts: string[] = [];
     const triage = {
-      runTriage: jest.fn(async () => ({
-        rawText: '[]',
-        inputTokens: 10,
-        outputTokens: 5,
-      })),
+      runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+        prompts.push(prompt);
+        return {
+          rawText: '[]',
+          inputTokens: 10,
+          outputTokens: 5,
+        };
+      }),
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
@@ -184,17 +192,94 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(first.kind).toBe('checked');
     if (first.kind !== 'checked') return;
-    expect(first.leftoverRecordCount).toBeGreaterThan(0);
-    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        leftoverRecordCount: 0,
+        recordsChecked: records.length,
+        batchFailureReason: null,
+      }),
+    );
+    expect(prompts.length).toBeGreaterThan(1);
+    const sentMessageIds = prompts.flatMap((prompt) => {
+      return [...prompt.matchAll(/messageId: (message-\d+)/g)].map(
+        ([, messageId]) => messageId,
+      );
+    });
+    expect(sentMessageIds).toHaveLength(records.length);
+    expect(new Set(sentMessageIds)).toEqual(
+      new Set(records.map((record) => record.message.messageId)),
+    );
     expect(currentState).toEqual(
       expect.objectContaining({
-        consumedRecordCount: first.recordsChecked,
-        checksCompleted: 0,
-        stable: false,
+        consumedRecordCount: records.length,
+        checksCompleted: 1,
         nextDueAtIso: '2026-12-13T03:00:00.000Z',
         lastCheckedAtIso: '2026-12-13T02:00:00.000Z',
       }),
     );
+  });
+
+  it('reports a later batch throw after consuming only successful batches', async () => {
+    const records = Array.from({ length: 40 }, (_, index) =>
+      makeRecord(
+        `later-failure-${index}`,
+        '2026-12-13T01:00:00.000Z',
+        'x'.repeat(3900),
+      ),
+    );
+    let currentState = initialState();
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const prompts: string[] = [];
+    let batchCalls = 0;
+    const triage = {
+      runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+        prompts.push(prompt);
+        batchCalls += 1;
+        if (batchCalls === 2) throw new Error('second batch unavailable');
+        return { rawText: '[]', inputTokens: 1, outputTokens: 1 };
+      }),
+    };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    });
+
+    const first = await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    const firstBatchSize = [
+      ...prompts[0].matchAll(/messageId: (later-failure-\d+)/g),
+    ].length;
+    expect(first).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        leftoverRecordCount: records.length - firstBatchSize,
+        recordsChecked: firstBatchSize,
+        batchFailureReason: 'second batch unavailable',
+        nextDueAtIso: '2026-12-13T03:00:00.000Z',
+      }),
+    );
+    expect(currentState.consumedRecordCount).toBe(firstBatchSize);
+
+    triage.runTriage.mockResolvedValue({
+      rawText: '[]',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
     const second = await useCase.execute({
       nowIso: '2026-12-13T03:00:00.000Z',
       opusModel: 'opus',
@@ -206,13 +291,67 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(second).toEqual(
       expect.objectContaining({
         kind: 'checked',
+        recordsChecked: records.length - firstBatchSize,
         leftoverRecordCount: 0,
-        recordsChecked: first.leftoverRecordCount,
       }),
     );
-    expect(triage.runTriage).toHaveBeenCalledTimes(2);
-    expect(currentState.consumedRecordCount).toBe(records.length);
-    expect(currentState.lastCheckedAtIso).toBe('2026-12-13T03:00:00.000Z');
+    expect(prompts.at(-1)).toContain(
+      `messageId: later-failure-${firstBatchSize}`,
+    );
+  });
+
+  it('reports errors from every batch and creates one rule-fix task', async () => {
+    const records = Array.from({ length: 40 }, (_, index) =>
+      makeRecord(
+        `batch-error-${index}`,
+        '2026-12-13T01:00:00.000Z',
+        'x'.repeat(3900),
+      ),
+    );
+    const state = {
+      read: jest.fn(async () => initialState()),
+      write: jest.fn(),
+    };
+    const taskRepository = { ...tasks, createTask: jest.fn() };
+    const triage = {
+      runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+        const messageId = prompt.match(/messageId: (batch-error-\d+)/)?.[1];
+        return {
+          rawText: JSON.stringify([
+            {
+              messageId,
+              correctCategory: 'action',
+              correctIssueUrl: null,
+              reason: 'wrong category',
+            },
+          ]),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: triage,
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(result.kind).toBe('checked');
+    if (result.kind !== 'checked') return;
+    expect(result.errors).toHaveLength(2);
+    expect(
+      taskRepository.createTask.mock.calls.filter(
+        ([task]: [{ title: string }]) =>
+          task.title === inboundRuleFixTaskTitleOf('2026-12-13T02:00:00.000Z'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('splits records with one recordedAtIso across checks without failing', async () => {
@@ -253,9 +392,15 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
-    expect(triage.runTriage).toHaveBeenCalledTimes(1);
-    expect(state.write).toHaveBeenLastCalledWith(
-      expect.objectContaining({ consumedRecordCount: result.recordsChecked }),
+    const expectedBatchCount = packInboundOpusCheckBatches({
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      records,
+    }).length;
+    expect(triage.runTriage).toHaveBeenCalledTimes(expectedBatchCount);
+    expect(state.write).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ consumedRecordCount: records.length }),
     );
     const next = await useCase.execute({
       nowIso: '2026-12-13T03:00:00.000Z',
@@ -268,7 +413,6 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(next).toEqual(
       expect.objectContaining({ kind: 'checked', leftoverRecordCount: 0 }),
     );
-    expect(triage.runTriage).toHaveBeenCalledTimes(2);
   });
 
   it('fails on a single record larger than the prompt limit without consuming it', async () => {
@@ -333,8 +477,12 @@ describe('RunInboundTriageCheckUseCase', () => {
       dryRun: false,
     });
     expect(result).toEqual(
-      expect.objectContaining({ kind: 'failed', reason: 'opus unavailable' }),
+      expect.objectContaining({
+        kind: 'failed',
+        reason: 'opus unavailable',
+      }),
     );
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({ consumedRecordCount: 0, checksCompleted: 0 }),
     );

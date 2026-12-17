@@ -247,7 +247,6 @@ export class ServeInboundMessagesUseCase {
     gmail: Promise.resolve(),
     chat: Promise.resolve(),
   };
-  private readonly failedAttempts = new Map<string, number>();
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
@@ -323,7 +322,6 @@ export class ServeInboundMessagesUseCase {
     }
     let all = true;
     const ack: string[] = [];
-    const gaveUp: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
     let firstTriageFailure: { messageKey: string; reason: string } | null =
@@ -442,24 +440,15 @@ export class ServeInboundMessagesUseCase {
           searchRateLimited = true;
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
-          const attempts = (this.failedAttempts.get(attemptKey) ?? 0) + 1;
-          if (attempts >= MAX_FAILED_ATTEMPTS) {
-            this.failedAttempts.delete(attemptKey);
-            gaveUp.push(attemptKey);
-          } else {
-            this.failedAttempts.set(attemptKey, attempts);
-            all = false;
-            unitOk = false;
-            firstTriageFailure ??= {
-              messageKey: attemptKey,
-              reason:
-                o.outcome === 'failed'
-                  ? o.reason
-                  : 'triage returned no judgement for this message',
-            };
-          }
-        } else {
-          this.failedAttempts.delete(attemptKey);
+          all = false;
+          unitOk = false;
+          firstTriageFailure ??= {
+            messageKey: attemptKey,
+            reason:
+              o.outcome === 'failed'
+                ? o.reason
+                : 'triage returned no judgement for this message',
+          };
         }
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
@@ -509,7 +498,6 @@ export class ServeInboundMessagesUseCase {
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
-    if (gaveUp.length > 0 && !this.d.dryRun) await this.reportGivenUp(gaveUp);
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
@@ -586,22 +574,6 @@ export class ServeInboundMessagesUseCase {
       this.d.clock.nowIso(),
       this.d.project.maxNewTasksPer10Minutes ?? 5,
     );
-  }
-  private async reportGivenUp(messageKeys: string[]): Promise<void> {
-    const title = 'inbound-message ingest gave up on messages';
-    const open = await this.namedStall.findOpenStallIssueUrl(
-      this.d.project.taskRepository,
-      title,
-    );
-    if (open === null)
-      await this.namedStall.createStallIssue({
-        taskRepository: this.d.project.taskRepository,
-        title,
-        body: [
-          `Triage did not reach a terminal outcome after ${MAX_FAILED_ATTEMPTS} attempts, so these messages were acknowledged without a task or comment:`,
-          ...messageKeys.map((key) => `- ${key}`),
-        ].join('\n'),
-      });
   }
   private async reportRateLimit(): Promise<void> {
     const title = 'inbound-message ingest rate limit exceeded';
@@ -700,7 +672,6 @@ export class ServeInboundMessagesUseCase {
       });
   }
 }
-const MAX_FAILED_ATTEMPTS = 5;
 const parseChatPayload = (dataBase64: string): unknown =>
   JSON.parse(Buffer.from(dataBase64, 'base64').toString('utf8'));
 const namedServeStateRepository = (
