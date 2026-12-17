@@ -805,7 +805,6 @@ export const useConsoleActionQueue = (
           message: action.message,
           color: action.color,
           enqueuedAt: createdAt,
-          failedReason: undefined,
           ...payload,
         };
         return descriptor;
