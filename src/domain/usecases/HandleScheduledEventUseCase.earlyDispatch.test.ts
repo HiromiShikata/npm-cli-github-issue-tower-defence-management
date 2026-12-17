@@ -429,6 +429,33 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     },
   );
 
+  it('rethrows the early credential rejection itself when the late dispatch also fails, and logs the late failure', async () => {
+    const harness = makeHarness();
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const credentialError = new WorkerHostCredentialRejectedError({
+      hostName: 'host',
+      exitCode: 77,
+      awStdoutLine: 'Bad credentials',
+      occurredAt: '2024-01-01T00:00:00Z',
+    });
+    const lateError = new Error('late plain failure');
+    harness.startPreparation
+      .mockRejectedValueOnce(credentialError)
+      .mockRejectedValueOnce(lateError);
+
+    await expect(runEach(harness, [makeIssue('candidate')])).rejects.toBe(
+      credentialError,
+    );
+    expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('late dispatch also failed'),
+      lateError,
+    );
+    consoleError.mockRestore();
+  });
+
   it('wraps a non-Error early rejection, runs housekeeping and the late dispatch, then rethrows the wrapped error', async () => {
     const harness = makeHarness();
     const consoleError = jest
