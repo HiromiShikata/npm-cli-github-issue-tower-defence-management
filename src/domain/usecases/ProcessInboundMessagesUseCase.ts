@@ -328,6 +328,15 @@ export class ProcessInboundMessagesUseCase {
           await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, ...body });
       } catch (error) {
+        if (error instanceof InboundSearchRateLimitError) {
+          outcomes.push({
+            messageKey,
+            outcome: 'searchRateLimited',
+            reason: error.message,
+            resetAtEpochSeconds: error.resetAtEpochSeconds,
+          });
+          continue;
+        }
         outcomes.push({
           messageKey,
           outcome: 'failed',

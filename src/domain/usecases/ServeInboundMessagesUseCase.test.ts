@@ -1819,5 +1819,93 @@ describe('ServeInboundMessagesUseCase', () => {
       expect(processMessages.execute).not.toHaveBeenCalled();
       expect(logs.join('\n')).toContain('search rate limit');
     });
+
+    it('never gives up when a comment-step quota refusal repeats across reset times', async () => {
+      let nowIso = '2026-12-17T02:00:00Z';
+      const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
+      const { deps, acked } = setup(resetAtEpochSeconds);
+      deps.clock.nowIso.mockImplementation(() => nowIso);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await expect(deliver(useCase)).resolves.toBeUndefined();
+        nowIso = new Date((resetAtEpochSeconds + 1) * 1000).toISOString();
+      }
+      expect(acked).toEqual([]);
+      expect(
+        deps.stallIssueRepository.createStallIssue,
+      ).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'inbound-message ingest gave up on messages',
+        }),
+      );
+    });
+
+    it('holds a comment-step quota refusal until reset and then acknowledges the message after reprocessing', async () => {
+      let nowIso = '2026-12-17T02:00:00Z';
+      const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
+      const { deps, acked } = setup(resetAtEpochSeconds);
+      deps.processMessages.execute
+        .mockResolvedValueOnce({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'searchRateLimited',
+              reason: 'comment quota refused',
+              resetAtEpochSeconds,
+            },
+          ],
+          triageUsages: [],
+        })
+        .mockResolvedValueOnce({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+          triageUsages: [],
+        });
+      deps.clock.nowIso.mockImplementation(() => nowIso);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await deliver(useCase);
+      expect(acked).toEqual([]);
+      deps.processMessages.execute.mockClear();
+      await deliver(useCase);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      nowIso = new Date((resetAtEpochSeconds + 1) * 1000).toISOString();
+      await deliver(useCase);
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(1);
+      expect(acked).toEqual(['ack-1']);
+      expect(deps.logWriter.write).toHaveBeenCalledWith(
+        expect.stringContaining('search rate limit'),
+      );
+    });
+
+    it('gives up and creates a stall issue after five plain comment failures', async () => {
+      const { deps, acked } = dependencies({
+        processMessages: {
+          execute: jest.fn().mockResolvedValue({
+            outcomes: [
+              {
+                messageKey: 'gmail:m1',
+                outcome: 'failed',
+                reason: 'comment failed',
+              },
+            ],
+            triageUsages: [],
+          }),
+        },
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      for (let attempt = 0; attempt < 4; attempt += 1)
+        await expect(deliver(useCase)).rejects.toThrow('comment failed');
+      await deliver(useCase);
+      expect(acked).toEqual(['ack-1']);
+      expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'inbound-message ingest gave up on messages',
+        }),
+      );
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(5);
+    });
   });
 });

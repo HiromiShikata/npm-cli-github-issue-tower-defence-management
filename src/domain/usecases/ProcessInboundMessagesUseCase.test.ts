@@ -897,3 +897,84 @@ describe('ProcessInboundMessagesUseCase search rate limit', () => {
     ]);
   });
 });
+
+describe('ProcessInboundMessagesUseCase action rate limit', () => {
+  const wrapperRefusal =
+    "gh comment failed with exit code 1: gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner's console); refusing until 2026-12-17T02:30:21Z. Wait until then.";
+  const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
+
+  it.each([
+    { name: 'comment posting', failure: 'comment' },
+    { name: 'issue creation', failure: 'create' },
+  ])(
+    'reports a judged $name quota refusal as a rate limit and leaves the message unprocessed',
+    async ({ failure }) => {
+      const fakes = fakesWith({
+        triage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+        ...(failure === 'comment'
+          ? {
+              search: jest.fn(async () => [taskA]),
+              comment: jest.fn(async () => {
+                throw new InboundSearchRateLimitError(
+                  wrapperRefusal,
+                  resetAtEpochSeconds,
+                );
+              }),
+            }
+          : {
+              createTask: jest.fn(async () => {
+                throw new InboundSearchRateLimitError(
+                  wrapperRefusal,
+                  resetAtEpochSeconds,
+                );
+              }),
+            }),
+      });
+      const result = await run(fakes, [message('m1')]);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'searchRateLimited',
+          reason: wrapperRefusal,
+          resetAtEpochSeconds,
+        },
+      ]);
+      expect(fakes.markProcessed).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reports a plain comment failure as failed', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+      comment: jest.fn(async () => {
+        throw new Error('comment failed');
+      }),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'failed', reason: 'comment failed' },
+    ]);
+    expect(fakes.markProcessed).not.toHaveBeenCalled();
+  });
+});
