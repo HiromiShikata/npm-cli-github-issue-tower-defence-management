@@ -130,7 +130,7 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
-  it('keeps only exact conversation record lines from issue bodies and comments', async () => {
+  it('keeps only issues whose body has the exact conversation record line', async () => {
     const bodyWithRecord = [
       'From: :robot: general (test-model)',
       'Conversation id: thread-1  \r',
@@ -138,49 +138,33 @@ describe('GhCliInboundTaskRepository', () => {
     ].join('\n');
     const bodyWithoutRecord =
       'Conversation id: thread-1X\nquoted Conversation id: thread-1';
-    const comments = [
-      Buffer.from('table | thread-1\nConversation id: thread-1\r\n').toString(
-        'base64',
-      ),
-      Buffer.from('Conversation id: other-thread').toString('base64'),
-    ].join('\n');
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
-      if (args.includes('search/issues'))
-        return {
-          stdout: JSON.stringify({
-            total_count: 3,
-            items: [
-              {
-                html_url: 'https://github.com/o/r/issues/1',
-                title: 'Body match',
-                body: bodyWithRecord,
-              },
-              {
-                html_url: 'https://github.com/o/r/issues/2',
-                title: 'Comment match',
-                body: bodyWithoutRecord,
-                number: 2,
-              },
-              {
-                html_url: 'https://github.com/o/r/issues/3',
-                title: 'No match',
-                body: 'Conversation id: different',
-                number: 3,
-              },
-            ],
-          }),
-          stderr: '',
-          exitCode: 0,
-        };
-      if (args.some((arg) => arg.endsWith('issues/2/comments')))
-        return { stdout: comments, stderr: '', exitCode: 0 };
-      if (args.some((arg) => arg.endsWith('issues/3/comments')))
-        return {
-          stdout: Buffer.from('Conversation id: thread-1X').toString('base64'),
-          stderr: '',
-          exitCode: 0,
-        };
-      throw new Error(`unexpected command: ${args.join(' ')}`);
+      if (!args.includes('search/issues'))
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      return {
+        stdout: JSON.stringify({
+          total_count: 3,
+          items: [
+            {
+              html_url: 'https://github.com/o/r/issues/1',
+              title: 'Body match',
+              body: bodyWithRecord,
+            },
+            {
+              html_url: 'https://github.com/o/r/issues/2',
+              title: 'Other record',
+              body: bodyWithoutRecord,
+            },
+            {
+              html_url: 'https://github.com/o/r/issues/3',
+              title: 'Mention only',
+              body: 'The text mentions thread-1 but is not a record line',
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
     });
     const repository = new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -194,11 +178,6 @@ describe('GhCliInboundTaskRepository', () => {
         title: 'Body match',
         summary: 'Conversation id: thread-1 other text',
       },
-      {
-        issueUrl: 'https://github.com/o/r/issues/2',
-        title: 'Comment match',
-        summary: 'Conversation id: thread-1X quoted Conversation id: thread-1',
-      },
     ]);
     expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
       'api',
@@ -206,7 +185,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "thread-1" in:body,comments',
+      'q=repo:o/r is:issue is:open "thread-1" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -214,17 +193,56 @@ describe('GhCliInboundTaskRepository', () => {
       '-f',
       'per_page=100',
     ]);
-    expect(runCommand).toHaveBeenNthCalledWith(2, 'gh', [
-      'api',
-      '--paginate',
-      'repos/o/r/issues/2/comments',
-      '--jq',
-      '.[] | .body | @base64',
-    ]);
-    expect(runCommand).toHaveBeenCalledTimes(3);
+    expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
-  it('applies recording search failures to search and comment requests', async () => {
+  it('does not match an issue whose only record line is in a comment', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({
+        total_count: 1,
+        items: [
+          {
+            html_url: 'https://github.com/o/r/issues/4',
+            title: 'Comment record',
+            body: 'No conversation record in this body',
+          },
+        ],
+      }),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(runner, assigneeLogin)
+        .searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+    ).resolves.toEqual([]);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('searches the issue body only', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+    await new GhCliInboundTaskRepository(runner, assigneeLogin)
+      .searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    const query = runCommand.mock.calls[0][1].find((arg) => arg.startsWith('q='));
+    expect(query).toContain('in:body');
+    expect(query).not.toContain('in:comments');
+  });
+
+  it('runs one search request and no comment request', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({
+        total_count: 2,
+        items: [
+          { html_url: 'https://github.com/o/r/issues/1', title: 'One', body: 'Conversation id: thread-1' },
+          { html_url: 'https://github.com/o/r/issues/2', title: 'Two', body: 'Conversation id: thread-1' },
+        ],
+      }),
+    );
+    await new GhCliInboundTaskRepository(runner, assigneeLogin)
+      .searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies recording search failures to the search request', async () => {
     const searchRunCommand = jest.fn(async () => ({
       stdout: '',
       stderr:
@@ -240,49 +258,7 @@ describe('GhCliInboundTaskRepository', () => {
     ).rejects.toThrow(
       'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
     );
-    const commentRunCommand = jest.fn(
-      async (_program: string, args: string[]) =>
-        args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({
-                total_count: 1,
-                items: [
-                  {
-                    html_url: 'https://github.com/o/r/issues/4',
-                    title: 'Task 4',
-                    body: 'no record',
-                    number: 4,
-                  },
-                ],
-              }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : {
-              stdout: '',
-              stderr: 'gh: Too Many Requests (HTTP 429)',
-              exitCode: 1,
-            },
-    );
-    const commentRepository = new GhCliInboundTaskRepository(
-      { runCommand: commentRunCommand, spawnInteractive: () => undefined },
-      assigneeLogin,
-    );
-    await expect(
-      commentRepository.searchOpenTasksRecordingConversation('o/r', 'thread-1'),
-    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
-    expect(commentRunCommand).toHaveBeenCalledTimes(3);
-    expect(commentRunCommand.mock.calls[0][1]).toContain('search/issues');
-    expect(
-      commentRunCommand.mock.calls[1][1].some((arg) =>
-        arg.endsWith('issues/4/comments'),
-      ),
-    ).toBe(true);
-    expect(
-      commentRunCommand.mock.calls[2][1].some((arg) =>
-        arg.includes('rate_limit'),
-      ),
-    ).toBe(true);
+    expect(searchRunCommand).toHaveBeenCalledTimes(1);
   });
 
   it('posts a comment to the issue number in the URL', async () => {
