@@ -268,6 +268,15 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       name: 'status label',
       issue: {
         labels: [
+          UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX + 'Preparation',
+        ],
+      },
+      eligible: false,
+    },
+    {
+      name: 'matching status label',
+      issue: {
+        labels: [
           UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX +
             'Awaiting Workspace',
         ],
