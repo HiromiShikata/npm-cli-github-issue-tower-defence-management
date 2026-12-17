@@ -176,9 +176,12 @@ const createHarness = (
   };
 };
 
-const parameters = (maximumPreparingIssuesCount: number) => ({
+const parameters = (
+  maximumPreparingIssuesCount: number,
+  defaultAgentName = 'agent',
+) => ({
   projectUrl: 'https://github.com/users/user/projects/1',
-  defaultAgentName: 'agent',
+  defaultAgentName,
   defaultLlmModelName: 'claude-opus',
   defaultLlmAgentName: null,
   configFilePath: 'config.yml',
@@ -222,6 +225,20 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
       selectedIssue.url,
     );
     expect(result.spawnedIssueUrls).toEqual([selectedIssue.url]);
+  });
+
+  it('spawns a null-agent issue with the configured default agent', async () => {
+    const issue = createIssue(1);
+    const harness = createHarness([issue]);
+
+    await runEarlyDispatch(harness.useCase, {
+      ...parameters(1, 'configured-default'),
+      onlyIssueUrls: new Set([issue.url]),
+    });
+
+    expect(harness.localCommandRunner.runCommand.mock.calls[0]?.[1][1]).toBe(
+      'configured-default',
+    );
   });
 
   it('does not spawn an issue already present in preSpawned.issueUrls', async () => {
