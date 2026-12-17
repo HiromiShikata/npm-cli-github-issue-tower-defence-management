@@ -4,6 +4,7 @@ import type { LocalCommandRunner } from '../../domain/usecases/adapter-interface
 import {
   InboundSearchRateLimitError,
   isSearchRateLimitStderr,
+  rateLimitResetEpochSecondsOf,
 } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import { redactInboundReason } from '../../domain/services/inboundMessage/inboundServeLogLine';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
@@ -84,7 +85,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       if (isSearchRateLimitStderr(result.stderr)) {
         throw new InboundSearchRateLimitError(
           message,
-          await this.searchResetEpochSeconds(),
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('search')),
         );
       }
       throw new Error(message);
@@ -125,16 +127,30 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     });
   }
 
-  private async searchResetEpochSeconds(): Promise<number | null> {
+  private async rateLimitResetEpochSeconds(
+    resource: 'search' | 'core',
+  ): Promise<number | null> {
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       'rate_limit',
       '--jq',
-      '.resources.search.reset',
+      `.resources.${resource}.reset`,
     ]);
     if (result.exitCode !== 0) return null;
     const reset = Number(result.stdout.trim());
     return Number.isInteger(reset) && reset > 0 ? reset : null;
+  }
+
+  private async rateLimitErrorOf(
+    action: string,
+    result: { stderr: string; exitCode: number },
+    resource: 'search' | 'core',
+  ): Promise<InboundSearchRateLimitError> {
+    return new InboundSearchRateLimitError(
+      failureMessageOf(action, result),
+      rateLimitResetEpochSecondsOf(result.stderr) ??
+        (await this.rateLimitResetEpochSeconds(resource)),
+    );
   }
 
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
@@ -148,6 +164,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       `body=${body}`,
     ]);
     if (result.exitCode !== 0) {
+      if (isSearchRateLimitStderr(result.stderr))
+        throw await this.rateLimitErrorOf('gh comment', result, 'core');
       throw new Error(failureMessageOf('gh comment', result));
     }
   }
@@ -173,6 +191,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ...labelArgs,
     ]);
     if (result.exitCode !== 0) {
+      if (isSearchRateLimitStderr(result.stderr))
+        throw await this.rateLimitErrorOf('gh issue create', result, 'core');
       throw new Error(failureMessageOf('gh issue create', result));
     }
     const issueUrl = result.stdout.trim().split('\n').pop() ?? '';
