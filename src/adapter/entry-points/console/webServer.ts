@@ -389,14 +389,8 @@ const handoffCurrentAccessToken = (
   authorization: ConsoleRequestAuthorization,
 ): void => {
   if (authorization.outcome !== 'previous') return;
-  response.setHeader(
-    'Set-Cookie',
-    buildTokenCookie(options.accessToken, true),
-  );
-  response.setHeader(
-    CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
-    options.accessToken,
-  );
+  response.setHeader('Set-Cookie', buildTokenCookie(options.accessToken, true));
+  response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
     formatPreviousConsoleAccessTokenLog({
       pathname: requestUrl.pathname,
@@ -2151,7 +2145,13 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
-    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
+    handoffCurrentAccessToken(
+      options,
+      request,
+      response,
+      requestUrl,
+      authorization,
+    );
     const dashboardContent = resolveDashboardContent(options, requestPath);
     if (dashboardContent === null) {
       sendNotFound(response);
@@ -2186,7 +2186,13 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
-    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
+    handoffCurrentAccessToken(
+      options,
+      request,
+      response,
+      requestUrl,
+      authorization,
+    );
     if ((request.method ?? 'GET').toUpperCase() === 'GET') {
       await handleTokenedRequest(
         options,
@@ -2215,7 +2221,13 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
-    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
+    handoffCurrentAccessToken(
+      options,
+      request,
+      response,
+      requestUrl,
+      authorization,
+    );
     await handleTokenedRequest(
       options,
       request,
@@ -2243,7 +2255,13 @@ export const handleWebRequest = async (
         headerToken: undefined,
         cookieToken: null,
       });
-      handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
+      handoffCurrentAccessToken(
+        options,
+        request,
+        response,
+        requestUrl,
+        authorization,
+      );
       const cookieToken =
         authorization.outcome === 'previous' ? options.accessToken : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);

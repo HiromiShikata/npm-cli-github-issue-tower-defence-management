@@ -920,35 +920,38 @@ describe('previous console access token web server behavior', () => {
   it.each([
     '/api/attachment-kind?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fabc-123',
     '/api/attachment-media?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fabc-123',
-  ])('hands the current token on previous-token attachment requests: %s', async (url) => {
-    const consoleInfoSpy = jest
-      .spyOn(console, 'info')
-      .mockImplementation(() => {});
-    const response = responseFor();
-    try {
-      await handleWebRequest(
-        optionsFor(),
-        requestFor(url, { [CONSOLE_TOKEN_HEADER]: previousToken }),
-        response,
-        true,
-      );
+  ])(
+    'hands the current token on previous-token attachment requests: %s',
+    async (url) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+      try {
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(url, { [CONSOLE_TOKEN_HEADER]: previousToken }),
+          response,
+          true,
+        );
 
-      expect(response.setHeader).toHaveBeenCalledWith(
-        'Set-Cookie',
-        buildTokenCookie(currentToken, true),
-      );
-      expect(response.setHeader).toHaveBeenCalledWith(
-        'X-Tdpm-Console-Current-Access-Token',
-        currentToken,
-      );
-      expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
-      expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
-        `consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
-      );
-    } finally {
-      consoleInfoSpy.mockRestore();
-    }
-  });
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'X-Tdpm-Console-Current-Access-Token',
+          currentToken,
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
+          `consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
+        );
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
 
   it('marks a dashboard-row recomputation failure instead of publishing zero counts', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-row-error-'));
