@@ -66,9 +66,7 @@ describe('consoleActionDelivery persisted flush browser online gate', () => {
       name: 'keeps a queued submit when navigator.onLine is false',
       online: false,
       expectedOutcome: 'offline',
-      expectedStoredActions: [
-        expect.objectContaining({ id: 'a' }),
-      ],
+      expectedStoredActions: [expect.objectContaining({ id: 'a' })],
       expectedFetchCalls: 0,
     },
     {
@@ -80,7 +78,12 @@ describe('consoleActionDelivery persisted flush browser online gate', () => {
     },
   ])(
     '$name',
-    async ({ online, expectedOutcome, expectedStoredActions, expectedFetchCalls }) => {
+    async ({
+      online,
+      expectedOutcome,
+      expectedStoredActions,
+      expectedFetchCalls,
+    }) => {
       Object.defineProperty(navigator, 'onLine', {
         configurable: true,
         value: online,
