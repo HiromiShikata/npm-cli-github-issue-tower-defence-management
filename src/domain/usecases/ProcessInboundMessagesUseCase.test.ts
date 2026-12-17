@@ -900,7 +900,7 @@ describe('ProcessInboundMessagesUseCase search rate limit', () => {
 
 describe('ProcessInboundMessagesUseCase action rate limit', () => {
   const wrapperRefusal =
-    'gh comment failed with exit code 1: gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner\'s console); refusing until 2026-12-17T02:30:21Z. Wait until then.';
+    "gh comment failed with exit code 1: gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner's console); refusing until 2026-12-17T02:30:21Z. Wait until then.";
   const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
 
   it.each([
@@ -957,7 +957,11 @@ describe('ProcessInboundMessagesUseCase action rate limit', () => {
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
-            { messageId: 'm1', category: 'action', candidateIssueUrl: taskA.issueUrl },
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
           ],
         }),
         inputTokens: 1,

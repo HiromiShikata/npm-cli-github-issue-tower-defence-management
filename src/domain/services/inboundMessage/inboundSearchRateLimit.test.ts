@@ -8,7 +8,7 @@ describe('isSearchRateLimitStderr', () => {
     {
       name: 'recognizes the GitHub REST core quota wrapper refusal',
       stderr:
-        'gh comment failed with exit code 1: gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner\'s console); refusing until 2026-12-17T02:30:21Z. Wait until then.',
+        "gh comment failed with exit code 1: gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner's console); refusing until 2026-12-17T02:30:21Z. Wait until then.",
       expected: true,
     },
     {

@@ -293,7 +293,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
   });
 
   const wrapperRefusal =
-    'gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner\'s console); refusing until 2026-12-17T02:30:21Z. Wait until then.';
+    "gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner's console); refusing until 2026-12-17T02:30:21Z. Wait until then.";
   const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
 
   it.each([
@@ -301,8 +301,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       name: 'comment posting',
       act: (repository: GhCliInboundTaskRepository) =>
         repository.commentOnTask('https://github.com/o/r/issues/1', 'body'),
-      expectedMessage:
-        `gh comment failed with exit code 1: ${wrapperRefusal}`,
+      expectedMessage: `gh comment failed with exit code 1: ${wrapperRefusal}`,
     },
     {
       name: 'issue creation',
@@ -313,8 +312,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
           body: 'body',
           labelNames: [],
         }),
-      expectedMessage:
-        `gh issue create failed with exit code 1: ${wrapperRefusal}`,
+      expectedMessage: `gh issue create failed with exit code 1: ${wrapperRefusal}`,
     },
   ])(
     'classifies a wrapper quota refusal during $name as a rate limit without another gh call',
@@ -346,7 +344,11 @@ describe('GhCliInboundTaskRepository search failures', () => {
         stderr: 'gh: API rate limit exceeded (HTTP 403)',
         exitCode: 1,
       })
-      .mockResolvedValueOnce({ stdout: '1765767600\n', stderr: '', exitCode: 0 });
+      .mockResolvedValueOnce({
+        stdout: '1765767600\n',
+        stderr: '',
+        exitCode: 0,
+      });
     const repository = new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
       assigneeLogin,

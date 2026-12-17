@@ -1881,7 +1881,11 @@ describe('ServeInboundMessagesUseCase', () => {
         processMessages: {
           execute: jest.fn().mockResolvedValue({
             outcomes: [
-              { messageKey: 'gmail:m1', outcome: 'failed', reason: 'comment failed' },
+              {
+                messageKey: 'gmail:m1',
+                outcome: 'failed',
+                reason: 'comment failed',
+              },
             ],
             triageUsages: [],
           }),
