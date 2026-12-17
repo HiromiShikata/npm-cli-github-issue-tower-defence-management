@@ -59,9 +59,48 @@ describe('GmailInboundApi', () => {
       startHistoryId: 'h1',
       pageToken: 'next',
     });
-    expect(historyList.mock.calls).not.toContainEqual([
-      expect.objectContaining({ historyTypes: expect.anything() }),
-    ]);
+    expect(JSON.stringify(historyList.mock.calls)).not.toContain(
+      'historyTypes',
+    );
+  });
+
+  it('does not list messages from history records that only change labels', async () => {
+    const client = {
+      users: {
+        history: {
+          list: jest.fn().mockResolvedValue({
+            data: {
+              historyId: 'h2',
+              history: [
+                {
+                  labelsRemoved: [
+                    { message: { id: 'm9' }, labelIds: ['UNREAD'] },
+                  ],
+                  messages: [{ id: 'm9' }],
+                },
+                {
+                  labelsAdded: [
+                    { message: { id: 'm10' }, labelIds: ['STARRED'] },
+                  ],
+                  messages: [{ id: 'm10' }],
+                },
+              ],
+            },
+          }),
+        },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
+      kind: 'ok',
+      historyId: 'h2',
+      messageIds: [],
+    });
   });
 
   it('maps history.list messageAdded records and returns historyExpired for 404', async () => {
