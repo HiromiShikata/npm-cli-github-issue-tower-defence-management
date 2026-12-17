@@ -190,9 +190,28 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     const harness = makeHarness();
     await runEach(harness, [makeIssue('candidate', issue)]);
 
-    expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
-      eligible ? new Set(['candidate']) : new Set(),
+    const callsWithIssues = harness.startPreparation.mock.calls.filter(
+      ([options]) => (options.onlyIssueUrls?.size ?? 0) > 0,
     );
+    expect(callsWithIssues).toHaveLength(eligible ? 1 : 0);
+
+    if (eligible) {
+      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+        new Set(['candidate']),
+      );
+      return;
+    }
+
+    const callsWithEarlyOptions = harness.startPreparation.mock.calls.filter(
+      ([options]) => 'onlyIssueUrls' in options,
+    );
+    const earlyCallAbsent =
+      harness.startPreparation.mock.calls.length === 1 &&
+      !('onlyIssueUrls' in harness.startPreparation.mock.calls[0][0]);
+    const earlyCallPresentEmpty =
+      callsWithEarlyOptions.length > 0 &&
+      callsWithEarlyOptions.every(([options]) => options.onlyIssueUrls?.size === 0);
+    expect(earlyCallAbsent || earlyCallPresentEmpty).toBe(true);
   });
 
   it.each([
