@@ -508,7 +508,7 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it('leaves pending messages untouched while triage is unavailable', async () => {
-    const { deps, acked, state, processMessages, logs } = dependencies({
+    const { deps, acked, state, logs, processMessages } = dependencies({
       triageAvailability: jest.fn().mockReturnValue(false),
       gmailApi: {
         ...dependencies().deps.gmailApi,
@@ -1656,35 +1656,68 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(processed.size).toBe(1);
   });
 
-  it('acknowledges and reports a message whose triage never reaches a terminal outcome after bounded attempts', async () => {
-    const { deps, acked } = dependencies({
-      processMessages: {
-        execute: jest.fn().mockResolvedValue({
-          outcomes: [{ messageKey: 'gmail:m1', outcome: 'unjudged' }],
+  it.each([
+    { outcome: 'failed' as const, reason: 'triage failed' },
+    { outcome: 'unjudged' as const, reason: undefined },
+  ])(
+    'retries $outcome messages beyond five attempts and acknowledges after success',
+    async ({ outcome, reason }) => {
+      const processMessagesExecute = jest.fn().mockResolvedValueOnce({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome,
+            ...(reason ? { reason } : {}),
+          },
+        ],
+        triageUsages: [],
+      });
+      for (let attempt = 1; attempt < 6; attempt += 1)
+        processMessagesExecute.mockResolvedValueOnce({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome,
+              ...(reason ? { reason } : {}),
+            },
+          ],
           triageUsages: [],
-        }),
-      },
-      gmailApi: {
-        ...dependencies().deps.gmailApi,
-        getMessage: jest.fn().mockResolvedValue(gmailResource()),
-      },
-    });
-    const useCase = new ServeInboundMessagesUseCase(deps);
-    for (let attempt = 1; attempt < 5; attempt += 1) {
-      await expect(
-        useCase.handleGmailDeliveries([
-          delivery({ emailAddress: 'u', historyId: '5' }),
-        ]),
-      ).rejects.toThrow();
-    }
-    expect(acked).toEqual([]);
-    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
-    await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'u', historyId: '5' }),
-    ]);
-    expect(acked).toEqual(['ack-1']);
-    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledTimes(1);
-  });
+        });
+      processMessagesExecute.mockResolvedValue({
+        outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+        triageUsages: [],
+      });
+      const { deps, acked, state, logs } = dependencies({
+        processMessages: {
+          execute: processMessagesExecute,
+        },
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try {
+          await useCase.handleGmailDeliveries([
+            delivery({ emailAddress: 'u', historyId: '5' }),
+          ]);
+        } catch {}
+      }
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(6);
+      expect(acked).toEqual([]);
+      expect(state.state.gmailHistoryId).toBe('h0');
+      expect(logs.join('\n')).toContain(`"outcome":"${outcome}"`);
+      if (reason !== undefined)
+        expect(logs.join('\n')).toContain(`"reason":"${reason}"`);
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: '5' }),
+      ]);
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(7);
+      expect(acked).toEqual(['ack-1']);
+      expect(state.state.gmailHistoryId).toBe('h1');
+    },
+  );
 
   it('reports unjudged messages in dry run without failing the command', async () => {
     const { deps, logs } = dependencies({
@@ -1753,8 +1786,8 @@ describe('ServeInboundMessagesUseCase', () => {
       );
     });
 
-    it('still gives up on other failures after the existing attempt limit', async () => {
-      const { deps, acked } = dependencies({
+    it('keeps retrying plain triage failures without a give-up stall issue', async () => {
+      const { deps, acked, logs } = dependencies({
         processMessages: {
           execute: jest.fn().mockResolvedValue({
             outcomes: [
@@ -1769,11 +1802,22 @@ describe('ServeInboundMessagesUseCase', () => {
         },
       });
       const useCase = new ServeInboundMessagesUseCase(deps);
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        await expect(deliver(useCase)).rejects.toThrow('boom');
+      for (let attempt = 0; attempt < 7; attempt += 1) {
+        try {
+          await deliver(useCase);
+        } catch {}
       }
-      await deliver(useCase);
-      expect(acked).toEqual(['ack-1']);
+      expect(acked).toEqual([]);
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(7);
+      expect(
+        deps.stallIssueRepository.createStallIssue,
+      ).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'inbound-message ingest gave up on messages',
+        }),
+      );
+      expect(logs.join('\n')).toContain('"outcome":"failed"');
+      expect(logs.join('\n')).toContain('boom');
     });
 
     it('asks to wait at least 60 seconds when the reset time is unknown', async () => {
@@ -1876,7 +1920,7 @@ describe('ServeInboundMessagesUseCase', () => {
       );
     });
 
-    it('gives up and creates a stall issue after five plain comment failures', async () => {
+    it('never gives up on repeated plain comment failures', async () => {
       const { deps, acked } = dependencies({
         processMessages: {
           execute: jest.fn().mockResolvedValue({
@@ -1896,16 +1940,19 @@ describe('ServeInboundMessagesUseCase', () => {
         },
       });
       const useCase = new ServeInboundMessagesUseCase(deps);
-      for (let attempt = 0; attempt < 4; attempt += 1)
-        await expect(deliver(useCase)).rejects.toThrow('comment failed');
-      await deliver(useCase);
-      expect(acked).toEqual(['ack-1']);
-      expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalledWith(
+      for (let attempt = 0; attempt < 7; attempt += 1) {
+        try {
+          await deliver(useCase);
+        } catch {}
+      }
+      expect(acked).toEqual([]);
+      expect(
+        deps.stallIssueRepository.createStallIssue,
+      ).not.toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'inbound-message ingest gave up on messages',
         }),
       );
-      expect(deps.processMessages.execute).toHaveBeenCalledTimes(5);
     });
   });
 });
