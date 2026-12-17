@@ -118,9 +118,12 @@ describe('useConsoleActionQueue offline commit hold', () => {
       if (expectedStored) {
         expect(persisted[0]).toEqual(
           expect.objectContaining({
+            id: expect.any(String),
             apiPath: '/api/comment',
-            failedReason: undefined,
           }),
+        );
+        expect(persisted[0]).not.toEqual(
+          expect.objectContaining({ failedReason: expect.anything() }),
         );
       }
     },
