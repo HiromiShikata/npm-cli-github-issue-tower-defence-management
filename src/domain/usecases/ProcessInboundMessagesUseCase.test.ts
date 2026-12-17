@@ -8,6 +8,10 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
+  inboundNewTaskBodyOf,
+  inboundNewTaskTitleOf,
+} from '../services/inboundMessage/inboundTaskComment';
+import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
 } from './ProcessInboundMessagesUseCase';
@@ -206,7 +210,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(candidateLines).toHaveLength(10);
   });
 
-  it('accepts a record without a destination, marks it processed, and writes no task', async () => {
+  it('creates a new task when triage records a message without an existing destination', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -222,11 +226,18 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
-        outcome: 'recordedWithoutDestination',
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledWith({
+      taskRepository: project.taskRepository,
+      title: inboundNewTaskTitleOf(message('m1')),
+      body: inboundNewTaskBodyOf(message('m1')),
+      labelNames: project.newTaskLabelNames,
+    });
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
