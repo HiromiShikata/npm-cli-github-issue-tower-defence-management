@@ -10,6 +10,7 @@ import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundS
 import {
   inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
+  inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
 import {
   ProcessInboundMessagesUseCase,
@@ -239,6 +240,50 @@ describe('ProcessInboundMessagesUseCase', () => {
       labelNames: project.newTaskLabelNames,
     });
     expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('creates one task for two messages of the same matter that triage records without a destination', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+            { messageId: 'm2', category: 'record', candidateIssueUrl: null },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const messages = [
+      message('m1', {
+        conversationId: 'same-conversation',
+        senderAddress: 'same@example.com',
+      }),
+      message('m2', {
+        conversationId: 'same-conversation',
+        senderAddress: 'same@example.com',
+      }),
+    ];
+    const result = await run(fakes, messages);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      'https://github.com/o/r/issues/9',
+      inboundTaskCommentBodyOf(messages[1]),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/o/r/issues/9',
+      },
+      {
+        messageKey: 'gmail:m2',
+        outcome: 'actionOnExistingTask',
+        issueUrl: 'https://github.com/o/r/issues/9',
+      },
+    ]);
   });
 
   it('does not match a task returned only by the conversation mention search', async () => {
