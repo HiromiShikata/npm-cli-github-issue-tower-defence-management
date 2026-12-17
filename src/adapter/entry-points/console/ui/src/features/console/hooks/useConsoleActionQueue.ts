@@ -12,6 +12,7 @@ import {
 import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
+  ConsoleNetworkError,
   ConsoleOperationRejectedError,
   isNetworkError,
   setElapsedCommentFailureHandler,
@@ -606,13 +607,15 @@ export const useConsoleActionQueue = (
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
-      (action.commitWithActionId === undefined
-        ? action.commit(sentStepCount)
-        : action.commitWithActionId(
-            sentStepCount,
-            action.commitActionId ?? String(offlinePayloads[0]?.id ?? ''),
-          )
-      )
+      const commitAttempt: Promise<unknown> = browserReportsOffline
+        ? Promise.reject(new ConsoleNetworkError('The browser is offline.'))
+        : action.commitWithActionId === undefined
+          ? action.commit(sentStepCount)
+          : action.commitWithActionId(
+              sentStepCount,
+              action.commitActionId ?? String(offlinePayloads[0]?.id ?? ''),
+            );
+      commitAttempt
         .then(() => {
           setError((prev) => prev.filter((error) => error.id !== errorId));
           releaseReloadHoldFor(action);
