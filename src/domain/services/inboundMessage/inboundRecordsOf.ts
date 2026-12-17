@@ -36,7 +36,10 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
-    else if (outcome.outcome === 'recordedWithoutDestination')
+    else if (
+      outcome.outcome === 'recordedWithoutDestination' ||
+      outcome.outcome === 'recordedToDigest'
+    )
       records.push({
         recordedAtIso: input.recordedAtIso,
         category: 'record',

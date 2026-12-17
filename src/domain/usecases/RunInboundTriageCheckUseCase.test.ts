@@ -78,6 +78,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       record.message.body,
     ].join('\n');
   const tasks = {
+    findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
     commentOnTask: jest.fn(),
     createTask: jest.fn(),
     searchOpenTasksMentioning: jest.fn(),
@@ -550,6 +551,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {
         throw new Error('comment unavailable');
       }),
@@ -620,6 +622,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest
         .fn()
         .mockRejectedValueOnce(new Error('comment unavailable'))
@@ -761,6 +764,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {
         throw new Error('still unavailable');
       }),
@@ -825,6 +829,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {}),
       createTask: jest.fn(async () => {
         createTaskCalls += 1;
@@ -930,6 +935,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
         title: 'pending rule fix',
       })),
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest
         .fn()
         .mockRejectedValueOnce(new Error('comment unavailable'))
@@ -1045,6 +1051,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
         title: 'pending rule fix',
       })),
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {}),
     };
     const useCase = new RunInboundTriageCheckUseCase({
@@ -1371,6 +1378,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {}),
       createTask: jest.fn(async () => ({
         issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
@@ -1399,6 +1407,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {}),
       createTask: jest.fn(async () => ({
         issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
@@ -1426,6 +1435,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
     const taskRepository = {
       ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
       commentOnTask: jest.fn(async () => {}),
       createTask: jest.fn(async () => ({ issueUrl, title: 'rule fix' })),
     };

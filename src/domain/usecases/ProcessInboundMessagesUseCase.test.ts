@@ -6,9 +6,9 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { inboundDigestIssueBody } from '../services/inboundMessage/inboundDigestIssue';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
-  inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
@@ -258,10 +258,11 @@ describe('ProcessInboundMessagesUseCase', () => {
       updatedSinceIso: '2026-12-13T00:00:00Z',
     });
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(inboundDigestIssueBody).not.toContain('Conversation id:');
     expect(fakes.createTask).toHaveBeenCalledWith({
       taskRepository: project.taskRepository,
       title: '連絡の記録（宛先なし） 2026-12-13',
-      body: expect.not.stringContaining('Conversation id:'),
+      body: inboundDigestIssueBody,
       labelNames: project.newTaskLabelNames,
     });
     expect(fakes.comment).toHaveBeenCalledWith(
@@ -370,17 +371,20 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  const recordTriageReply = (messageId: string) => ({
+    rawText: JSON.stringify({
+      judgements: [{ messageId, category: 'record', candidateIssueUrl: null }],
+    }),
+    inputTokens: 1,
+    outputTokens: 1,
+  });
+
   it('caches a digest across execute calls for the same UTC date', async () => {
     const fakes = fakesWith({
-      triage: jest.fn(async () => ({
-        rawText: JSON.stringify({
-          judgements: [
-            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
-          ],
-        }),
-        inputTokens: 1,
-        outputTokens: 1,
-      })),
+      triage: jest
+        .fn()
+        .mockResolvedValueOnce(recordTriageReply('m1'))
+        .mockResolvedValueOnce(recordTriageReply('m2')),
     });
     const useCase = useCaseWith(fakes, () => new Date('2026-12-13T12:00:00Z'));
     const input = {
@@ -400,15 +404,10 @@ describe('ProcessInboundMessagesUseCase', () => {
   it('starts a new digest lookup when the UTC date changes', async () => {
     let now = new Date('2026-12-13T12:00:00Z');
     const fakes = fakesWith({
-      triage: jest.fn(async () => ({
-        rawText: JSON.stringify({
-          judgements: [
-            { messageId: 'm1', category: 'record', candidateIssueUrl: null },
-          ],
-        }),
-        inputTokens: 1,
-        outputTokens: 1,
-      })),
+      triage: jest
+        .fn()
+        .mockResolvedValueOnce(recordTriageReply('m1'))
+        .mockResolvedValueOnce(recordTriageReply('m2')),
     });
     const useCase = useCaseWith(fakes, () => now);
     const input = {

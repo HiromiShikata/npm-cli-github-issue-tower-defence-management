@@ -107,6 +107,7 @@ describe('inbound records', () => {
       {
         messageKey: inboundMessageKeyOf(messageValue),
         outcome: 'recordedToDigest',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
     ];
     expect(

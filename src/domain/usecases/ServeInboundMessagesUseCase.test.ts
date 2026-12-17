@@ -216,6 +216,7 @@ describe('ServeInboundMessagesUseCase', () => {
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask: jest.fn(),
           },
@@ -598,6 +599,7 @@ describe('ServeInboundMessagesUseCase', () => {
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
             commentOnTask,
             createTask,
           },
@@ -1340,6 +1342,7 @@ describe('ServeInboundMessagesUseCase', () => {
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },
@@ -1458,6 +1461,7 @@ describe('ServeInboundMessagesUseCase', () => {
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },
@@ -1536,6 +1540,7 @@ describe('ServeInboundMessagesUseCase', () => {
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
             commentOnTask: jest.fn().mockResolvedValue(undefined),
             createTask,
           },
