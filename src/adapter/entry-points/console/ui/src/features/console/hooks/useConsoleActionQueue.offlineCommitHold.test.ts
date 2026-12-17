@@ -79,16 +79,37 @@ describe('useConsoleActionQueue offline commit hold', () => {
       online: false,
       expectedCommitCalls: 0,
       expectedStored: true,
+      withOfflinePayload: true,
     },
     {
       name: 'commits a queued action while the browser reports online',
       online: true,
       expectedCommitCalls: 1,
       expectedStored: false,
+      withOfflinePayload: true,
+    },
+    {
+      name: 'holds a composer action without a network attempt while the browser reports offline',
+      online: false,
+      expectedCommitCalls: 0,
+      expectedStored: false,
+      withOfflinePayload: false,
+    },
+    {
+      name: 'commits a composer action while the browser reports online',
+      online: true,
+      expectedCommitCalls: 1,
+      expectedStored: false,
+      withOfflinePayload: false,
     },
   ])(
     '$name',
-    async ({ online, expectedCommitCalls, expectedStored }) => {
+    async ({
+      online,
+      expectedCommitCalls,
+      expectedStored,
+      withOfflinePayload,
+    }) => {
       Object.defineProperty(navigator, 'onLine', {
         configurable: true,
         value: online,
@@ -99,7 +120,14 @@ describe('useConsoleActionQueue offline commit hold', () => {
         color: 'green',
         commit,
         advance: jest.fn(),
-        offline: [COMMENT_PAYLOAD],
+        ...(withOfflinePayload
+          ? { offline: [COMMENT_PAYLOAD] }
+          : {
+              composerDraft: {
+                projectItemId: 'PVTI_2',
+                body: 'Checked during the flight.',
+              },
+            }),
       };
       const { result, unmount } = renderHook(() => useConsoleActionQueue());
 
