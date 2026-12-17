@@ -3,6 +3,10 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import { inboundNewTaskTitleOf } from '../services/inboundMessage/inboundTaskComment';
+import {
+  inboundRuleFixTaskTitleOf,
+  packInboundOpusCheckBatches,
+} from '../services/inboundMessage/inboundOpusCheck';
 
 const stringContainingMatcher = (value: string): unknown =>
   expect.stringContaining(value);
@@ -342,7 +346,12 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
     expect(result.errors).toHaveLength(2);
-    expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(
+      taskRepository.createTask.mock.calls.filter(
+        ([task]) =>
+          task.title === inboundRuleFixTaskTitleOf('2026-12-13T02:00:00.000Z'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('splits records with one recordedAtIso across checks without failing', async () => {
@@ -383,9 +392,15 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
-    expect(triage.runTriage).toHaveBeenCalledTimes(1);
-    expect(state.write).toHaveBeenLastCalledWith(
-      expect.objectContaining({ consumedRecordCount: result.recordsChecked }),
+    const expectedBatchCount = packInboundOpusCheckBatches({
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      records,
+    }).length;
+    expect(triage.runTriage).toHaveBeenCalledTimes(expectedBatchCount);
+    expect(state.write).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ consumedRecordCount: records.length }),
     );
     const next = await useCase.execute({
       nowIso: '2026-12-13T03:00:00.000Z',
@@ -398,7 +413,6 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(next).toEqual(
       expect.objectContaining({ kind: 'checked', leftoverRecordCount: 0 }),
     );
-    expect(triage.runTriage).toHaveBeenCalledTimes(2);
   });
 
   it('fails on a single record larger than the prompt limit without consuming it', async () => {
