@@ -291,4 +291,98 @@ describe('GhCliInboundTaskRepository search failures', () => {
       'gh issue create failed with exit code 1: gh: Not Found (HTTP 404)',
     );
   });
+
+  const wrapperRefusal =
+    'gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner\'s console); refusing until 2026-12-17T02:30:21Z. Wait until then.';
+  const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
+
+  it.each([
+    {
+      name: 'comment posting',
+      act: (repository: GhCliInboundTaskRepository) =>
+        repository.commentOnTask('https://github.com/o/r/issues/1', 'body'),
+      expectedMessage:
+        `gh comment failed with exit code 1: ${wrapperRefusal}`,
+    },
+    {
+      name: 'issue creation',
+      act: (repository: GhCliInboundTaskRepository) =>
+        repository.createTask({
+          taskRepository: 'o/r',
+          title: 'title',
+          body: 'body',
+          labelNames: [],
+        }),
+      expectedMessage:
+        `gh issue create failed with exit code 1: ${wrapperRefusal}`,
+    },
+  ])(
+    'classifies a wrapper quota refusal during $name as a rate limit without another gh call',
+    async ({ act, expectedMessage }) => {
+      const runCommand = jest.fn(async () => ({
+        stdout: '',
+        stderr: wrapperRefusal,
+        exitCode: 1,
+      }));
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      );
+      const error = await act(repository).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+      expect(String(error)).toContain(expectedMessage);
+      expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
+        resetAtEpochSeconds,
+      );
+      expect(runCommand).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('uses the core reset fallback for a native GitHub API rate limit during comment posting', async () => {
+    const runCommand = jest
+      .fn()
+      .mockResolvedValueOnce({
+        stdout: '',
+        stderr: 'gh: API rate limit exceeded (HTTP 403)',
+        exitCode: 1,
+      })
+      .mockResolvedValueOnce({ stdout: '1765767600\n', stderr: '', exitCode: 0 });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+    const error = await repository
+      .commentOnTask('https://github.com/o/r/issues/1', 'body')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(1765767600);
+    expect(runCommand).toHaveBeenNthCalledWith(2, 'gh', [
+      'api',
+      'rate_limit',
+      '--jq',
+      '.resources.core.reset',
+    ]);
+  });
+
+  it('keeps a non-quota comment failure as a plain error', async () => {
+    const runCommand = jest.fn(async () => ({
+      stdout: '',
+      stderr: 'Could not resolve to a Repository',
+      exitCode: 1,
+    }));
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+    const error = await repository
+      .commentOnTask('https://github.com/o/r/issues/1', 'body')
+      .catch((caught: unknown) => caught);
+    expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
+    expect(error).toEqual(
+      new Error(
+        'gh comment failed with exit code 1: Could not resolve to a Repository',
+      ),
+    );
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
 });
