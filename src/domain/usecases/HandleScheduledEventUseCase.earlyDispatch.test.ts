@@ -191,7 +191,11 @@ const input = {
   },
 };
 
-const runEach = (harness: ReturnType<typeof makeHarness>, issues: Issue[]) =>
+const runEach = (
+  harness: ReturnType<typeof makeHarness>,
+  issues: Issue[],
+  runSlowSweep = false,
+) =>
   harness.useCase.runEachUseCases(
     input,
     {
@@ -212,7 +216,7 @@ const runEach = (harness: ReturnType<typeof makeHarness>, issues: Issue[]) =>
     false,
     [],
     new Map<NonNullable<Project['story']>['stories'][0]['id'], StoryObject>(),
-    false,
+    runSlowSweep,
     new Date('2024-01-01T00:00:00Z'),
   );
 
@@ -350,6 +354,40 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       expect(harness.callOrder.at(-1)).toBe('late');
     },
   );
+
+  it('skips the early dispatch on a slow-sweep pass and runs only the late dispatch', async () => {
+    const harness = makeHarness();
+    await runEach(harness, [makeIssue('eligible')], true);
+
+    expect(harness.callOrder).not.toContain('early');
+    expect(harness.startPreparation).toHaveBeenCalledTimes(1);
+    expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+      'onlyIssueUrls',
+    );
+    expect(harness.callOrder.at(-1)).toBe('late');
+  });
+
+  it('runs housekeeping and the late dispatch after a plain early failure, logs it, then rethrows it', async () => {
+    const harness = makeHarness();
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const earlyError = new Error('early plain failure');
+    harness.startPreparation.mockRejectedValueOnce(earlyError);
+
+    await expect(runEach(harness, [makeIssue('candidate')])).rejects.toThrow(
+      earlyError,
+    );
+
+    expect(harness.callOrder).toContain('housekeeping');
+    expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+    expect(harness.callOrder.at(-1)).toBe('late');
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('Early preparation dispatch failed'),
+      earlyError,
+    );
+    consoleError.mockRestore();
+  });
 
   it.each([
     {
