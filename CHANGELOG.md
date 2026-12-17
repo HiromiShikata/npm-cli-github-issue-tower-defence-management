@@ -1,3 +1,10 @@
+## [2.262.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.3...v2.262.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** check every Opus batch and retry failed Gmail messages ([#4080](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4080)) ([7294660](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7294660305b7f94404d7aa6bf3fc96a0cf1a5f20))
+
 ## [2.262.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.2...v2.262.3) (2026-12-17)
 
 
