@@ -1,3 +1,10 @@
+## [2.262.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.9...v2.262.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** search candidates by body only and create a task for a recorded message without destination ([#4087](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4087)) ([6f5a966](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f5a966966fbe10fcb18096f0673a8697908993a))
+
 ## [2.262.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.8...v2.262.9) (2026-12-17)
 
 
