@@ -671,6 +671,9 @@ const deliverConsoleActionRequest = async (
   keepalive: boolean,
   signal: AbortSignal,
 ): Promise<unknown> => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ConsoleNetworkError('The browser is offline.');
+  }
   let response: Response;
   try {
     response = await fetch(action.apiPath, {
