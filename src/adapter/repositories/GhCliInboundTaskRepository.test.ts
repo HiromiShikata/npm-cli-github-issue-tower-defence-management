@@ -210,8 +210,10 @@ describe('GhCliInboundTaskRepository', () => {
       }),
     );
     await expect(
-      new GhCliInboundTaskRepository(runner, assigneeLogin)
-        .searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
     ).resolves.toEqual([]);
     expect(runCommand).toHaveBeenCalledTimes(1);
   });
@@ -220,9 +222,13 @@ describe('GhCliInboundTaskRepository', () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),
     );
-    await new GhCliInboundTaskRepository(runner, assigneeLogin)
-      .searchOpenTasksRecordingConversation('o/r', 'thread-1');
-    const query = runCommand.mock.calls[0][1].find((arg) => arg.startsWith('q='));
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    const query = runCommand.mock.calls[0][1].find((arg) =>
+      arg.startsWith('q='),
+    );
     expect(query).toContain('in:body');
     expect(query).not.toContain('in:comments');
   });
@@ -232,13 +238,23 @@ describe('GhCliInboundTaskRepository', () => {
       JSON.stringify({
         total_count: 2,
         items: [
-          { html_url: 'https://github.com/o/r/issues/1', title: 'One', body: 'Conversation id: thread-1' },
-          { html_url: 'https://github.com/o/r/issues/2', title: 'Two', body: 'Conversation id: thread-1' },
+          {
+            html_url: 'https://github.com/o/r/issues/1',
+            title: 'One',
+            body: 'Conversation id: thread-1',
+          },
+          {
+            html_url: 'https://github.com/o/r/issues/2',
+            title: 'Two',
+            body: 'Conversation id: thread-1',
+          },
         ],
       }),
     );
-    await new GhCliInboundTaskRepository(runner, assigneeLogin)
-      .searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
     expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
