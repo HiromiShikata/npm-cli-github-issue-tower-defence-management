@@ -5,6 +5,9 @@ import type { Project } from '../entities/Project';
 import type { StoryObject } from '../entities/StoryObjectMap';
 import { UpdateIssueStatusByLabelUseCase } from './UpdateIssueStatusByLabelUseCase';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
+import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptUseCase';
+import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 type StartPreparationRun = Dependencies[16]['run'];
@@ -261,16 +264,17 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     {
       name: 'configured agent label',
       issue: { labels: ['agent'] },
-      eligible: false,
+      eligible: true,
     },
     {
       name: 'status label',
       issue: {
         labels: [
-          UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX + 'Preparation',
+          UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX +
+            'Awaiting Workspace',
         ],
       },
-      eligible: false,
+      eligible: true,
     },
     { name: 'fixed agent without control labels', issue: {}, eligible: true },
   ])(
@@ -345,6 +349,129 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       );
     },
   );
+
+  it.each(['status:awaiting-workspace', 'Status:Awaiting-Workspace'])(
+    'early-dispatches a matching status label: %s',
+    async (label) => {
+      const harness = makeHarness();
+      await runEach(harness, [makeIssue('candidate', { labels: [label] })]);
+
+      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+        new Set(['candidate']),
+      );
+    },
+  );
+
+  it('early-dispatches an issue with both a matching status and agent label', async () => {
+    const harness = makeHarness();
+    await runEach(harness, [
+      makeIssue('candidate', {
+        agent: null,
+        labels: ['Status:Awaiting-Workspace', 'agent'],
+      }),
+    ]);
+
+    expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+      new Set(['candidate']),
+    );
+  });
+
+  it('does not launch an early-spawned issue again during the late dispatch', async () => {
+    const harness = makeHarness();
+    const issueUrl = 'candidate';
+    const launchedUrls: string[] = [];
+    harness.startPreparation.mockImplementation(async (params) => {
+      const urls = params.onlyIssueUrls
+        ? [...params.onlyIssueUrls]
+        : [...(params.preSpawned?.issueUrls ?? new Set<string>())];
+      launchedUrls.push(...urls);
+      if (params.onlyIssueUrls && hasSpawnRecord(params)) {
+        params.spawnRecord.issueUrls.push(...urls);
+        params.spawnRecord.countByToken.token = urls.length;
+      }
+      const spawnedCountByToken: Record<string, number> =
+        urls.length > 0 ? { token: urls.length } : {};
+      return {
+        rotationOrder: null,
+        launchedWorkerCount: urls.length,
+        spawnedIssueUrls: urls,
+        spawnedCountByToken,
+      };
+    });
+
+    await runEach(harness, [makeIssue(issueUrl)]);
+
+    expect(launchedUrls).toEqual([issueUrl]);
+  });
+
+  it('protects early-launched issues from stale housekeeping writes', async () => {
+    const projectRepository = mock<ProjectRepository>();
+    const issueRepository = mock<IssueRepository>();
+    const earlyIssue = makeIssue('early', {
+      agent: null,
+      labels: ['status:awaiting-workspace', 'agent'],
+    });
+    projectRepository.getByUrl.mockResolvedValue({
+      id: 'project',
+      url: 'https://github.com/orgs/org/projects/1',
+      databaseId: 1,
+      name: 'Project',
+      status: { name: 'Status', fieldId: 'status', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: null,
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: {
+        name: 'Agent',
+        fieldId: 'agent',
+        options: [
+          { id: 'agent-option', name: 'agent', color: 'GRAY', description: '' },
+        ],
+      },
+    });
+    issueRepository.get.mockResolvedValue(earlyIssue);
+    issueRepository.setIssueAgentField.mockResolvedValue('applied');
+
+    const harness = makeHarness();
+    harness.dependencies[14] = new UpdateIssueStatusByLabelUseCase(
+      issueRepository,
+    );
+    harness.dependencies[23] = new AgentDesignationLabelAdoptUseCase(
+      projectRepository,
+      issueRepository,
+    );
+    harness.dependencies[31] = projectRepository;
+    harness.dependencies[32] = issueRepository;
+    harness.startPreparation.mockImplementationOnce(async (params) => {
+      if (!hasSpawnRecord(params)) throw new Error('spawn record missing');
+      params.spawnRecord.issueUrls.push(earlyIssue.url);
+      params.spawnRecord.countByToken.token = 1;
+      earlyIssue.status = 'Preparation';
+      earlyIssue.agent = 'agent';
+      earlyIssue.labels = ['status:awaiting-workspace', 'agent'];
+      return {
+        rotationOrder: null,
+        launchedWorkerCount: 1,
+        spawnedIssueUrls: [earlyIssue.url],
+        spawnedCountByToken: { token: 1 },
+      };
+    });
+
+    await runEach(harness, [earlyIssue]);
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(issueRepository.removeLabel).toHaveBeenCalledWith(
+      earlyIssue,
+      'status:awaiting-workspace',
+    );
+    expect(issueRepository.setIssueAgentField).not.toHaveBeenCalled();
+    expect(issueRepository.removeLabel).not.toHaveBeenCalledWith(
+      earlyIssue,
+      'agent',
+    );
+  });
 
   it('dispatches early before refreshing the rate-limit cache', async () => {
     const harness = makeHarness();

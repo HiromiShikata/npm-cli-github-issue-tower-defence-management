@@ -327,6 +327,56 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
       });
     });
 
+    it.each([
+      {
+        name: 'skips status update for an early-launched issue',
+        earlyLaunched: true,
+        expectedStatus: 'ToDo',
+        expectedUpdateCalls: [],
+        expectedRemoveCalls: [['status:In Progress']],
+      },
+      {
+        name: 'keeps updating an issue outside the early-launched set',
+        earlyLaunched: false,
+        expectedStatus: 'In Progress',
+        expectedUpdateCalls: [
+          [expect.anything(), expect.anything(), 'status2'],
+        ],
+        expectedRemoveCalls: [['status:In Progress']],
+      },
+    ])(
+      '$name',
+      async ({
+        earlyLaunched,
+        expectedStatus,
+        expectedUpdateCalls,
+        expectedRemoveCalls,
+      }) => {
+        const issue = {
+          ...mock<Issue>(),
+          url: 'https://github.com/example-org/example-repo/issues/early',
+          labels: ['status:In Progress'],
+          status: 'ToDo',
+        };
+
+        await useCase.run({
+          project: basicProject,
+          issues: [issue],
+          earlyLaunchedIssueUrls: earlyLaunched
+            ? new Set([issue.url])
+            : new Set(),
+        });
+
+        expect(issue.status).toBe(expectedStatus);
+        expect(mockIssueRepository.updateStatus.mock.calls).toEqual(
+          expectedUpdateCalls,
+        );
+        expect(mockIssueRepository.removeLabel.mock.calls).toEqual(
+          expectedRemoveCalls.map(([label]) => [issue, label]),
+        );
+      },
+    );
+
     it('should include issue url and label in error message when removeLabel fails', async () => {
       const issueWithUrl = {
         ...mock<Issue>(),

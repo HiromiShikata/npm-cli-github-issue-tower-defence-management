@@ -300,6 +300,38 @@ describe('AgentDesignationLabelAdoptUseCase', () => {
     expect(issue.labels).toEqual(['bug', 'feature']);
   });
 
+  it.each([
+    {
+      name: 'skips an early-launched issue entirely',
+      earlyLaunched: true,
+      expectedWrites: 0,
+    },
+    {
+      name: 'adopts an issue outside the early-launched set',
+      earlyLaunched: false,
+      expectedWrites: 1,
+    },
+  ])('$name', async ({ earlyLaunched, expectedWrites }) => {
+    const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
+    const issue = createIssue({ labels: ['chore'], agent: null });
+    mockProjectRepository.getByUrl.mockResolvedValue(project);
+
+    await useCase.run({
+      project,
+      issues: [issue],
+      agents: ['chore'],
+      earlyLaunchedIssueUrls: earlyLaunched ? new Set([issue.url]) : new Set(),
+    });
+
+    expect(mockIssueRepository.setIssueAgentField).toHaveBeenCalledTimes(
+      expectedWrites,
+    );
+    expect(mockIssueRepository.removeLabel).toHaveBeenCalledTimes(
+      expectedWrites,
+    );
+    expect(issue.agent).toBe(earlyLaunched ? null : 'chore');
+  });
+
   it('should not modify an item whose Agent field already matches the designation label', async () => {
     const project = createProject([{ id: 'option-chore-id', name: 'chore' }]);
     const issue = createIssue({

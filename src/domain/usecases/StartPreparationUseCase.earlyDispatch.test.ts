@@ -46,7 +46,9 @@ const createIssue = (
   stateReason: null,
 });
 
-const createProject = (): Project => ({
+const createProject = (
+  agentOptions: { id: string; name: string }[] = [],
+): Project => ({
   id: 'project',
   url: 'https://github.com/users/user/projects/1',
   databaseId: 1,
@@ -76,7 +78,19 @@ const createProject = (): Project => ({
   remainingEstimationMinutes: null,
   dependedIssueUrlSeparatedByComma: null,
   completionDate50PercentConfidence: null,
-  agent: null,
+  agent:
+    agentOptions.length > 0
+      ? {
+          name: 'Agent',
+          fieldId: 'agent-field',
+          options: agentOptions.map((option) => ({
+            id: option.id,
+            name: option.name,
+            color: 'GRAY' as const,
+            description: '',
+          })),
+        }
+      : null,
 });
 
 const createHarness = (
@@ -174,6 +188,7 @@ const createHarness = (
     useCase,
     issueRepository,
     localCommandRunner,
+    projectRepository,
     runCommand,
   };
 };
@@ -240,6 +255,29 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
 
     expect(harness.localCommandRunner.runCommand.mock.calls[0]?.[1][1]).toBe(
       'configured-default',
+    );
+  });
+
+  it('adopts an agent label and spawns with that agent instead of the default', async () => {
+    const issue = createIssue(1);
+    issue.labels = ['accounting'];
+    const harness = createHarness([issue]);
+    harness.projectRepository.getByUrl.mockResolvedValue(
+      createProject([{ id: 'accounting-option', name: 'accounting' }]),
+    );
+
+    await runEarlyDispatch(harness.useCase, {
+      ...parameters(1, 'configured-default'),
+      onlyIssueUrls: new Set([issue.url]),
+    });
+
+    expect(harness.localCommandRunner.runCommand.mock.calls[0]?.[1][1]).toBe(
+      'accounting',
+    );
+    expect(harness.issueRepository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.removeLabel).toHaveBeenCalledWith(
+      issue,
+      'accounting',
     );
   });
 
