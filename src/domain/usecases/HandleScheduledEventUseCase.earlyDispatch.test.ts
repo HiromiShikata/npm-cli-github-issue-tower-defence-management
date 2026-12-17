@@ -391,41 +391,61 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
 
   it.each([
     {
+      description: 'a plain error',
       error: new Error('early failure'),
-      expected: 'early failure',
-      expectedCalls: 2,
-      logsError: true,
     },
     {
+      description: 'a worker host credential rejection',
       error: new WorkerHostCredentialRejectedError({
         hostName: 'host',
         exitCode: 77,
         awStdoutLine: 'Bad credentials',
         occurredAt: '2024-01-01T00:00:00Z',
       }),
-      expected: 'credential rejection',
-      expectedCalls: 1,
-      logsError: false,
     },
   ])(
-    'handles early $expected according to its error class',
-    async ({ error, expectedCalls, logsError }) => {
+    'runs housekeeping and the late dispatch after an early $description, logs it, then rethrows it',
+    async ({ error }) => {
       const harness = makeHarness();
       const consoleError = jest
         .spyOn(console, 'error')
         .mockImplementation(() => {});
       harness.startPreparation.mockRejectedValueOnce(error);
 
-      await expect(runEach(harness, [makeIssue('candidate')])).rejects.toThrow(
+      await expect(runEach(harness, [makeIssue('candidate')])).rejects.toBe(
         error,
       );
       expect(
         harness.startPreparation.mock.calls[0][0].onlyIssueUrls,
       ).toBeDefined();
-      expect(harness.startPreparation).toHaveBeenCalledTimes(expectedCalls);
-      if (logsError) expect(consoleError).toHaveBeenCalled();
-      else expect(consoleError).not.toHaveBeenCalled();
+      expect(harness.callOrder).toContain('housekeeping');
+      expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+      expect(harness.callOrder.at(-1)).toBe('late');
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('Early preparation dispatch failed'),
+        error,
+      );
       consoleError.mockRestore();
     },
   );
+
+  it('wraps a non-Error early rejection, runs housekeeping and the late dispatch, then rethrows the wrapped error', async () => {
+    const harness = makeHarness();
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    harness.startPreparation.mockRejectedValueOnce('raw early rejection');
+
+    await expect(runEach(harness, [makeIssue('candidate')])).rejects.toThrow(
+      'raw early rejection',
+    );
+    expect(harness.callOrder).toContain('housekeeping');
+    expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+    expect(harness.callOrder.at(-1)).toBe('late');
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('Early preparation dispatch failed'),
+      expect.objectContaining({ message: 'raw early rejection' }),
+    );
+    consoleError.mockRestore();
+  });
 });

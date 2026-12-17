@@ -281,6 +281,22 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
     },
   );
 
+  it('spawns nothing in the late call when an early spawn has taken the last preparation slot', async () => {
+    // The issue list is the pass-start snapshot, so the early spawn still reads as Awaiting Workspace.
+    const preSpawnedIssue = createIssue(1);
+    const waitingIssue = createIssue(2);
+    const harness = createHarness([preSpawnedIssue, waitingIssue]);
+    const result = await runEarlyDispatch(harness.useCase, {
+      ...parameters(1),
+      preSpawned: {
+        issueUrls: new Set([preSpawnedIssue.url]),
+        countByToken: {},
+      },
+    });
+    expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(0);
+    expect(result.spawnedIssueUrls).toEqual([]);
+  });
+
   it('seeds the per-token in-flight limit from preSpawned.countByToken', async () => {
     const issue = createIssue(1);
     const harness = createHarness([issue]);
