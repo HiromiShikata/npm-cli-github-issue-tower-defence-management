@@ -55,6 +55,93 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
+      name: 'accepted RSVP reply from the guest address',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'declined RSVP reply from another sender domain',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@another.example.net',
+        subject:
+          'Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'tentatively accepted RSVP reply with a negative offset',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'accepted RSVP reply with an offset without minutes',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@another.example.net',
+        subject:
+          'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'accepted subject without a calendar suffix',
+      message: { ...baseMessage, subject: 'Accepted: your proposal' },
+      expected: false,
+    },
+    {
+      name: 'declined subject without a calendar suffix',
+      message: { ...baseMessage, subject: 'Declined: Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'tentatively accepted subject without a calendar suffix',
+      message: {
+        ...baseMessage,
+        subject: 'Tentatively accepted: Weekly sync without a GMT suffix',
+      },
+      expected: false,
+    },
+    {
+      name: 'slack subject with an RSVP-shaped calendar subject',
+      message: {
+        ...baseMessage,
+        channel: 'slack' as const,
+        subject:
+          'Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: false,
+    },
+    {
+      name: 'chat subject with an RSVP-shaped calendar subject',
+      message: {
+        ...baseMessage,
+        channel: 'chat' as const,
+        subject:
+          'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: false,
+    },
+    {
+      name: 'reply-prefixed subject with an RSVP-shaped calendar subject',
+      message: {
+        ...baseMessage,
+        subject:
+          'Re: Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Owner)',
+      },
+      expected: false,
+    },
+    {
       name: 'slack subject with a calendar prefix',
       message: {
         ...baseMessage,
