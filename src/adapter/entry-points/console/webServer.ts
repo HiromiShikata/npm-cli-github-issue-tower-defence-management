@@ -179,6 +179,9 @@ const credentialsWithHttpsTlsOptions = (
 
 export const CONSOLE_TOKEN_HEADER = 'x-pv-token';
 
+export const CONSOLE_CURRENT_ACCESS_TOKEN_HEADER =
+  'X-Tdpm-Console-Current-Access-Token';
+
 export const CONSOLE_TOKEN_COOKIE = 'pv_token';
 
 export const CONSOLE_TOKEN_COOKIE_PLAIN_HTTP = 'pv_token_http';
@@ -369,13 +372,40 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
   pathname: string;
   via: ConsoleTokenSource;
   userAgent: string | undefined;
+  remoteAddress?: string;
 }): string =>
-  `consoleAuth: accepted previous access token path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)}`;
+  `consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
   `${secure ? CONSOLE_TOKEN_COOKIE : CONSOLE_TOKEN_COOKIE_PLAIN_HTTP}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+
+const handoffCurrentAccessToken = (
+  options: WebServerOptions,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  requestUrl: URL,
+  authorization: ConsoleRequestAuthorization,
+): void => {
+  if (authorization.outcome !== 'previous') return;
+  response.setHeader(
+    'Set-Cookie',
+    buildTokenCookie(options.accessToken, true),
+  );
+  response.setHeader(
+    CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+    options.accessToken,
+  );
+  console.info(
+    formatPreviousConsoleAccessTokenLog({
+      pathname: requestUrl.pathname,
+      via: authorization.via,
+      userAgent: request.headers['user-agent'],
+      remoteAddress: request.socket.remoteAddress,
+    }),
+  );
+};
 
 export const buildKeylessLocation = (requestUrl: URL): string => {
   const params = new URLSearchParams(requestUrl.searchParams);
@@ -628,12 +658,14 @@ const serveIndexHtml = (
 const redirectStrippingToken = (
   response: http.ServerResponse,
   requestUrl: URL,
-  cookieToken: string,
+  cookieToken: string | null,
   secure = false,
 ): void => {
   response.writeHead(302, {
     Location: buildKeylessLocation(requestUrl),
-    'Set-Cookie': buildTokenCookie(cookieToken, secure),
+    ...(cookieToken === null
+      ? {}
+      : { 'Set-Cookie': buildTokenCookie(cookieToken, secure) }),
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
   });
@@ -2094,19 +2126,6 @@ export const handleWebRequest = async (
     return;
   }
   const requestPath = requestUrl.pathname;
-  const tokenForCookie = (
-    authorization: ConsoleRequestAuthorization,
-  ): string => {
-    if (authorization.outcome !== 'previous') return options.accessToken;
-    if (authorization.via === 'query')
-      return requestUrl.searchParams.get('k') ?? '';
-    if (authorization.via === 'header') {
-      return typeof request.headers[CONSOLE_TOKEN_HEADER] === 'string'
-        ? request.headers[CONSOLE_TOKEN_HEADER]
-        : '';
-    }
-    return extractCookieToken(request.headers.cookie, secure) ?? '';
-  };
 
   if (hasDotSegment(requestPath)) {
     sendNotFound(response);
@@ -2132,19 +2151,7 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
-    if (authorization.outcome === 'previous') {
-      response.setHeader(
-        'Set-Cookie',
-        buildTokenCookie(tokenForCookie(authorization), true),
-      );
-      console.info(
-        formatPreviousConsoleAccessTokenLog({
-          pathname: requestUrl.pathname,
-          via: authorization.via,
-          userAgent: request.headers['user-agent'],
-        }),
-      );
-    }
+    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
     const dashboardContent = resolveDashboardContent(options, requestPath);
     if (dashboardContent === null) {
       sendNotFound(response);
@@ -2155,9 +2162,7 @@ export const handleWebRequest = async (
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
       ...(authorization.outcome === 'previous'
-        ? {
-            'Set-Cookie': buildTokenCookie(tokenForCookie(authorization), true),
-          }
+        ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
         : {}),
     });
     response.end(dashboardContent);
@@ -2181,6 +2186,7 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
+    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
     if ((request.method ?? 'GET').toUpperCase() === 'GET') {
       await handleTokenedRequest(
         options,
@@ -2209,19 +2215,7 @@ export const handleWebRequest = async (
       sendUnauthorized(response);
       return;
     }
-    if (authorization.outcome === 'previous') {
-      response.setHeader(
-        'Set-Cookie',
-        buildTokenCookie(tokenForCookie(authorization), true),
-      );
-      console.info(
-        formatPreviousConsoleAccessTokenLog({
-          pathname: requestUrl.pathname,
-          via: authorization.via,
-          userAgent: request.headers['user-agent'],
-        }),
-      );
-    }
+    handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
     await handleTokenedRequest(
       options,
       request,
@@ -2235,6 +2229,7 @@ export const handleWebRequest = async (
   if (
     requestPath === '/' ||
     requestPath === '/index.html' ||
+    requestPath === '/app' ||
     isConsoleAppRoute(requestPath)
   ) {
     const queryToken = requestUrl.searchParams.get('k');
@@ -2248,18 +2243,10 @@ export const handleWebRequest = async (
         headerToken: undefined,
         cookieToken: null,
       });
+      handoffCurrentAccessToken(options, request, response, requestUrl, authorization);
       const cookieToken =
-        authorization.outcome === 'current' ? options.accessToken : queryToken;
+        authorization.outcome === 'previous' ? options.accessToken : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);
-      if (authorization.outcome === 'previous') {
-        console.info(
-          formatPreviousConsoleAccessTokenLog({
-            pathname: requestUrl.pathname,
-            via: 'query',
-            userAgent: request.headers['user-agent'],
-          }),
-        );
-      }
       return;
     }
     await serveIndexHtml(options, request, response);
