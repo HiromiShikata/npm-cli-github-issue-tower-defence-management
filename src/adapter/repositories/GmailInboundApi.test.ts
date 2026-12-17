@@ -9,6 +9,61 @@ const gmailMessageResource = {
 };
 
 describe('GmailInboundApi', () => {
+  it('collects messages from every history page without restricting history types', async () => {
+    const historyList = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          historyId: 'h2',
+          nextPageToken: 'next',
+          history: [
+            {
+              messages: [{ id: 'm1' }, { id: 'm2' }],
+              messagesAdded: [
+                { message: { id: 'm2' } },
+                { message: { id: 'm3' } },
+              ],
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          historyId: 'h3',
+          history: [{ messages: [{ id: 'm3' }, { id: 'm4' }] }],
+        },
+      });
+    const client = {
+      users: {
+        history: { list: historyList },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
+      kind: 'ok',
+      historyId: 'h3',
+      messageIds: ['m1', 'm2', 'm3', 'm4'],
+    });
+    expect(historyList).toHaveBeenNthCalledWith(1, {
+      userId: 'me',
+      startHistoryId: 'h1',
+      pageToken: undefined,
+    });
+    expect(historyList).toHaveBeenNthCalledWith(2, {
+      userId: 'me',
+      startHistoryId: 'h1',
+      pageToken: 'next',
+    });
+    expect(historyList.mock.calls).not.toContainEqual([
+      expect.objectContaining({ historyTypes: expect.anything() }),
+    ]);
+  });
+
   it('maps history.list messageAdded records and returns historyExpired for 404', async () => {
     const client = {
       users: {
