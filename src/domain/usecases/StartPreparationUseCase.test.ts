@@ -8767,6 +8767,10 @@ describe('StartPreparationUseCase', () => {
           nextActionHour,
           author: authorAllowed ? 'testuser' : 'not-allowed-user',
           assignees: assignedToManager ? ['manager-user'] : ['someone-else'],
+          body:
+            expectedReason === 'recentlyCreated'
+              ? 'From: :robot: developer (m)\n'
+              : '',
         });
 
         const result = useCase.spawnCandidateExclusionReasonOf(
@@ -8786,6 +8790,7 @@ describe('StartPreparationUseCase', () => {
         title: 'Recently Created Issue',
         status: 'Awaiting Workspace',
         number: 201,
+        body: 'From: :robot: developer (m)\n',
         createdAt: new Date(Date.now() - 30 * 1000),
       });
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
@@ -8823,6 +8828,131 @@ describe('StartPreparationUseCase', () => {
       expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
       consoleLogSpy.mockRestore();
     });
+
+    it.each<{
+      body: string;
+      labels: string[];
+      dependedIssueUrls: string[];
+      reactivationTrigger: ReactivationTriggerCase;
+      authorAllowed: boolean;
+      assignedToManager: boolean;
+      ageMs: number;
+      expectedReason: SpawnCandidateExclusionReason | null;
+    }>([
+      {
+        body: '',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: null,
+      },
+      {
+        body: 'Human-created issue',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: null,
+      },
+      {
+        body: 'Text From: :robot: agent',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: null,
+      },
+      {
+        body: 'From: :robot: developer (m)\n',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: 'recentlyCreated',
+      },
+      {
+        body: '',
+        labels: ['inbound-message'],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: null,
+      },
+      {
+        body: 'Human-created issue',
+        labels: [],
+        dependedIssueUrls: ['https://github.com/user/repo/issues/999'],
+        reactivationTrigger: 'none pending',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: 'dependedIssueUrls',
+      },
+      {
+        body: 'Human-created issue',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'pending (future date)',
+        authorAllowed: true,
+        assignedToManager: true,
+        ageMs: 30 * 1000,
+        expectedReason: 'futureNextActionDate',
+      },
+      {
+        body: 'Human-created issue',
+        labels: [],
+        dependedIssueUrls: [],
+        reactivationTrigger: 'pending (hour not reached)',
+        authorAllowed: true,
+        assignedToManager: false,
+        ageMs: DEFAULT_MINIMUM_ISSUE_AGE_MS + 1000,
+        expectedReason: 'nextActionHourNotReached',
+      },
+    ])(
+      'body=$body, labels=$labels, ageMs=$ageMs, dependedIssueUrls=$dependedIssueUrls, reactivationTrigger=$reactivationTrigger, authorAllowed=$authorAllowed, assignedToManager=$assignedToManager -> $expectedReason',
+      ({
+        body,
+        labels,
+        dependedIssueUrls,
+        reactivationTrigger,
+        authorAllowed,
+        assignedToManager,
+        ageMs,
+        expectedReason,
+      }) => {
+        const { nextActionDate, nextActionHour } =
+          reactivationFieldsFor(reactivationTrigger);
+        const issue = createMockIssue({
+          body,
+          labels,
+          createdAt: new Date(now.getTime() - ageMs),
+          dependedIssueUrls,
+          nextActionDate,
+          nextActionHour,
+          author: authorAllowed ? 'testuser' : 'not-allowed-user',
+          assignees: assignedToManager ? ['manager-user'] : ['someone-else'],
+        });
+        expect(
+          useCase.spawnCandidateExclusionReasonOf(
+            issue,
+            ['testuser'],
+            'manager-user',
+            now,
+          ),
+        ).toBe(expectedReason);
+      },
+    );
   });
 
   it('should never warn about Story-unset Awaiting Workspace issues and should spawn them as Tier B candidates alongside real-story issues', async () => {
