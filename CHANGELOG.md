@@ -1,3 +1,10 @@
+## [2.262.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.10...v2.262.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **inbound:** record messages without destination to a daily digest issue ([#4088](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4088)) ([8829018](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8829018c7ed3c26c40d3a90198189c33795e3785))
+
 ## [2.262.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.9...v2.262.10) (2026-12-17)
 
 
