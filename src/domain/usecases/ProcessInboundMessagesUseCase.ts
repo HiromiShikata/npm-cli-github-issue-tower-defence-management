@@ -419,12 +419,14 @@ export class ProcessInboundMessagesUseCase {
         alreadyCreated.issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      return threadTaskUrl !== null
-        ? {
-            outcome: 'threadMatchedWoken',
-            issueUrl: alreadyCreated.issueUrl,
-            createdTask: false,
-          }
+      if (threadTaskUrl !== null)
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: alreadyCreated.issueUrl,
+          createdTask: false,
+        };
+      return judgement.category === 'record'
+        ? { outcome: 'recorded', issueUrl: alreadyCreated.issueUrl }
         : {
             outcome: 'actionOnExistingTask',
             issueUrl: alreadyCreated.issueUrl,

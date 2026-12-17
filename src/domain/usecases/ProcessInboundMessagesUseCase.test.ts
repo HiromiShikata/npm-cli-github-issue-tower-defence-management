@@ -280,10 +280,16 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
       {
         messageKey: 'gmail:m2',
-        outcome: 'actionOnExistingTask',
+        outcome: 'recorded',
         issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
+    expect(result.outcomes.map((o) => o.outcome)).not.toContain(
+      'actionOnExistingTask',
+    );
+    expect(result.outcomes.map((o) => o.outcome)).not.toContain(
+      'threadMatchedWoken',
+    );
   });
 
   it('does not match a task returned only by the conversation mention search', async () => {
