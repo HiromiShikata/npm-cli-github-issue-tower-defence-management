@@ -273,8 +273,16 @@ describe('GhCliInboundTaskRepository', () => {
     ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
     expect(commentRunCommand).toHaveBeenCalledTimes(3);
     expect(commentRunCommand.mock.calls[0][1]).toContain('search/issues');
-    expect(commentRunCommand.mock.calls[1][1].some((arg) => arg.endsWith('issues/4/comments'))).toBe(true);
-    expect(commentRunCommand.mock.calls[2][1].some((arg) => arg.includes('rate_limit'))).toBe(true);
+    expect(
+      commentRunCommand.mock.calls[1][1].some((arg) =>
+        arg.endsWith('issues/4/comments'),
+      ),
+    ).toBe(true);
+    expect(
+      commentRunCommand.mock.calls[2][1].some((arg) =>
+        arg.includes('rate_limit'),
+      ),
+    ).toBe(true);
   });
 
   it('posts a comment to the issue number in the URL', async () => {

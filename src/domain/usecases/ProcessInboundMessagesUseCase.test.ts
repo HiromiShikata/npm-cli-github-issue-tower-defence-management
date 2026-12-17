@@ -238,9 +238,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [message('m1')]);
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(result.outcomes[0]).not.toMatchObject({
-      outcome: expect.stringMatching(/^threadMatched/),
-    });
+    expect(String(result.outcomes[0]?.outcome)).not.toMatch(/^threadMatched/);
   });
 
   it('does not produce a single thread match when recording search returns two tasks', async () => {
@@ -249,9 +247,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [message('m1')]);
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(result.outcomes[0]).not.toMatchObject({
-      outcome: expect.stringMatching(/^threadMatched/),
-    });
+    expect(String(result.outcomes[0]?.outcome)).not.toMatch(/^threadMatched/);
   });
 
   it.each([
@@ -393,11 +389,15 @@ describe('ProcessInboundMessagesUseCase', () => {
       message('plain-1', { subject: 'Weekly sync' }),
     ]);
     expect(fakes.triage).toHaveBeenCalledTimes(2);
+    const searchedConversationIds = fakes.recordingSearch.mock.calls.map(
+      ([, text]) => String(text),
+    );
+    expect(searchedConversationIds).not.toContain('thread-calendar-1');
+    expect(searchedConversationIds).toContain('thread-plain-1');
     const searchedTexts = fakes.search.mock.calls.map(([, text]) =>
       String(text),
     );
-    expect(searchedTexts).not.toContain('thread-calendar-1');
-    expect(searchedTexts).toContain('thread-plain-1');
+    expect(searchedTexts).toContain('sender@example.com');
     expect([...fakes.processed]).toEqual(['gmail:calendar-1']);
     expect(result.outcomes).toEqual([
       {
@@ -499,7 +499,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       })),
     });
     const result = await run(fakes, [message('m1')]);
-    expect(fakes.search).toHaveBeenCalledTimes(1);
+    expect(fakes.recordingSearch).toHaveBeenCalledTimes(1);
     expect(fakes.triage).toHaveBeenCalledTimes(1);
     const candidateUrls = triagePromptAt(fakes.triage, 0)
       .split('\n')
@@ -786,7 +786,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('collects a failure for one message and still processes the rest', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) => {
+      recordingSearch: jest.fn(async (_repo: string, text: string) => {
         if (text === 'thread-m1') throw new Error('search rate limited');
         return [];
       }),
@@ -987,7 +987,7 @@ describe('ProcessInboundMessagesUseCase action rate limit', () => {
         })),
         ...(failure === 'comment'
           ? {
-              search: jest.fn(async () => [taskA]),
+              recordingSearch: jest.fn(async () => [taskA]),
               comment: jest.fn(async () => {
                 throw new InboundSearchRateLimitError(
                   wrapperRefusal,
