@@ -6,8 +6,6 @@ import type { StoryObject } from '../entities/StoryObjectMap';
 import { UpdateIssueStatusByLabelUseCase } from './UpdateIssueStatusByLabelUseCase';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptUseCase';
-import { IssueRepository } from './adapter-interfaces/IssueRepository';
-import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 type StartPreparationRun = Dependencies[16]['run'];
@@ -381,9 +379,7 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     const issueUrl = 'candidate';
     const launchedUrls: string[] = [];
     harness.startPreparation.mockImplementation(async (params) => {
-      const urls = params.onlyIssueUrls
-        ? [...params.onlyIssueUrls]
-        : [...(params.preSpawned?.issueUrls ?? new Set<string>())];
+      const urls = params.onlyIssueUrls ? [...params.onlyIssueUrls] : [];
       launchedUrls.push(...urls);
       if (params.onlyIssueUrls && hasSpawnRecord(params)) {
         params.spawnRecord.issueUrls.push(...urls);
@@ -402,16 +398,21 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     await runEach(harness, [makeIssue(issueUrl)]);
 
     expect(launchedUrls).toEqual([issueUrl]);
+    expect(harness.startPreparation.mock.calls[1][0].preSpawned).toEqual({
+      issueUrls: new Set([issueUrl]),
+      countByToken: { token: 1 },
+    });
   });
 
   it('protects early-launched issues from stale housekeeping writes', async () => {
-    const projectRepository = mock<ProjectRepository>();
-    const issueRepository = mock<IssueRepository>();
     const earlyIssue = makeIssue('early', {
       agent: null,
       labels: ['status:awaiting-workspace', 'agent'],
     });
-    projectRepository.getByUrl.mockResolvedValue({
+    const harness = makeHarness();
+    const projectRepository = harness.dependencies[31];
+    const issueRepository = harness.dependencies[32];
+    jest.spyOn(projectRepository, 'getByUrl').mockResolvedValue({
       id: 'project',
       url: 'https://github.com/orgs/org/projects/1',
       databaseId: 1,
@@ -431,19 +432,17 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
         ],
       },
     });
-    issueRepository.get.mockResolvedValue(earlyIssue);
-    issueRepository.setIssueAgentField.mockResolvedValue('applied');
-
-    const harness = makeHarness();
-    harness.dependencies[14] = new UpdateIssueStatusByLabelUseCase(
+    jest.spyOn(issueRepository, 'get').mockResolvedValue(earlyIssue);
+    jest
+      .spyOn(issueRepository, 'setIssueAgentField')
+      .mockResolvedValue('applied');
+    harness.dependencies[14].run = new UpdateIssueStatusByLabelUseCase(
       issueRepository,
-    );
-    harness.dependencies[23] = new AgentDesignationLabelAdoptUseCase(
+    ).run;
+    harness.dependencies[23].run = new AgentDesignationLabelAdoptUseCase(
       projectRepository,
       issueRepository,
-    );
-    harness.dependencies[31] = projectRepository;
-    harness.dependencies[32] = issueRepository;
+    ).run;
     harness.startPreparation.mockImplementationOnce(async (params) => {
       if (!hasSpawnRecord(params)) throw new Error('spawn record missing');
       params.spawnRecord.issueUrls.push(earlyIssue.url);

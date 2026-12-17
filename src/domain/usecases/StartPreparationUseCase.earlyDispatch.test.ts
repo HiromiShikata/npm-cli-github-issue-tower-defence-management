@@ -207,6 +207,7 @@ const parameters = (
   manager: 'manager',
   codexHomeCandidates: null,
   labelsAsLlmAgentName: null,
+  agents: null,
   normalConcurrentLimit: 6,
   minimumIssueAgeMs: 0,
 });
@@ -268,6 +269,7 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
 
     await runEarlyDispatch(harness.useCase, {
       ...parameters(1, 'configured-default'),
+      agents: ['accounting'],
       onlyIssueUrls: new Set([issue.url]),
     });
 
