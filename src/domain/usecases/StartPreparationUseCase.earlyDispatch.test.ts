@@ -192,11 +192,15 @@ const parameters = (maximumPreparingIssuesCount: number) => ({
 });
 
 type EarlyDispatchParameters = Parameters<StartPreparationUseCase['run']>[0];
+type SpawnRecord = {
+  issueUrls: string[];
+  countByToken: Record<string, number>;
+};
 type EarlyDispatchResult = Awaited<ReturnType<StartPreparationUseCase['run']>>;
 
 const runEarlyDispatch = async (
   useCase: StartPreparationUseCase,
-  runParameters: EarlyDispatchParameters,
+  runParameters: EarlyDispatchParameters & { spawnRecord?: SpawnRecord },
 ): Promise<EarlyDispatchResult> => useCase.run(runParameters);
 
 describe('StartPreparationUseCase.run early dispatch selection', () => {
@@ -311,5 +315,28 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
     });
     expect(result.spawnedIssueUrls).toEqual(expectedSpawnedIssueUrls);
     expect(result.spawnedCountByToken).toEqual({ token: 1 });
+  });
+
+  it('records each spawn before a later spawn failure is propagated', async () => {
+    const firstIssue = createIssue(1);
+    const secondIssue = createIssue(2);
+    const harness = createHarness([firstIssue, secondIssue]);
+    const spawnRecord = { issueUrls: [], countByToken: {} };
+    const secondSpawnError = new Error('second spawn failure');
+    harness.localCommandRunner.runCommand
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
+      .mockRejectedValueOnce(secondSpawnError);
+
+    await expect(
+      runEarlyDispatch(harness.useCase, {
+        ...parameters(2),
+        onlyIssueUrls: new Set([firstIssue.url, secondIssue.url]),
+        spawnRecord,
+      }),
+    ).rejects.toThrow('second spawn failure');
+    expect(spawnRecord).toEqual({
+      issueUrls: [firstIssue.url],
+      countByToken: { token: 1 },
+    });
   });
 });

@@ -8,6 +8,16 @@ import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejecti
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 type StartPreparationRun = Dependencies[16]['run'];
+type SpawnRecord = {
+  issueUrls: string[];
+  countByToken: Record<string, number>;
+};
+
+const hasSpawnRecord = (
+  params: Parameters<StartPreparationRun>[0],
+): params is Parameters<StartPreparationRun>[0] & {
+  spawnRecord: SpawnRecord;
+} => 'spawnRecord' in params;
 
 const makeDependency = <Index extends keyof Dependencies>(
   index: Index,
@@ -123,6 +133,13 @@ const makeHarness = () => {
     .fn()
     .mockResolvedValue({ stoppedScopeUnitNames: [] });
   dependencies[18].run = dependencyEighteen;
+  const updateRateLimitCacheUseCase = dependencies[24];
+  if (updateRateLimitCacheUseCase === null) {
+    throw new Error('update rate-limit cache use case is required');
+  }
+  updateRateLimitCacheUseCase.run = jest.fn().mockImplementation(async () => {
+    callOrder.push('rate-limit-cache');
+  });
   const startPreparation = dependencies[16];
   const futureRun: jest.MockedFunction<StartPreparationRun> = jest.fn();
   futureRun.mockImplementation(async (params) => {
@@ -252,24 +269,80 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       expect(callsWithIssues).toHaveLength(eligible ? 1 : 0);
 
       if (eligible) {
+        expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+        expect(harness.startPreparation.mock.calls[0][0]).toHaveProperty(
+          'onlyIssueUrls',
+        );
         expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
           new Set(['candidate']),
         );
         return;
       }
-
-      const callsWithEarlyOptions = harness.startPreparation.mock.calls.filter(
-        ([options]) => 'onlyIssueUrls' in options,
+      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
+      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+        'onlyIssueUrls',
       );
-      const earlyCallAbsent =
-        harness.startPreparation.mock.calls.length === 1 &&
-        !('onlyIssueUrls' in harness.startPreparation.mock.calls[0][0]);
-      const earlyCallPresentEmpty =
-        callsWithEarlyOptions.length > 0 &&
-        callsWithEarlyOptions.every(
-          ([options]) => options.onlyIssueUrls?.size === 0,
-        );
-      expect(earlyCallAbsent || earlyCallPresentEmpty).toBe(true);
+    },
+  );
+
+  it.each(['Status:Icebox', 'STATUS:icebox'])(
+    'does not early-dispatch a case-insensitive status label: %s',
+    async (label) => {
+      const harness = makeHarness();
+      await runEach(harness, [makeIssue('candidate', { labels: [label] })]);
+
+      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
+      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+        'onlyIssueUrls',
+      );
+    },
+  );
+
+  it('dispatches early before refreshing the rate-limit cache', async () => {
+    const harness = makeHarness();
+    await runEach(harness, [makeIssue('eligible')]);
+
+    expect(harness.callOrder.indexOf('early')).toBeLessThan(
+      harness.callOrder.indexOf('rate-limit-cache'),
+    );
+  });
+
+  it.each([
+    { description: 'throws after recording a spawn', rejects: true },
+    { description: 'resolves after recording a spawn', rejects: false },
+  ])(
+    'passes the early spawn record to the late dispatch when it $description',
+    async ({ rejects }) => {
+      const harness = makeHarness();
+      const issueUrl = 'recorded-issue';
+      const earlyError = new Error('early failure after spawn');
+      harness.startPreparation.mockImplementationOnce(async (params) => {
+        if (!hasSpawnRecord(params)) throw new Error('spawn record missing');
+        params.spawnRecord.issueUrls.push(issueUrl);
+        params.spawnRecord.countByToken.token = 1;
+        if (rejects) throw earlyError;
+        return {
+          rotationOrder: null,
+          launchedWorkerCount: 1,
+          spawnedIssueUrls: [issueUrl],
+          spawnedCountByToken: { token: 1 },
+        };
+      });
+
+      if (rejects) {
+        await expect(
+          runEach(harness, [makeIssue('candidate')]),
+        ).rejects.toThrow(earlyError);
+      } else {
+        await runEach(harness, [makeIssue('candidate')]);
+      }
+
+      expect(harness.startPreparation.mock.calls[1][0].preSpawned).toEqual({
+        issueUrls: new Set([issueUrl]),
+        countByToken: { token: 1 },
+      });
+      expect(harness.callOrder).toContain('housekeeping');
+      expect(harness.callOrder.at(-1)).toBe('late');
     },
   );
 
