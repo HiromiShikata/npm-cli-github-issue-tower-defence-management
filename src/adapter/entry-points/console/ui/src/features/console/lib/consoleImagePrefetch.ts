@@ -7,13 +7,45 @@ import {
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
-const markdownDestinationPattern =
-  /\(\s{0,20}(?:<([^<>\n]{1,500})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,500}))/y;
 const referenceDefinitionPattern =
-  /^ {0,3}\[[^\][\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,500})>|(\S{1,500}))/gm;
+  /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
 const htmlImageSourcePattern =
-  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,500})"|'([^']{0,500})'|([^\s"'=<>`]{1,500}))/i;
+  /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+
+const isWhitespaceCharacter = (character: string): boolean => {
+  const code = character.charCodeAt(0);
+  return (
+    (code >= 0x09 && code <= 0x0d) ||
+    code === 0x20 ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+};
+
+const hasHtmlImageSourceName = (
+  markdown: string,
+  start: number,
+  end: number,
+): boolean => {
+  for (let index = start; index + 2 < end; index += 1) {
+    if (
+      (markdown.charCodeAt(index) | 0x20) === 0x73 &&
+      (markdown.charCodeAt(index + 1) | 0x20) === 0x72 &&
+      (markdown.charCodeAt(index + 2) | 0x20) === 0x63
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
 
 type ImageUrlCandidate = {
   index: number;
@@ -31,13 +63,74 @@ const decodeHtmlReferences = (value: string): string => {
   return htmlReferenceDecoder.value;
 };
 
+const isProxyableExtractedImageUrl = (value: string): boolean =>
+  value.startsWith('https://github.com/user-attachments/') ||
+  (value.startsWith('https://') && /\.githubusercontent\.com\//i.test(value)) ||
+  isProxyableImageUrl(value);
+
+const encodeMarkdownImageUrl = (value: string): string =>
+  /[^A-Za-z0-9;,:/?@&=+$#\-_.!~*'()%]/.test(value)
+    ? encodeURI(value).replace(/%25/g, '%')
+    : value;
+
 const imageUrlCandidatesFromMarkdown = (
   markdown: string,
 ): ImageUrlCandidate[] => {
   const markdownCandidates: ImageUrlCandidate[] = [];
   const referenceCandidates: ImageUrlCandidate[] = [];
   const htmlCandidates: ImageUrlCandidate[] = [];
-  const openBrackets: Array<{ index: number; isImageOpener: boolean }> = [];
+  const openBrackets: number[] = [];
+  let destinationIndexes:
+    { nextSpecial: Int32Array; nextSmaller: Int32Array } | undefined;
+  const getDestinationIndexes = () => {
+    if (destinationIndexes !== undefined) return destinationIndexes;
+    const nextSpecial = new Int32Array(markdown.length + 1);
+    const depthBefore = new Int32Array(markdown.length + 1);
+    const nextSmaller = new Int32Array(markdown.length + 1);
+    let nextSpecialIndex = markdown.length;
+    for (
+      let characterIndex = markdown.length - 1;
+      characterIndex >= 0;
+      characterIndex -= 1
+    ) {
+      const character = markdown[characterIndex];
+      if (/\s/.test(character) || character === '<' || character === '>') {
+        nextSpecialIndex = characterIndex;
+      }
+      nextSpecial[characterIndex] = nextSpecialIndex;
+    }
+    for (
+      let characterIndex = 0;
+      characterIndex < markdown.length;
+      characterIndex += 1
+    ) {
+      depthBefore[characterIndex + 1] = depthBefore[characterIndex];
+      if (markdown[characterIndex] === '(')
+        depthBefore[characterIndex + 1] += 1;
+      if (markdown[characterIndex] === ')')
+        depthBefore[characterIndex + 1] -= 1;
+    }
+    const smallerDepthIndexes: number[] = [];
+    for (
+      let characterIndex = markdown.length;
+      characterIndex >= 0;
+      characterIndex -= 1
+    ) {
+      while (
+        smallerDepthIndexes.length > 0 &&
+        depthBefore[smallerDepthIndexes[smallerDepthIndexes.length - 1]] >=
+          depthBefore[characterIndex]
+      ) {
+        smallerDepthIndexes.pop();
+      }
+      nextSmaller[characterIndex] =
+        smallerDepthIndexes[smallerDepthIndexes.length - 1] ??
+        markdown.length + 1;
+      smallerDepthIndexes.push(characterIndex);
+    }
+    destinationIndexes = { nextSpecial, nextSmaller };
+    return destinationIndexes;
+  };
   let previousCharacterWasUnescapedExclamation = false;
   for (
     let characterIndex = 0;
@@ -51,27 +144,80 @@ const imageUrlCandidatesFromMarkdown = (
       continue;
     }
     if (character === '[') {
-      openBrackets.push({
-        index: characterIndex,
-        isImageOpener: previousCharacterWasUnescapedExclamation,
-      });
+      openBrackets.push(
+        previousCharacterWasUnescapedExclamation
+          ? characterIndex
+          : -characterIndex - 1,
+      );
       previousCharacterWasUnescapedExclamation = false;
       continue;
     }
     if (character === ']') {
       const openBracket = openBrackets.pop();
       if (
-        openBracket?.isImageOpener &&
-        markdown[characterIndex + 1] === '(' &&
-        markdown[characterIndex + 2] !== '!'
+        openBracket !== undefined &&
+        openBracket >= 0 &&
+        markdown[characterIndex + 1] === '('
       ) {
-        markdownDestinationPattern.lastIndex = characterIndex + 1;
-        const destinationMatch = markdownDestinationPattern.exec(markdown);
-        const raw = destinationMatch?.[1] ?? destinationMatch?.[2];
+        let destinationIndex = characterIndex + 2;
+        while (/\s/.test(markdown[destinationIndex] ?? ''))
+          destinationIndex += 1;
+        if (
+          markdown[destinationIndex] !== '<' &&
+          markdown
+            .slice(destinationIndex, destinationIndex + 8)
+            .toLowerCase() !== 'https://'
+        ) {
+          previousCharacterWasUnescapedExclamation = false;
+          continue;
+        }
+        let raw: string | undefined;
+        let end = destinationIndex;
+        if (markdown[destinationIndex] === '<') {
+          if (
+            markdown
+              .slice(destinationIndex + 1, destinationIndex + 9)
+              .toLowerCase() !== 'https://'
+          ) {
+            previousCharacterWasUnescapedExclamation = false;
+            continue;
+          }
+          end = destinationIndex + 1;
+          while (
+            end < markdown.length &&
+            markdown[end] !== '>' &&
+            markdown[end] !== '<' &&
+            markdown[end] !== '\n'
+          ) {
+            end += 1;
+          }
+          if (
+            markdown[end] === '>' &&
+            markdown
+              .slice(destinationIndex + 1, destinationIndex + 9)
+              .toLowerCase() === 'https://'
+          ) {
+            raw = markdown.slice(destinationIndex + 1, end);
+          }
+        } else if (destinationIndex < markdown.length) {
+          const { nextSpecial, nextSmaller } = getDestinationIndexes();
+          const unmatchedClose =
+            nextSmaller[destinationIndex] <= markdown.length
+              ? nextSmaller[destinationIndex] - 1
+              : markdown.length;
+          end = Math.min(nextSpecial[destinationIndex], unmatchedClose);
+          if (
+            markdown
+              .slice(destinationIndex, destinationIndex + 8)
+              .toLowerCase() === 'https://'
+          ) {
+            raw = markdown.slice(destinationIndex, end);
+          }
+        }
         if (raw !== undefined) {
           markdownCandidates.push({
-            index: openBracket.index - 1,
-            end: markdownDestinationPattern.lastIndex,
+            index: openBracket - 1,
+            end: end + (markdown[end] === '>' ? 1 : 0),
             raw,
             kind: 'markdown',
           });
@@ -82,15 +228,17 @@ const imageUrlCandidatesFromMarkdown = (
     }
     previousCharacterWasUnescapedExclamation = character === '!';
   }
-  for (const match of markdown.matchAll(referenceDefinitionPattern)) {
-    const raw = match[1] ?? match[2];
-    if (raw !== undefined && match.index !== undefined) {
-      referenceCandidates.push({
-        index: match.index,
-        end: match.index + match[0].length,
-        raw,
-        kind: 'markdown',
-      });
+  if (markdown.includes(':')) {
+    for (const match of markdown.matchAll(referenceDefinitionPattern)) {
+      const raw = match[1] ?? match[2];
+      if (raw !== undefined && match.index !== undefined) {
+        referenceCandidates.push({
+          index: match.index,
+          end: match.index + match[0].length,
+          raw,
+          kind: 'markdown',
+        });
+      }
     }
   }
   for (
@@ -100,19 +248,36 @@ const imageUrlCandidatesFromMarkdown = (
   ) {
     const startIndex = startMatch.index;
     const attributesStartIndex = startIndex + 4;
-    const scanEndIndex = Math.min(markdown.length, attributesStartIndex + 1000);
     let quote: string | null = null;
     let previousNonSpaceCharacter = '';
     let tagEndIndex: number | null = null;
     let abortedAtIndex: number | null = null;
+    let closingDoubleQuoteIndex = -1;
+    let closingSingleQuoteIndex = -1;
     for (
       let characterIndex = attributesStartIndex;
-      characterIndex < scanEndIndex;
+      characterIndex < markdown.length;
       characterIndex += 1
     ) {
       const character = markdown[characterIndex];
       if (quote !== null) {
-        if (character === quote) quote = null;
+        let closingQuoteIndex =
+          quote === '"' ? closingDoubleQuoteIndex : closingSingleQuoteIndex;
+        if (closingQuoteIndex === -1 || closingQuoteIndex < characterIndex) {
+          closingQuoteIndex = markdown.indexOf(quote, characterIndex);
+          if (quote === '"') {
+            closingDoubleQuoteIndex = closingQuoteIndex;
+          } else {
+            closingSingleQuoteIndex = closingQuoteIndex;
+          }
+        }
+        if (closingQuoteIndex === -1) {
+          htmlImageStartPattern.lastIndex = attributesStartIndex;
+          break;
+        }
+        characterIndex = closingQuoteIndex;
+        quote = null;
+        previousNonSpaceCharacter = character;
         continue;
       }
       if (
@@ -127,25 +292,26 @@ const imageUrlCandidatesFromMarkdown = (
         tagEndIndex = characterIndex;
         break;
       }
-      if (!/\s/.test(character)) previousNonSpaceCharacter = character;
+      if (!isWhitespaceCharacter(character))
+        previousNonSpaceCharacter = character;
     }
     if (tagEndIndex !== null) {
-      const attributes = markdown.slice(attributesStartIndex, tagEndIndex);
-      const sourceMatch = htmlImageSourcePattern.exec(attributes);
-      const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
-      if (raw !== undefined) {
-        htmlCandidates.push({
-          index: startIndex,
-          end: tagEndIndex + 1,
-          raw,
-          kind: 'html',
-        });
+      if (hasHtmlImageSourceName(markdown, attributesStartIndex, tagEndIndex)) {
+        const attributes = markdown.slice(attributesStartIndex, tagEndIndex);
+        const sourceMatch = htmlImageSourcePattern.exec(attributes);
+        const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
+        if (raw !== undefined) {
+          htmlCandidates.push({
+            index: startIndex,
+            end: tagEndIndex + 1,
+            raw,
+            kind: 'html',
+          });
+        }
       }
       htmlImageStartPattern.lastIndex = tagEndIndex + 1;
     } else if (abortedAtIndex !== null) {
       htmlImageStartPattern.lastIndex = abortedAtIndex;
-    } else {
-      htmlImageStartPattern.lastIndex = scanEndIndex;
     }
   }
   const candidates: ImageUrlCandidate[] = [];
@@ -243,7 +409,7 @@ export const extractProxyableImageUrlsFromMarkdown = (
     try {
       value =
         candidate.kind === 'markdown'
-          ? encodeURI(candidate.raw).replace(/%25/g, '%')
+          ? encodeMarkdownImageUrl(candidate.raw)
           : candidate.raw;
     } catch {
       continue;
@@ -251,7 +417,7 @@ export const extractProxyableImageUrlsFromMarkdown = (
     value = decodeHtmlReferences(value);
     if (seen.has(value)) continue;
     seen.add(value);
-    if (isProxyableImageUrl(value)) urls.push(value);
+    if (isProxyableExtractedImageUrl(value)) urls.push(value);
   }
   return urls;
 };
