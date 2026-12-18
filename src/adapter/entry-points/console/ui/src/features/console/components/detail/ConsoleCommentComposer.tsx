@@ -440,7 +440,8 @@ export const ConsoleCommentComposer = ({
             : `${body}\n\n${draftRef.current}`;
         const remainingStash = new Map(
           [...uploadedMarkdownStashRef.current].map(
-            ([fileName, markdowns]) => [fileName, [...markdowns]] as [string, string[]],
+            ([fileName, markdowns]) =>
+              [fileName, [...markdowns]] as [string, string[]],
           ),
         );
         const restoredDraft = restoredText.replace(
@@ -567,7 +568,8 @@ export const ConsoleCommentComposer = ({
           typeof result.markdown === 'string'
         ) {
           if (!isStillInDraft) {
-            const stashed = uploadedMarkdownStashRef.current.get(file.name) ?? [];
+            const stashed =
+              uploadedMarkdownStashRef.current.get(file.name) ?? [];
             uploadedMarkdownStashRef.current.set(file.name, [
               ...stashed,
               result.markdown,
