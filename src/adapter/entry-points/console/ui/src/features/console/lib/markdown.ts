@@ -21,8 +21,15 @@ type IssueReferenceToken = Tokens.Generic & {
 
 const SAME_REPOSITORY_REFERENCE_PATTERN = /^#(\d+)\b/;
 const CROSS_REPOSITORY_REFERENCE_PATTERN = /^([\w.-]+)\/([\w.-]+)#(\d+)\b/;
-const REFERENCE_START_PATTERN = /[\w.-]+\/[\w.-]+#\d|#\d/g;
 const REFERENCE_PRECEDING_CHARACTER_PATTERN = /[\w/:@-]/;
+
+const isReferenceWordCharacter = (character: string): boolean =>
+  (character >= '0' && character <= '9') ||
+  (character >= 'A' && character <= 'Z') ||
+  (character >= 'a' && character <= 'z') ||
+  character === '_' ||
+  character === '.' ||
+  character === '-';
 
 const escapeRegularExpression = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -36,10 +43,48 @@ const isReferenceBoundary = (source: string, index: number): boolean =>
   index === 0 || !REFERENCE_PRECEDING_CHARACTER_PATTERN.test(source[index - 1]);
 
 const referenceStartIndex = (source: string): number | undefined => {
-  for (const match of source.matchAll(REFERENCE_START_PATTERN)) {
-    if (match.index !== undefined && isReferenceBoundary(source, match.index)) {
-      return match.index;
+  let position = 0;
+  while (position < source.length) {
+    let hashIndex = source.indexOf('#', position);
+    while (
+      hashIndex !== -1 &&
+      (hashIndex + 1 >= source.length ||
+        source.charCodeAt(hashIndex + 1) < 48 ||
+        source.charCodeAt(hashIndex + 1) > 57)
+    ) {
+      hashIndex = source.indexOf('#', hashIndex + 1);
     }
+    if (hashIndex === -1) {
+      return undefined;
+    }
+    let start = hashIndex;
+    let repositoryStart = hashIndex;
+    while (
+      repositoryStart > position &&
+      isReferenceWordCharacter(source[repositoryStart - 1])
+    ) {
+      repositoryStart -= 1;
+    }
+    if (
+      repositoryStart < hashIndex &&
+      repositoryStart - 1 >= position &&
+      source[repositoryStart - 1] === '/'
+    ) {
+      let ownerStart = repositoryStart - 1;
+      while (
+        ownerStart > position &&
+        isReferenceWordCharacter(source[ownerStart - 1])
+      ) {
+        ownerStart -= 1;
+      }
+      if (ownerStart < repositoryStart - 1) {
+        start = ownerStart;
+      }
+    }
+    if (isReferenceBoundary(source, start)) {
+      return start;
+    }
+    position = hashIndex + 2;
   }
   return undefined;
 };
