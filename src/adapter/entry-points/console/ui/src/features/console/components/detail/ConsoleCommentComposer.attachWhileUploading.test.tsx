@@ -48,8 +48,12 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
     expect(uploadFiles).toHaveBeenLastCalledWith(secondFile);
 
     await act(async () => {
-      resolvers[1]('![second.png](https://github.com/user-attachments/second)');
       resolvers[0]('![first.png](https://github.com/user-attachments/first)');
+    });
+    expect(getByText('Uploading second.png…')).toBeTruthy();
+
+    await act(async () => {
+      resolvers[1]('![second.png](https://github.com/user-attachments/second)');
     });
 
     await waitFor(() => {
