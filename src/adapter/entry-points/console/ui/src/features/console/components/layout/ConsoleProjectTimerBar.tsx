@@ -1,9 +1,10 @@
+import { useConsoleNow } from '../../hooks/useConsoleNow';
 import { computeProjectTimerState } from '../../logic/projectTimer';
 
 export type ConsoleProjectTimerBarProps = {
   timerEndsAt: string | null;
   timerTotalSeconds: number | null;
-  now: number;
+  now?: number;
 };
 
 const formatRemainingTime = (remainingSeconds: number): string => {
@@ -23,7 +24,8 @@ export const ConsoleProjectTimerBar = ({
   timerTotalSeconds,
   now,
 }: ConsoleProjectTimerBarProps) => {
-  const state = computeProjectTimerState(timerEndsAt, timerTotalSeconds, now);
+  const clockNow = useConsoleNow(now === undefined);
+  const state = computeProjectTimerState(timerEndsAt, timerTotalSeconds, now ?? clockNow);
   if (state === null) {
     return null;
   }

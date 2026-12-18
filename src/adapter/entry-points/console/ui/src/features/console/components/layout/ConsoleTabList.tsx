@@ -2,9 +2,9 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   formatRefreshInterval,
-  formatSnapshotAge,
 } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
+import { ConsoleSnapshotAge } from '../common/ConsoleSnapshotAge';
 
 export type ConsoleTabBarProps = {
   activeTab: ConsoleTabName;
@@ -24,7 +24,7 @@ export type ConsoleTabBarProps = {
   settingsButton?: ReactNode;
   projectUrl?: string | null;
   onFleetTaskCreate?: (() => void) | null;
-  now: number;
+  now?: number;
 };
 
 export const ConsoleTabList = ({
@@ -197,7 +197,7 @@ export const ConsoleTabList = ({
             title={generatedAt}
           >
             {fromCache ? '(cached) ' : ''}snapshot:{' '}
-            {formatSnapshotAge(generatedAt, now)}
+            <ConsoleSnapshotAge iso={generatedAt} now={now} />
           </span>
         )}
         {lastRefreshedAt !== null && (
@@ -205,7 +205,7 @@ export const ConsoleTabList = ({
             className="console-tab-geninfo console-tab-refreshinfo"
             title={new Date(lastRefreshedAt).toISOString()}
           >
-            ↻ {formatSnapshotAge(new Date(lastRefreshedAt).toISOString(), now)}
+            ↻ <ConsoleSnapshotAge iso={new Date(lastRefreshedAt).toISOString()} now={now} />
             {refreshIntervalMs !== null
               ? ` · ${formatRefreshInterval(refreshIntervalMs)}`
               : ''}

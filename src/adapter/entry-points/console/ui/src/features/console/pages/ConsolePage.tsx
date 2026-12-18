@@ -55,7 +55,6 @@ import {
   parseTabFromPath,
   useConsoleNavigation,
 } from '../hooks/useConsoleNavigation';
-import { useConsoleNow } from '../hooks/useConsoleNow';
 import {
   generateActionId,
   useConsoleOperations,
@@ -176,7 +175,6 @@ import {
   parseDependedIssueUrlsInput,
   patchTaskInStories,
 } from '../logic/consoleStoryTaskPatch';
-import { buildConsoleTimerHeaderView } from '../logic/consoleTimerHeader';
 import type {
   ConsoleCommentCreateTaskRestore,
   ConsoleCreateTaskBridge,
@@ -1213,10 +1211,8 @@ export const ConsolePage = () => {
   );
   const { createdTaskUrls, dismissCreatedTaskUrl } =
     useConsoleCreatedTaskUrls();
-  const now = useConsoleNow(true);
-
-  const timerHeaderView = timerMode
-    ? buildConsoleTimerHeaderView({
+  const timerHeaderInput = timerMode
+    ? {
         pjcode,
         pjcodes,
         projectMinutes,
@@ -1224,8 +1220,7 @@ export const ConsolePage = () => {
         projectAwaitingOwnerCounts,
         projectErrors,
         timerStartedAtMs,
-        nowMs: now,
-      })
+      }
     : null;
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -3239,7 +3234,7 @@ export const ConsolePage = () => {
               onChangeMinutes={changeDraftMinutes}
               onSave={saveSettings}
               onClose={closeSettings}
-              timerHeaderView={timerHeaderView}
+              timerHeaderInput={timerHeaderInput ?? undefined}
             />
             <button
               type="button"
@@ -3358,7 +3353,6 @@ export const ConsolePage = () => {
               }
             : null
         }
-        now={now}
       />
       <ConsoleOfflineSubmitBar
         isOnline={actionQueue.consoleOnline}
@@ -3418,7 +3412,6 @@ export const ConsolePage = () => {
       <ConsoleProjectTimerBar
         timerEndsAt={activeSnapshot?.timerEndsAt ?? null}
         timerTotalSeconds={activeSnapshot?.timerTotalSeconds ?? null}
-        now={now}
       />
       {activeTab === 'stories' && selectedItem === null ? (
         <div className="console-list-screen">
@@ -3466,7 +3459,6 @@ export const ConsolePage = () => {
               onSetNextActionDate: handleSetTaskNextActionDate,
               onSetNextActionHour: handleSetTaskNextActionHour,
             }}
-            now={now}
           />
         </div>
       ) : selectedItem === null || pjcode === null ? (
@@ -3496,7 +3488,6 @@ export const ConsolePage = () => {
               storyColors={storyColors}
               statusOptions={statusOptions}
               activeItemId={null}
-              now={now}
               isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
@@ -3519,7 +3510,6 @@ export const ConsolePage = () => {
               storyColors={storyColors}
               statusOptions={statusOptions}
               activeItemId={null}
-              now={now}
               isLoading={isActiveTabLoading}
               error={error}
               onSelectItem={(item) => navigation.openItem(item.projectItemId)}
@@ -3546,7 +3536,6 @@ export const ConsolePage = () => {
             storyName={storyNameForSelected}
             storyOptionId={storyOptionIdForSelected}
             overlayStatus={overlayStatusForSelected}
-            now={now}
             initialCommentDraft={
               commentDrafts.current.get(selectedItem.projectItemId) ?? ''
             }

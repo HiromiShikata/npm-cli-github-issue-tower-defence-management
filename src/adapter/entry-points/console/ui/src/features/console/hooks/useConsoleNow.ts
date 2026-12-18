@@ -1,36 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const CLOCK_TICK_MS = 1000;
+let intervalId: ReturnType<typeof setInterval> | null = null;
+const subscribers = new Set<() => void>();
 
-export const useConsoleNow = (enabled: boolean): number => {
+const startClock = (): void => {
+  if (intervalId !== null || document.visibilityState === 'hidden') return;
+  intervalId = setInterval(() => {
+    for (const subscriber of subscribers) subscriber();
+  }, CLOCK_TICK_MS);
+};
+
+const stopClock = (): void => {
+  if (intervalId === null) return;
+  clearInterval(intervalId);
+  intervalId = null;
+};
+
+const handleVisibilityChange = (): void => {
+  if (document.visibilityState === 'hidden') stopClock();
+  else startClock();
+};
+
+export const useConsoleNow = (enabled = true): number => {
   const [now, setNow] = useState(() => Date.now());
-
+  const subscriber = useCallback(() => setNow(Date.now()), []);
   useEffect(() => {
     if (!enabled) return;
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-    const start = (): void => {
-      if (intervalId !== null) return;
-      setNow(Date.now());
-      intervalId = setInterval(() => {
-        setNow(Date.now());
-      }, CLOCK_TICK_MS);
-    };
-    const stop = (): void => {
-      if (intervalId === null) return;
-      clearInterval(intervalId);
-      intervalId = null;
-    };
-    const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') stop();
-      else start();
-    };
-    if (document.visibilityState !== 'hidden') start();
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    subscribers.add(subscriber);
+    if (subscribers.size === 1) {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    startClock();
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      stop();
+      subscribers.delete(subscriber);
+      if (subscribers.size === 0) {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        stopClock();
+      }
     };
-  }, [enabled]);
-
+  }, [enabled, subscriber]);
   return now;
 };

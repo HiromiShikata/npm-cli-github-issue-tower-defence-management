@@ -323,7 +323,7 @@ export type ConsoleItemDetailContainerProps = {
   storyName: string | null;
   storyOptionId?: string | null;
   overlayStatus: ConsoleOverlayStatus | null;
-  now: number;
+  now?: number;
   initialCommentDraft?: string;
   onCommentDraftChange?: (draft: string) => void;
   onUploadFile?: (
@@ -378,7 +378,6 @@ export const ConsoleItemDetailContainer = ({
   storyName,
   storyOptionId,
   overlayStatus,
-  now,
   initialCommentDraft,
   onCommentDraftChange,
   onUploadFile,
@@ -1526,7 +1525,6 @@ export const ConsoleItemDetailContainer = ({
         relatedPullRequestsError={detail.relatedPullRequestsError}
         unconfirmedSections={detail.unconfirmedSections}
         consoleOnline={consoleOnline}
-        now={now}
         buildImageProxyUrl={resolveImageProxyUrl}
         itemUrl={item.url}
         renderReferenceLink={renderReferenceLink}

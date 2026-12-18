@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ConsoleTimerHeaderView } from '../../logic/consoleTimerHeader';
+import { useConsoleNow } from '../../hooks/useConsoleNow';
+import {
+  buildConsoleTimerHeaderView,
+  type ConsoleTimerHeaderView,
+  type ConsoleTimerHeaderViewBuildInput,
+} from '../../logic/consoleTimerHeader';
 import { DEFAULT_TIMER_MINUTES } from '../../logic/timerSettings';
 import { ConsoleToggleSwitch } from '../shared/ConsoleToggleSwitch';
 
@@ -20,6 +25,7 @@ export type ConsoleTimerSettingsModalDialogProps = {
   onSave: () => void;
   onClose: () => void;
   timerHeaderView?: ConsoleTimerHeaderView | null;
+  timerHeaderInput?: ConsoleTimerHeaderViewBuildInput;
 };
 
 export const ConsoleTimerSettingsModalDialog = ({
@@ -38,7 +44,13 @@ export const ConsoleTimerSettingsModalDialog = ({
   onSave,
   onClose,
   timerHeaderView,
+  timerHeaderInput,
 }: ConsoleTimerSettingsModalDialogProps) => {
+  const clockNow = useConsoleNow(timerHeaderInput !== undefined);
+  const liveTimerHeaderView =
+    timerHeaderInput === undefined
+      ? timerHeaderView
+      : buildConsoleTimerHeaderView({ ...timerHeaderInput, nowMs: clockNow });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [dialogPos, setDialogPos] = useState<{
     top: number;
@@ -68,25 +80,25 @@ export const ConsoleTimerSettingsModalDialog = ({
         ref={buttonRef}
         type="button"
         className={`console-timer-settings-button${isTimerActive ? ' console-timer-settings-button--active' : ''}`}
-        {...(timerHeaderView !== null && timerHeaderView !== undefined
-          ? { 'data-tone': timerHeaderView.tone }
+        {...(liveTimerHeaderView !== null && liveTimerHeaderView !== undefined
+          ? { 'data-tone': liveTimerHeaderView.tone }
           : {})}
         aria-label="Timer"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         onClick={onOpen}
       >
-        {timerHeaderView === null || timerHeaderView === undefined ? (
+        {liveTimerHeaderView === null || liveTimerHeaderView === undefined ? (
           '⏱'
         ) : (
           <span className="console-timer-settings-button-pill">
             <span>⏱</span>
             <span className="console-timer-settings-button-time">
-              {timerHeaderView.timeText}
+              {liveTimerHeaderView.timeText}
             </span>
             <span className="console-timer-settings-button-arrow">→</span>
             <span className="console-timer-settings-button-next">
-              {timerHeaderView.nextText}
+              {liveTimerHeaderView.nextText}
             </span>
           </span>
         )}

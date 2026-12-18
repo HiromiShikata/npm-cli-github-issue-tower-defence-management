@@ -1,9 +1,9 @@
 import { formatCrossReferenceLabel } from '../../logic/commentCrossReferences';
-import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
   ConsoleCrossReference,
   ConsoleCrossReferenceSource,
 } from '../../logic/types';
+import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 
 export type CrossReferenceIconKind =
   | 'open-issue'
@@ -83,7 +83,7 @@ const CrossReferenceIcon = ({ kind }: { kind: CrossReferenceIconKind }) => {
 export type ConsoleCrossReferenceListProps = {
   references: ConsoleCrossReference[];
   currentNameWithOwner: string;
-  now: number;
+  now?: number;
 };
 
 export const ConsoleCrossReferenceList = ({
@@ -123,7 +123,7 @@ export const ConsoleCrossReferenceList = ({
               className="console-cross-reference-time"
               dateTime={reference.referencedAt}
             >
-              {formatRelativeTime(reference.referencedAt, now)}
+              <ConsoleRelativeTime iso={reference.referencedAt} now={now} />
             </time>
           </a>
         </li>

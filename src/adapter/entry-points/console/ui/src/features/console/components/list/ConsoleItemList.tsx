@@ -16,7 +16,7 @@ export type ConsoleListViewProps = {
   storyColors: ConsoleStoryColorSource;
   statusOptions?: ConsoleFieldOption[];
   activeItemId: string | null;
-  now: number;
+  now?: number;
   isLoading: boolean;
   error: string | null;
   onSelectItem: (item: ConsoleListItem) => void;

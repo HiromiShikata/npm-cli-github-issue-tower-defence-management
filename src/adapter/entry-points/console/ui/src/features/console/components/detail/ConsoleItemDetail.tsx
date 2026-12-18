@@ -14,7 +14,6 @@ import {
 } from '../../logic/references';
 import {
   formatFullTimestamp,
-  formatRelativeTime,
 } from '../../logic/relativeTime';
 import type {
   ConsoleChangedFile,
@@ -31,6 +30,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../../logic/types';
+import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 import type { ConsoleReferenceLinkRenderer } from '../content/ConsoleMarkdownContent';
 import { ConsoleMarkdownContent } from '../content/ConsoleMarkdownContent';
 import { ConsolePanel } from '../layout/ConsolePanel';
@@ -96,7 +96,7 @@ export type ConsoleItemDetailProps = {
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
   consoleOnline?: boolean;
-  now: number;
+  now?: number;
   commentComposer: ReactNode;
   operationBar: ReactNode;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -415,7 +415,7 @@ export const ConsoleItemDetail = ({
             className="console-detail-createdat"
             title={formatFullTimestamp(item.createdAt)}
           >
-            opened {formatRelativeTime(item.createdAt, now)}
+            opened <ConsoleRelativeTime iso={item.createdAt} now={now} />
           </span>
           <ConsoleCopyUrlButton url={item.url} />
           {item.labels.map((label) => (

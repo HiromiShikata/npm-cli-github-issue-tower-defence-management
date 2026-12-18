@@ -1,11 +1,11 @@
-import { formatRelativeTime } from '../../logic/relativeTime';
 import type { ConsoleCommit } from '../../logic/types';
+import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 
 export type ConsoleCommitListProps = {
   commits: ConsoleCommit[];
   isLoading: boolean;
   error: string | null;
-  now: number;
+  now?: number;
 };
 
 const shortSha = (sha: string): string => sha.slice(0, 7);
@@ -40,7 +40,7 @@ export const ConsoleCommitList = ({
           <span className="console-commit-sha">{shortSha(commit.sha)}</span>
           <span className="console-commit-author">{commit.author}</span>
           <span className="console-commit-time">
-            {formatRelativeTime(commit.authoredAt, now)}
+            <ConsoleRelativeTime iso={commit.authoredAt} now={now} />
           </span>
         </li>
       ))}

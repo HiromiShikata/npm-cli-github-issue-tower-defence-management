@@ -20,13 +20,13 @@ import type {
   ConsoleCreateTaskBridge,
 } from '../../logic/createTaskProject';
 import { resolveCreateTaskDialogOptions } from '../../logic/createTaskProject';
-import { formatRelativeTime } from '../../logic/relativeTime';
 import type {
   ConsoleComment,
   ConsoleCrossReference,
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../logic/types';
+import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 import type {
   ConsoleCheckboxToggleHandler,
   ConsoleReferenceLinkRenderer,
@@ -58,7 +58,7 @@ type ConsoleCommentBodyExpandedProps = {
   comment: ConsoleComment;
   crossReferences: ConsoleCrossReference[];
   currentNameWithOwner: string;
-  now: number;
+  now?: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
@@ -123,7 +123,7 @@ export type ConsoleCommentListProps = {
   isLoading: boolean;
   isReadingStoredCopy?: boolean;
   error: string | null;
-  now: number;
+  now?: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
@@ -301,7 +301,7 @@ export const ConsoleCommentList = ({
         >
           <span className="console-comment-author">{comment.author}</span>
           <span className="console-comment-time">
-            {formatRelativeTime(comment.createdAt, now)}
+            <ConsoleRelativeTime iso={comment.createdAt} now={now} />
           </span>
           {!isExpanded && (
             <span className="console-comment-body-preview">
