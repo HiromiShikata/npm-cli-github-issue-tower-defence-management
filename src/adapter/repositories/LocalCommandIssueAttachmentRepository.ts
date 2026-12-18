@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -7,6 +7,14 @@ import {
   IssueAttachmentUploadResult,
 } from '../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import {
+  createFfmpegVideoSplitter,
+  GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
+  isOversizedVideoAttachment,
+  VideoSplitter,
+  videoPartFileName,
+  videoPartMaxBytes,
+} from './videoAttachmentSplitter';
 
 export const UPLOAD_COMMAND = 'upload-file-to-gh-issue';
 
@@ -186,8 +194,145 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     private readonly writeLogLine: (line: string) => void = (line) =>
       console.error(line),
     private readonly nowEpochMs: () => number = () => Date.now(),
+    private readonly videoAttachmentLimitBytes: number = GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
+    private readonly splitVideo: VideoSplitter = createFfmpegVideoSplitter(
+      localCommandRunner,
+    ),
   ) {}
 
+  private async uploadPlainFilesAsBatch(
+    issueOrPullRequestUrl: string,
+    files: { fileName: string; content: Uint8Array }[],
+  ): Promise<IssueAttachmentUploadResult[]> {
+    const results = await this.uploadAttachment({
+      issueOrPullRequestUrl,
+      files,
+    });
+    if (typeof results === 'string') {
+      throw new Error(
+        `${UPLOAD_COMMAND} returned a single markdown for a batch`,
+      );
+    }
+    return results;
+  }
+
+  private async uploadSplittingOversizedVideos(
+    issueOrPullRequestUrl: string,
+    files: { fileName: string; content: Uint8Array }[],
+  ): Promise<IssueAttachmentUploadResult[]> {
+    const directory = await mkdtemp(
+      join(this.temporaryDirectoryRoot, 'console-attachment-split-'),
+    );
+    try {
+      const isSplitTarget = (file: {
+        fileName: string;
+        content: Uint8Array;
+      }): boolean =>
+        isOversizedVideoAttachment(
+          file.fileName,
+          file.content.byteLength,
+          this.videoAttachmentLimitBytes,
+        );
+      const plainFiles = files.filter((file) => !isSplitTarget(file));
+      const plainResults =
+        plainFiles.length === 0
+          ? []
+          : await this.uploadPlainFilesAsBatch(
+              issueOrPullRequestUrl,
+              plainFiles,
+            );
+      const results: IssueAttachmentUploadResult[] = [];
+      let plainPosition = 0;
+      for (const [index, file] of files.entries()) {
+        if (isSplitTarget(file)) {
+          results.push(
+            await this.uploadSplitVideo(
+              issueOrPullRequestUrl,
+              file,
+              index,
+              directory,
+            ),
+          );
+          continue;
+        }
+        results.push(plainResults[plainPosition]);
+        plainPosition += 1;
+      }
+      return results;
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private async uploadSplitVideo(
+    issueOrPullRequestUrl: string,
+    file: { fileName: string; content: Uint8Array },
+    index: number,
+    directory: string,
+  ): Promise<IssueAttachmentUploadResult> {
+    let partPaths: string[];
+    try {
+      const inputPath = join(
+        directory,
+        `source-${index}${resolveAttachmentExtension(file.fileName)}`,
+      );
+      const outputDirectory = join(directory, `parts-${index}`);
+      await writeFile(inputPath, file.content);
+      await mkdir(outputDirectory);
+      partPaths = await this.splitVideo({
+        inputPath,
+        outputDirectory,
+        partMaxBytes: videoPartMaxBytes(this.videoAttachmentLimitBytes),
+      });
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      this.logUploadFailure(
+        issueOrPullRequestUrl,
+        file.fileName,
+        'none',
+        errorText,
+        false,
+      );
+      return {
+        fileName: file.fileName,
+        status: 'failed',
+        error: `video split failed: ${errorText}`,
+        permanent: false,
+      };
+    }
+    const markdowns: string[] = [];
+    for (const [position, partPath] of partPaths.entries()) {
+      const [partResult] = await this.uploadPlainFilesAsBatch(
+        issueOrPullRequestUrl,
+        [
+          {
+            fileName: videoPartFileName(file.fileName, position + 1),
+            content: await readFile(partPath),
+          },
+        ],
+      );
+      if (partResult.status === 'failed') {
+        return {
+          fileName: file.fileName,
+          status: 'failed',
+          error: `part ${position + 1} of ${partPaths.length} failed: ${partResult.error}`,
+          permanent: partResult.permanent,
+          ...(partResult.rateLimited !== undefined
+            ? { rateLimited: partResult.rateLimited }
+            : {}),
+          ...(partResult.retryNotBeforeEpochMs !== undefined
+            ? { retryNotBeforeEpochMs: partResult.retryNotBeforeEpochMs }
+            : {}),
+        };
+      }
+      markdowns.push(partResult.markdown);
+    }
+    return {
+      fileName: file.fileName,
+      status: 'uploaded',
+      markdown: markdowns.join('\n'),
+    };
+  }
   private logUploadFailure(
     issueOrPullRequestUrl: string,
     fileName: string,
@@ -229,6 +374,28 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     const files = isBatchUpload
       ? request.files
       : [{ fileName: request.fileName, content: request.content }];
+    if (
+      files.some((file) =>
+        isOversizedVideoAttachment(
+          file.fileName,
+          file.content.byteLength,
+          this.videoAttachmentLimitBytes,
+        ),
+      )
+    ) {
+      const results = await this.uploadSplittingOversizedVideos(
+        request.issueOrPullRequestUrl,
+        files,
+      );
+      if (isBatchUpload) {
+        return results;
+      }
+      const [result] = results;
+      if (result.status === 'uploaded') {
+        return result.markdown;
+      }
+      throw new Error(`${UPLOAD_COMMAND} failed: ${result.error}`);
+    }
     const directory = await mkdtemp(
       join(this.temporaryDirectoryRoot, 'console-attachment-'),
     );
