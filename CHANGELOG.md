@@ -1,3 +1,11 @@
+## [2.263.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.0...v2.263.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **console:** do not set cookie for a rejected query token on page redirect ([#4099](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4099)) ([e399d76](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e399d761c63603a61bdc5f255db201d0b7b6c103))
+* **start-preparation:** launch aw spawns concurrently with a bounded limit ([#4098](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4098)) ([0510833](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0510833f3ea21b8977dce0cee3e9d2b5d7faf049))
+
 # [2.263.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.14...v2.263.0) (2026-12-18)
 
 
