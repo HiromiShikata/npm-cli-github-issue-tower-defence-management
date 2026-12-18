@@ -2,20 +2,12 @@ type SchedulerWithYield = {
   yield: (() => Promise<void>) & { _isMockFunction?: boolean };
 };
 
-type SchedulerHost = {
-  scheduler?: SchedulerWithYield;
-  setTimeout: typeof setTimeout;
-};
-
-type JestGlobalWithScheduler = typeof globalThis & {
+type SchedulerHost = typeof globalThis & {
   scheduler?: SchedulerWithYield;
 };
 
 export const yieldToMainThread = (): Promise<void> => {
-  const schedulerHost: SchedulerHost =
-    typeof global !== 'undefined'
-      ? (global as JestGlobalWithScheduler)
-      : globalThis;
+  const schedulerHost: SchedulerHost = globalThis;
   const schedulerYield = schedulerHost.scheduler?.yield;
   if (typeof schedulerYield === 'function') {
     const yielded = schedulerYield();
