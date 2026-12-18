@@ -42,7 +42,9 @@ describe('ConsoleMarkdownImage stall recovery', () => {
       'data-status',
       'loading',
     );
-    expect(image).toHaveAttribute('src', source);
+    expect(image.getAttribute('src')).toMatch(
+      new RegExp(`^${source.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}[?&]`),
+    );
     fireEvent.load(image);
     expect(screen.queryByTestId('console-markdown-image-frame')).not.toBeInTheDocument();
   });
