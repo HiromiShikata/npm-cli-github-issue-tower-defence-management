@@ -22,6 +22,23 @@ describe('yieldToMainThread', () => {
     expect(schedulerYield).toHaveBeenCalledTimes(1);
   });
 
+  it('calls scheduler.yield with scheduler as its receiver', async () => {
+    const schedulerObject = {
+      yield() {
+        if (this !== schedulerObject) {
+          throw new TypeError('Illegal invocation');
+        }
+        return Promise.resolve();
+      },
+    };
+    Object.defineProperty(globalThis, 'scheduler', {
+      configurable: true,
+      value: schedulerObject,
+    });
+
+    await expect(yieldToMainThread()).resolves.toBeUndefined();
+  });
+
   it('uses a zero-delay macrotask without scheduler', async () => {
     jest.useFakeTimers();
     Object.defineProperty(globalThis, 'scheduler', {

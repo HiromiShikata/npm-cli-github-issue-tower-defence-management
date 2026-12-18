@@ -64,6 +64,21 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/a?x=1&y=2'],
     ],
     [
+      'reference URL decodes a named entity in a query',
+      '[r]: https://github.com/user-attachments/assets/a?x=1&copy;2',
+      ['https://github.com/user-attachments/assets/a?x=1©2'],
+    ],
+    [
+      'reference URL decodes a numeric entity in a path',
+      '[r]: https://github.com/user-attachments/assets/&#x41;b',
+      ['https://github.com/user-attachments/assets/Ab'],
+    ],
+    [
+      'reference URL decodes a non-breaking-space entity in a path',
+      '[r]: https://github.com/user-attachments/assets/a&nbsp;b',
+      ['https://github.com/user-attachments/assets/a b'],
+    ],
+    [
       'inline HTML image with double-quoted src',
       '<img src="https://private-user-images.githubusercontent.com/1/two.png">',
       ['https://private-user-images.githubusercontent.com/1/two.png'],
