@@ -1,3 +1,10 @@
+## [2.262.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.13...v2.262.14) (2026-12-18)
+
+
+### Bug Fixes
+
+* **console:** keep the attach button enabled while an upload is in progress ([#4091](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4091)) ([52a6a89](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/52a6a892d139fd520ae9f92b78730b24164ec084))
+
 ## [2.262.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.12...v2.262.13) (2026-12-18)
 
 
