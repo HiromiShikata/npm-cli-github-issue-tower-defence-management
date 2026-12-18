@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
 export type ConsoleMarkdownImageProps = {
@@ -19,7 +20,41 @@ export const ConsoleMarkdownImage = ({
   const imageRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const [status, setStatus] = useState<ConsoleMarkdownImageStatus>('loading');
+  const statusRef = useRef<ConsoleMarkdownImageStatus>('loading');
+  const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
+  statusRef.current = status;
+
+  const startAttempt = useCallback((reset = false) => {
+    if (reset) attemptRef.current = 0;
+    if (attemptRef.current >= 2) {
+      setStatus('failed');
+      return;
+    }
+    attemptRef.current += 1;
+    setStatus('loading');
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading') return undefined;
+    const timeoutId = window.setInterval(() => {
+      startAttempt();
+    }, 30000);
+    return () => window.clearInterval(timeoutId);
+  }, [status, startAttempt]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      if (statusRef.current === 'failed' || statusRef.current === 'loading') {
+        flushSync(() => {
+          startAttempt(true);
+          setStatus('loading');
+        });
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [startAttempt]);
 
   useLayoutEffect(() => {
     const image = imageRef.current;
@@ -34,7 +69,12 @@ export const ConsoleMarkdownImage = ({
   return (
     <>
       {status !== 'loaded' && (
-        <ConsoleMarkdownImageFrame status={status} src={src} alt={alt} />
+        <ConsoleMarkdownImageFrame
+          status={status}
+          src={src}
+          alt={alt}
+          onRetry={() => startAttempt(true)}
+        />
       )}
       <a
         ref={anchorRef}

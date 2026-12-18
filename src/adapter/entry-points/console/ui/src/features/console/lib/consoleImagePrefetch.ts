@@ -76,6 +76,8 @@ export const createImagePrefetcher = (options: {
   buildProxyUrl: (src: string, itemUrl: string) => string;
   dedupeKeyOf?: (src: string, itemUrl: string) => string;
   concurrency: number;
+  maxAttempts?: number;
+  timeoutMs?: number;
   gate?: ConsoleRequestPriorityGate;
   protectImages?: (
     proxyUrls: string[],
@@ -88,13 +90,16 @@ export const createImagePrefetcher = (options: {
   setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
+  retryFailed: () => void;
 } => {
   const queue: Array<{
     src: string;
     itemUrl: string;
     itemUrls: Set<string>;
+    attempts: number;
   }> = [];
   const seen = new Set<string>();
+  const failed = new Map<string, (typeof queue)[number]>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   const keyOf = (src: string, itemUrl: string): string =>
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
@@ -129,7 +134,9 @@ export const createImagePrefetcher = (options: {
     controller: AbortController;
     release: () => void;
     abortedByForeground: boolean;
+    settled: boolean;
   }>();
+  const maxAttempts = options.maxAttempts ?? 1;
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
       const release =
@@ -147,8 +154,34 @@ export const createImagePrefetcher = (options: {
         controller: new AbortController(),
         release,
         abortedByForeground: false,
+        settled: false,
       };
+      item.attempts += 1;
       running.add(runningItem);
+      const finish = (): boolean => {
+        if (runningItem.settled) return false;
+        runningItem.settled = true;
+        running.delete(runningItem);
+        inFlight -= 1;
+        runningItem.release();
+        return true;
+      };
+      const timeoutId =
+        options.timeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              if (!finish()) return;
+              runningItem.controller.abort();
+              const key = keyOf(item.src, item.itemUrl);
+              if (item.attempts < maxAttempts) {
+                queue.push(item);
+                queuedBySrc.set(key, item);
+              } else {
+                seen.delete(key);
+                failed.set(key, item);
+              }
+              pump();
+            }, options.timeoutMs);
       void options
         .fetchImage(
           options.buildProxyUrl(item.src, item.itemUrl),
@@ -156,18 +189,16 @@ export const createImagePrefetcher = (options: {
         )
         .then(
           () => {
-            if (runningItem.abortedByForeground) return;
-            running.delete(runningItem);
-            inFlight -= 1;
-            runningItem.release();
+            if (timeoutId !== undefined) clearTimeout(timeoutId);
+            if (runningItem.abortedByForeground || !finish()) return;
             pump();
           },
           (error: unknown) => {
-            if (runningItem.abortedByForeground) return;
-            running.delete(runningItem);
-            inFlight -= 1;
-            runningItem.release();
+            if (timeoutId !== undefined) clearTimeout(timeoutId);
+            if (runningItem.abortedByForeground || !finish()) return;
+            const key = keyOf(item.src, item.itemUrl);
             seen.delete(keyOf(item.src, item.itemUrl));
+            failed.set(key, item);
             console.warn(
               `Failed to prefetch console image ${item.src}:`,
               error,
@@ -181,6 +212,7 @@ export const createImagePrefetcher = (options: {
     gate.onForegroundStart(() => {
       Array.from(running).forEach((runningItem) => {
         runningItem.abortedByForeground = true;
+        runningItem.settled = true;
         running.delete(runningItem);
         queue.unshift(runningItem.item);
         queuedBySrc.set(
@@ -267,7 +299,7 @@ export const createImagePrefetcher = (options: {
             continue;
           }
           seen.add(key);
-          const item = { src, itemUrl, itemUrls: new Set([itemUrl]) };
+          const item = { src, itemUrl, itemUrls: new Set([itemUrl]), attempts: 0 };
           queue.push(item);
           queuedBySrc.set(key, item);
         }
@@ -279,6 +311,26 @@ export const createImagePrefetcher = (options: {
       pump();
     },
     prioritize,
+    retryFailed: () => {
+      for (const [key, item] of failed) {
+        if (
+          queuedBySrc.has(key) ||
+          Array.from(running).some(
+            ({ item: runningItem }) =>
+              keyOf(runningItem.src, runningItem.itemUrl) === key,
+          )
+        ) {
+          continue;
+        }
+        failed.delete(key);
+        item.attempts = 0;
+        seen.add(key);
+        queue.push(item);
+        queuedBySrc.set(key, item);
+      }
+      reorderQueue();
+      pump();
+    },
     protectItems: (itemUrls, nextBoardGroups) => {
       boardGroups = nextBoardGroups;
       const nextProtectedItemUrls = new Set(itemUrls);
@@ -322,6 +374,8 @@ export const createImagePrefetcher = (options: {
 
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
+  maxAttempts: 3,
+  timeoutMs: 30000,
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
   dedupeKeyOf: buildImageProxyUrl,
@@ -336,3 +390,11 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
     await response.blob();
   },
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void Promise.resolve().then(() => {
+      sharedConsoleImagePrefetcher.retryFailed();
+    });
+  });
+}
