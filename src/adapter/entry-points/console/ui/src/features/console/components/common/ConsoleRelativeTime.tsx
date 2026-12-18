@@ -6,7 +6,10 @@ type ConsoleRelativeTimeProps = { iso: string; now?: number };
 const ConsoleRelativeTimeWithNow = ({
   iso,
   now,
-}: { iso: string; now: number }) => <>{formatRelativeTime(iso, now)}</>;
+}: {
+  iso: string;
+  now: number;
+}) => <>{formatRelativeTime(iso, now)}</>;
 
 const ConsoleRelativeTimeLive = ({ iso }: { iso: string }) => {
   const clockNow = useConsoleNow();

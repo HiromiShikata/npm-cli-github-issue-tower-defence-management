@@ -12,9 +12,7 @@ import {
   parseGitHubReferenceUrl,
   parseNameWithOwner,
 } from '../../logic/references';
-import {
-  formatFullTimestamp,
-} from '../../logic/relativeTime';
+import { formatFullTimestamp } from '../../logic/relativeTime';
 import type {
   ConsoleChangedFile,
   ConsoleColor,

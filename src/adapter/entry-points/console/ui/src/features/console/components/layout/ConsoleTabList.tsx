@@ -1,8 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  formatRefreshInterval,
-} from '../../logic/relativeTime';
+import { formatRefreshInterval } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
 import { ConsoleSnapshotAge } from '../common/ConsoleSnapshotAge';
 
@@ -205,7 +203,11 @@ export const ConsoleTabList = ({
             className="console-tab-geninfo console-tab-refreshinfo"
             title={new Date(lastRefreshedAt).toISOString()}
           >
-            ↻ <ConsoleSnapshotAge iso={new Date(lastRefreshedAt).toISOString()} now={now} />
+            ↻{' '}
+            <ConsoleSnapshotAge
+              iso={new Date(lastRefreshedAt).toISOString()}
+              now={now}
+            />
             {refreshIntervalMs !== null
               ? ` · ${formatRefreshInterval(refreshIntervalMs)}`
               : ''}

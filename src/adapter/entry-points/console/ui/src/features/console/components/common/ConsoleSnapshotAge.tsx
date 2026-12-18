@@ -6,7 +6,10 @@ type ConsoleSnapshotAgeProps = { iso: string; now?: number };
 const ConsoleSnapshotAgeWithNow = ({
   iso,
   now,
-}: { iso: string; now: number }) => <>{formatSnapshotAge(iso, now)}</>;
+}: {
+  iso: string;
+  now: number;
+}) => <>{formatSnapshotAge(iso, now)}</>;
 
 const ConsoleSnapshotAgeLive = ({ iso }: { iso: string }) => {
   const clockNow = useConsoleNow();

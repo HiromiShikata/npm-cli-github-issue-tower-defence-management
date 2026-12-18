@@ -36,7 +36,10 @@ export const useConsoleNow = (enabled = true): number => {
     return () => {
       subscribers.delete(subscriber);
       if (subscribers.size === 0) {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        document.removeEventListener(
+          'visibilitychange',
+          handleVisibilityChange,
+        );
         stopClock();
       }
     };

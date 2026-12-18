@@ -282,7 +282,12 @@ const ConsoleTimerSettingsModalDialogWithInput = ({
       />
     );
   }
-  return <ConsoleTimerSettingsModalDialogLive {...props} timerHeaderInput={timerHeaderInput} />;
+  return (
+    <ConsoleTimerSettingsModalDialogLive
+      {...props}
+      timerHeaderInput={timerHeaderInput}
+    />
+  );
 };
 
 const ConsoleTimerSettingsModalDialogLive = ({
