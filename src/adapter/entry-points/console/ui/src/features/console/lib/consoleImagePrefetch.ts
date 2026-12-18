@@ -8,21 +8,12 @@ import {
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
 const markdownImagePattern =
-  /!\[[^\]\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,1000})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,1000}))/g;
+  /!\[[^\][\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,500})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,500}))/g;
 const referenceDefinitionPattern =
-  /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,1000})>|(\S{1,1000}))/gm;
-const htmlImagePattern = /<img(\s[^>]{0,1000})>/gi;
+  /^ {0,3}\[[^\][\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,500})>|(\S{1,500}))/gm;
+const htmlImagePattern = /<img(\s[^>]{0,500})>/gi;
 const htmlImageSourcePattern =
-  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,1000})"|'([^']{0,1000})'|([^\s"'=<>`]{1,1000}))/;
-const htmlEntityPattern =
-  /&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
-const namedHtmlEntities: Record<string, string> = {
-  '&amp;': '&',
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&apos;': "'",
-};
+  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,500})"|'([^']{0,500})'|([^\s"'=<>`]{1,500}))/;
 
 type ImageUrlCandidate = {
   index: number;
@@ -31,23 +22,20 @@ type ImageUrlCandidate = {
   kind: 'markdown' | 'html';
 };
 
-const decodeHtmlEntities = (value: string): string =>
-  value.replace(htmlEntityPattern, (entity) => {
-    const namedValue = namedHtmlEntities[entity];
-    if (namedValue !== undefined) return namedValue;
-    const hexadecimal = entity.startsWith('&#x');
-    const digits = entity.slice(hexadecimal ? 3 : 2, -1);
-    const codePoint = Number.parseInt(digits, hexadecimal ? 16 : 10);
-    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
-  });
+let htmlReferenceDecoder: HTMLTextAreaElement | null = null;
+
+const decodeHtmlReferences = (value: string): string => {
+  if (!value.includes('&')) return value;
+  htmlReferenceDecoder ??= document.createElement('textarea');
+  htmlReferenceDecoder.innerHTML = value;
+  return htmlReferenceDecoder.value;
+};
 
 const imageUrlCandidatesFromMarkdown = (
   markdown: string,
 ): ImageUrlCandidate[] => {
   const candidates: ImageUrlCandidate[] = [];
-  for (const match of (markdown.includes(')') ? markdown : '').matchAll(
-    markdownImagePattern,
-  )) {
+  for (const match of markdown.matchAll(markdownImagePattern)) {
     const raw = match[1] ?? match[2];
     if (raw !== undefined && match.index !== undefined) {
       candidates.push({
@@ -69,9 +57,7 @@ const imageUrlCandidatesFromMarkdown = (
       });
     }
   }
-  for (const match of (markdown.includes('>') ? markdown : '').matchAll(
-    htmlImagePattern,
-  )) {
+  for (const match of markdown.matchAll(htmlImagePattern)) {
     const attributes = match[1];
     if (attributes === undefined || match.index === undefined) continue;
     const sourceMatch = htmlImageSourcePattern.exec(attributes);
@@ -155,11 +141,10 @@ export const extractProxyableImageUrlsFromMarkdown = (
     } catch {
       continue;
     }
-    value = decodeHtmlEntities(value);
-    if (isProxyableImageUrl(value) && !seen.has(value)) {
-      seen.add(value);
-      urls.push(value);
-    }
+    value = decodeHtmlReferences(value);
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (isProxyableImageUrl(value)) urls.push(value);
   }
   return urls;
 };

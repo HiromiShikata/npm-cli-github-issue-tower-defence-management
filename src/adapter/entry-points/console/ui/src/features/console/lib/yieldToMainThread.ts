@@ -8,9 +8,9 @@ type GlobalScopeWithOptionalScheduler = typeof globalThis & {
 
 export const yieldToMainThread = (): Promise<void> => {
   const globalScope: GlobalScopeWithOptionalScheduler = globalThis;
-  const schedulerYield = globalScope.scheduler?.yield;
-  if (typeof schedulerYield === 'function') {
-    return schedulerYield();
+  const scheduler = globalScope.scheduler;
+  if (typeof scheduler?.yield === 'function') {
+    return scheduler.yield();
   }
-  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+  return new Promise<void>((resolve) => globalScope.setTimeout(resolve, 0));
 };
