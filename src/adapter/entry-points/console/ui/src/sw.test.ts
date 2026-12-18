@@ -203,6 +203,7 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     URL,
     Response: UndiciResponse,
     console,
+    AbortController,
     setTimeout,
     clearTimeout,
   });
@@ -222,11 +223,16 @@ function createActivateEvent(): { waitUntil: jest.Mock } {
   return { waitUntil: jest.fn() };
 }
 
-function createFetchEvent(request: FakeFetchRequest): FetchListenerEvent {
+function createFetchEvent(
+  request: FakeFetchRequest,
+  waitUntilPromises: Promise<unknown>[],
+): FetchListenerEvent {
   return {
     request,
     respondWith: jest.fn(),
-    waitUntil: jest.fn(),
+    waitUntil: jest.fn((promise: Promise<unknown>) => {
+      waitUntilPromises.push(promise);
+    }),
   };
 }
 
@@ -234,12 +240,27 @@ function dispatchFetchEvent(
   harness: SwHarness,
   request: FakeFetchRequest,
 ): FetchListenerEvent {
-  const event = createFetchEvent(request);
+  const waitUntilPromises: Promise<unknown>[] = [];
+  const event = createFetchEvent(request, waitUntilPromises);
   const handler = harness.listeners.fetch;
   if (handler === undefined) {
     throw new Error('sw.js did not register a fetch listener');
   }
   handler(event);
+  const responseCall = event.respondWith.mock.calls[0];
+  if (responseCall !== undefined) {
+    const responsePromise = responseCall[0] as Promise<unknown>;
+    responseCall[0] = responsePromise.then(
+      async (response) => {
+        await Promise.allSettled(waitUntilPromises);
+        return response;
+      },
+      async (error) => {
+        await Promise.allSettled(waitUntilPromises);
+        throw error;
+      },
+    );
+  }
   return event;
 }
 
