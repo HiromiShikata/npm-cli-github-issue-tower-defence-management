@@ -1,11 +1,96 @@
 import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 
 describe('extractProxyableImageUrlsFromMarkdown', () => {
+  it('extracts image URLs from adversarial Markdown and HTML inputs', () => {
+    const testCases = [
+      {
+        name: 'nested brackets in alt text',
+        input:
+          '![a [b [c]] d](https://user-images.githubusercontent.com/4.png)',
+        expected: ['https://user-images.githubusercontent.com/4.png'],
+      },
+      {
+        name: 'long alt text',
+        input: `![${'a'.repeat(400)}](https://user-images.githubusercontent.com/14.png)`,
+        expected: ['https://user-images.githubusercontent.com/14.png'],
+      },
+      {
+        name: 'HTML img with a greater-than sign in a quoted attribute',
+        input:
+          '<img alt="a>b" src="https://user-images.githubusercontent.com/17.png">',
+        expected: ['https://user-images.githubusercontent.com/17.png'],
+      },
+      {
+        name: 'long markdown destination',
+        input: `![a](https://user-images.githubusercontent.com/${'b'.repeat(600)}.png)`,
+        expected: [
+          `https://user-images.githubusercontent.com/${'b'.repeat(600)}.png`,
+        ],
+      },
+      {
+        name: 'balanced parentheses in a long markdown destination',
+        input: `![a](https://user-images.githubusercontent.com/x(${'c'.repeat(300)})y.png)`,
+        expected: [
+          `https://user-images.githubusercontent.com/x(${'c'.repeat(300)})y.png`,
+        ],
+      },
+      {
+        name: 'reference definition with a long label',
+        input: `[${'l'.repeat(300)}]: https://user-images.githubusercontent.com/21.png`,
+        expected: ['https://user-images.githubusercontent.com/21.png'],
+      },
+      {
+        name: 'HTML img with a long prefix before src',
+        input: `<img alt="${'a'.repeat(1500)}" src="https://user-images.githubusercontent.com/22.png">`,
+        expected: ['https://user-images.githubusercontent.com/22.png'],
+      },
+      {
+        name: 'HTML img with a long src',
+        input: `<img src="https://user-images.githubusercontent.com/${'d'.repeat(600)}.png">`,
+        expected: [
+          `https://user-images.githubusercontent.com/${'d'.repeat(600)}.png`,
+        ],
+      },
+    ];
+
+    expect(
+      testCases.map((testCase) => ({
+        name: testCase.name,
+        urls: extractProxyableImageUrlsFromMarkdown(testCase.input),
+      })),
+    ).toEqual(
+      testCases.map((testCase) => ({
+        name: testCase.name,
+        urls: testCase.expected,
+      })),
+    );
+  });
+
   it.each([
     [
       'markdown image',
       '![alt](https://github.com/user-attachments/assets/one)',
       ['https://github.com/user-attachments/assets/one'],
+    ],
+    [
+      'markdown image with balanced brackets in alt text',
+      '![a [b] c](https://github.com/user-attachments/assets/bracket)',
+      ['https://github.com/user-attachments/assets/bracket'],
+    ],
+    [
+      'markdown image with escaped bracket in alt text',
+      '![a \\] b](https://github.com/user-attachments/assets/escaped)',
+      ['https://github.com/user-attachments/assets/escaped'],
+    ],
+    [
+      'markdown image with alt text spanning a line break',
+      '![a\nb](https://github.com/user-attachments/assets/multiline-alt)',
+      ['https://github.com/user-attachments/assets/multiline-alt'],
+    ],
+    [
+      'markdown image with title and angle brackets',
+      '![alt](<https://github.com/user-attachments/assets/angle one> "title")',
+      ['https://github.com/user-attachments/assets/angle%20one'],
     ],
     [
       'reference-style image',
@@ -54,9 +139,52 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/q%60'],
     ],
     [
-      'inline HTML image',
+      'reference URL decodes entities after cleanUrl',
+      '[r]: https://github.com/user-attachments/assets/a?x=1&amp;y=2',
+      ['https://github.com/user-attachments/assets/a?x=1&y=2'],
+    ],
+    [
+      'reference URL decodes a named entity in a query',
+      '[r]: https://github.com/user-attachments/assets/a?x=1&copy;2',
+      ['https://github.com/user-attachments/assets/a?x=1©2'],
+    ],
+    [
+      'reference URL decodes a numeric entity in a path',
+      '[r]: https://github.com/user-attachments/assets/&#x41;b',
+      ['https://github.com/user-attachments/assets/Ab'],
+    ],
+    [
+      'reference URL decodes a non-breaking-space entity in a path',
+      '[r]: https://github.com/user-attachments/assets/a&nbsp;b',
+      ['https://github.com/user-attachments/assets/a b'],
+    ],
+    [
+      'inline HTML image with double-quoted src',
       '<img src="https://private-user-images.githubusercontent.com/1/two.png">',
       ['https://private-user-images.githubusercontent.com/1/two.png'],
+    ],
+    [
+      'inline HTML image with uppercase tag and attribute',
+      '<IMG SRC="https://private-user-images.githubusercontent.com/1/upper.png">',
+      ['https://private-user-images.githubusercontent.com/1/upper.png'],
+    ],
+    [
+      'inline HTML image with mixed-case attribute name',
+      "<img Src='https://private-user-images.githubusercontent.com/1/mixed.png'>",
+      ['https://private-user-images.githubusercontent.com/1/mixed.png'],
+    ],
+    [
+      'inline HTML image with single-quoted and unquoted src',
+      "<img src='https://private-user-images.githubusercontent.com/1/one.png'><img src=https://private-user-images.githubusercontent.com/1/two.png>",
+      [
+        'https://private-user-images.githubusercontent.com/1/one.png',
+        'https://private-user-images.githubusercontent.com/1/two.png',
+      ],
+    ],
+    [
+      'HTML image decodes entities without URI encoding',
+      '<img src="https://private-user-images.githubusercontent.com/1/a&amp;b.png">',
+      ['https://private-user-images.githubusercontent.com/1/a&b.png'],
     ],
     [
       'images in a list',
@@ -87,6 +215,51 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
     [
       'image in an inline code span',
       '`![inline](https://github.com/user-attachments/assets/inline)`',
+      [],
+    ],
+    [
+      'disallowed host with a githubusercontent suffix',
+      '![x](https://evil.example/.githubusercontent.com/a.png)',
+      [],
+    ],
+    [
+      'disallowed user-images host suffix',
+      '<img src="https://evil.example/.githubusercontent.com/b.png">',
+      [],
+    ],
+    [
+      'disallowed user-images subdomain suffix',
+      '![x](https://user-images.githubusercontent.com.evil.example/c.png)',
+      [],
+    ],
+    [
+      'allowed private user images host',
+      '![x](https://private-user-images.githubusercontent.com/1/ok.png)',
+      ['https://private-user-images.githubusercontent.com/1/ok.png'],
+    ],
+    [
+      'image inside a tilde fence',
+      '~~~\n![t](https://github.com/user-attachments/assets/tilde)\n~~~',
+      [],
+    ],
+    [
+      'HTML img inside an inline code span',
+      '`<img src="https://github.com/user-attachments/assets/codehtml">`',
+      [],
+    ],
+    [
+      'unclosed backtick is literal',
+      '` ![u](https://github.com/user-attachments/assets/unclosed)',
+      ['https://github.com/user-attachments/assets/unclosed'],
+    ],
+    [
+      'image after a closed code span is included',
+      '`x` ![v](https://github.com/user-attachments/assets/after)',
+      ['https://github.com/user-attachments/assets/after'],
+    ],
+    [
+      'double-backtick span containing a single backtick',
+      '``a`![w](https://github.com/user-attachments/assets/dbl)``',
       [],
     ],
     [
