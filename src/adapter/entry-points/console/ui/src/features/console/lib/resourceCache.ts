@@ -3,6 +3,8 @@ export type ResourceFetcher<T> = (
   signal?: AbortSignal,
 ) => Promise<T>;
 
+export const RESOURCE_CACHE_MAX_ENTRIES = 200;
+
 export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
   private readonly inFlight = new Map<string, Promise<T>>();
@@ -36,12 +38,24 @@ export class ResourceCache<T> {
     }
   };
 
+  private store = (key: string, value: T): void => {
+    this.cache.delete(key);
+    this.cache.set(key, value);
+    while (this.cache.size > RESOURCE_CACHE_MAX_ENTRIES) {
+      const leastRecentlyUsedKey = this.cache.keys().next().value;
+      if (leastRecentlyUsedKey === undefined) {
+        return;
+      }
+      this.cache.delete(leastRecentlyUsedKey);
+    }
+  };
+
   private commit(key: string, value: T, sequence: number): void {
     if ((this.appliedSequenceByKey.get(key) ?? 0) > sequence) {
       return;
     }
     this.appliedSequenceByKey.set(key, sequence);
-    this.cache.set(key, value);
+    this.store(key, value);
   }
 
   peek = (key: string): T | undefined => this.cache.get(key);
@@ -51,6 +65,8 @@ export class ResourceCache<T> {
   load = (key: string, url: string, signal?: AbortSignal): Promise<T> => {
     const cached = this.cache.get(key);
     if (cached !== undefined) {
+      this.cache.delete(key);
+      this.cache.set(key, cached);
       return Promise.resolve(cached);
     }
     const pending = this.inFlight.get(key);
@@ -58,7 +74,8 @@ export class ResourceCache<T> {
       return pending;
     }
     const sequence = ++this.requestSequence;
-    const fetchPromise = this.fetcher(url, signal);
+    const fetchPromise =
+      signal === undefined ? this.fetcher(url) : this.fetcher(url, signal);
     let promise: Promise<T>;
     let trackedPromise: Promise<T> | undefined;
     if (signal === undefined) {
@@ -182,7 +199,7 @@ export class ResourceCache<T> {
   };
 
   seed(key: string, value: T): void {
-    this.cache.set(key, value);
+    this.store(key, value);
   }
 
   invalidate = (key: string): void => {
