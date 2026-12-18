@@ -118,10 +118,14 @@ const createHarness = (issues: Issue[]) => {
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   issueRepository.closePullRequest.mockResolvedValue(undefined);
   issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
-  const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest
-      .fn()
-      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+  const runCommand = jest
+    .fn<
+      ReturnType<LocalCommandRunner['runCommand']>,
+      Parameters<LocalCommandRunner['runCommand']>
+    >()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  const localCommandRunner: LocalCommandRunner = {
+    runCommand,
     spawnInteractive: jest.fn(),
   };
   const tokenRepository: ClaudeTokenUsageRepository = {
@@ -172,6 +176,7 @@ const createHarness = (issues: Issue[]) => {
     ),
     issueRepository,
     localCommandRunner,
+    runCommand,
   };
 };
 
@@ -205,13 +210,9 @@ describe('StartPreparationUseCase concurrent launch pinning', () => {
     ];
     const harness = createHarness(issues);
     const result = await harness.useCase.run(parameters(3));
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(2);
+    expect(harness.runCommand).toHaveBeenCalledTimes(2);
     expect(
-      new Set(
-        harness.localCommandRunner.runCommand.mock.calls.map(
-          (call) => call[1][0],
-        ),
-      ).size,
+      new Set(harness.runCommand.mock.calls.map((call) => call[1][0])).size,
     ).toBe(2);
     expect(result.launchedWorkerCount).toBe(2);
   });
@@ -219,7 +220,7 @@ describe('StartPreparationUseCase concurrent launch pinning', () => {
   it('reverts only a failed aw launch while other candidates still launch', async () => {
     const issues = [createIssue(1), createIssue(2), createIssue(3)];
     const harness = createHarness(issues);
-    harness.localCommandRunner.runCommand
+    harness.runCommand
       .mockResolvedValueOnce({ stdout: '', stderr: 'failed', exitCode: 1 })
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     const result = await harness.useCase.run(parameters(2));

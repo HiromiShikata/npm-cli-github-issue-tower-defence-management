@@ -146,10 +146,14 @@ const createHarness = (
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   issueRepository.closePullRequest.mockResolvedValue(undefined);
   issueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
-  const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest
-      .fn()
-      .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+  const runCommand = jest
+    .fn<
+      ReturnType<LocalCommandRunner['runCommand']>,
+      Parameters<LocalCommandRunner['runCommand']>
+    >()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  const localCommandRunner: LocalCommandRunner = {
+    runCommand,
     spawnInteractive: jest.fn(),
   };
   const tokenRepository: ClaudeTokenUsageRepository = {
@@ -188,6 +192,7 @@ const createHarness = (
     ),
     issueRepository,
     localCommandRunner,
+    runCommand,
   };
 };
 
@@ -234,7 +239,7 @@ describe('StartPreparationUseCase concurrent launches', () => {
     });
     const harness = createHarness(issues);
     let invocation = 0;
-    harness.localCommandRunner.runCommand.mockImplementation(
+    harness.runCommand.mockImplementation(
       () =>
         deferred[invocation++]?.promise ??
         Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
@@ -244,21 +249,21 @@ describe('StartPreparationUseCase concurrent launches', () => {
       normalConcurrentLimit: issues.length,
     });
     await waitForRunCommandCalls(
-      harness.localCommandRunner.runCommand,
+      harness.runCommand,
       MAX_CONCURRENT_AW_LAUNCHES_PER_RUN,
     );
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(
+    expect(harness.runCommand).toHaveBeenCalledTimes(
       MAX_CONCURRENT_AW_LAUNCHES_PER_RUN,
     );
-    expect(
-      harness.localCommandRunner.runCommand.mock.calls.length,
-    ).toBeLessThanOrEqual(MAX_CONCURRENT_AW_LAUNCHES_PER_RUN);
+    expect(harness.runCommand.mock.calls.length).toBeLessThanOrEqual(
+      MAX_CONCURRENT_AW_LAUNCHES_PER_RUN,
+    );
     deferred[0]?.resolve({ stdout: '', stderr: '', exitCode: 0 });
     await waitForRunCommandCalls(
-      harness.localCommandRunner.runCommand,
+      harness.runCommand,
       MAX_CONCURRENT_AW_LAUNCHES_PER_RUN + 1,
     );
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(
+    expect(harness.runCommand).toHaveBeenCalledTimes(
       MAX_CONCURRENT_AW_LAUNCHES_PER_RUN + 1,
     );
     deferred
@@ -277,12 +282,10 @@ describe('StartPreparationUseCase concurrent launches', () => {
     ];
     const harness = createHarness(issues);
     const pending = deferredResult();
-    harness.localCommandRunner.runCommand.mockImplementation(
-      () => pending.promise,
-    );
+    harness.runCommand.mockImplementation(() => pending.promise);
     const run = harness.useCase.run(parameters(3));
-    await waitForRunCommandCalls(harness.localCommandRunner.runCommand, 2);
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(2);
+    await waitForRunCommandCalls(harness.runCommand, 2);
+    expect(harness.runCommand).toHaveBeenCalledTimes(2);
     pending.resolve({ stdout: '', stderr: '', exitCode: 0 });
     await run;
   });
@@ -292,15 +295,15 @@ describe('StartPreparationUseCase concurrent launches', () => {
     const deferred = issues.map(() => deferredResult());
     const harness = createHarness(issues);
     let invocation = 0;
-    harness.localCommandRunner.runCommand.mockImplementation(
+    harness.runCommand.mockImplementation(
       () =>
         deferred[invocation++]?.promise ??
         Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
     );
     const spawnRecord: SpawnRecord = { issueUrls: [], countByToken: {} };
     const run = harness.useCase.run({ ...parameters(3), spawnRecord });
-    await waitForRunCommandCalls(harness.localCommandRunner.runCommand, 3);
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledTimes(3);
+    await waitForRunCommandCalls(harness.runCommand, 3);
+    expect(harness.runCommand).toHaveBeenCalledTimes(3);
     deferred[0]?.resolve({ stdout: '', stderr: 'failed', exitCode: 1 });
     deferred[1]?.resolve({ stdout: '', stderr: '', exitCode: 0 });
     deferred[2]?.resolve({ stdout: '', stderr: '', exitCode: 0 });
@@ -311,11 +314,7 @@ describe('StartPreparationUseCase concurrent launches', () => {
     expect(result.launchedWorkerCount).toBe(2);
     expect(spawnRecord.issueUrls).toEqual([issues[1]?.url, issues[2]?.url]);
     expect(
-      new Set(
-        harness.localCommandRunner.runCommand.mock.calls.map(
-          (call) => call[1][0],
-        ),
-      ).size,
+      new Set(harness.runCommand.mock.calls.map((call) => call[1][0])).size,
     ).toBe(3);
   });
 
@@ -340,7 +339,7 @@ describe('StartPreparationUseCase concurrent launches', () => {
     const harness = createHarness(issues, tokenUsages);
     const deferred = issues.map(() => deferredResult());
     let invocation = 0;
-    harness.localCommandRunner.runCommand.mockImplementation(
+    harness.runCommand.mockImplementation(
       () =>
         deferred[invocation++]?.promise ??
         Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
@@ -349,10 +348,11 @@ describe('StartPreparationUseCase concurrent launches', () => {
       ...parameters(4),
       normalConcurrentLimit: 1,
     });
-    await waitForRunCommandCalls(harness.localCommandRunner.runCommand, 4);
+    await waitForRunCommandCalls(harness.runCommand, 4);
     const pendingByToken = new Map<string, number>();
-    for (const call of harness.localCommandRunner.runCommand.mock.calls) {
-      const token = call[2]?.env?.CLAUDE_CODE_OAUTH_TOKEN as string;
+    for (const call of harness.runCommand.mock.calls) {
+      const token = call[2]?.env?.CLAUDE_CODE_OAUTH_TOKEN;
+      if (token === undefined) throw new Error('Expected an AW token');
       pendingByToken.set(token, (pendingByToken.get(token) ?? 0) + 1);
     }
     for (const count of pendingByToken.values())
@@ -366,7 +366,7 @@ describe('StartPreparationUseCase concurrent launches', () => {
   it('rejects after settling and records only the successful launch', async () => {
     const issues = [createIssue(1), createIssue(2)];
     const harness = createHarness(issues);
-    harness.localCommandRunner.runCommand
+    harness.runCommand
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
       .mockRejectedValueOnce(new Error('aw failed'));
     const spawnRecord: SpawnRecord = { issueUrls: [], countByToken: {} };
