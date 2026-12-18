@@ -238,6 +238,15 @@ export const createItemDetailPrefetcher = (options: {
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
       : 1;
   let paused = false;
+  const signatures = signatureStore.load();
+  const localCopyResults = new Map<string, { signature: string; value: boolean }>();
+  const deliveredMarkdownUrls = new Set<string>();
+  let completedSinceSave = 0;
+
+  const saveSignatures = (): void => {
+    signatureStore.save({ ...signatures });
+    completedSinceSave = 0;
+  };
 
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
@@ -247,13 +256,15 @@ export const createItemDetailPrefetcher = (options: {
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        deliveredMarkdownUrls.add(target.url);
         queues.remainder.push(target);
         return;
       }
       await fetchItemRemainder(client, target, signal);
-      const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
-      signatureStore.save(signatures);
+      localCopyResults.set(target.url, { signature: target.signature, value: true });
+      completedSinceSave += 1;
+      if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
       if (followUp !== undefined) {
         relatedPullRequestFollowUps.delete(target.url);
@@ -323,6 +334,12 @@ export const createItemDetailPrefetcher = (options: {
           inFlightWeight -= weight;
           release();
           pump();
+          if (
+            queues.essentials.length + queues.remainder.length + inFlight === 0 &&
+            completedSinceSave > 0
+          ) {
+            saveSignatures();
+          }
         },
         () => {
           if (
@@ -382,14 +399,24 @@ export const createItemDetailPrefetcher = (options: {
   const needsFetch = async (
     target: ItemDetailPrefetchTarget,
   ): Promise<boolean> => {
-    const signatures = signatureStore.load();
     if (signatures[target.url] !== target.signature) return true;
-    return !(await hasLocalCopy(target));
+    const localCopyResult = localCopyResults.get(target.url);
+    if (localCopyResult?.signature === target.signature) {
+      return !localCopyResult.value;
+    }
+    const value = await hasLocalCopy(target);
+    localCopyResults.set(target.url, { signature: target.signature, value });
+    return !value;
   };
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      let processedTargetCount = 0;
       for (const target of targets) {
+        processedTargetCount += 1;
+        if (processedTargetCount % 50 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
@@ -397,6 +424,7 @@ export const createItemDetailPrefetcher = (options: {
           continue;
         }
         if (!(await needsFetch(target))) {
+          if (deliveredMarkdownUrls.has(target.url)) continue;
           if (
             readLocalMarkdownSources !== undefined &&
             onMarkdownFetched !== undefined
@@ -405,6 +433,7 @@ export const createItemDetailPrefetcher = (options: {
               const markdownSources = await readLocalMarkdownSources(target);
               if (markdownSources !== null) {
                 onMarkdownFetched(target.url, markdownSources);
+                deliveredMarkdownUrls.add(target.url);
               }
             } catch (cause: unknown) {
               console.warn(
@@ -419,9 +448,13 @@ export const createItemDetailPrefetcher = (options: {
         queues.essentials.push(target);
       }
       pump();
+      if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
+        if (completedSinceSave > 0) saveSignatures();
+      }
     },
     pause: (): void => {
       paused = true;
+      if (completedSinceSave > 0) saveSignatures();
     },
     resume: (): void => {
       paused = false;

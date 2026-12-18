@@ -287,6 +287,7 @@ export const createImagePrefetcher = (options: {
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
+      let queueChanged = false;
       for (const markdown of markdownSources) {
         for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
@@ -307,10 +308,14 @@ export const createImagePrefetcher = (options: {
           };
           queue.push(item);
           queuedBySrc.set(key, item);
+          queueChanged = true;
         }
       }
-      reorderQueue();
-      if (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl)) {
+      if (queueChanged) reorderQueue();
+      if (
+        queueChanged &&
+        (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl))
+      ) {
         reportProtectedImages();
       }
       pump();
