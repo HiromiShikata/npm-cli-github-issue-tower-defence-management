@@ -19,13 +19,12 @@ const formatRemainingTime = (remainingSeconds: number): string => {
   return `${mm}:${ss}`;
 };
 
-export const ConsoleProjectTimerBar = ({
+const ConsoleProjectTimerBarContent = ({
   timerEndsAt,
   timerTotalSeconds,
   now,
-}: ConsoleProjectTimerBarProps) => {
-  const clockNow = useConsoleNow(now === undefined);
-  const state = computeProjectTimerState(timerEndsAt, timerTotalSeconds, now ?? clockNow);
+}: Omit<ConsoleProjectTimerBarProps, 'now'> & { now: number }) => {
+  const state = computeProjectTimerState(timerEndsAt, timerTotalSeconds, now);
   if (state === null) {
     return null;
   }
@@ -50,5 +49,37 @@ export const ConsoleProjectTimerBar = ({
           : formatRemainingTime(state.remainingSeconds)}
       </span>
     </div>
+  );
+};
+
+const ConsoleProjectTimerBarLive = ({
+  timerEndsAt,
+  timerTotalSeconds,
+}: Omit<ConsoleProjectTimerBarProps, 'now'>) => {
+  const clockNow = useConsoleNow();
+  return (
+    <ConsoleProjectTimerBarContent
+      timerEndsAt={timerEndsAt}
+      timerTotalSeconds={timerTotalSeconds}
+      now={clockNow}
+    />
+  );
+};
+
+export const ConsoleProjectTimerBar = (props: ConsoleProjectTimerBarProps) => {
+  if (props.now === undefined) {
+    return (
+      <ConsoleProjectTimerBarLive
+        timerEndsAt={props.timerEndsAt}
+        timerTotalSeconds={props.timerTotalSeconds}
+      />
+    );
+  }
+  return (
+    <ConsoleProjectTimerBarContent
+      timerEndsAt={props.timerEndsAt}
+      timerTotalSeconds={props.timerTotalSeconds}
+      now={props.now}
+    />
   );
 };

@@ -28,7 +28,7 @@ export type ConsoleTimerSettingsModalDialogProps = {
   timerHeaderInput?: ConsoleTimerHeaderViewBuildInput;
 };
 
-export const ConsoleTimerSettingsModalDialog = ({
+const ConsoleTimerSettingsModalDialogContent = ({
   isOpen,
   isTimerActive,
   timerMode,
@@ -43,14 +43,10 @@ export const ConsoleTimerSettingsModalDialog = ({
   onChangeMinutes,
   onSave,
   onClose,
-  timerHeaderView,
-  timerHeaderInput,
-}: ConsoleTimerSettingsModalDialogProps) => {
-  const clockNow = useConsoleNow(timerHeaderInput !== undefined);
-  const liveTimerHeaderView =
-    timerHeaderInput === undefined
-      ? timerHeaderView
-      : buildConsoleTimerHeaderView({ ...timerHeaderInput, nowMs: clockNow });
+  liveTimerHeaderView,
+}: ConsoleTimerSettingsModalDialogProps & {
+  liveTimerHeaderView?: ConsoleTimerHeaderView | null;
+}) => {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [dialogPos, setDialogPos] = useState<{
     top: number;
@@ -271,3 +267,53 @@ export const ConsoleTimerSettingsModalDialog = ({
     </>
   );
 };
+
+const ConsoleTimerSettingsModalDialogWithInput = ({
+  timerHeaderInput,
+  ...props
+}: ConsoleTimerSettingsModalDialogProps & {
+  timerHeaderInput: ConsoleTimerHeaderViewBuildInput;
+}) => {
+  if (timerHeaderInput.nowMs !== undefined) {
+    return (
+      <ConsoleTimerSettingsModalDialogContent
+        {...props}
+        liveTimerHeaderView={buildConsoleTimerHeaderView(timerHeaderInput)}
+      />
+    );
+  }
+  return <ConsoleTimerSettingsModalDialogLive {...props} timerHeaderInput={timerHeaderInput} />;
+};
+
+const ConsoleTimerSettingsModalDialogLive = ({
+  timerHeaderInput,
+  ...props
+}: ConsoleTimerSettingsModalDialogProps & {
+  timerHeaderInput: ConsoleTimerHeaderViewBuildInput;
+}) => {
+  const clockNow = useConsoleNow();
+  return (
+    <ConsoleTimerSettingsModalDialogContent
+      {...props}
+      liveTimerHeaderView={buildConsoleTimerHeaderView({
+        ...timerHeaderInput,
+        nowMs: clockNow,
+      })}
+    />
+  );
+};
+
+export const ConsoleTimerSettingsModalDialog = (
+  props: ConsoleTimerSettingsModalDialogProps,
+) =>
+  props.timerHeaderInput === undefined ? (
+    <ConsoleTimerSettingsModalDialogContent
+      {...props}
+      liveTimerHeaderView={props.timerHeaderView}
+    />
+  ) : (
+    <ConsoleTimerSettingsModalDialogWithInput
+      {...props}
+      timerHeaderInput={props.timerHeaderInput}
+    />
+  );

@@ -117,7 +117,7 @@ const StoryVisibilityToggle = ({
   </div>
 );
 
-const StoryTaskRow = ({
+const StoryTaskRowContent = ({
   item,
   storyOptions,
   currentStoryOptionId,
@@ -127,10 +127,8 @@ const StoryTaskRow = ({
   onOpenItem,
   actions,
   now,
-}: StoryTaskRowProps) => {
-  const clockNow = useConsoleNow(
-    item.nextActionDate !== null || item.nextActionHour !== null,
-  );
+  clockNow,
+}: StoryTaskRowProps & { clockNow: number }) => {
   const [changePending, setChangePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
@@ -326,6 +324,20 @@ const StoryTaskRow = ({
     </li>
   );
 };
+
+const StoryTaskRowLive = (props: StoryTaskRowProps) => {
+  const clockNow = useConsoleNow(
+    props.item.nextActionDate !== null || props.item.nextActionHour !== null,
+  );
+  return <StoryTaskRowContent {...props} clockNow={clockNow} />;
+};
+
+const StoryTaskRow = (props: StoryTaskRowProps) =>
+  props.now === undefined ? (
+    <StoryTaskRowLive {...props} />
+  ) : (
+    <StoryTaskRowContent {...props} clockNow={props.now} />
+  );
 
 const StoryTaskList = ({
   items,

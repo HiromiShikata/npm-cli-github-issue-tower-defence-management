@@ -378,6 +378,7 @@ export const ConsoleItemDetailContainer = ({
   storyName,
   storyOptionId,
   overlayStatus,
+  now,
   initialCommentDraft,
   onCommentDraftChange,
   onUploadFile,
@@ -1525,6 +1526,7 @@ export const ConsoleItemDetailContainer = ({
         relatedPullRequestsError={detail.relatedPullRequestsError}
         unconfirmedSections={detail.unconfirmedSections}
         consoleOnline={consoleOnline}
+        now={now}
         buildImageProxyUrl={resolveImageProxyUrl}
         itemUrl={item.url}
         renderReferenceLink={renderReferenceLink}
