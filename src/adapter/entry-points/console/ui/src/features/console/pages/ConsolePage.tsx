@@ -55,6 +55,7 @@ import {
   parseTabFromPath,
   useConsoleNavigation,
 } from '../hooks/useConsoleNavigation';
+import { useConsoleNow } from '../hooks/useConsoleNow';
 import {
   generateActionId,
   useConsoleOperations,
@@ -1212,15 +1213,7 @@ export const ConsolePage = () => {
   );
   const { createdTaskUrls, dismissCreatedTaskUrl } =
     useConsoleCreatedTaskUrls();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(id);
-    };
-  }, []);
+  const now = useConsoleNow(true);
 
   const timerHeaderView = timerMode
     ? buildConsoleTimerHeaderView({

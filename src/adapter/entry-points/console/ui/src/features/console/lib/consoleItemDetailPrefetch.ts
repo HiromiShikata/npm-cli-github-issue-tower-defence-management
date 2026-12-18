@@ -238,6 +238,13 @@ export const createItemDetailPrefetcher = (options: {
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
       : 1;
   let paused = false;
+  const signatures = signatureStore.load();
+  let completedSinceSave = 0;
+
+  const saveSignatures = (): void => {
+    signatureStore.save({ ...signatures });
+    completedSinceSave = 0;
+  };
 
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
@@ -251,9 +258,9 @@ export const createItemDetailPrefetcher = (options: {
         return;
       }
       await fetchItemRemainder(client, target, signal);
-      const signatures = signatureStore.load();
       signatures[target.url] = target.signature;
-      signatureStore.save(signatures);
+      completedSinceSave += 1;
+      if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
       if (followUp !== undefined) {
         relatedPullRequestFollowUps.delete(target.url);
@@ -323,6 +330,13 @@ export const createItemDetailPrefetcher = (options: {
           inFlightWeight -= weight;
           release();
           pump();
+          if (
+            queues.essentials.length + queues.remainder.length + inFlight ===
+              0 &&
+            completedSinceSave > 0
+          ) {
+            saveSignatures();
+          }
         },
         () => {
           if (
@@ -382,13 +396,13 @@ export const createItemDetailPrefetcher = (options: {
   const needsFetch = async (
     target: ItemDetailPrefetchTarget,
   ): Promise<boolean> => {
-    const signatures = signatureStore.load();
     if (signatures[target.url] !== target.signature) return true;
     return !(await hasLocalCopy(target));
   };
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      let unchangedTargetCount = 0;
       for (const target of targets) {
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
@@ -397,6 +411,10 @@ export const createItemDetailPrefetcher = (options: {
           continue;
         }
         if (!(await needsFetch(target))) {
+          unchangedTargetCount += 1;
+          if (unchangedTargetCount % 50 === 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
           if (
             readLocalMarkdownSources !== undefined &&
             onMarkdownFetched !== undefined
@@ -419,9 +437,13 @@ export const createItemDetailPrefetcher = (options: {
         queues.essentials.push(target);
       }
       pump();
+      if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
+        if (completedSinceSave > 0) saveSignatures();
+      }
     },
     pause: (): void => {
       paused = true;
+      if (completedSinceSave > 0) saveSignatures();
     },
     resume: (): void => {
       paused = false;
