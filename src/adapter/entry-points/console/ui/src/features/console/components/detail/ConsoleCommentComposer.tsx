@@ -486,9 +486,7 @@ export const ConsoleCommentComposer = ({
 
   const uploadFilesWithoutTracking = async (
     files: File[],
-    heldAttachments: (
-      { fileName: string; markdown: string } | undefined
-    )[],
+    heldAttachments: ({ fileName: string; markdown: string } | undefined)[],
     isRetry: boolean,
     record: UploadRecord,
   ): Promise<void> => {
@@ -764,12 +762,7 @@ export const ConsoleCommentComposer = ({
     const record: UploadRecord = { postSubmitted: false };
     pendingUploadRecordsRef.current.add(record);
     try {
-      await uploadFilesWithoutTracking(
-        files,
-        heldAttachments,
-        isRetry,
-        record,
-      );
+      await uploadFilesWithoutTracking(files, heldAttachments, isRetry, record);
     } finally {
       pendingUploadRecordsRef.current.delete(record);
       inFlightUploadCountRef.current -= 1;

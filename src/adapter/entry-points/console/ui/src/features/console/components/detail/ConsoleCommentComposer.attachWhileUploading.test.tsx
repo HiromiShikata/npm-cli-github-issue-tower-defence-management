@@ -232,7 +232,9 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
     });
 
     await waitFor(() => {
-      expect(currentDraft()).toBe('\n\n\n![image](https://example.test/added)\n');
+      expect(currentDraft()).toBe(
+        '\n\n\n![image](https://example.test/added)\n',
+      );
     });
   });
 });
