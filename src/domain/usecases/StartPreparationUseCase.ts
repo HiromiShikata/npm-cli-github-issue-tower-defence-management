@@ -59,6 +59,7 @@ import {
 } from './workerHostCredentialRejection';
 
 export const NORMAL_CONCURRENT_LIMIT = 60;
+export const MAX_CONCURRENT_AW_LAUNCHES_PER_RUN = 8;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
@@ -722,7 +723,10 @@ export class StartPreparationUseCase {
     }
     const currentPreparationIssueCount = preparationIssueUrls.size;
     let startedInThisRunCount = 0;
+    let launchedInThisRunCount = 0;
     const spawnedInThisRunByToken: Record<string, number> = {};
+    const reservedInThisRunByToken: Record<string, number> = {};
+    const pendingLaunches = new Set<Promise<void>>();
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const blockedIssueUrls: ReadonlySet<string> =
@@ -850,8 +854,9 @@ export class StartPreparationUseCase {
       dispatchCycleFailures,
     );
 
-    let workerHostCredentialRejection: WorkerHostCredentialRejectedError | null =
-      null;
+    const workerHostCredentialRejectionHolder: {
+      value: WorkerHostCredentialRejectedError | null;
+    } = { value: null };
     if (
       params.allowedIssueAuthors !== null &&
       params.allowedIssueAuthors.length > 0
@@ -890,6 +895,7 @@ export class StartPreparationUseCase {
       i++
     ) {
       const issue = spawnCandidateIssues[i];
+      if (workerHostCredentialRejectionHolder.value !== null) break;
       if (blockedIssueUrls.has(issue.url)) {
         console.warn(
           `Skipping ${issue.url}: depended issue URL restore failed in this cycle, so its dependencies are unknown.`,
@@ -1310,7 +1316,7 @@ export class StartPreparationUseCase {
         previousTokenUsage === null
           ? 0
           : (tokenInFlightCounts[previousTokenUsage.token] ?? 0) +
-            (spawnedInThisRunByToken[previousTokenUsage.token] ?? 0);
+            (reservedInThisRunByToken[previousTokenUsage.token] ?? 0);
       const previousTokenDecision = previousTokenWithinWindow
         ? previousDispatchTokenKeepDecision(
             previousTokenUsage,
@@ -1346,7 +1352,7 @@ export class StartPreparationUseCase {
         selectedTokensWithLimits.every(
           ({ token, limit }) =>
             (tokenInFlightCounts[token] ?? 0) +
-              (spawnedInThisRunByToken[token] ?? 0) >=
+              (reservedInThisRunByToken[token] ?? 0) >=
             limit,
         )
       ) {
@@ -1439,7 +1445,7 @@ export class StartPreparationUseCase {
                 ? 0
                 : t.limit -
                   (tokenInFlightCounts[t.token] ?? 0) -
-                  (spawnedInThisRunByToken[t.token] ?? 0),
+                  (reservedInThisRunByToken[t.token] ?? 0),
             })),
           );
         let reservedTokenToFill: { token: string; model: string } | null = null;
@@ -1615,59 +1621,95 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      const spawnResult = await this.localCommandRunner.runCommand(
-        'aw',
-        awArgs,
-        spawnEnv ? { env: spawnEnv } : undefined,
-      );
-      if (spawnResult.exitCode !== 0) {
-        await revertToAwaitingWorkspace(
-          `aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
-        );
-        if (
-          spawnResult.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
-        ) {
-          const stdoutLines = spawnResult.stdout.split('\n');
-          const stderrLines = spawnResult.stderr.split('\n');
-          const outputLine =
-            stdoutLines.find((line) =>
-              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
-            ) ??
-            stderrLines.find((line) =>
-              WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
-            ) ??
-            stdoutLines.find((line) => line.trim() !== '') ??
-            stderrLines.find((line) => line.trim() !== '') ??
-            '';
-          workerHostCredentialRejection = new WorkerHostCredentialRejectedError(
-            {
-              hostName: this.workerHostName,
-              exitCode: spawnResult.exitCode,
-              awStdoutLine: outputLine ?? '',
-              occurredAt: new Date().toISOString(),
-            },
-          );
-          break;
-        }
-        continue;
+      while (pendingLaunches.size >= MAX_CONCURRENT_AW_LAUNCHES_PER_RUN) {
+        await Promise.race(pendingLaunches);
       }
-      if (selectedTokenName !== null) {
-        spawnedInThisRunByToken[selectedTokenName] =
-          (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
-        if (params.spawnRecord !== undefined) {
-          params.spawnRecord.countByToken[selectedTokenName] =
-            (params.spawnRecord.countByToken[selectedTokenName] ?? 0) + 1;
-        }
-      }
-      spawnedIssueUrls.push(issue.url);
-      params.spawnRecord?.issueUrls.push(issue.url);
       startedInThisRunCount++;
+      if (selectedTokenName !== null) {
+        reservedInThisRunByToken[selectedTokenName] =
+          (reservedInThisRunByToken[selectedTokenName] ?? 0) + 1;
+      }
+      const launch = (async (): Promise<void> => {
+        let spawnResult;
+        try {
+          spawnResult = await this.localCommandRunner.runCommand(
+            'aw',
+            awArgs,
+            spawnEnv ? { env: spawnEnv } : undefined,
+          );
+        } catch (error) {
+          this.recordIssueStepFailure(
+            issue.url,
+            'launch aw',
+            error,
+            dispatchCycleFailures,
+          );
+          if (selectedTokenName !== null) {
+            reservedInThisRunByToken[selectedTokenName]--;
+          }
+          startedInThisRunCount--;
+          await revertToAwaitingWorkspace(`aw failed: ${String(error)}`);
+          return;
+        }
+        if (spawnResult.exitCode !== 0) {
+          if (
+            spawnResult.exitCode ===
+            AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
+          ) {
+            const stdoutLines = spawnResult.stdout.split('\n');
+            const stderrLines = spawnResult.stderr.split('\n');
+            const outputLine =
+              stdoutLines.find((line) =>
+                WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+              ) ??
+              stderrLines.find((line) =>
+                WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN.test(line),
+              ) ??
+              stdoutLines.find((line) => line.trim() !== '') ??
+              stderrLines.find((line) => line.trim() !== '') ??
+              '';
+            workerHostCredentialRejectionHolder.value =
+              new WorkerHostCredentialRejectedError({
+                hostName: this.workerHostName,
+                exitCode: spawnResult.exitCode,
+                awStdoutLine: outputLine,
+                occurredAt: new Date().toISOString(),
+              });
+          }
+          await revertToAwaitingWorkspace(
+            `aw exited with ${spawnResult.exitCode}. stdout: ${spawnResult.stdout} stderr: ${spawnResult.stderr}`,
+          );
+          if (selectedTokenName !== null) {
+            reservedInThisRunByToken[selectedTokenName]--;
+          }
+          startedInThisRunCount--;
+          return;
+        }
+        if (selectedTokenName !== null) {
+          spawnedInThisRunByToken[selectedTokenName] =
+            (spawnedInThisRunByToken[selectedTokenName] ?? 0) + 1;
+          if (params.spawnRecord !== undefined) {
+            params.spawnRecord.countByToken[selectedTokenName] =
+              (params.spawnRecord.countByToken[selectedTokenName] ?? 0) + 1;
+          }
+        }
+        spawnedIssueUrls.push(issue.url);
+        params.spawnRecord?.issueUrls.push(issue.url);
+        launchedInThisRunCount++;
+      })();
+      pendingLaunches.add(launch);
+      launch.then(
+        () => pendingLaunches.delete(launch),
+        () => pendingLaunches.delete(launch),
+      );
+      await Promise.resolve();
     }
+    await Promise.all(pendingLaunches);
     console.log(
       `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}`,
     );
-    if (workerHostCredentialRejection !== null) {
-      throw workerHostCredentialRejection;
+    if (workerHostCredentialRejectionHolder.value !== null) {
+      return Promise.reject(workerHostCredentialRejectionHolder.value);
     }
     if (dispatchCycleFailures.length > 0) {
       throw createErrorAggregate(
@@ -1677,7 +1719,7 @@ export class StartPreparationUseCase {
     }
     return {
       rotationOrder,
-      launchedWorkerCount: startedInThisRunCount,
+      launchedWorkerCount: launchedInThisRunCount,
       spawnedIssueUrls,
       spawnedCountByToken: { ...spawnedInThisRunByToken },
     };
