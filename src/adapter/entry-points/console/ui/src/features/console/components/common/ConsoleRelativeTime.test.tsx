@@ -23,8 +23,8 @@ describe('ConsoleRelativeTime', () => {
       ticks: 1,
     },
     {
-      label: 'crosses the rounded minute boundary',
-      createdAt: '2026-06-19T11:59:44.500Z',
+      label: 'crosses the two-minute rounding boundary',
+      createdAt: '2026-06-19T11:58:30.500Z',
       start: Date.parse('2026-06-19T12:00:00.000Z'),
       ticks: 1,
     },
