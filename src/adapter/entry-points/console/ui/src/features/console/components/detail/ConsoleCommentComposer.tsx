@@ -40,7 +40,7 @@ type ComposerStatus =
 
 type UploadEntry = { fileName: string; sequence: number; placed: boolean };
 type UploadRecord = { postSubmitted: boolean; entries: UploadEntry[] };
-type StashedMarkdown = { sequence: number; markdown: string };
+type StashedMarkdown = { sequence: number; markdown: string | null };
 
 type UploadStatus =
   | { kind: 'idle' }
@@ -476,8 +476,13 @@ export const ConsoleCommentComposer = ({
         );
         const restoredDraft = restoredText.replace(
           /!\[uploading ([^\n]+?)\]\(\)/g,
-          (placeholder, fileName: string) =>
-            remainingStash.get(fileName)?.shift()?.markdown ?? placeholder,
+          (placeholder, fileName: string) => {
+            const next = remainingStash.get(fileName)?.shift();
+            if (next === undefined) {
+              return placeholder;
+            }
+            return next.markdown ?? '';
+          },
         );
         uploadedMarkdownStashRef.current = new Map(
           [...remainingStash].filter(
@@ -614,6 +619,16 @@ export const ConsoleCommentComposer = ({
           result?.status !== 'uploaded' &&
           result?.status !== 'held'
         ) {
+          if (record.postSubmitted) {
+            const stashed =
+              uploadedMarkdownStashRef.current.get(file.name) ?? [];
+            uploadedMarkdownStashRef.current.set(
+              file.name,
+              [...stashed, { sequence: entry.sequence, markdown: null }].sort(
+                (left, right) => left.sequence - right.sequence,
+              ),
+            );
+          }
           return;
         }
         if (

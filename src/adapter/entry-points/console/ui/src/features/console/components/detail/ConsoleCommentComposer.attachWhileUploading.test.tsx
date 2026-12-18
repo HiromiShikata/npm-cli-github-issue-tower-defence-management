@@ -440,8 +440,9 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
       rejectPost(new Error('post failed'));
     });
     await waitFor(() => {
-      const value = (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement)
-        .value;
+      const value = (
+        getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement
+      ).value;
       expect(value).not.toContain('uploading');
       expect(value.trim()).toBe('![image](https://example.test/second)');
     });
