@@ -462,7 +462,9 @@ export const ConsoleCommentComposer = ({
 
   const settleIdleUploadStatus = (): void => {
     if (inFlightUploadCountRef.current <= 1) {
-      setUploadStatus({ kind: 'idle' });
+      setUploadStatus((previous) =>
+        previous.kind === 'error' ? previous : { kind: 'idle' },
+      );
     }
   };
 
