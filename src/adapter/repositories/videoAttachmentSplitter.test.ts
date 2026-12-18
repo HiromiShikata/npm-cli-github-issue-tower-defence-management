@@ -76,7 +76,7 @@ describe('planFirstSegmentSeconds', () => {
 describe('videoPartFileName', () => {
   it.each([
     ['PXL_20261216_043919060.mp4', 1, 'PXL_20261216_043919060-part-1.mp4'],
-    ['clip.MOV', 12, 'clip-part-12.mp4'],
+    ['clip.MOV', 12, 'clip-part-12.mov'],
     ['clip.webm', 2, 'clip-part-2.webm'],
     ['noext', 2, 'noext-part-2.mp4'],
   ])('should name part %i of %s as %s', (fileName, partNumber, expected) => {
