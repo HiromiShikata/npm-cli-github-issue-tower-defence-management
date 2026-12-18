@@ -53,6 +53,21 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
       'long markdown image alt text',
       `![${'a'.repeat(199_000)}](https://github.com/user-attachments/assets/x)`,
     ],
+    [
+      'repeated markdown destination openers',
+      ']('.repeat(100_000),
+    ],
+    ['markdown destination with unmatched parentheses', `![a](${'('.repeat(190_000)}`],
+    ['markdown destination with long spaces', `![a](${' '.repeat(190_000)}x`],
+    ['unclosed long reference label', `[${'a'.repeat(199_000)}`],
+    ['repeated unclosed HTML attributes', `${'<img a="'.repeat(25_000)}x>`],
+    ['repeated HTML attributes without closing tag', '<img a="x" '.repeat(20_000)],
+    ['repeated unclosed single-quoted HTML attributes', "<img a='".repeat(25_000)],
+    ['repeated markdown images with angle destinations', '![a](<'.repeat(40_000)],
+    [
+      'nested references and destinations',
+      '['.repeat(100_000) + ']('.repeat(50_000),
+    ],
   ])(
     '%s completes within the budget',
     async (_name, markdown) => {

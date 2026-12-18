@@ -20,6 +20,37 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
           '<img alt="a>b" src="https://user-images.githubusercontent.com/17.png">',
         expected: ['https://user-images.githubusercontent.com/17.png'],
       },
+      {
+        name: 'long markdown destination',
+        input: `![a](https://user-images.githubusercontent.com/${'b'.repeat(600)}.png)`,
+        expected: [
+          `https://user-images.githubusercontent.com/${'b'.repeat(600)}.png`,
+        ],
+      },
+      {
+        name: 'balanced parentheses in a long markdown destination',
+        input: `![a](https://user-images.githubusercontent.com/x(${'c'.repeat(300)})y.png)`,
+        expected: [
+          `https://user-images.githubusercontent.com/x(${'c'.repeat(300)})y.png`,
+        ],
+      },
+      {
+        name: 'reference definition with a long label',
+        input: `[${'l'.repeat(300)}]: https://user-images.githubusercontent.com/21.png`,
+        expected: ['https://user-images.githubusercontent.com/21.png'],
+      },
+      {
+        name: 'HTML img with a long prefix before src',
+        input: `<img alt="${'a'.repeat(1500)}" src="https://user-images.githubusercontent.com/22.png">`,
+        expected: ['https://user-images.githubusercontent.com/22.png'],
+      },
+      {
+        name: 'HTML img with a long src',
+        input: `<img src="https://user-images.githubusercontent.com/${'d'.repeat(600)}.png">`,
+        expected: [
+          `https://user-images.githubusercontent.com/${'d'.repeat(600)}.png`,
+        ],
+      },
     ];
 
     expect(
