@@ -1,5 +1,3 @@
-import DOMPurify from 'dompurify';
-import { marked, Renderer, type Tokens } from 'marked';
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
 import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
@@ -9,34 +7,119 @@ import {
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
-const sanitizedHtmlImageSources = (html: string): string[] => {
-  const template = document.createElement('template');
-  template.innerHTML = DOMPurify.sanitize(html, {
-    FORBID_TAGS: ['style'],
-    FORBID_ATTR: ['style'],
-  });
-  return Array.from(template.content.querySelectorAll('img[src]')).flatMap(
-    (image) => {
-      const source = image.getAttribute('src');
-      return source === null ? [] : [source];
-    },
-  );
+const markdownImagePattern =
+  /!\[[^\]\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,2000})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,2000}))/g;
+const referenceDefinitionPattern =
+  /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,2000})>|(\S{1,2000}))/gm;
+const htmlImagePattern = /<img(\s[^>]{0,2000})>/gi;
+const htmlImageSourcePattern =
+  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^\s"'=<>`]{1,2000}))/;
+const htmlEntityPattern =
+  /&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
+
+type ImageUrlCandidate = {
+  index: number;
+  end: number;
+  raw: string;
+  encodeUri: boolean;
 };
 
-const markedImageRenderer = new Renderer();
+const decodeHtmlEntities = (value: string): string =>
+  value.replace(htmlEntityPattern, (entity) => {
+    const namedEntities: Record<string, string> = {
+      '&amp;': '&',
+      '&lt;': '<',
+      '&gt;': '>',
+      '&quot;': '"',
+      '&apos;': "'",
+    };
+    const namedValue = namedEntities[entity];
+    if (namedValue !== undefined) return namedValue;
+    const hexadecimal = entity.startsWith('&#x');
+    const digits = entity.slice(hexadecimal ? 3 : 2, -1);
+    const codePoint = Number.parseInt(digits, hexadecimal ? 16 : 10);
+    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+  });
 
-const imageSourcesFromToken = (token: Tokens.Generic): string[] => {
-  if (token.type === 'image') {
-    const imageToken = {
-      ...token,
-      tokens: undefined,
-    } as unknown as Tokens.Image;
-    return sanitizedHtmlImageSources(markedImageRenderer.image(imageToken));
+const imageUrlCandidatesFromMarkdown = (markdown: string): ImageUrlCandidate[] => {
+  const candidates: ImageUrlCandidate[] = [];
+  markdownImagePattern.lastIndex = 0;
+  for (let searchIndex = 0; ; ) {
+    const prefixIndex = markdown.indexOf('![', searchIndex);
+    if (prefixIndex < 0) break;
+    const closingIndex = markdown.indexOf(')', prefixIndex + 2);
+    if (closingIndex < 0) break;
+    if (closingIndex - prefixIndex > 2200) {
+      searchIndex = prefixIndex + 2;
+      continue;
+    }
+    markdownImagePattern.lastIndex = prefixIndex;
+    const match = markdownImagePattern.exec(markdown);
+    if (match === null) {
+      searchIndex = prefixIndex + 2;
+      continue;
+    }
+    {
+      const raw = match[1] ?? match[2];
+      if (raw !== undefined && match.index !== undefined) {
+        candidates.push({
+          index: match.index,
+          end: match.index + match[0].length,
+          raw,
+          encodeUri: true,
+        });
+      }
+      searchIndex = match.index + match[0].length;
+    }
   }
-  if (token.type === 'html') {
-    return sanitizedHtmlImageSources(token.raw);
+  referenceDefinitionPattern.lastIndex = 0;
+  for (const match of markdown.matchAll(referenceDefinitionPattern)) {
+    const raw = match[1] ?? match[2];
+    if (raw !== undefined && match.index !== undefined) {
+      candidates.push({
+        index: match.index,
+        end: match.index + match[0].length,
+        raw,
+        encodeUri: true,
+      });
+    }
   }
-  return [];
+  htmlImagePattern.lastIndex = 0;
+  const lowercaseMarkdown = markdown.toLowerCase();
+  for (let searchIndex = 0; ; ) {
+    const prefixIndex = lowercaseMarkdown.indexOf('<img', searchIndex);
+    if (prefixIndex < 0) break;
+    if (markdown.indexOf('>', prefixIndex) < 0) break;
+    htmlImagePattern.lastIndex = prefixIndex;
+    const match = htmlImagePattern.exec(markdown);
+    if (match === null) {
+      searchIndex = prefixIndex + 4;
+      continue;
+    }
+    const attributes = match[1];
+    if (attributes === undefined || match.index === undefined) {
+      searchIndex = prefixIndex + 4;
+      continue;
+    }
+    const sourceMatch = htmlImageSourcePattern.exec(attributes);
+    const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
+    if (raw !== undefined) {
+      candidates.push({
+        index: match.index + (sourceMatch?.index ?? 0),
+        end: match.index + match[0].length,
+        raw,
+        encodeUri: false,
+      });
+    }
+    searchIndex = match.index + match[0].length;
+  }
+  candidates.sort((left, right) => left.index - right.index);
+  let lastEnd = -1;
+  return candidates.filter((candidate) => {
+    if (candidate.index < lastEnd) return false;
+    lastEnd = candidate.end;
+    return true;
+  });
 };
 
 export const buildBoardItemUrls = (
@@ -87,18 +170,24 @@ export const buildBoardImageGroups = (
 export const extractProxyableImageUrlsFromMarkdown = (
   markdown: string,
 ): string[] => {
-  if (markdown.trim() === '' || typeof document === 'undefined') return [];
+  if (markdown.trim() === '') return [];
   const urls: string[] = [];
   const seen = new Set<string>();
-  const tokens = marked.lexer(markdown, { gfm: true, breaks: true });
-  marked.walkTokens(tokens, (token) => {
-    for (const src of imageSourcesFromToken(token as Tokens.Generic)) {
-      if (isProxyableImageUrl(src) && !seen.has(src)) {
-        seen.add(src);
-        urls.push(src);
-      }
+  for (const candidate of imageUrlCandidatesFromMarkdown(markdown)) {
+    let value: string;
+    try {
+      value = candidate.encodeUri
+        ? encodeURI(candidate.raw).replace(/%25/g, '%')
+        : candidate.raw;
+    } catch {
+      continue;
     }
-  });
+    value = decodeHtmlEntities(value);
+    if (isProxyableImageUrl(value) && !seen.has(value)) {
+      seen.add(value);
+      urls.push(value);
+    }
+  }
   return urls;
 };
 

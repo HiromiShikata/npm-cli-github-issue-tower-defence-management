@@ -13,6 +13,7 @@ import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
+import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
@@ -408,6 +409,7 @@ export const createItemDetailPrefetcher = (options: {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
           }
+          await yieldToMainThread();
           continue;
         }
         if (!(await needsFetch(target))) {
@@ -431,10 +433,12 @@ export const createItemDetailPrefetcher = (options: {
               );
             }
           }
+          await yieldToMainThread();
           continue;
         }
         queuedUrls.add(target.url);
         queues.essentials.push(target);
+        await yieldToMainThread();
       }
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
