@@ -287,4 +287,108 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
       expect(value).not.toContain('uploading');
     });
   });
+
+  it('places each same-named link at its own placeholder when the later upload finishes first', async () => {
+    const resolvers: ((markdown: string) => void)[] = [];
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const { getByLabelText, getByPlaceholderText } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: {
+          files: [new File(['binary'], 'image.png', { type: 'image/png' })],
+        },
+      });
+    };
+    attach();
+    attach();
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      resolvers[1]('![image](https://example.test/second)');
+    });
+    await act(async () => {
+      resolvers[0]('![image](https://example.test/first)');
+    });
+    await waitFor(() => {
+      expect(
+        (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement).value,
+      ).toBe(
+        '\n\n\n![image](https://example.test/first)\n![image](https://example.test/second)\n',
+      );
+    });
+  });
+
+  it('does not remove a same-named placeholder added after a submit when an earlier upload fails', async () => {
+    const resolvers: ((markdown: string) => void)[] = [];
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    let resolvePost!: (value: ConsoleComment) => void;
+    const onSubmit = jest.fn(
+      (_body: string): Promise<ConsoleComment> =>
+        new Promise<ConsoleComment>((resolve) => {
+          resolvePost = resolve;
+        }),
+    );
+    const { getByLabelText, getByPlaceholderText, getByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: {
+          files: [new File(['binary'], 'image.png', { type: 'image/png' })],
+        },
+      });
+    };
+    attach();
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    attach();
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      resolvers[0](JSON.stringify([{ status: 'failed', error: 'boom' }]));
+    });
+    await act(async () => {
+      resolvers[1]('![image](https://example.test/added)');
+    });
+    await act(async () => {
+      resolvePost({
+        id: 3,
+        author: 'HiromiShikata',
+        body: 'posted',
+        createdAt: '2026-06-19T11:58:00.000Z',
+      });
+    });
+    await waitFor(() => {
+      expect(
+        (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement).value,
+      ).toBe('\n\n\n![image](https://example.test/added)\n');
+    });
+  });
 });
