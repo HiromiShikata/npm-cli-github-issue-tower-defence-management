@@ -15,14 +15,19 @@ describe('useConsoleTimerSettings unchanged refresh', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     localStorage.clear();
-    localStorage.setItem(TIMER_SETTINGS_KEY, JSON.stringify({ timerMode: false, projectMinutes: {} }));
+    localStorage.setItem(
+      TIMER_SETTINGS_KEY,
+      JSON.stringify({ timerMode: false, projectMinutes: {} }),
+    );
     localStorage.setItem('tdpm-timer-settings-server-migration-complete', '1');
     jest.clearAllMocks();
     jest
       .mocked(fetchConsoleTimerSettings)
       .mockResolvedValueOnce({ timerMode: true, projectMinutes: { acme: 30 } })
       .mockResolvedValue({ timerMode: true, projectMinutes: { acme: 30 } });
-    jest.mocked(saveConsoleTimerSettings).mockImplementation(async (settings) => settings);
+    jest
+      .mocked(saveConsoleTimerSettings)
+      .mockImplementation(async (settings) => settings);
   });
 
   afterEach(() => {
@@ -41,6 +46,8 @@ describe('useConsoleTimerSettings unchanged refresh', () => {
       await jest.advanceTimersByTimeAsync(15_000);
     });
 
-    expect(Object.is(result.current.projectMinutes, projectMinutesBeforeRefresh)).toBe(true);
+    expect(
+      Object.is(result.current.projectMinutes, projectMinutesBeforeRefresh),
+    ).toBe(true);
   });
 });

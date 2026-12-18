@@ -45,6 +45,8 @@ describe('useConsoleTabData unchanged background reload', () => {
 
     await flush(CONSOLE_TAB_REFRESH_INTERVAL_MS);
 
-    expect(Object.is(result.current.snapshots, snapshotsBeforeReload)).toBe(true);
+    expect(Object.is(result.current.snapshots, snapshotsBeforeReload)).toBe(
+      true,
+    );
   });
 });

@@ -33,10 +33,7 @@ describe('ConsoleProjectTimerBar live clock wiring', () => {
 
   it('updates remaining time every second when a timer exists', () => {
     render(
-      <ConsoleProjectTimerBar
-        timerEndsAt={ENDS_AT}
-        timerTotalSeconds={1800}
-      />,
+      <ConsoleProjectTimerBar timerEndsAt={ENDS_AT} timerTotalSeconds={1800} />,
     );
     expect(screen.getByText('30:00')).toBeInTheDocument();
 
