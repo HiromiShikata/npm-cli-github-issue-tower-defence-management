@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
 export type ConsoleMarkdownImageProps = {
@@ -19,7 +26,45 @@ export const ConsoleMarkdownImage = ({
   const imageRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const [status, setStatus] = useState<ConsoleMarkdownImageStatus>('loading');
+  const statusRef = useRef<ConsoleMarkdownImageStatus>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
+  statusRef.current = status;
+
+  const startAttempt = useCallback((reset = false) => {
+    const currentAttempt = attemptRef.current;
+    const nextAttempt = reset ? 1 : currentAttempt + 1;
+    if (nextAttempt > 2) {
+      setAttempt(currentAttempt);
+      setStatus('failed');
+      return;
+    }
+    attemptRef.current = nextAttempt;
+    setAttempt(nextAttempt);
+    setStatus('loading');
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading') return undefined;
+    const timeoutId = window.setInterval(() => {
+      startAttempt();
+    }, 30000);
+    return () => window.clearInterval(timeoutId);
+  }, [status, startAttempt]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      if (statusRef.current === 'failed' || statusRef.current === 'loading') {
+        flushSync(() => {
+          startAttempt(true);
+          setStatus('loading');
+        });
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [startAttempt]);
 
   useLayoutEffect(() => {
     const image = imageRef.current;
@@ -30,11 +75,20 @@ export const ConsoleMarkdownImage = ({
   }, []);
 
   const opensInNewTab = status === 'loaded' && !insideLink;
+  const requestedSrc =
+    attempt === 0
+      ? src
+      : `${src}${src.includes('?') ? '&' : '?'}attempt=${attempt}`;
 
   return (
     <>
       {status !== 'loaded' && (
-        <ConsoleMarkdownImageFrame status={status} src={src} alt={alt} />
+        <ConsoleMarkdownImageFrame
+          status={status}
+          src={src}
+          alt={alt}
+          onRetry={() => startAttempt(true)}
+        />
       )}
       <a
         ref={anchorRef}
@@ -44,7 +98,7 @@ export const ConsoleMarkdownImage = ({
       >
         <img
           ref={imageRef}
-          src={src}
+          src={requestedSrc}
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}

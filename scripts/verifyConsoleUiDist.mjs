@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+const packageJson = JSON.parse(
+  readFileSync(path.join(repoRoot, 'package.json'), 'utf8'),
+);
 
 const sourceDir = path.join(
   repoRoot,
@@ -88,6 +91,17 @@ if (mismatches.length > 0) {
       'Run "npm run build:console-ui && node scripts/copyConsoleUiDist.mjs".',
       ...mismatches.map((entry) => `  - ${entry}`),
     ].join('\n'),
+  );
+}
+
+const bundleIndexPath = path.join(sourceDir, 'index.html');
+const bundleIndex = readFileSync(bundleIndexPath, 'utf8');
+const bundleVersion = bundleIndex.match(
+  /<meta\s+name="tdpm-console-bundle-version"\s+content="([^"]+)">/,
+)?.[1];
+if (bundleVersion !== packageJson.version) {
+  throw new Error(
+    `Console UI bundle version ${bundleVersion ?? '(missing)'} does not match package version ${packageJson.version}.`,
   );
 }
 

@@ -2,6 +2,7 @@ export type ConsoleMarkdownImageFrameProps = {
   status: 'loading' | 'failed';
   src: string;
   alt: string;
+  onRetry?: () => void;
 };
 
 const ConsoleMarkdownImageWarningIcon = () => (
@@ -19,6 +20,7 @@ export const ConsoleMarkdownImageFrame = ({
   status,
   src,
   alt,
+  onRetry,
 }: ConsoleMarkdownImageFrameProps) => {
   const content = (
     <>
@@ -36,16 +38,28 @@ export const ConsoleMarkdownImageFrame = ({
 
   if (status === 'failed') {
     return (
-      <a
+      <div
         className="console-markdown-image-frame console-markdown-image-frame--failed"
         data-status={status}
         data-testid="console-markdown-image-frame"
-        href={src}
-        rel="noopener noreferrer"
-        target="_blank"
       >
-        {content}
-      </a>
+        <a
+          className="console-markdown-image-frame-link"
+          href={src}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {content}
+        </a>
+        <button
+          className="console-markdown-image-retry"
+          type="button"
+          aria-label="画像の読み込みを再試行"
+          onClick={onRetry}
+        >
+          再試行
+        </button>
+      </div>
     );
   }
 
