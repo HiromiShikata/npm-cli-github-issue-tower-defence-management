@@ -9,7 +9,7 @@ const SEGMENT_BYTE_BUDGET_RATIO = 0.8;
 const SPLIT_ATTEMPT_LIMIT = 6;
 const FFMPEG_COMMAND_TIMEOUT_MS = 600000;
 const SPLITTABLE_VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm'];
-const PART_FILE_NAME_PATTERN = /^part-\d{3}\.(mp4|webm)$/;
+const PART_FILE_NAME_PATTERN = /^part-\d{3}\.(mp4|mov|webm)$/;
 const DURATION_PATTERN = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
 
 export type VideoSplitRequest = {
@@ -55,8 +55,15 @@ export const planFirstSegmentSeconds = (
   );
 };
 
-export const partExtensionOf = (fileName: string): '.mp4' | '.webm' =>
-  fileName.toLowerCase().endsWith('.webm') ? '.webm' : '.mp4';
+export const partExtensionOf = (
+  fileName: string,
+): '.mp4' | '.mov' | '.webm' => {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.webm')) {
+    return '.webm';
+  }
+  return lower.endsWith('.mov') ? '.mov' : '.mp4';
+};
 
 export const videoPartFileName = (
   fileName: string,
