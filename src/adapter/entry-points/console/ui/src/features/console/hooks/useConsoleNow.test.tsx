@@ -23,19 +23,20 @@ describe('useConsoleNow', () => {
 
   it('updates once per second while enabled and clears its interval on unmount', () => {
     jest.useFakeTimers({ now: 1000 });
-    const clearIntervalSpy = jest.spyOn(globalThis, 'clearInterval');
-    let renderCount = 0;
-    const view = renderHook(() => {
-      renderCount += 1;
-      return useConsoleNow(true);
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
     });
+    const clearIntervalSpy = jest.spyOn(globalThis, 'clearInterval');
+    const view = renderHook(() => useConsoleNow(true));
 
     act(() => {
       jest.advanceTimersByTime(5000);
     });
+    const nowAfterFiveSeconds = view.result.current;
     view.unmount();
 
-    expect(renderCount).toBeGreaterThanOrEqual(5);
+    expect(nowAfterFiveSeconds).toBe(6000);
     expect(clearIntervalSpy).toHaveBeenCalled();
   });
 });

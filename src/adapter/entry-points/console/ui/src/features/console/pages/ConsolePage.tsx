@@ -1233,13 +1233,7 @@ export const ConsolePage = () => {
   );
   const { createdTaskUrls, dismissCreatedTaskUrl } =
     useConsoleCreatedTaskUrls();
-  const now = useConsoleNow(
-    timerMode ||
-      activeTab !== 'queued' ||
-      selectedItemKey !== null ||
-      (snapshots[activeTab]?.timerEndsAt !== null &&
-        snapshots[activeTab]?.timerEndsAt !== undefined),
-  );
+  const now = useConsoleNow(true);
 
   const timerHeaderView = timerMode
     ? buildConsoleTimerHeaderView({

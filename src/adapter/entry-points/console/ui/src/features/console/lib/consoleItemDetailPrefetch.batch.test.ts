@@ -99,7 +99,7 @@ describe('createItemDetailPrefetcher large batches', () => {
     );
   });
 
-  it('does not reread or redeliver unchanged local markdown after the first delivery', async () => {
+  it('redelivers unchanged local markdown on each enqueue so failed images are retried', async () => {
     const targets = [createTarget(1), createTarget(2)];
     const store = createSignatureStore({});
     const readLocalMarkdownSources = jest
@@ -123,8 +123,8 @@ describe('createItemDetailPrefetcher large batches', () => {
 
     await prefetcher.enqueue(targets);
 
-    expect(readLocalMarkdownSources).not.toHaveBeenCalled();
-    expect(onMarkdownFetched).not.toHaveBeenCalled();
+    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(targets.length);
+    expect(onMarkdownFetched).toHaveBeenCalledTimes(targets.length);
   });
 
   it('yields to at least five macrotasks while enqueueing unchanged targets', async () => {

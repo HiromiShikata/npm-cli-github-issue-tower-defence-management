@@ -239,11 +239,6 @@ export const createItemDetailPrefetcher = (options: {
       : 1;
   let paused = false;
   const signatures = signatureStore.load();
-  const localCopyResults = new Map<
-    string,
-    { signature: string; value: boolean }
-  >();
-  const deliveredMarkdownUrls = new Set<string>();
   let completedSinceSave = 0;
 
   const saveSignatures = (): void => {
@@ -259,16 +254,11 @@ export const createItemDetailPrefetcher = (options: {
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
-        deliveredMarkdownUrls.add(target.url);
         queues.remainder.push(target);
         return;
       }
       await fetchItemRemainder(client, target, signal);
       signatures[target.url] = target.signature;
-      localCopyResults.set(target.url, {
-        signature: target.signature,
-        value: true,
-      });
       completedSinceSave += 1;
       if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
@@ -407,13 +397,7 @@ export const createItemDetailPrefetcher = (options: {
     target: ItemDetailPrefetchTarget,
   ): Promise<boolean> => {
     if (signatures[target.url] !== target.signature) return true;
-    const localCopyResult = localCopyResults.get(target.url);
-    if (localCopyResult?.signature === target.signature) {
-      return !localCopyResult.value;
-    }
-    const value = await hasLocalCopy(target);
-    localCopyResults.set(target.url, { signature: target.signature, value });
-    return !value;
+    return !(await hasLocalCopy(target));
   };
 
   return {
@@ -431,7 +415,6 @@ export const createItemDetailPrefetcher = (options: {
           if (unchangedTargetCount % 50 === 0) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
           }
-          if (deliveredMarkdownUrls.has(target.url)) continue;
           if (
             readLocalMarkdownSources !== undefined &&
             onMarkdownFetched !== undefined
@@ -440,7 +423,6 @@ export const createItemDetailPrefetcher = (options: {
               const markdownSources = await readLocalMarkdownSources(target);
               if (markdownSources !== null) {
                 onMarkdownFetched(target.url, markdownSources);
-                deliveredMarkdownUrls.add(target.url);
               }
             } catch (cause: unknown) {
               console.warn(
