@@ -5,6 +5,22 @@ export type ResourceFetcher<T> = (
 
 export const RESOURCE_CACHE_MAX_ENTRIES = 200;
 
+const storeWithinBound = <V>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+): void => {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > RESOURCE_CACHE_MAX_ENTRIES) {
+    const leastRecentlyUsedKey = cache.keys().next().value;
+    if (leastRecentlyUsedKey === undefined) {
+      return;
+    }
+    cache.delete(leastRecentlyUsedKey);
+  }
+};
+
 export class ResourceCache<T> {
   private readonly cache = new Map<string, T>();
   private readonly inFlight = new Map<string, Promise<T>>();
@@ -38,24 +54,12 @@ export class ResourceCache<T> {
     }
   };
 
-  private store = (key: string, value: T): void => {
-    this.cache.delete(key);
-    this.cache.set(key, value);
-    while (this.cache.size > RESOURCE_CACHE_MAX_ENTRIES) {
-      const leastRecentlyUsedKey = this.cache.keys().next().value;
-      if (leastRecentlyUsedKey === undefined) {
-        return;
-      }
-      this.cache.delete(leastRecentlyUsedKey);
-    }
-  };
-
   private commit(key: string, value: T, sequence: number): void {
     if ((this.appliedSequenceByKey.get(key) ?? 0) > sequence) {
       return;
     }
     this.appliedSequenceByKey.set(key, sequence);
-    this.store(key, value);
+    storeWithinBound(this.cache, key, value);
   }
 
   peek = (key: string): T | undefined => this.cache.get(key);
@@ -199,7 +203,7 @@ export class ResourceCache<T> {
   };
 
   seed(key: string, value: T): void {
-    this.store(key, value);
+    storeWithinBound(this.cache, key, value);
   }
 
   invalidate = (key: string): void => {
