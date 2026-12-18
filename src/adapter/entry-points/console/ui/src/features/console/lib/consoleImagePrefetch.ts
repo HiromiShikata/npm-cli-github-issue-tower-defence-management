@@ -11,7 +11,7 @@ const markdownImagePattern =
   /!\[[^\][\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,500})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,500}))/g;
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,500})>|(\S{1,500}))/gm;
-const htmlImagePattern = /<img(\s[^>]{0,500})>/gi;
+const htmlImagePattern = /<img(\s[^<>]{0,500})>/gi;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,500})"|'([^']{0,500})'|([^\s"'=<>`]{1,500}))/;
 
