@@ -821,7 +821,6 @@ export const ConsoleCommentComposer = ({
               <button
                 type="button"
                 className="console-composer-attach-button"
-                disabled={uploadStatus.kind === 'uploading'}
                 onClick={() => fileInputRef.current?.click()}
               >
                 📎 Attach files

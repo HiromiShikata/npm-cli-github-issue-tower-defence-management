@@ -53,17 +53,14 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
     });
 
     await waitFor(() => {
-      expect(textarea).toHaveValue(
-        expect.stringContaining(
-          '![first.png](https://github.com/user-attachments/first)',
-        ),
+      const value = (textarea as HTMLTextAreaElement).value;
+      expect(value).toContain(
+        '![first.png](https://github.com/user-attachments/first)',
       );
-      expect(textarea).toHaveValue(
-        expect.stringContaining(
-          '![second.png](https://github.com/user-attachments/second)',
-        ),
+      expect(value).toContain(
+        '![second.png](https://github.com/user-attachments/second)',
       );
+      expect(value).not.toContain('uploading');
     });
-    expect(textarea).not.toHaveValue(expect.stringContaining('uploading'));
   });
 });
