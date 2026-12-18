@@ -239,7 +239,10 @@ export const createItemDetailPrefetcher = (options: {
       : 1;
   let paused = false;
   const signatures = signatureStore.load();
-  const localCopyResults = new Map<string, { signature: string; value: boolean }>();
+  const localCopyResults = new Map<
+    string,
+    { signature: string; value: boolean }
+  >();
   const deliveredMarkdownUrls = new Set<string>();
   let completedSinceSave = 0;
 
@@ -262,7 +265,10 @@ export const createItemDetailPrefetcher = (options: {
       }
       await fetchItemRemainder(client, target, signal);
       signatures[target.url] = target.signature;
-      localCopyResults.set(target.url, { signature: target.signature, value: true });
+      localCopyResults.set(target.url, {
+        signature: target.signature,
+        value: true,
+      });
       completedSinceSave += 1;
       if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
@@ -335,7 +341,8 @@ export const createItemDetailPrefetcher = (options: {
           release();
           pump();
           if (
-            queues.essentials.length + queues.remainder.length + inFlight === 0 &&
+            queues.essentials.length + queues.remainder.length + inFlight ===
+              0 &&
             completedSinceSave > 0
           ) {
             saveSignatures();
