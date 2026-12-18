@@ -208,14 +208,59 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/quote'],
     ],
     [
-      'image in a fenced code block is conservatively included',
+      'image in a fenced code block',
       '```\n![code](https://github.com/user-attachments/assets/code)\n```',
-      ['https://github.com/user-attachments/assets/code'],
+      [],
     ],
     [
       'image in an inline code span',
       '`![inline](https://github.com/user-attachments/assets/inline)`',
-      ['https://github.com/user-attachments/assets/inline'],
+      [],
+    ],
+    [
+      'disallowed host with a githubusercontent suffix',
+      '![x](https://evil.example/.githubusercontent.com/a.png)',
+      [],
+    ],
+    [
+      'disallowed user-images host suffix',
+      '<img src="https://evil.example/.githubusercontent.com/b.png">',
+      [],
+    ],
+    [
+      'disallowed user-images subdomain suffix',
+      '![x](https://user-images.githubusercontent.com.evil.example/c.png)',
+      [],
+    ],
+    [
+      'allowed private user images host',
+      '![x](https://private-user-images.githubusercontent.com/1/ok.png)',
+      ['https://private-user-images.githubusercontent.com/1/ok.png'],
+    ],
+    [
+      'image inside a tilde fence',
+      '~~~\n![t](https://github.com/user-attachments/assets/tilde)\n~~~',
+      [],
+    ],
+    [
+      'HTML img inside an inline code span',
+      '`<img src="https://github.com/user-attachments/assets/codehtml">`',
+      [],
+    ],
+    [
+      'unclosed backtick is literal',
+      '` ![u](https://github.com/user-attachments/assets/unclosed)',
+      ['https://github.com/user-attachments/assets/unclosed'],
+    ],
+    [
+      'image after a closed code span is included',
+      '`x` ![v](https://github.com/user-attachments/assets/after)',
+      ['https://github.com/user-attachments/assets/after'],
+    ],
+    [
+      'double-backtick span containing a single backtick',
+      '``a`![w](https://github.com/user-attachments/assets/dbl)``',
+      [],
     ],
     [
       'legacy GitHub assets image',

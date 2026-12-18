@@ -77,6 +77,15 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
       'nested references and destinations',
       '['.repeat(100_000) + ']('.repeat(50_000),
     ],
+    ['long runs of backticks', '`'.repeat(200_000)],
+    ['repeated backtick pairs', '`a'.repeat(100_000)],
+    ['repeated fenced code openers', '```\n'.repeat(50_000)],
+    ['repeated image syntax with backticks', '![a](x`'.repeat(30_000)],
+    ['repeated tilde fence openers', '~~~\n'.repeat(50_000)],
+    [
+      'repeated unclosed inline code image spans',
+      '`![a](https://github.com/user-attachments/assets/x)'.repeat(4000),
+    ],
   ])(
     '%s completes within the budget',
     async (_name, markdown) => {
