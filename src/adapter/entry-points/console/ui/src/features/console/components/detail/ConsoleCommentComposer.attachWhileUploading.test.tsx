@@ -112,4 +112,61 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
     });
     expect((await findByRole('alert')).textContent).toContain('first failed');
   });
+
+  it('keeps both links of two same-named uploads when the post fails after they finished during the post', async () => {
+    const resolvers: ((markdown: string) => void)[] = [];
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    let rejectPost!: (cause: Error) => void;
+    const onSubmit = jest.fn(
+      (_body: string): Promise<ConsoleComment> =>
+        new Promise<ConsoleComment>((_resolve, reject) => {
+          rejectPost = reject;
+        }),
+    );
+    const { getByLabelText, getByPlaceholderText, getByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: {
+          files: [new File(['binary'], 'image.png', { type: 'image/png' })],
+        },
+      });
+    };
+    attach();
+    attach();
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolvers[0]('![image](https://example.test/first)');
+      resolvers[1]('![image](https://example.test/second)');
+    });
+    await act(async () => {
+      rejectPost(new Error('post failed'));
+    });
+
+    await waitFor(() => {
+      const value = (
+        getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement
+      ).value;
+      expect(value).toContain('![image](https://example.test/first)');
+      expect(value).toContain('![image](https://example.test/second)');
+      expect(value).not.toContain('uploading');
+    });
+  });
 });
