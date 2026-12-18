@@ -29,14 +29,18 @@ describe('ConsoleMarkdownImageFrame', () => {
       await expect(frame).toHaveAttribute('data-status', status);
       expect(frame).toHaveTextContent(label);
       expect(frame).toHaveTextContent('diagram');
-      expect(frame.closest('a')).toBe(expectsAnchor ? frame : null);
+      expect(frame.closest('a')).toBe(null);
       if (expectsAnchor) {
-        await expect(frame).toHaveAttribute(
+        const imageLink = frame.querySelector('a');
+        const retryButton = frame.querySelector('button');
+        expect(imageLink?.parentElement).toBe(frame);
+        expect(retryButton?.parentElement).toBe(frame);
+        await expect(imageLink).toHaveAttribute(
           'href',
           'https://example.com/diagram.png',
         );
-        await expect(frame).toHaveAttribute('target', '_blank');
-        await expect(frame).toHaveAttribute('rel', 'noopener noreferrer');
+        await expect(imageLink).toHaveAttribute('target', '_blank');
+        await expect(imageLink).toHaveAttribute('rel', 'noopener noreferrer');
       }
 
       unmount();
