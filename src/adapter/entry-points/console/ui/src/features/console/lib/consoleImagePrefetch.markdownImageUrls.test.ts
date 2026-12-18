@@ -1,6 +1,40 @@
 import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 
 describe('extractProxyableImageUrlsFromMarkdown', () => {
+  it('extracts image URLs from adversarial Markdown and HTML inputs', () => {
+    const testCases = [
+      {
+        name: 'nested brackets in alt text',
+        input:
+          '![a [b [c]] d](https://user-images.githubusercontent.com/4.png)',
+        expected: ['https://user-images.githubusercontent.com/4.png'],
+      },
+      {
+        name: 'long alt text',
+        input: `![${'a'.repeat(400)}](https://user-images.githubusercontent.com/14.png)`,
+        expected: ['https://user-images.githubusercontent.com/14.png'],
+      },
+      {
+        name: 'HTML img with a greater-than sign in a quoted attribute',
+        input:
+          '<img alt="a>b" src="https://user-images.githubusercontent.com/17.png">',
+        expected: ['https://user-images.githubusercontent.com/17.png'],
+      },
+    ];
+
+    expect(
+      testCases.map((testCase) => ({
+        name: testCase.name,
+        urls: extractProxyableImageUrlsFromMarkdown(testCase.input),
+      })),
+    ).toEqual(
+      testCases.map((testCase) => ({
+        name: testCase.name,
+        urls: testCase.expected,
+      })),
+    );
+  });
+
   it.each([
     [
       'markdown image',
