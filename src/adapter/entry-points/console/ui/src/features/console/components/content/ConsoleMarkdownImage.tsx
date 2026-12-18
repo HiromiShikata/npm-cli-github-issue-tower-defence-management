@@ -21,18 +21,20 @@ export const ConsoleMarkdownImage = ({
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const [status, setStatus] = useState<ConsoleMarkdownImageStatus>('loading');
   const statusRef = useRef<ConsoleMarkdownImageStatus>('loading');
-  const attemptRef = useRef(0);
+  const [attempt, setAttempt] = useState(0);
   const [insideLink, setInsideLink] = useState(false);
   statusRef.current = status;
 
   const startAttempt = useCallback((reset = false) => {
-    if (reset) attemptRef.current = 0;
-    if (attemptRef.current >= 2) {
-      setStatus('failed');
-      return;
-    }
-    attemptRef.current += 1;
-    setStatus('loading');
+    setAttempt((currentAttempt) => {
+      const nextAttempt = reset ? 1 : currentAttempt + 1;
+      if (nextAttempt > 2) {
+        setStatus('failed');
+        return currentAttempt;
+      }
+      setStatus('loading');
+      return nextAttempt;
+    });
   }, []);
 
   useEffect(() => {
@@ -65,6 +67,10 @@ export const ConsoleMarkdownImage = ({
   }, []);
 
   const opensInNewTab = status === 'loaded' && !insideLink;
+  const requestedSrc =
+    attempt === 0
+      ? src
+      : `${src}${src.includes('?') ? '&' : '?'}attempt=${attempt}`;
 
   return (
     <>
@@ -84,7 +90,7 @@ export const ConsoleMarkdownImage = ({
       >
         <img
           ref={imageRef}
-          src={src}
+          src={requestedSrc}
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}

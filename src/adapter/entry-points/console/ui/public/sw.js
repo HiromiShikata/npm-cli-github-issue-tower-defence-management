@@ -556,47 +556,41 @@ self.addEventListener('fetch', (event) => {
           }
           const cachePromise = caches.open(IMAGE_CACHE);
           if (isImmutableImageUrl(imageUrl)) {
-            const networkPromise = fetchImageWithTimeout(event.request);
-            return cachePromise.then((cache) =>
-              cache.match(cacheKey).then((cached) => {
-                if (cached !== undefined) {
-                  if (isRasterImageResponse(cached)) return cached;
-                  return cache.delete(cacheKey).then(() => {
-                    if (imageCacheUrlSnapshot !== null) {
-                      imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
-                        (snapshotUrl) => snapshotUrl !== cacheKey,
-                      );
-                    }
-                    return undefined;
-                  });
+            return cachePromise.then(async (cache) => {
+              const cached = await cache.match(cacheKey);
+              if (cached !== undefined && isRasterImageResponse(cached)) {
+                return cached;
+              }
+              if (cached !== undefined) {
+                await cache.delete(cacheKey);
+                if (imageCacheUrlSnapshot !== null) {
+                  imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
+                    (snapshotUrl) => snapshotUrl !== cacheKey,
+                  );
                 }
-                return undefined;
-              }).then((cached) => {
-                if (cached !== undefined) return cached;
-                return networkPromise.then(
-                  (response) => {
-                    if (response.ok && isRasterImageResponse(response)) {
-                      event.waitUntil(
-                        cache.put(cacheKey, response.clone()).then(() =>
-                          trimImageCache(cache, cacheKey),
-                        ),
-                      );
-                    }
-                    return response;
-                  },
-                  async (cause) => {
-                    const fallback = await cache.match(cacheKey);
-                    if (
-                      fallback !== undefined &&
-                      isRasterImageResponse(fallback)
-                    ) {
-                      return fallback;
-                    }
-                    throw cause;
-                  },
+              }
+              let response;
+              try {
+                response = await fetchImageWithTimeout(event.request);
+              } catch (cause) {
+                const fallback = await cache.match(cacheKey);
+                if (
+                  fallback !== undefined &&
+                  isRasterImageResponse(fallback)
+                ) {
+                  return fallback;
+                }
+                throw cause;
+              }
+              if (response.ok && isRasterImageResponse(response)) {
+                event.waitUntil(
+                  cache.put(cacheKey, response.clone()).then(() =>
+                    trimImageCache(cache, cacheKey),
+                  ),
                 );
-              }),
-            );
+              }
+              return response;
+            });
           }
           return fetchImageWithTimeout(event.request).then(
             (response) => {
