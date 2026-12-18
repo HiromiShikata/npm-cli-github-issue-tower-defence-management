@@ -454,7 +454,7 @@ export const ConsoleCommentComposer = ({
           ),
         );
         const restoredDraft = restoredText.replace(
-          /!\[uploading ([^\]]+)\]\(\)/g,
+          /!\[uploading ([^\n]+?)\]\(\)/g,
           (placeholder, fileName: string) =>
             remainingStash.get(fileName)?.shift() ?? placeholder,
         );
