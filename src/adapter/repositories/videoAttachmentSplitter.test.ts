@@ -19,6 +19,7 @@ describe('isOversizedVideoAttachment', () => {
     ['clip.mp4', 100_000_000, 100_000_000, false],
     ['clip.mp4', 35_487_752, 100_000_000, false],
     ['CLIP.MOV', 100_000_001, 100_000_000, true],
+    ['CLIP.webm', 100_000_001, 100_000_000, true],
     ['PXL_20261216_043919060.mp4', 105_844_528, 100_000_000, true],
     ['shot.png', 100_000_001, 100_000_000, false],
     ['archive.zip', 100_000_001, 100_000_000, false],
@@ -76,6 +77,7 @@ describe('videoPartFileName', () => {
   it.each([
     ['PXL_20261216_043919060.mp4', 1, 'PXL_20261216_043919060-part-1.mp4'],
     ['clip.MOV', 12, 'clip-part-12.mp4'],
+    ['clip.webm', 2, 'clip-part-2.webm'],
     ['noext', 2, 'noext-part-2.mp4'],
   ])('should name part %i of %s as %s', (fileName, partNumber, expected) => {
     expect(videoPartFileName(fileName, partNumber)).toBe(expected);

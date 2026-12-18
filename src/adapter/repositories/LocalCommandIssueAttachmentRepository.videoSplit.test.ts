@@ -18,16 +18,16 @@ type Outcome =
   | { status: 'uploaded'; markdown: string }
   | { status: 'failed'; error: string };
 
-const uploadedUrlOf = (onDiskName: string): string =>
-  `https://github.com/user-attachments/assets/${onDiskName.replace(/[^a-z0-9]/gi, '-')}`;
+const uploadedUrlOfCall = (callNumber: number): string =>
+  `https://github.com/user-attachments/assets/call-${callNumber}`;
 
-const uploadedOutcome = (onDiskName: string): Outcome => ({
+const uploadedOutcome = (callNumber: number): Outcome => ({
   status: 'uploaded',
-  markdown: uploadedUrlOf(onDiskName),
+  markdown: uploadedUrlOfCall(callNumber),
 });
 
 const createHarness = async (options: {
-  outcomeOf: (onDiskName: string) => Outcome;
+  outcomeOf: (callNumber: number) => Outcome;
   stdoutPrefix?: string;
   splitError?: Error;
   partSizes?: number[];
@@ -39,9 +39,10 @@ const createHarness = async (options: {
   const runner: LocalCommandRunner = {
     runCommand: async (_program, args, commandOptions) => {
       uploadCalls.push({ args, options: commandOptions });
+      const callNumber = uploadCalls.length;
       const filePaths = args.slice(1, -1);
       const lines = filePaths.map((filePath) => {
-        const outcome = options.outcomeOf(basename(filePath));
+        const outcome = options.outcomeOf(callNumber);
         return outcome.status === 'uploaded'
           ? JSON.stringify({
               filePath,
@@ -97,13 +98,11 @@ const oversizedClip = {
   content: Buffer.alloc(150, 7),
 };
 
-const uploadedNamesOf = (
-  uploadCall: { args: string[] } | undefined,
-): string[] =>
-  (uploadCall?.args ?? []).slice(1, -1).map((path) => basename(path));
+const uploadedNamesOf = (uploadCall: { args: string[] }): string[] =>
+  uploadCall.args.slice(1, -1).map((path) => basename(path));
 
 describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
-  it('should split an oversized video, upload every part in order and return all part urls in the original result', async () => {
+  it('should split an oversized video and upload each part in its own invocation, returning every part url in order', async () => {
     const harness = await createHarness({ outcomeOf: uploadedOutcome });
 
     const results = await harness.repository.uploadAttachment({
@@ -117,19 +116,15 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
         partMaxBytes: call.partMaxBytes,
       })),
     ).toEqual([{ inputName: 'source-0.mp4', partMaxBytes: PART_MAX_BYTES }]);
-    expect(harness.uploadCalls).toHaveLength(1);
-    expect(uploadedNamesOf(harness.uploadCalls[0])).toEqual([
-      'attachment-0.mp4',
-      'attachment-1.mp4',
+    expect(harness.uploadCalls.map(uploadedNamesOf)).toEqual([
+      ['attachment-0.mp4'],
+      ['attachment-0.mp4'],
     ]);
     expect(results).toEqual([
       {
         fileName: 'clip.mp4',
         status: 'uploaded',
-        markdown: [
-          uploadedUrlOf('attachment-0.mp4'),
-          uploadedUrlOf('attachment-1.mp4'),
-        ].join('\n'),
+        markdown: [uploadedUrlOfCall(1), uploadedUrlOfCall(2)].join('\n'),
       },
     ]);
   });
@@ -145,24 +140,21 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
       ],
     });
 
-    expect(uploadedNamesOf(harness.uploadCalls[0])).toEqual([
-      'attachment-0.png',
-      'attachment-1.mp4',
-      'attachment-2.mp4',
+    expect(harness.uploadCalls.map(uploadedNamesOf)).toEqual([
+      ['attachment-0.png'],
+      ['attachment-0.mp4'],
+      ['attachment-0.mp4'],
     ]);
     expect(results).toEqual([
       {
         fileName: 'shot.png',
         status: 'uploaded',
-        markdown: uploadedUrlOf('attachment-0.png'),
+        markdown: uploadedUrlOfCall(1),
       },
       {
         fileName: 'clip.mp4',
         status: 'uploaded',
-        markdown: [
-          uploadedUrlOf('attachment-1.mp4'),
-          uploadedUrlOf('attachment-2.mp4'),
-        ].join('\n'),
+        markdown: [uploadedUrlOfCall(2), uploadedUrlOfCall(3)].join('\n'),
       },
     ]);
   });
@@ -176,24 +168,53 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
     });
 
     expect(harness.splitCalls).toEqual([]);
-    expect(uploadedNamesOf(harness.uploadCalls[0])).toEqual([
-      'attachment-0.mp4',
+    expect(harness.uploadCalls.map(uploadedNamesOf)).toEqual([
+      ['attachment-0.mp4'],
     ]);
     expect(results).toEqual([
       {
         fileName: 'small.mp4',
         status: 'uploaded',
-        markdown: uploadedUrlOf('attachment-0.mp4'),
+        markdown: uploadedUrlOfCall(1),
       },
     ]);
   });
 
-  it('should report the failed part as a failed result of the original file and keep the other parts out of the markdown', async () => {
+  it('should fail the original file at the first failed part and not upload the parts after it', async () => {
     const harness = await createHarness({
-      outcomeOf: (onDiskName) =>
-        onDiskName === 'attachment-1.mp4'
+      partSizes: [60, 60, 60],
+      outcomeOf: (callNumber) =>
+        callNumber === 2
           ? { status: 'failed', error: PERMANENT_422 }
-          : uploadedOutcome(onDiskName),
+          : uploadedOutcome(callNumber),
+    });
+
+    const results = await harness.repository.uploadAttachment({
+      issueOrPullRequestUrl: URL_OF_ITEM,
+      files: [oversizedClip],
+    });
+
+    expect(harness.uploadCalls).toHaveLength(2);
+    expect(results).toEqual([
+      {
+        fileName: 'clip.mp4',
+        status: 'failed',
+        error: `part 2 of 3 failed: ${PERMANENT_422}`,
+        permanent: true,
+      },
+    ]);
+  });
+
+  it('should carry the rate limit and its retry time of a failed part to the original file', async () => {
+    const harness = await createHarness({
+      stdoutPrefix: 'UPLOAD_RATE_LIMIT_RETRY_AFTER\t30\n',
+      outcomeOf: (callNumber) =>
+        callNumber === 1
+          ? {
+              status: 'failed',
+              error: 'asset upload policy request failed with HTTP 429',
+            }
+          : uploadedOutcome(callNumber),
     });
 
     const results = await harness.repository.uploadAttachment({
@@ -205,39 +226,13 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
       {
         fileName: 'clip.mp4',
         status: 'failed',
-        error: `part 2 of 2 failed: ${PERMANENT_422}`,
-        permanent: true,
+        error:
+          'part 1 of 2 failed: asset upload policy request failed with HTTP 429',
+        permanent: false,
+        rateLimited: true,
+        retryNotBeforeEpochMs: 1_000_000 + 30_000,
       },
     ]);
-  });
-
-  it('should carry the rate limit and its retry time of a failed part to the original file', async () => {
-    const harness = await createHarness({
-      stdoutPrefix: 'UPLOAD_RATE_LIMIT_RETRY_AFTER\t30\n',
-      outcomeOf: (onDiskName) =>
-        onDiskName === 'attachment-0.mp4'
-          ? {
-              status: 'failed',
-              error: 'asset upload policy request failed with HTTP 429',
-            }
-          : uploadedOutcome(onDiskName),
-    });
-
-    const results = await harness.repository.uploadAttachment({
-      issueOrPullRequestUrl: URL_OF_ITEM,
-      files: [oversizedClip],
-    });
-
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({
-      fileName: 'clip.mp4',
-      status: 'failed',
-      error:
-        'part 1 of 2 failed: asset upload policy request failed with HTTP 429',
-      permanent: false,
-      rateLimited: true,
-      retryNotBeforeEpochMs: 1_000_000 + 30_000,
-    });
   });
 
   it('should return the joined part urls for the single file request', async () => {
@@ -250,19 +245,16 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
     });
 
     expect(markdown).toBe(
-      [
-        uploadedUrlOf('attachment-0.mp4'),
-        uploadedUrlOf('attachment-1.mp4'),
-      ].join('\n'),
+      [uploadedUrlOfCall(1), uploadedUrlOfCall(2)].join('\n'),
     );
   });
 
   it('should throw with the failed part for the single file request', async () => {
     const harness = await createHarness({
-      outcomeOf: (onDiskName) =>
-        onDiskName === 'attachment-1.mp4'
+      outcomeOf: (callNumber) =>
+        callNumber === 2
           ? { status: 'failed', error: PERMANENT_422 }
-          : uploadedOutcome(onDiskName),
+          : uploadedOutcome(callNumber),
     });
 
     await expect(
@@ -274,7 +266,39 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
     ).rejects.toThrow(`part 2 of 2 failed: ${PERMANENT_422}`);
   });
 
-  it('should reject with the split error and upload nothing when the split fails', async () => {
+  it('should fail only the video whose split failed and still upload the other files of the batch', async () => {
+    const harness = await createHarness({
+      outcomeOf: uploadedOutcome,
+      splitError: new Error('ffmpeg split failed: no duration'),
+    });
+
+    const results = await harness.repository.uploadAttachment({
+      issueOrPullRequestUrl: URL_OF_ITEM,
+      files: [
+        { fileName: 'shot.png', content: Buffer.alloc(10, 1) },
+        oversizedClip,
+      ],
+    });
+
+    expect(harness.uploadCalls.map(uploadedNamesOf)).toEqual([
+      ['attachment-0.png'],
+    ]);
+    expect(results).toEqual([
+      {
+        fileName: 'shot.png',
+        status: 'uploaded',
+        markdown: uploadedUrlOfCall(1),
+      },
+      {
+        fileName: 'clip.mp4',
+        status: 'failed',
+        error: 'video split failed: ffmpeg split failed: no duration',
+        permanent: false,
+      },
+    ]);
+  });
+
+  it('should throw with the split error for the single file request when the split fails', async () => {
     const harness = await createHarness({
       outcomeOf: uploadedOutcome,
       splitError: new Error('ffmpeg split failed: no duration'),
@@ -283,9 +307,10 @@ describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
     await expect(
       harness.repository.uploadAttachment({
         issueOrPullRequestUrl: URL_OF_ITEM,
-        files: [oversizedClip],
+        fileName: oversizedClip.fileName,
+        content: oversizedClip.content,
       }),
-    ).rejects.toThrow('ffmpeg split failed: no duration');
+    ).rejects.toThrow('video split failed: ffmpeg split failed: no duration');
     expect(harness.uploadCalls).toEqual([]);
   });
 
