@@ -38,26 +38,22 @@ export const ConsoleMarkdownImageFrame = ({
 
   if (status === 'failed') {
     return (
-      <a
+      <div
         className="console-markdown-image-frame console-markdown-image-frame--failed"
         data-status={status}
         data-testid="console-markdown-image-frame"
-        href={src}
-        rel="noopener noreferrer"
-        target="_blank"
       >
-        {content}
+        <a href={src} rel="noopener noreferrer" target="_blank">
+          {content}
+        </a>
         <button
           type="button"
           aria-label="画像の読み込みを再試行"
-          onClick={(event) => {
-            event.preventDefault();
-            onRetry?.();
-          }}
+          onClick={onRetry}
         >
           再試行
         </button>
-      </a>
+      </div>
     );
   }
 
