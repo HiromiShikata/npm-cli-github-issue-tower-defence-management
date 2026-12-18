@@ -652,12 +652,14 @@ const serveIndexHtml = (
 const redirectStrippingToken = (
   response: http.ServerResponse,
   requestUrl: URL,
-  cookieToken: string,
+  cookieToken: string | null,
   secure = false,
 ): void => {
   response.writeHead(302, {
     Location: buildKeylessLocation(requestUrl),
-    'Set-Cookie': buildTokenCookie(cookieToken, secure),
+    ...(cookieToken === null
+      ? {}
+      : { 'Set-Cookie': buildTokenCookie(cookieToken, secure) }),
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
   });
@@ -2260,7 +2262,11 @@ export const handleWebRequest = async (
         authorization,
       );
       const cookieToken =
-        authorization.outcome === 'previous' ? options.accessToken : queryToken;
+        authorization.outcome === 'rejected'
+          ? null
+          : authorization.outcome === 'previous'
+            ? options.accessToken
+            : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);
       return;
     }
