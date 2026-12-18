@@ -1,9 +1,6 @@
 import type { InboundInterimReplyPending } from '../entities/inboundMessage/InboundInterimReply';
 import type { InboundInterimReplyStateRepository } from './adapter-interfaces/InboundInterimReplyStateRepository';
-import {
-  inboundInterimReplyScheduleOf,
-  upsertInboundInterimReplyPending,
-} from '../services/inboundMessage/inboundInterimReply';
+import { inboundInterimReplyScheduleOf } from '../services/inboundMessage/inboundInterimReply';
 
 export type ScheduleInboundInterimReplyResult = {
   entry: InboundInterimReplyPending;
@@ -26,11 +23,7 @@ export class ScheduleInboundInterimReplyUseCase {
   }): Promise<ScheduleInboundInterimReplyResult> {
     const entry = inboundInterimReplyScheduleOf(input);
     if (input.dryRun) return { entry, written: false };
-    const pending =
-      await this.dependencies.interimReplyStateRepository.readPending();
-    await this.dependencies.interimReplyStateRepository.writePending(
-      upsertInboundInterimReplyPending(pending, entry),
-    );
+    await this.dependencies.interimReplyStateRepository.upsertPending(entry);
     return { entry, written: true };
   }
 }

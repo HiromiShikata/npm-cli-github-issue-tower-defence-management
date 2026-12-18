@@ -5,6 +5,12 @@ import {
   writeJsonFileAtomically,
 } from './inboundStateJsonFile';
 import { withInboundStateFileLock } from './inboundStateFileLock';
+import { upsertInboundInterimReplyPending } from '../../domain/services/inboundMessage/inboundInterimReply';
+
+const reservationKeyOf = (entry: InboundInterimReplyPending): string =>
+  [entry.issueUrl, entry.threadKey, entry.receivedAtIso, entry.dueAtIso].join(
+    '\u0000',
+  );
 
 const isPendingState = (
   value: unknown,
@@ -30,6 +36,27 @@ export class NodeFileInboundInterimReplyStateRepository implements InboundInteri
   async writePending(entries: InboundInterimReplyPending[]): Promise<void> {
     await withInboundStateFileLock(this.filePath, async () => {
       await writeJsonFileAtomically(this.filePath, { pending: entries });
+    });
+  }
+
+  async upsertPending(entry: InboundInterimReplyPending): Promise<void> {
+    await withInboundStateFileLock(this.filePath, async () => {
+      await writeJsonFileAtomically(this.filePath, {
+        pending: upsertInboundInterimReplyPending(
+          await this.readPending(),
+          entry,
+        ),
+      });
+    });
+  }
+
+  async removePending(entries: InboundInterimReplyPending[]): Promise<void> {
+    const keys = new Set(entries.map(reservationKeyOf));
+    await withInboundStateFileLock(this.filePath, async () => {
+      const pending = await this.readPending();
+      await writeJsonFileAtomically(this.filePath, {
+        pending: pending.filter((entry) => !keys.has(reservationKeyOf(entry))),
+      });
     });
   }
 }

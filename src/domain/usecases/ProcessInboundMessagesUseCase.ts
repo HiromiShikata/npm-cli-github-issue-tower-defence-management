@@ -117,6 +117,7 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
@@ -185,6 +186,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        ownerReplyTaskUrlByThread,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
       );
@@ -273,6 +275,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<void> {
@@ -366,6 +369,7 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           threadTaskByMessageKey.get(messageKey) ?? null,
+          ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
         );
@@ -404,6 +408,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     ownerHeldIssueUrl: string,
     project: InboundIngestProjectConfig,
+    ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody | null> {
@@ -421,22 +426,26 @@ export class ProcessInboundMessagesUseCase {
     const tasks = this.dependencies.taskRepository;
     const threadKey = message.conversationId;
     const replyRepository = inboundIssueRepositoryOf(ownerHeldIssueUrl);
-    const existing = inboundOwnerReplyTaskOf(
-      await tasks.searchOpenTasksMentioning(
-        replyRepository,
-        inboundOwnerReplyMarkerOf(threadKey),
-      ),
-      threadKey,
-    );
-    let replyTask: CandidateTask;
+    const memoKey = `${replyRepository}\n${threadKey}`;
+    const existing =
+      ownerReplyTaskUrlByThread.get(memoKey) ??
+      inboundOwnerReplyTaskOf(
+        await tasks.searchOpenTasksMentioning(
+          replyRepository,
+          inboundOwnerReplyMarkerOf(threadKey),
+        ),
+        threadKey,
+      )?.issueUrl ??
+      null;
+    let replyTaskUrl: string;
     let createdOwnerReplyTask = false;
     if (existing !== null) {
-      replyTask = existing;
+      replyTaskUrl = existing;
     } else {
       if (!reserveNewTask()) return { outcome: 'rateLimited' };
       try {
         const title = inboundNewTaskTitleOf(message);
-        replyTask = await tasks.createTask({
+        const created = await tasks.createTask({
           taskRepository: replyRepository,
           title,
           body: inboundOwnerReplyTaskBodyOf({
@@ -447,16 +456,15 @@ export class ProcessInboundMessagesUseCase {
           }),
           labelNames: newTaskLabelNamesOf({ title, project }),
         });
+        replyTaskUrl = created.issueUrl;
       } catch (error) {
         releaseNewTaskReservation?.();
         throw error;
       }
       createdOwnerReplyTask = true;
     }
-    await tasks.commentOnTask(
-      replyTask.issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    ownerReplyTaskUrlByThread.set(memoKey, replyTaskUrl);
+    await tasks.commentOnTask(replyTaskUrl, inboundTaskCommentBodyOf(message));
     await tasks.commentOnTask(
       ownerHeldIssueUrl,
       inboundTaskCommentBodyOf(message),
@@ -464,7 +472,7 @@ export class ProcessInboundMessagesUseCase {
     return {
       outcome: 'ownerReplyTaskRouted',
       issueUrl: ownerHeldIssueUrl,
-      ownerReplyIssueUrl: replyTask.issueUrl,
+      ownerReplyIssueUrl: replyTaskUrl,
       createdOwnerReplyTask,
     };
   }
@@ -475,6 +483,7 @@ export class ProcessInboundMessagesUseCase {
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
+    ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
@@ -502,6 +511,7 @@ export class ProcessInboundMessagesUseCase {
           message,
           ownerHeldIssueUrl,
           project,
+          ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
         );

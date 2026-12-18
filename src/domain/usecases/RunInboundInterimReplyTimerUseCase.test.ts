@@ -36,14 +36,23 @@ type Harness = {
 
 const harness = (h: Harness) => {
   const log: string[] = [];
-  const writes: InboundInterimReplyPending[][] = [];
+  let state = [...h.pending];
+  const removals: InboundInterimReplyPending[][] = [];
+  const writePending = jest.fn(
+    async (entries: InboundInterimReplyPending[]) => {
+      state = [...entries];
+    },
+  );
   const stateRepository: InboundInterimReplyStateRepository = {
     readPending: async () => {
       if (h.pendingReadFails) throw new Error('pending read failed');
-      return h.pending;
+      return [...state];
     },
-    writePending: jest.fn(async (entries: InboundInterimReplyPending[]) => {
-      writes.push(entries);
+    writePending,
+    upsertPending: jest.fn(async () => undefined),
+    removePending: jest.fn(async (entries: InboundInterimReplyPending[]) => {
+      removals.push(entries);
+      state = state.filter((entry) => !entries.includes(entry));
     }),
   };
   const threadAnswerRepository: InboundThreadAnswerRepository = {
@@ -80,10 +89,11 @@ const harness = (h: Harness) => {
   return {
     useCase,
     log,
-    writes,
+    removals,
+    state: () => state,
+    writePending,
     commentOnTask,
     issueStatusRepository,
-    stateRepository,
   };
 };
 
@@ -180,7 +190,8 @@ describe('RunInboundInterimReplyTimerUseCase decision per status', () => {
           : [],
       );
       expect(result.failed).toEqual([]);
-      expect(h.writes).toEqual([expectsRetained ? [dueEntry(url)] : []]);
+      expect(h.state()).toEqual(expectsRetained ? [dueEntry(url)] : []);
+      expect(h.removals).toEqual(expectsRetained ? [] : [[dueEntry(url)]]);
     },
   );
 });
@@ -204,7 +215,7 @@ describe('RunInboundInterimReplyTimerUseCase thread answers', () => {
       ]);
       expect(h.commentOnTask).not.toHaveBeenCalled();
       expect(h.issueStatusRepository.updateIssueStatus).not.toHaveBeenCalled();
-      expect(h.writes).toEqual([[]]);
+      expect(h.state()).toEqual([]);
     } else {
       expect(result.removed).toEqual([
         { issueUrl: url, threadKey: 'T1', reason: 'noticePosted' },
@@ -241,7 +252,8 @@ describe('RunInboundInterimReplyTimerUseCase due time and untouched entries', ()
     const result = await h.useCase.execute({ nowIso, dryRun: false });
     expect(result).toEqual({ removed: [], retained: [], failed: [] });
     expect(h.issueStatusRepository.readIssueStatus).not.toHaveBeenCalled();
-    expect(h.writes).toEqual([[notDue]]);
+    expect(h.state()).toEqual([notDue]);
+    expect(h.removals).toEqual([]);
   });
 
   it('treats an entry due exactly at now as due', async () => {
@@ -270,7 +282,7 @@ describe('RunInboundInterimReplyTimerUseCase due time and untouched entries', ()
       },
     });
     await h.useCase.execute({ nowIso, dryRun: false });
-    expect(h.writes).toEqual([[notDue]]);
+    expect(h.state()).toEqual([notDue]);
   });
 });
 
@@ -307,7 +319,7 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
         reason: stringContaining('status failed'),
       },
     ]);
-    expect(h.writes).toEqual([[dueEntry(urlA, 'A'), dueEntry(urlC, 'C')]]);
+    expect(h.state()).toEqual([dueEntry(urlA, 'A'), dueEntry(urlC, 'C')]);
   });
 
   it('keeps an entry whose issue status read fails and reports it', async () => {
@@ -325,7 +337,8 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
         reason: stringContaining('read failed'),
       },
     ]);
-    expect(h.writes).toEqual([[dueEntry(urlA, 'A')]]);
+    expect(h.state()).toEqual([dueEntry(urlA, 'A')]);
+    expect(h.removals).toEqual([]);
   });
 
   it('fails the whole run without writing when the pending state cannot be read', async () => {
@@ -338,7 +351,8 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
     await expect(h.useCase.execute({ nowIso, dryRun: false })).rejects.toThrow(
       'pending read failed',
     );
-    expect(h.writes).toEqual([]);
+    expect(h.removals).toEqual([]);
+    expect(h.writePending).not.toHaveBeenCalled();
   });
 });
 
@@ -356,6 +370,8 @@ describe('RunInboundInterimReplyTimerUseCase dry run', () => {
     ]);
     expect(h.commentOnTask).not.toHaveBeenCalled();
     expect(h.issueStatusRepository.updateIssueStatus).not.toHaveBeenCalled();
-    expect(h.writes).toEqual([]);
+    expect(h.removals).toEqual([]);
+    expect(h.writePending).not.toHaveBeenCalled();
+    expect(h.state()).toEqual([dueEntry(url)]);
   });
 });

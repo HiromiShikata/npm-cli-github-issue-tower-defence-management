@@ -15,11 +15,15 @@ describe('RunInboundInterimReplyTimerUseCase without the configured comment temp
   it('does no read, no GitHub write and no state write', async () => {
     const readPending = jest.fn(async () => [dueEntry]);
     const writePending = jest.fn(async () => undefined);
+    const upsertPending = jest.fn(async () => undefined);
+    const removePending = jest.fn(async () => undefined);
     const readIssueStatus = jest.fn(async () => null);
     const commentOnTask = jest.fn(async () => undefined);
     const stateRepository: InboundInterimReplyStateRepository = {
       readPending,
       writePending,
+      upsertPending,
+      removePending,
     };
     const issueStatusRepository: InboundIssueStatusRepository = {
       readIssueStatus,
@@ -41,5 +45,7 @@ describe('RunInboundInterimReplyTimerUseCase without the configured comment temp
     expect(readIssueStatus).not.toHaveBeenCalled();
     expect(commentOnTask).not.toHaveBeenCalled();
     expect(writePending).not.toHaveBeenCalled();
+    expect(upsertPending).not.toHaveBeenCalled();
+    expect(removePending).not.toHaveBeenCalled();
   });
 });

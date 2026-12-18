@@ -55,7 +55,7 @@ export class RunInboundInterimReplyTimerUseCase {
       retained: [],
       failed: [],
     };
-    const removedEntries = new Set<InboundInterimReplyPending>();
+    const removedEntries: InboundInterimReplyPending[] = [];
     for (const entry of split.due) {
       try {
         const answeredAfterReceipt = isThreadAnsweredAfter(
@@ -73,7 +73,7 @@ export class RunInboundInterimReplyTimerUseCase {
           issue,
         });
         if (decision.kind === 'remove') {
-          removedEntries.add(entry);
+          removedEntries.push(entry);
           result.removed.push({
             issueUrl: entry.issueUrl,
             threadKey: entry.threadKey,
@@ -93,7 +93,7 @@ export class RunInboundInterimReplyTimerUseCase {
               AWAITING_WORKSPACE_STATUS_NAME,
             );
           }
-          removedEntries.add(entry);
+          removedEntries.push(entry);
           result.removed.push({
             issueUrl: entry.issueUrl,
             threadKey: entry.threadKey,
@@ -114,9 +114,9 @@ export class RunInboundInterimReplyTimerUseCase {
         });
       }
     }
-    if (!input.dryRun)
-      await this.dependencies.interimReplyStateRepository.writePending(
-        pending.filter((entry) => !removedEntries.has(entry)),
+    if (!input.dryRun && removedEntries.length > 0)
+      await this.dependencies.interimReplyStateRepository.removePending(
+        removedEntries,
       );
     return result;
   }
