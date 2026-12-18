@@ -305,6 +305,64 @@ describe('ClosedStoryIssueReopenUseCase', () => {
     return { storyObjectMap, reopenedCount };
   };
 
+  const shortestMatchingOptionCases: Array<{
+    description: string;
+    storyNames: string[];
+    issues: Issue[];
+    expectedReopenedUrls: string[];
+    expectedStoryIssueUrls: Array<string | null>;
+  }> = [
+    {
+      description: 'reopens the closed story issue for a single option',
+      storyNames: ['Expo'],
+      issues: [
+        buildClosedStoryIssue({
+          title: 'Expo',
+          url: 'https://github.com/owner/repo/issues/expo',
+        }),
+      ],
+      expectedReopenedUrls: ['https://github.com/owner/repo/issues/expo'],
+      expectedStoryIssueUrls: ['https://github.com/owner/repo/issues/expo'],
+    },
+    {
+      description:
+        'reopens the closed story issue only for the shortest matching option',
+      storyNames: ['Expo', 'Expo payment'],
+      issues: [
+        buildClosedStoryIssue({
+          title: 'Expo',
+          url: 'https://github.com/owner/repo/issues/expo',
+        }),
+      ],
+      expectedReopenedUrls: ['https://github.com/owner/repo/issues/expo'],
+      expectedStoryIssueUrls: [
+        'https://github.com/owner/repo/issues/expo',
+        null,
+      ],
+    },
+  ];
+
+  it.each(shortestMatchingOptionCases)(
+    '$description',
+    async ({
+      storyNames,
+      issues,
+      expectedReopenedUrls,
+      expectedStoryIssueUrls,
+    }) => {
+      const { storyObjectMap } = await runWithStories(storyNames, issues);
+
+      expect(
+        mockRepository.reopenIssueByUrl.mock.calls.map(([url]) => url),
+      ).toEqual(expectedReopenedUrls);
+      expect(
+        storyNames.map(
+          (storyName) => storyIssueOf(storyObjectMap, storyName)?.url ?? null,
+        ),
+      ).toEqual(expectedStoryIssueUrls);
+    },
+  );
+
   describe('archived issue fallback via the closed story list', () => {
     it('reopens archived closed story issue found in the closed story list when not found in params.issues', async () => {
       serveStoryIssueLists({
