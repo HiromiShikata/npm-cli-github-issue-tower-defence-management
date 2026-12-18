@@ -9,6 +9,7 @@ const startClock = (): void => {
   intervalId = setInterval(() => {
     for (const subscriber of subscribers) subscriber();
   }, CLOCK_TICK_MS);
+  for (const subscriber of subscribers) subscriber();
 };
 
 const stopClock = (): void => {
