@@ -1,7 +1,4 @@
-import {
-  RESOURCE_CACHE_MAX_ENTRIES,
-  ResourceCache,
-} from './resourceCache';
+import { RESOURCE_CACHE_MAX_ENTRIES, ResourceCache } from './resourceCache';
 
 describe('ResourceCache entry bound', () => {
   it('retains no more than the maximum number of seeded entries', () => {
