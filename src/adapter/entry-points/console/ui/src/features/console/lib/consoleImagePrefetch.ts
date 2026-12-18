@@ -7,11 +7,11 @@ import {
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
-const markdownImagePattern =
-  /!\[(?:[^[\]\\]|\\.|\[[^[\]\n]{0,50}\]){0,300}\]\(\s{0,20}(?:<([^<>\n]{1,500})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,500}))/g;
+const markdownDestinationPattern =
+  /\(\s{0,20}(?:<([^<>\n]{1,500})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,500}))/y;
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,500})>|(\S{1,500}))/gm;
-const htmlImagePattern = /<img(\s[^<>]{0,500})>/gi;
+const htmlImageStartPattern = /<img\s/gi;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,500})"|'([^']{0,500})'|([^\s"'=<>`]{1,500}))/i;
 
@@ -34,22 +34,54 @@ const decodeHtmlReferences = (value: string): string => {
 const imageUrlCandidatesFromMarkdown = (
   markdown: string,
 ): ImageUrlCandidate[] => {
-  const candidates: ImageUrlCandidate[] = [];
-  for (const match of markdown.matchAll(markdownImagePattern)) {
-    const raw = match[1] ?? match[2];
-    if (raw !== undefined && match.index !== undefined) {
-      candidates.push({
-        index: match.index,
-        end: match.index + match[0].length,
-        raw,
-        kind: 'markdown',
-      });
+  const markdownCandidates: ImageUrlCandidate[] = [];
+  const referenceCandidates: ImageUrlCandidate[] = [];
+  const htmlCandidates: ImageUrlCandidate[] = [];
+  const openBrackets: Array<{ index: number; isImageOpener: boolean }> = [];
+  let previousCharacterWasUnescapedExclamation = false;
+  for (let characterIndex = 0; characterIndex < markdown.length; characterIndex += 1) {
+    const character = markdown[characterIndex];
+    if (character === '\\') {
+      characterIndex += 1;
+      previousCharacterWasUnescapedExclamation = false;
+      continue;
     }
+    if (character === '[') {
+      openBrackets.push({
+        index: characterIndex,
+        isImageOpener: previousCharacterWasUnescapedExclamation,
+      });
+      previousCharacterWasUnescapedExclamation = false;
+      continue;
+    }
+    if (character === ']') {
+      const openBracket = openBrackets.pop();
+      if (
+        openBracket?.isImageOpener &&
+        markdown[characterIndex + 1] === '(' &&
+        markdown[characterIndex + 2] !== '!'
+      ) {
+        markdownDestinationPattern.lastIndex = characterIndex + 1;
+        const destinationMatch = markdownDestinationPattern.exec(markdown);
+        const raw = destinationMatch?.[1] ?? destinationMatch?.[2];
+        if (raw !== undefined) {
+          markdownCandidates.push({
+            index: openBracket.index - 1,
+            end: markdownDestinationPattern.lastIndex,
+            raw,
+            kind: 'markdown',
+          });
+        }
+      }
+      previousCharacterWasUnescapedExclamation = false;
+      continue;
+    }
+    previousCharacterWasUnescapedExclamation = character === '!';
   }
   for (const match of markdown.matchAll(referenceDefinitionPattern)) {
     const raw = match[1] ?? match[2];
     if (raw !== undefined && match.index !== undefined) {
-      candidates.push({
+      referenceCandidates.push({
         index: match.index,
         end: match.index + match[0].length,
         raw,
@@ -57,21 +89,83 @@ const imageUrlCandidatesFromMarkdown = (
       });
     }
   }
-  for (const match of markdown.matchAll(htmlImagePattern)) {
-    const attributes = match[1];
-    if (attributes === undefined || match.index === undefined) continue;
-    const sourceMatch = htmlImageSourcePattern.exec(attributes);
-    const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
-    if (raw !== undefined) {
-      candidates.push({
-        index: match.index,
-        end: match.index + match[0].length,
-        raw,
-        kind: 'html',
-      });
+  for (
+    let startMatch = htmlImageStartPattern.exec(markdown);
+    startMatch !== null;
+    startMatch = htmlImageStartPattern.exec(markdown)
+  ) {
+    const startIndex = startMatch.index;
+    const attributesStartIndex = startIndex + 4;
+    const scanEndIndex = Math.min(markdown.length, attributesStartIndex + 1000);
+    let quote: string | null = null;
+    let previousNonSpaceCharacter = '';
+    let tagEndIndex: number | null = null;
+    let abortedAtIndex: number | null = null;
+    for (
+      let characterIndex = attributesStartIndex;
+      characterIndex < scanEndIndex;
+      characterIndex += 1
+    ) {
+      const character = markdown[characterIndex];
+      if (quote !== null) {
+        if (character === quote) quote = null;
+        continue;
+      }
+      if (
+        (character === '"' || character === "'") &&
+        previousNonSpaceCharacter === '='
+      ) {
+        quote = character;
+      } else if (character === '<') {
+        abortedAtIndex = characterIndex;
+        break;
+      } else if (character === '>') {
+        tagEndIndex = characterIndex;
+        break;
+      }
+      if (!/\s/.test(character)) previousNonSpaceCharacter = character;
+    }
+    if (tagEndIndex !== null) {
+      const attributes = markdown.slice(attributesStartIndex, tagEndIndex);
+      const sourceMatch = htmlImageSourcePattern.exec(attributes);
+      const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
+      if (raw !== undefined) {
+        htmlCandidates.push({
+          index: startIndex,
+          end: tagEndIndex + 1,
+          raw,
+          kind: 'html',
+        });
+      }
+      htmlImageStartPattern.lastIndex = tagEndIndex + 1;
+    } else if (abortedAtIndex !== null) {
+      htmlImageStartPattern.lastIndex = abortedAtIndex;
+    } else {
+      htmlImageStartPattern.lastIndex = scanEndIndex;
     }
   }
-  candidates.sort((left, right) => left.index - right.index);
+  const candidates: ImageUrlCandidate[] = [];
+  const candidateLists = [markdownCandidates, referenceCandidates, htmlCandidates];
+  const candidateIndexes = [0, 0, 0];
+  while (candidateIndexes.some((candidateIndex, listIndex) =>
+    candidateIndex < candidateLists[listIndex].length
+  )) {
+    let nextListIndex = -1;
+    for (let listIndex = 0; listIndex < candidateLists.length; listIndex += 1) {
+      const candidateIndex = candidateIndexes[listIndex];
+      if (candidateIndex >= candidateLists[listIndex].length) continue;
+      if (
+        nextListIndex === -1 ||
+        candidateLists[listIndex][candidateIndex].index <
+          candidateLists[nextListIndex][candidateIndexes[nextListIndex]].index
+      ) {
+        nextListIndex = listIndex;
+      }
+    }
+    if (nextListIndex === -1) break;
+    candidates.push(candidateLists[nextListIndex][candidateIndexes[nextListIndex]]);
+    candidateIndexes[nextListIndex] += 1;
+  }
   let lastEnd = -1;
   return candidates.filter((candidate) => {
     if (candidate.index < lastEnd) return false;
