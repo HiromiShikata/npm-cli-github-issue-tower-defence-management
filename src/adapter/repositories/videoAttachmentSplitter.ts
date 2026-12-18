@@ -8,8 +8,8 @@ const PART_BUDGET_RATIO = 0.95;
 const SEGMENT_BYTE_BUDGET_RATIO = 0.8;
 const SPLIT_ATTEMPT_LIMIT = 6;
 const FFMPEG_COMMAND_TIMEOUT_MS = 600000;
-const SPLITTABLE_VIDEO_EXTENSIONS = ['.mp4', '.mov'];
-const PART_FILE_NAME_PATTERN = /^part-\d{3}\.mp4$/;
+const SPLITTABLE_VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm'];
+const PART_FILE_NAME_PATTERN = /^part-\d{3}\.(mp4|webm)$/;
 const DURATION_PATTERN = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
 
 export type VideoSplitRequest = {
@@ -55,10 +55,14 @@ export const planFirstSegmentSeconds = (
   );
 };
 
+export const partExtensionOf = (fileName: string): '.mp4' | '.webm' =>
+  fileName.toLowerCase().endsWith('.webm') ? '.webm' : '.mp4';
+
 export const videoPartFileName = (
   fileName: string,
   partNumber: number,
-): string => `${fileName.replace(/\.[^.]*$/, '')}-part-${partNumber}.mp4`;
+): string =>
+  `${fileName.replace(/\.[^.]*$/, '')}-part-${partNumber}${partExtensionOf(fileName)}`;
 
 const removeParts = async (outputDirectory: string): Promise<void> => {
   for (const fileName of await readdir(outputDirectory)) {
@@ -96,6 +100,7 @@ export const createFfmpegVideoSplitter =
       );
     }
     const sizeBytes = (await stat(inputPath)).size;
+    const partExtension = partExtensionOf(inputPath);
     let segmentSeconds = planFirstSegmentSeconds(
       durationSeconds,
       sizeBytes,
@@ -113,7 +118,9 @@ export const createFfmpegVideoSplitter =
           '-i',
           inputPath,
           '-map',
-          '0',
+          '0:v',
+          '-map',
+          '0:a?',
           '-c',
           'copy',
           '-f',
@@ -123,8 +130,8 @@ export const createFfmpegVideoSplitter =
           '-reset_timestamps',
           '1',
           '-segment_format',
-          'mp4',
-          join(outputDirectory, 'part-%03d.mp4'),
+          partExtension.slice(1),
+          join(outputDirectory, `part-%03d${partExtension}`),
         ],
         {
           timeout: FFMPEG_COMMAND_TIMEOUT_MS,

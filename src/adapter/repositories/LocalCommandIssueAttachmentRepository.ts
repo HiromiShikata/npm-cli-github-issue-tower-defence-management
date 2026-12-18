@@ -224,81 +224,115 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
       join(this.temporaryDirectoryRoot, 'console-attachment-split-'),
     );
     try {
-      const units: { fileName: string; content: Uint8Array }[] = [];
-      const unitsByFile: { isSplit: boolean; unitIndexes: number[] }[] = [];
+      const isSplitTarget = (file: {
+        fileName: string;
+        content: Uint8Array;
+      }): boolean =>
+        isOversizedVideoAttachment(
+          file.fileName,
+          file.content.byteLength,
+          this.videoAttachmentLimitBytes,
+        );
+      const plainFiles = files.filter((file) => !isSplitTarget(file));
+      const plainResults =
+        plainFiles.length === 0
+          ? []
+          : await this.uploadPlainFilesAsBatch(
+              issueOrPullRequestUrl,
+              plainFiles,
+            );
+      const results: IssueAttachmentUploadResult[] = [];
+      let plainPosition = 0;
       for (const [index, file] of files.entries()) {
-        if (
-          !isOversizedVideoAttachment(
-            file.fileName,
-            file.content.byteLength,
-            this.videoAttachmentLimitBytes,
-          )
-        ) {
-          unitsByFile.push({ isSplit: false, unitIndexes: [units.length] });
-          units.push(file);
+        if (isSplitTarget(file)) {
+          results.push(
+            await this.uploadSplitVideo(
+              issueOrPullRequestUrl,
+              file,
+              index,
+              directory,
+            ),
+          );
           continue;
         }
-        const inputPath = join(
-          directory,
-          `source-${index}${resolveAttachmentExtension(file.fileName)}`,
-        );
-        const outputDirectory = join(directory, `parts-${index}`);
-        await writeFile(inputPath, file.content);
-        await mkdir(outputDirectory);
-        const partPaths = await this.splitVideo({
-          inputPath,
-          outputDirectory,
-          partMaxBytes: videoPartMaxBytes(this.videoAttachmentLimitBytes),
-        });
-        const unitIndexes: number[] = [];
-        for (const [partIndex, partPath] of partPaths.entries()) {
-          unitIndexes.push(units.length);
-          units.push({
-            fileName: videoPartFileName(file.fileName, partIndex + 1),
-            content: await readFile(partPath),
-          });
-        }
-        unitsByFile.push({ isSplit: true, unitIndexes });
+        results.push(plainResults[plainPosition]);
+        plainPosition += 1;
       }
-      const unitResults = await this.uploadPlainFilesAsBatch(
-        issueOrPullRequestUrl,
-        units,
-      );
-      return files.map((file, index): IssueAttachmentUploadResult => {
-        const { isSplit, unitIndexes } = unitsByFile[index];
-        if (!isSplit) {
-          return unitResults[unitIndexes[0]];
-        }
-        const markdowns: string[] = [];
-        for (const [position, unitIndex] of unitIndexes.entries()) {
-          const partResult = unitResults[unitIndex];
-          if (partResult.status === 'failed') {
-            return {
-              fileName: file.fileName,
-              status: 'failed',
-              error: `part ${position + 1} of ${unitIndexes.length} failed: ${partResult.error}`,
-              permanent: partResult.permanent,
-              ...(partResult.rateLimited !== undefined
-                ? { rateLimited: partResult.rateLimited }
-                : {}),
-              ...(partResult.retryNotBeforeEpochMs !== undefined
-                ? { retryNotBeforeEpochMs: partResult.retryNotBeforeEpochMs }
-                : {}),
-            };
-          }
-          markdowns.push(partResult.markdown);
-        }
-        return {
-          fileName: file.fileName,
-          status: 'uploaded',
-          markdown: markdowns.join('\n'),
-        };
-      });
+      return results;
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   }
 
+  private async uploadSplitVideo(
+    issueOrPullRequestUrl: string,
+    file: { fileName: string; content: Uint8Array },
+    index: number,
+    directory: string,
+  ): Promise<IssueAttachmentUploadResult> {
+    let partPaths: string[];
+    try {
+      const inputPath = join(
+        directory,
+        `source-${index}${resolveAttachmentExtension(file.fileName)}`,
+      );
+      const outputDirectory = join(directory, `parts-${index}`);
+      await writeFile(inputPath, file.content);
+      await mkdir(outputDirectory);
+      partPaths = await this.splitVideo({
+        inputPath,
+        outputDirectory,
+        partMaxBytes: videoPartMaxBytes(this.videoAttachmentLimitBytes),
+      });
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      this.logUploadFailure(
+        issueOrPullRequestUrl,
+        file.fileName,
+        'none',
+        errorText,
+        false,
+      );
+      return {
+        fileName: file.fileName,
+        status: 'failed',
+        error: `video split failed: ${errorText}`,
+        permanent: false,
+      };
+    }
+    const markdowns: string[] = [];
+    for (const [position, partPath] of partPaths.entries()) {
+      const [partResult] = await this.uploadPlainFilesAsBatch(
+        issueOrPullRequestUrl,
+        [
+          {
+            fileName: videoPartFileName(file.fileName, position + 1),
+            content: await readFile(partPath),
+          },
+        ],
+      );
+      if (partResult.status === 'failed') {
+        return {
+          fileName: file.fileName,
+          status: 'failed',
+          error: `part ${position + 1} of ${partPaths.length} failed: ${partResult.error}`,
+          permanent: partResult.permanent,
+          ...(partResult.rateLimited !== undefined
+            ? { rateLimited: partResult.rateLimited }
+            : {}),
+          ...(partResult.retryNotBeforeEpochMs !== undefined
+            ? { retryNotBeforeEpochMs: partResult.retryNotBeforeEpochMs }
+            : {}),
+        };
+      }
+      markdowns.push(partResult.markdown);
+    }
+    return {
+      fileName: file.fileName,
+      status: 'uploaded',
+      markdown: markdowns.join('\n'),
+    };
+  }
   private logUploadFailure(
     issueOrPullRequestUrl: string,
     fileName: string,
