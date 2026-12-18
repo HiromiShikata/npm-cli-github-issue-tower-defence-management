@@ -21,8 +21,15 @@ type IssueReferenceToken = Tokens.Generic & {
 
 const SAME_REPOSITORY_REFERENCE_PATTERN = /^#(\d+)\b/;
 const CROSS_REPOSITORY_REFERENCE_PATTERN = /^([\w.-]+)\/([\w.-]+)#(\d+)\b/;
-const REFERENCE_START_PATTERN = /[\w.-]+\/[\w.-]+#\d|#\d/g;
 const REFERENCE_PRECEDING_CHARACTER_PATTERN = /[\w/:@-]/;
+
+const isReferenceWordCharacter = (character: string): boolean =>
+  (character >= '0' && character <= '9') ||
+  (character >= 'A' && character <= 'Z') ||
+  (character >= 'a' && character <= 'z') ||
+  character === '_' ||
+  character === '.' ||
+  character === '-';
 
 const escapeRegularExpression = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -36,10 +43,43 @@ const isReferenceBoundary = (source: string, index: number): boolean =>
   index === 0 || !REFERENCE_PRECEDING_CHARACTER_PATTERN.test(source[index - 1]);
 
 const referenceStartIndex = (source: string): number | undefined => {
-  for (const match of source.matchAll(REFERENCE_START_PATTERN)) {
-    if (match.index !== undefined && isReferenceBoundary(source, match.index)) {
-      return match.index;
+  let searchIndex = 0;
+  while (searchIndex < source.length) {
+    const hashIndex = source.indexOf('#', searchIndex);
+    if (hashIndex === -1 || hashIndex + 1 >= source.length) {
+      return undefined;
     }
+    const numberCode = source.charCodeAt(hashIndex + 1);
+    if (numberCode < 48 || numberCode > 57) {
+      searchIndex = hashIndex + 1;
+      continue;
+    }
+    let repositoryStart = hashIndex;
+    while (
+      repositoryStart > 0 &&
+      isReferenceWordCharacter(source[repositoryStart - 1])
+    ) {
+      repositoryStart -= 1;
+    }
+    if (repositoryStart > 0 && source[repositoryStart - 1] === '/') {
+      let ownerStart = repositoryStart - 1;
+      while (
+        ownerStart > 0 &&
+        isReferenceWordCharacter(source[ownerStart - 1])
+      ) {
+        ownerStart -= 1;
+      }
+      if (
+        ownerStart < repositoryStart - 1 &&
+        isReferenceBoundary(source, ownerStart)
+      ) {
+        return ownerStart;
+      }
+    }
+    if (isReferenceBoundary(source, hashIndex)) {
+      return hashIndex;
+    }
+    searchIndex = hashIndex + 1;
   }
   return undefined;
 };

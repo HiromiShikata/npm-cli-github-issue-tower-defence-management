@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify';
+import { marked, Renderer, type Tokens } from 'marked';
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
 import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
@@ -6,7 +8,33 @@ import {
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
-import { renderMarkdownToSafeHtml } from './markdown';
+
+const sanitizedHtmlImageSources = (html: string): string[] => {
+  const template = document.createElement('template');
+  template.innerHTML = DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style'],
+    FORBID_ATTR: ['style'],
+  });
+  return Array.from(template.content.querySelectorAll('img[src]')).flatMap(
+    (image) => {
+      const source = image.getAttribute('src');
+      return source === null ? [] : [source];
+    },
+  );
+};
+
+const markedImageRenderer = new Renderer();
+
+const imageSourcesFromToken = (token: Tokens.Generic): string[] => {
+  if (token.type === 'image') {
+    const imageToken = { ...token, tokens: undefined } as unknown as Tokens.Image;
+    return sanitizedHtmlImageSources(markedImageRenderer.image(imageToken));
+  }
+  if (token.type === 'html') {
+    return sanitizedHtmlImageSources(token.raw);
+  }
+  return [];
+};
 
 export const buildBoardItemUrls = (
   snapshotsByProject: Record<
@@ -57,15 +85,15 @@ export const extractProxyableImageUrlsFromMarkdown = (
   markdown: string,
 ): string[] => {
   if (markdown.trim() === '' || typeof document === 'undefined') return [];
-  const template = document.createElement('template');
-  template.innerHTML = renderMarkdownToSafeHtml(markdown);
   const urls: string[] = [];
   const seen = new Set<string>();
-  template.content.querySelectorAll('img[src]').forEach((image) => {
-    const src = image.getAttribute('src');
-    if (src !== null && isProxyableImageUrl(src) && !seen.has(src)) {
-      seen.add(src);
-      urls.push(src);
+  const tokens = marked.lexer(markdown, { gfm: true, breaks: true });
+  marked.walkTokens(tokens, (token) => {
+    for (const src of imageSourcesFromToken(token as Tokens.Generic)) {
+      if (isProxyableImageUrl(src) && !seen.has(src)) {
+        seen.add(src);
+        urls.push(src);
+      }
     }
   });
   return urls;
