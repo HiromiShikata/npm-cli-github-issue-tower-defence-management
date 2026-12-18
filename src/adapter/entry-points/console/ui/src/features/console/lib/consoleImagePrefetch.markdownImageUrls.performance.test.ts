@@ -9,10 +9,9 @@ const nestedListInput = nestedListPattern
   .repeat(Math.ceil(200_000 / nestedListPattern.length))
   .slice(0, 200_000);
 const longReferenceDestinationInput = `[r]: https://github.com/user-attachments/assets/${'x'.repeat(199_000)}`;
-const manyReferenceDefinitionsInput = '\n'.repeat(40_000).replaceAll(
-  '\n',
-  '[r]: https://github.com/user-attachments/assets/r\n',
-);
+const manyReferenceDefinitionsInput = '\n'
+  .repeat(40_000)
+  .replaceAll('\n', '[r]: https://github.com/user-attachments/assets/r\n');
 
 describe('extractProxyableImageUrlsFromMarkdown performance', () => {
   it.each([
@@ -27,15 +26,27 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
     ['underline markers', '=\n'.repeat(100_000)],
     ['nested lists', nestedListInput],
     ['HTML img prefixes', '<img '.repeat(40_000)],
-    ['HTML img prefixes with closing angle brackets', `${'<img '.repeat(40_000)}>`],
-    ['HTML img attributes with closing angle brackets', `${'<img x'.repeat(40_000)}>`],
+    [
+      'HTML img prefixes with closing angle brackets',
+      `${'<img '.repeat(40_000)}>`,
+    ],
+    [
+      'HTML img attributes with closing angle brackets',
+      `${'<img x'.repeat(40_000)}>`,
+    ],
     ['unclosed markdown images', '![a]('.repeat(40_000)],
-    ['markdown image openers with closing parentheses', `${'!['.repeat(100_000)})`],
+    [
+      'markdown image openers with closing parentheses',
+      `${'!['.repeat(100_000)})`,
+    ],
     ['reference definitions without destinations', '[a]: '.repeat(40_000)],
     ['long reference destination', `[a]: ${'x'.repeat(199_995)}`],
     ['long GitHub reference destination', longReferenceDestinationInput],
     ['many duplicate reference definitions', manyReferenceDefinitionsInput],
-    ['long markdown image alt text', `![${'a'.repeat(199_000)}](https://github.com/user-attachments/assets/x)`],
+    [
+      'long markdown image alt text',
+      `![${'a'.repeat(199_000)}](https://github.com/user-attachments/assets/x)`,
+    ],
   ])(
     '%s completes within the budget',
     async (_name, markdown) => {
