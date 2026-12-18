@@ -411,12 +411,8 @@ export const createItemDetailPrefetcher = (options: {
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
-      let processedTargetCount = 0;
+      let unchangedTargetCount = 0;
       for (const target of targets) {
-        processedTargetCount += 1;
-        if (processedTargetCount % 50 === 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        }
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
@@ -424,6 +420,10 @@ export const createItemDetailPrefetcher = (options: {
           continue;
         }
         if (!(await needsFetch(target))) {
+          unchangedTargetCount += 1;
+          if (unchangedTargetCount % 50 === 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
           if (deliveredMarkdownUrls.has(target.url)) continue;
           if (
             readLocalMarkdownSources !== undefined &&
