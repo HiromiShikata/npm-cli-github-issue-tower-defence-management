@@ -8,32 +8,32 @@ import {
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
 const markdownImagePattern =
-  /!\[[^\]\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,2000})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,2000}))/g;
+  /!\[[^\]\n]{0,300}\]\(\s{0,20}(?:<([^<>\n]{1,1000})>|((?:[^\s()<>]|\([^\s()<>]{0,200}\)){1,1000}))/g;
 const referenceDefinitionPattern =
-  /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,2000})>|(\S{1,2000}))/gm;
-const htmlImagePattern = /<img(\s[^>]{0,2000})>/gi;
+  /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,20}(?:<([^<>\n]{1,1000})>|(\S{1,1000}))/gm;
+const htmlImagePattern = /<img(\s[^>]{0,1000})>/gi;
 const htmlImageSourcePattern =
-  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^\s"'=<>`]{1,2000}))/;
+  /(?:^|\s)src\s{0,20}=\s{0,20}(?:"([^"]{0,1000})"|'([^']{0,1000})'|([^\s"'=<>`]{1,1000}))/;
 const htmlEntityPattern =
   /&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g;
+const namedHtmlEntities: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+};
 
 type ImageUrlCandidate = {
   index: number;
   end: number;
   raw: string;
-  encodeUri: boolean;
+  kind: 'markdown' | 'html';
 };
 
 const decodeHtmlEntities = (value: string): string =>
   value.replace(htmlEntityPattern, (entity) => {
-    const namedEntities: Record<string, string> = {
-      '&amp;': '&',
-      '&lt;': '<',
-      '&gt;': '>',
-      '&quot;': '"',
-      '&apos;': "'",
-    };
-    const namedValue = namedEntities[entity];
+    const namedValue = namedHtmlEntities[entity];
     if (namedValue !== undefined) return namedValue;
     const hexadecimal = entity.startsWith('&#x');
     const digits = entity.slice(hexadecimal ? 3 : 2, -1);
@@ -43,36 +43,19 @@ const decodeHtmlEntities = (value: string): string =>
 
 const imageUrlCandidatesFromMarkdown = (markdown: string): ImageUrlCandidate[] => {
   const candidates: ImageUrlCandidate[] = [];
-  markdownImagePattern.lastIndex = 0;
-  for (let searchIndex = 0; ; ) {
-    const prefixIndex = markdown.indexOf('![', searchIndex);
-    if (prefixIndex < 0) break;
-    const closingIndex = markdown.indexOf(')', prefixIndex + 2);
-    if (closingIndex < 0) break;
-    if (closingIndex - prefixIndex > 2200) {
-      searchIndex = prefixIndex + 2;
-      continue;
-    }
-    markdownImagePattern.lastIndex = prefixIndex;
-    const match = markdownImagePattern.exec(markdown);
-    if (match === null) {
-      searchIndex = prefixIndex + 2;
-      continue;
-    }
-    {
-      const raw = match[1] ?? match[2];
-      if (raw !== undefined && match.index !== undefined) {
-        candidates.push({
-          index: match.index,
-          end: match.index + match[0].length,
-          raw,
-          encodeUri: true,
-        });
-      }
-      searchIndex = match.index + match[0].length;
+  for (const match of (markdown.includes(')') ? markdown : '').matchAll(
+    markdownImagePattern,
+  )) {
+    const raw = match[1] ?? match[2];
+    if (raw !== undefined && match.index !== undefined) {
+      candidates.push({
+        index: match.index,
+        end: match.index + match[0].length,
+        raw,
+        kind: 'markdown',
+      });
     }
   }
-  referenceDefinitionPattern.lastIndex = 0;
   for (const match of markdown.matchAll(referenceDefinitionPattern)) {
     const raw = match[1] ?? match[2];
     if (raw !== undefined && match.index !== undefined) {
@@ -80,38 +63,25 @@ const imageUrlCandidatesFromMarkdown = (markdown: string): ImageUrlCandidate[] =
         index: match.index,
         end: match.index + match[0].length,
         raw,
-        encodeUri: true,
+        kind: 'markdown',
       });
     }
   }
-  htmlImagePattern.lastIndex = 0;
-  const lowercaseMarkdown = markdown.toLowerCase();
-  for (let searchIndex = 0; ; ) {
-    const prefixIndex = lowercaseMarkdown.indexOf('<img', searchIndex);
-    if (prefixIndex < 0) break;
-    if (markdown.indexOf('>', prefixIndex) < 0) break;
-    htmlImagePattern.lastIndex = prefixIndex;
-    const match = htmlImagePattern.exec(markdown);
-    if (match === null) {
-      searchIndex = prefixIndex + 4;
-      continue;
-    }
+  for (const match of (markdown.includes('>') ? markdown : '').matchAll(
+    htmlImagePattern,
+  )) {
     const attributes = match[1];
-    if (attributes === undefined || match.index === undefined) {
-      searchIndex = prefixIndex + 4;
-      continue;
-    }
+    if (attributes === undefined || match.index === undefined) continue;
     const sourceMatch = htmlImageSourcePattern.exec(attributes);
     const raw = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3];
     if (raw !== undefined) {
       candidates.push({
-        index: match.index + (sourceMatch?.index ?? 0),
+        index: match.index,
         end: match.index + match[0].length,
         raw,
-        encodeUri: false,
+        kind: 'html',
       });
     }
-    searchIndex = match.index + match[0].length;
   }
   candidates.sort((left, right) => left.index - right.index);
   let lastEnd = -1;
@@ -176,9 +146,10 @@ export const extractProxyableImageUrlsFromMarkdown = (
   for (const candidate of imageUrlCandidatesFromMarkdown(markdown)) {
     let value: string;
     try {
-      value = candidate.encodeUri
-        ? encodeURI(candidate.raw).replace(/%25/g, '%')
-        : candidate.raw;
+      value =
+        candidate.kind === 'markdown'
+          ? encodeURI(candidate.raw).replace(/%25/g, '%')
+          : candidate.raw;
     } catch {
       continue;
     }

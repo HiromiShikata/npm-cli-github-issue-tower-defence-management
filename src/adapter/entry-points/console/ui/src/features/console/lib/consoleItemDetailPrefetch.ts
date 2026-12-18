@@ -126,6 +126,7 @@ const isUnreachable = (cause: unknown): boolean =>
 type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
 const ESSENTIALS_REQUEST_COUNT = 2;
+const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
 
 const fetchItemEssentials = async (
   client: ConsoleApiClient,
@@ -403,15 +404,21 @@ export const createItemDetailPrefetcher = (options: {
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      let sliceStartedAt = performance.now();
+      const yieldIfSliceExhausted = async (): Promise<void> => {
+        if (performance.now() - sliceStartedAt < SYNCHRONOUS_SLICE_BUDGET_MS) {
+          return;
+        }
+        await yieldToMainThread();
+        sliceStartedAt = performance.now();
+      };
       let unchangedTargetCount = 0;
       for (const target of targets) {
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
           }
-          continue;
-        }
-        if (!(await needsFetch(target))) {
+        } else if (!(await needsFetch(target))) {
           unchangedTargetCount += 1;
           if (unchangedTargetCount % 50 === 0) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -432,11 +439,11 @@ export const createItemDetailPrefetcher = (options: {
               );
             }
           }
-          await yieldToMainThread();
-          continue;
+        } else {
+          queuedUrls.add(target.url);
+          queues.essentials.push(target);
         }
-        queuedUrls.add(target.url);
-        queues.essentials.push(target);
+        await yieldIfSliceExhausted();
       }
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
