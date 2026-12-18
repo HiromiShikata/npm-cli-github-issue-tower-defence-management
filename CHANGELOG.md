@@ -1,3 +1,10 @@
+## [2.263.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.1...v2.263.2) (2026-12-18)
+
+
+### Performance Improvements
+
+* **console:** re-render only clock labels on each tick ([#4100](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4100)) ([abb5f02](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/abb5f02014487b466334d99f4f09b1785ae37042))
+
 ## [2.263.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.0...v2.263.1) (2026-12-18)
 
 
