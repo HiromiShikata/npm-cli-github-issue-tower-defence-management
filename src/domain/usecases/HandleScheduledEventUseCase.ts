@@ -332,8 +332,9 @@ export class HandleScheduledEventUseCase {
     const storyOptionWriteFailures: string[] = [];
     let openStoryIssueSummaries: IssueSummary[] | null = null;
     const projectStory = project.story;
-    const allOptionNames =
-      projectStory?.stories.map((story) => story.name) ?? [];
+    const allOptionNames = (projectStory?.stories ?? []).map(
+      (story) => story.name,
+    );
     for (const storyObject of storyIssues.values()) {
       if (!projectStory) {
         break;

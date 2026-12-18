@@ -64,7 +64,9 @@ export class CreateEstimationIssueUseCase {
 
     const failedIssueDescriptions: string[] = [];
     const failures: unknown[] = [];
-    const allOptionNames = story.stories.map((storyOption) => storyOption.name);
+    const allOptionNames = (story.stories ?? []).map(
+      (storyOption) => storyOption.name,
+    );
     for (const story of input.project.story?.stories || []) {
       const storyIssue = input.issues.find((issue) =>
         isStoryOptionOwnedByIssueTitle({
