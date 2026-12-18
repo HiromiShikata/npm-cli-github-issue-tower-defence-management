@@ -43,43 +43,48 @@ const isReferenceBoundary = (source: string, index: number): boolean =>
   index === 0 || !REFERENCE_PRECEDING_CHARACTER_PATTERN.test(source[index - 1]);
 
 const referenceStartIndex = (source: string): number | undefined => {
-  let searchIndex = 0;
-  while (searchIndex < source.length) {
-    const hashIndex = source.indexOf('#', searchIndex);
-    if (hashIndex === -1 || hashIndex + 1 >= source.length) {
+  let position = 0;
+  while (position < source.length) {
+    let hashIndex = source.indexOf('#', position);
+    while (
+      hashIndex !== -1 &&
+      (hashIndex + 1 >= source.length ||
+        source.charCodeAt(hashIndex + 1) < 48 ||
+        source.charCodeAt(hashIndex + 1) > 57)
+    ) {
+      hashIndex = source.indexOf('#', hashIndex + 1);
+    }
+    if (hashIndex === -1) {
       return undefined;
     }
-    const numberCode = source.charCodeAt(hashIndex + 1);
-    if (numberCode < 48 || numberCode > 57) {
-      searchIndex = hashIndex + 1;
-      continue;
-    }
+    let start = hashIndex;
     let repositoryStart = hashIndex;
     while (
-      repositoryStart > 0 &&
+      repositoryStart > position &&
       isReferenceWordCharacter(source[repositoryStart - 1])
     ) {
       repositoryStart -= 1;
     }
-    if (repositoryStart > 0 && source[repositoryStart - 1] === '/') {
+    if (
+      repositoryStart < hashIndex &&
+      repositoryStart - 1 >= position &&
+      source[repositoryStart - 1] === '/'
+    ) {
       let ownerStart = repositoryStart - 1;
       while (
-        ownerStart > 0 &&
+        ownerStart > position &&
         isReferenceWordCharacter(source[ownerStart - 1])
       ) {
         ownerStart -= 1;
       }
-      if (
-        ownerStart < repositoryStart - 1 &&
-        isReferenceBoundary(source, ownerStart)
-      ) {
-        return ownerStart;
+      if (ownerStart < repositoryStart - 1) {
+        start = ownerStart;
       }
     }
-    if (isReferenceBoundary(source, hashIndex)) {
-      return hashIndex;
+    if (isReferenceBoundary(source, start)) {
+      return start;
     }
-    searchIndex = hashIndex + 1;
+    position = hashIndex + 2;
   }
   return undefined;
 };
