@@ -651,24 +651,60 @@ describe('previous console access token web server behavior', () => {
       name: 'previous token',
       token: previousToken,
       expectedCookie: previousToken,
+      options: optionsFor(),
     },
     {
       name: 'current token',
       token: currentToken,
       expectedCookie: currentToken,
+      options: optionsFor(),
     },
     {
       name: 'unrecognized token',
       token: 'other-token',
-      expectedCookie: 'other-token',
+      expectedCookie: null,
+      options: optionsFor(),
+    },
+    {
+      name: 'expired previous token',
+      token: previousToken,
+      expectedCookie: null,
+      options: optionsFor({
+        previousAccessToken: {
+          token: previousToken,
+          expiresAt: new Date('2000-01-01T00:00:00.000Z'),
+        },
+      }),
     },
   ])(
     'redirects / with the $name and stores the expected cookie',
-    async ({ token, expectedCookie }) => {
+    async ({ token, expectedCookie, options }) => {
       const request = requestFor(`/?k=${token}`);
       const response = responseFor();
 
-      await handleWebRequest(optionsFor(), request, response, true);
+      await handleWebRequest(options, request, response, true);
+
+      if (expectedCookie === null) {
+        expect(response.writeHead).toHaveBeenCalledWith(
+          302,
+          expect.objectContaining({
+            Location: '/',
+          }),
+        );
+        const anythingMatcher: unknown = expect.anything();
+        const setCookieHeaderMatcher: unknown = expect.objectContaining({
+          'Set-Cookie': anythingMatcher,
+        });
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          302,
+          setCookieHeaderMatcher,
+        );
+        expect(response.setHeader).not.toHaveBeenCalledWith(
+          'Set-Cookie',
+          expect.anything(),
+        );
+        return;
+      }
 
       expect(response.writeHead).toHaveBeenCalledWith(
         302,
