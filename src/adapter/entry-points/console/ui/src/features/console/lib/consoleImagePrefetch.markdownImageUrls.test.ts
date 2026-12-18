@@ -13,6 +13,41 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/ref'],
     ],
     [
+      'reference-style image with encoding-safe URL',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/reference-safe-123',
+      ['https://github.com/user-attachments/assets/reference-safe-123'],
+    ],
+    [
+      'reference URL ending with a fenced-code marker',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q```',
+      ['https://github.com/user-attachments/assets/q%60%60%60'],
+    ],
+    [
+      'reference URL followed by an HTML tag',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q<br>',
+      ['https://github.com/user-attachments/assets/q%3Cbr%3E'],
+    ],
+    [
+      'reference URL containing image syntax',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q![b](http://example.com/a.png)_![b](http://example.com/a.png)',
+      ['https://github.com/user-attachments/assets/q!%5Bb%5D(http://example.com/a.png)_!%5Bb%5D(http://example.com/a.png)'],
+    ],
+    [
+      'reference URL containing link syntax',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q[l](https://github.com/user-attachments/assets/w) ',
+      ['https://github.com/user-attachments/assets/q%5Bl%5D(https://github.com/user-attachments/assets/w)'],
+    ],
+    [
+      'reference image syntax inside inline code',
+      '`![r][r]\n\n[r]: https://github.com/user-attachments/assets/q![q](https://github.com/user-attachments/files/9/a.png)',
+      ['https://github.com/user-attachments/assets/q!%5Bq%5D(https://github.com/user-attachments/files/9/a.png)'],
+    ],
+    [
+      'reference URL ending with an inline-code marker',
+      '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q`',
+      ['https://github.com/user-attachments/assets/q%60'],
+    ],
+    [
       'inline HTML image',
       '<img src="https://private-user-images.githubusercontent.com/1/two.png">',
       ['https://private-user-images.githubusercontent.com/1/two.png'],
