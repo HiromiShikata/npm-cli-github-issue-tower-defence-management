@@ -104,13 +104,11 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
     ],
     [
       'image in a fenced code block is conservatively included',
-      // The direct scan may over-include code blocks because prefetching does not affect display.
       '```\n![code](https://github.com/user-attachments/assets/code)\n```',
       ['https://github.com/user-attachments/assets/code'],
     ],
     [
       'image in an inline code span',
-      // The direct scan intentionally accepts this marked-only exclusion because prefetching does not affect display.
       '`![inline](https://github.com/user-attachments/assets/inline)`',
       ['https://github.com/user-attachments/assets/inline'],
     ],
