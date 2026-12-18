@@ -1234,6 +1234,75 @@ describe('ConsolePage', () => {
     });
   });
 
+  it('uploads a same-named file attached while the first is still uploading and keeps both links', async () => {
+    const resolvers: ((response: unknown) => void)[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => listPayload(listMatch[1]),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      if (url === '/api/upload') {
+        return new Promise((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+
+    const { getByText, getByLabelText, getByPlaceholderText } = render(
+      <ConsolePage />,
+    );
+    await waitFor(() => {
+      expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
+    });
+    fireEvent.click(getByText('Add serveConsole subcommand'));
+    await waitFor(() => {
+      expect(getByPlaceholderText('Leave a comment…')).toBeInTheDocument();
+    });
+    const currentDraft = (): string =>
+      (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement).value;
+    const attach = (): void => {
+      fireEvent.change(getByLabelText('Attach files'), {
+        target: { files: [createUploadTestFile('shot.png')] },
+      });
+    };
+    attach();
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    attach();
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+
+    const uploadResponse = (markdown: string): unknown => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        results: [{ fileName: 'shot.png', status: 'uploaded', markdown }],
+      }),
+    });
+    resolvers[1](uploadResponse('![shot](https://example.test/second)'));
+    resolvers[0](uploadResponse('![shot](https://example.test/first)'));
+
+    await waitFor(() => {
+      expect(currentDraft()).toContain('![shot](https://example.test/first)');
+      expect(currentDraft()).toContain('![shot](https://example.test/second)');
+      expect(currentDraft()).not.toContain('uploading');
+    });
+  });
+
   it('removes a failed page upload placeholder from the originating persisted draft and shows the error', async () => {
     global.fetch = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);

@@ -2,7 +2,6 @@ import {
   assertNoUnfinishedUploadPlaceholder,
   assertNoUnfinishedUploadPlaceholderInRequest,
   claimPendingUploads,
-  hasPendingUploadNamed,
   markdownFromUploadResult,
   PendingUploadFailedError,
   registerPendingUploadBatch,
@@ -110,31 +109,6 @@ describe('claimPendingUploads', () => {
     expect(() => claimPendingUploads('scope-repeat', body)).toThrow(
       'the upload is no longer pending',
     );
-  });
-
-  it('reports a same-name upload as pending while any upload with that name is unsettled', () => {
-    const release = registerPendingUploadBatch(
-      'scope-pending-named',
-      ['dup.png'],
-      new Promise<string>(() => undefined),
-    );
-    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(
-      true,
-    );
-    expect(hasPendingUploadNamed('scope-pending-named', ['other.png'])).toBe(
-      false,
-    );
-    expect(hasPendingUploadNamed('scope-other-named', ['dup.png'])).toBe(false);
-    release();
-    expect(hasPendingUploadNamed('scope-pending-named', ['dup.png'])).toBe(
-      false,
-    );
-  });
-
-  it('treats two files with the same name in one request as a conflict', () => {
-    expect(
-      hasPendingUploadNamed('scope-batch-conflict', ['x.png', 'x.png']),
-    ).toBe(true);
   });
 
   it('maps two placeholders with the same file name to their uploads in order', async () => {

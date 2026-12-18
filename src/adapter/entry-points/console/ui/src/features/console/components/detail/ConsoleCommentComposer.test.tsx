@@ -1,5 +1,4 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
 import {
   appendAttachmentMarkdown,
@@ -1278,8 +1277,9 @@ describe('appendAttachmentMarkdown', () => {
     resolveUpload('![shot](https://github.com/user-attachments/assets/abc)');
   });
 
-  it('removes the refused placeholder and keeps the in-flight upload intact when a second same-name attach is refused', async () => {
+  it('keeps the in-flight upload and the second same-name upload, and links both', async () => {
     let resolveFirst!: (markdown: string) => void;
+    let resolveSecond!: (markdown: string) => void;
     const onUploadFile = jest
       .fn<Promise<string>, [File | File[]]>()
       .mockImplementationOnce(
@@ -1288,15 +1288,13 @@ describe('appendAttachmentMarkdown', () => {
             resolveFirst = resolve;
           }),
       )
-      .mockImplementationOnce(() =>
-        Promise.reject(
-          new PendingUploadRefusedError(
-            'shot.png',
-            'An image named shot.png is still uploading',
-          ),
-        ),
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveSecond = resolve;
+          }),
       );
-    const { getByPlaceholderText, getByLabelText, findByText } = render(
+    const { getByPlaceholderText, getByLabelText } = render(
       <ConsoleCommentComposer
         initiallyOpen
         onSubmit={stubSubmit}
@@ -1318,15 +1316,20 @@ describe('appendAttachmentMarkdown', () => {
       expect(textarea.value).toContain('![uploading shot.png]()');
     });
     attach();
-    await findByText(/still uploading/);
-    expect(textarea.value.split('![uploading shot.png]()')).toHaveLength(2);
-    resolveFirst('![shot](https://github.com/user-attachments/assets/abc)');
     await waitFor(() => {
-      expect(textarea.value).not.toContain('![uploading shot.png]()');
+      expect(onUploadFile).toHaveBeenCalledTimes(2);
     });
-    expect(textarea.value).toContain(
-      '![shot](https://github.com/user-attachments/assets/abc)',
-    );
-    expect(textarea.value.match(/!\[shot\]/g)).toHaveLength(1);
+    expect(textarea.value.split('![uploading shot.png]()')).toHaveLength(3);
+    resolveFirst('![shot](https://github.com/user-attachments/assets/abc)');
+    resolveSecond('![shot](https://github.com/user-attachments/assets/def)');
+    await waitFor(() => {
+      expect(textarea.value).toContain(
+        '![shot](https://github.com/user-attachments/assets/abc)',
+      );
+      expect(textarea.value).toContain(
+        '![shot](https://github.com/user-attachments/assets/def)',
+      );
+    });
+    expect(textarea.value).not.toContain('uploading');
   });
 });

@@ -13,16 +13,6 @@ export class PendingUploadFailedError extends Error {
   }
 }
 
-export class PendingUploadRefusedError extends Error {
-  readonly fileName: string;
-
-  constructor(fileName: string, message: string) {
-    super(message);
-    this.name = 'PendingUploadRefusedError';
-    this.fileName = fileName;
-  }
-}
-
 export const uploadingPlaceholderFor = (fileName: string): string =>
   `![uploading ${fileName}]()`;
 
@@ -100,16 +90,6 @@ export const registerPendingUploadBatch = (
     }
   };
 };
-
-export const hasPendingUploadNamed = (
-  scope: string,
-  fileNames: string[],
-): boolean =>
-  new Set(fileNames).size !== fileNames.length ||
-  fileNames.some(
-    (fileName) =>
-      (pendingUploads.get(pendingUploadKey(scope, fileName)) ?? []).length > 0,
-  );
 
 export type ClaimedPendingUploads = {
   resolve: () => Promise<string>;
