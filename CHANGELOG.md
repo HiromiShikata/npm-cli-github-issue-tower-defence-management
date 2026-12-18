@@ -1,3 +1,10 @@
+## [2.262.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.11...v2.262.12) (2026-12-18)
+
+
+### Bug Fixes
+
+* **console:** recover stalled console images and fix release bundle version stamp ([#4089](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4089)) ([fcceb29](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fcceb291271d93230f8671a7dbeab941f51d0ebe))
+
 ## [2.262.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.10...v2.262.11) (2026-12-17)
 
 
