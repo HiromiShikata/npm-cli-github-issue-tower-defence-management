@@ -98,6 +98,20 @@ const createBasicIssue = (overrides: Partial<Issue> = {}): Issue => ({
   ...overrides,
 });
 
+const createProjectWithStoryOptionNames = (
+  storyOptionNames: string[],
+): Project => ({
+  ...basicProject,
+  story: {
+    ...basicStoryField,
+    stories: storyOptionNames.map((name, index) => ({
+      ...basicStoryField.stories[0],
+      id: `story-${index}`,
+      name,
+    })),
+  },
+});
+
 describe('buildStoryObjectMap', () => {
   it('creates one map entry per story option instance, keyed by id, when two options share the same display name', () => {
     const result = buildStoryObjectMap({
@@ -144,6 +158,68 @@ describe('buildStoryObjectMap', () => {
       expect(storyAObject?.storyIssue).toEqual(
         expectStoryIssueSelected ? matchingIssue : null,
       );
+    },
+  );
+
+  const storyIssuePrefixResolutionCases: {
+    name: string;
+    storyOptionNames: string[];
+    issues: Issue[];
+    expectedStoryIssueUrlsByOptionId: Record<string, string | null>;
+  }[] = [
+    {
+      name: 'assigns an open issue equal to a single option title',
+      storyOptionNames: ['Expo'],
+      issues: [createBasicIssue({ title: 'Expo' })],
+      expectedStoryIssueUrlsByOptionId: {
+        'story-0': 'https://github.com/org/repo/issues/1',
+      },
+    },
+    {
+      name: 'assigns an open prefix issue to a single suffixed option',
+      storyOptionNames: ['X 6/5(金)'],
+      issues: [createBasicIssue({ title: 'X' })],
+      expectedStoryIssueUrlsByOptionId: {
+        'story-0': 'https://github.com/org/repo/issues/1',
+      },
+    },
+    {
+      name: 'assigns an exact option and excludes all of its children',
+      storyOptionNames: ['Expo', 'Expo payment', 'Expo panel'],
+      issues: [createBasicIssue({ title: 'Expo' })],
+      expectedStoryIssueUrlsByOptionId: {
+        'story-0': 'https://github.com/org/repo/issues/1',
+        'story-1': null,
+        'story-2': null,
+      },
+    },
+    {
+      name: 'assigns a prefix issue to the shorter child when no exact option exists',
+      storyOptionNames: ['Expo payment', 'Expo panel'],
+      issues: [createBasicIssue({ title: 'Expo' })],
+      expectedStoryIssueUrlsByOptionId: {
+        'story-0': null,
+        'story-1': 'https://github.com/org/repo/issues/1',
+      },
+    },
+  ];
+
+  it.each(storyIssuePrefixResolutionCases)(
+    '$name',
+    ({ storyOptionNames, issues, expectedStoryIssueUrlsByOptionId }) => {
+      expect('Expo panel'.length).toBeLessThan('Expo payment'.length);
+      const result = buildStoryObjectMap({
+        project: createProjectWithStoryOptionNames(storyOptionNames),
+        issues,
+      });
+
+      for (const [optionId, expectedStoryIssueUrl] of Object.entries(
+        expectedStoryIssueUrlsByOptionId,
+      )) {
+        expect(result.get(optionId)?.storyIssue?.url ?? null).toBe(
+          expectedStoryIssueUrl,
+        );
+      }
     },
   );
 

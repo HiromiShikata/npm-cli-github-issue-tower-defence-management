@@ -1,6 +1,9 @@
 import { Issue } from '../entities/Issue';
 import { IssueSummary } from '../entities/IssueSummary';
-import { StoryObjectMap } from '../entities/StoryObjectMap';
+import {
+  isStoryOptionOwnedByIssueTitle,
+  StoryObjectMap,
+} from '../entities/StoryObjectMap';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 
 export class ClosedStoryIssueReopenUseCase {
@@ -29,6 +32,9 @@ export class ClosedStoryIssueReopenUseCase {
       repositoryName,
       state: 'closed',
     });
+    const allOptionNames = [...params.storyObjectMap.values()].map(
+      (storyObject) => storyObject.story.name,
+    );
 
     for (const storyObject of params.storyObjectMap.values()) {
       if (storyObject.storyIssue !== null) {
@@ -40,7 +46,11 @@ export class ClosedStoryIssueReopenUseCase {
       const closedStoryIssue =
         params.issues.find(
           (issue) =>
-            storyObject.story.name.startsWith(issue.title) &&
+            isStoryOptionOwnedByIssueTitle({
+              optionName: storyObject.story.name,
+              issueTitle: issue.title,
+              allOptionNames,
+            }) &&
             issue.isClosed &&
             issue.labels.includes('story'),
         ) ??

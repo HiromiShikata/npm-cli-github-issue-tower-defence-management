@@ -4,7 +4,10 @@ import { createErrorAggregate } from './isTransientApiError';
 import { Project } from '../entities/Project';
 import { Member } from '../entities/Member';
 import { DateRepository } from './adapter-interfaces/DateRepository';
-import { StoryObjectMap } from '../entities/StoryObjectMap';
+import {
+  isStoryOptionOwnedByIssueTitle,
+  StoryObjectMap,
+} from '../entities/StoryObjectMap';
 import { encodeForURI } from './utils';
 import { ICEBOX_STATUS_NAME } from '../entities/WorkflowStatus';
 import {
@@ -61,9 +64,16 @@ export class CreateEstimationIssueUseCase {
 
     const failedIssueDescriptions: string[] = [];
     const failures: unknown[] = [];
+    const allOptionNames = (story.stories ?? []).map(
+      (storyOption) => storyOption.name,
+    );
     for (const story of input.project.story?.stories || []) {
       const storyIssue = input.issues.find((issue) =>
-        story.name.startsWith(issue.title),
+        isStoryOptionOwnedByIssueTitle({
+          optionName: story.name,
+          issueTitle: issue.title,
+          allOptionNames,
+        }),
       );
       const storyObject = input.storyObjectMap.get(story.id);
       if (story.name.startsWith('regular / ')) {
