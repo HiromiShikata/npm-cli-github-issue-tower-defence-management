@@ -38,6 +38,8 @@ export type ConsoleCommentComposerProps = {
 type ComposerStatus =
   { kind: 'idle' } | { kind: 'posting' } | { kind: 'error'; message: string };
 
+type UploadRecord = { postSubmitted: boolean };
+
 type UploadStatus =
   | { kind: 'idle' }
   | { kind: 'uploading'; fileName: string }
@@ -202,6 +204,7 @@ export const ConsoleCommentComposer = ({
     kind: 'idle',
   });
   const inFlightUploadCountRef = useRef(0);
+  const pendingUploadRecordsRef = useRef(new Set<UploadRecord>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
@@ -399,6 +402,9 @@ export const ConsoleCommentComposer = ({
       return;
     }
     draftGenerationRef.current += 1;
+    for (const record of pendingUploadRecordsRef.current) {
+      record.postSubmitted = true;
+    }
     clearUploadRetryTimers();
     uploadedMarkdownStashRef.current.clear();
     setUploadStatus({ kind: 'idle' });
@@ -433,6 +439,9 @@ export const ConsoleCommentComposer = ({
       setStatus({ kind: 'idle' });
     } catch (error) {
       pendingSubmittedBodyRef.current = null;
+      for (const record of pendingUploadRecordsRef.current) {
+        record.postSubmitted = false;
+      }
       if (hasUnresolvedUpload) {
         const restoredText =
           draftRef.current.trim().length === 0
@@ -479,8 +488,9 @@ export const ConsoleCommentComposer = ({
     files: File[],
     heldAttachments: (
       { fileName: string; markdown: string } | undefined
-    )[] = [],
-    isRetry = false,
+    )[],
+    isRetry: boolean,
+    record: UploadRecord,
   ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
       return;
@@ -567,7 +577,7 @@ export const ConsoleCommentComposer = ({
           (result?.status === 'uploaded' || result?.status === 'held') &&
           typeof result.markdown === 'string'
         ) {
-          if (!isStillInDraft) {
+          if (record.postSubmitted || !isStillInDraft) {
             const stashed =
               uploadedMarkdownStashRef.current.get(file.name) ?? [];
             uploadedMarkdownStashRef.current.set(file.name, [
@@ -751,9 +761,17 @@ export const ConsoleCommentComposer = ({
     isRetry = false,
   ): Promise<void> => {
     inFlightUploadCountRef.current += 1;
+    const record: UploadRecord = { postSubmitted: false };
+    pendingUploadRecordsRef.current.add(record);
     try {
-      await uploadFilesWithoutTracking(files, heldAttachments, isRetry);
+      await uploadFilesWithoutTracking(
+        files,
+        heldAttachments,
+        isRetry,
+        record,
+      );
     } finally {
+      pendingUploadRecordsRef.current.delete(record);
       inFlightUploadCountRef.current -= 1;
       if (inFlightUploadCountRef.current === 0) {
         setUploadStatus((previous) =>
