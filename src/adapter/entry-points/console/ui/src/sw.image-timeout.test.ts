@@ -49,7 +49,7 @@ const createHarness = (options: { cached?: boolean; hangingPut?: boolean } = {})
   const context = vm.createContext({
     self: { location: { origin }, addEventListener: (type: string, listener: (event: FetchEvent) => void) => { listeners[type] = listener; } },
     caches: { open }, fetch: mockFetch, URL, Response: UndiciResponse, console,
-    setTimeout: setTimeout.bind(globalThis), clearTimeout: clearTimeout.bind(globalThis),
+    setTimeout: setTimeout.bind(globalThis), clearTimeout: clearTimeout.bind(globalThis), AbortController,
   });
   vm.runInContext(source, context);
   return { listeners, mockFetch };
