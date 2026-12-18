@@ -38,9 +38,6 @@ jobs:
     env:
       RELEASE_APP_ID: 795363
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
       id-token: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
