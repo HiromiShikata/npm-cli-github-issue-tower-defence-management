@@ -33,11 +33,14 @@ const proxy = `${origin}/api/img?url=${encodeURIComponent(image)}&itemUrl=${enco
 const createHarness = (options: { cached?: boolean; hangingPut?: boolean } = {}) => {
   const listeners: Record<string, (event: FetchEvent) => void> = {};
   const store = new Map<string, unknown>();
+  let cachedResponse: InstanceType<typeof UndiciResponse> | undefined;
   if (options.cached) {
-    store.set(`${origin}/api/img?url=${encodeURIComponent(image)}&repo=owner%2Frepo`, new UndiciResponse('cached', { headers: { 'content-type': 'image/png' } }));
+    cachedResponse = new UndiciResponse('cached', { headers: { 'content-type': 'image/png' } });
+    store.set(`${origin}/api/img?url=${encodeURIComponent(image)}&repo=owner%2Frepo`, cachedResponse);
   }
   const open = jest.fn(async () => ({
-    match: jest.fn(async (request: { url: string }) => store.get(request.url)),
+    match: jest.fn(async (request: string | { url: string }) =>
+      store.get(typeof request === 'string' ? request : request.url)),
     put: jest.fn(async (request: { url: string }, response: unknown) => {
       if (options.hangingPut) await new Promise<void>(() => {});
       store.set(request.url, response);
@@ -52,7 +55,7 @@ const createHarness = (options: { cached?: boolean; hangingPut?: boolean } = {})
     setTimeout: setTimeout.bind(globalThis), clearTimeout: clearTimeout.bind(globalThis), AbortController,
   });
   vm.runInContext(source, context);
-  return { listeners, mockFetch };
+  return { listeners, mockFetch, cachedResponse };
 };
 
 const invokeImageFetch = (harness: ReturnType<typeof createHarness>): Promise<unknown> => {
@@ -89,5 +92,13 @@ describe('service worker image request timeout', () => {
     ]);
     expect(response).not.toBe('timed-out');
     expect(response).toBeInstanceOf(UndiciResponse);
+  });
+
+  it('returns a cached response without fetching the network', async () => {
+    const harness = createHarness({ cached: true });
+    const response = await invokeImageFetch(harness);
+
+    expect(harness.mockFetch).not.toHaveBeenCalled();
+    expect(response).toBe(harness.cachedResponse);
   });
 });
