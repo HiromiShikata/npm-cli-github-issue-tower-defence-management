@@ -361,8 +361,8 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     });
 
     const value = (view.getByRole('textbox') as HTMLTextAreaElement).value;
-    expect(value).toContain(uploadedMarkdown);
-    expect(value).not.toContain('![uploading a.png]()');
+    expect(value.split(uploadedMarkdown)).toHaveLength(2);
+    expect(value.split('![uploading a.png]()')).toHaveLength(2);
   });
 
   it('keeps a held upload result that arrives after a submit when the submit is then refused', async () => {
@@ -430,8 +430,8 @@ describe('ConsoleCommentComposer rate-limited upload', () => {
     });
 
     const value = (view.getByRole('textbox') as HTMLTextAreaElement).value;
-    expect(value).toContain(heldMarkdown);
-    expect(value).not.toContain('![uploading a.png]()');
+    expect(value.split(heldMarkdown)).toHaveLength(2);
+    expect(value.split('![uploading a.png]()')).toHaveLength(2);
   });
 
   it('resets the upload status when a submit is made during an upload', async () => {

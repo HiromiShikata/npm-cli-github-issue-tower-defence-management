@@ -141,7 +141,7 @@ export const ConsoleCommentComposer = ({
   const lastClearDraftRevisionRef = useRef(clearDraftRevision);
   const pendingSubmittedBodyRef = useRef<string | null>(null);
   const lastSubmittedBodyRef = useRef<string | null>(null);
-  const uploadedMarkdownStashRef = useRef(new Map<string, string>());
+  const uploadedMarkdownStashRef = useRef(new Map<string, string[]>());
   const preserveLocalDraftRef = useRef(false);
   const isMountedRef = useRef(true);
   const draftGenerationRef = useRef(0);
@@ -438,16 +438,23 @@ export const ConsoleCommentComposer = ({
           draftRef.current.trim().length === 0
             ? body
             : `${body}\n\n${draftRef.current}`;
+        const remainingStash = new Map(
+          [...uploadedMarkdownStashRef.current].map(
+            ([fileName, markdowns]) => [fileName, [...markdowns]] as [string, string[]],
+          ),
+        );
         const restoredDraft = restoredText.replace(
           /!\[uploading ([^\]]+)\]\(\)/g,
           (placeholder, fileName: string) =>
-            uploadedMarkdownStashRef.current.get(fileName) ?? placeholder,
+            remainingStash.get(fileName)?.shift() ?? placeholder,
         );
-        for (const fileName of uploadedMarkdownStashRef.current.keys()) {
-          if (!restoredText.includes(`![uploading ${fileName}]()`)) {
-            uploadedMarkdownStashRef.current.delete(fileName);
-          }
-        }
+        uploadedMarkdownStashRef.current = new Map(
+          [...remainingStash].filter(
+            ([fileName, markdowns]) =>
+              markdowns.length > 0 &&
+              restoredText.includes(`![uploading ${fileName}]()`),
+          ),
+        );
         draftRef.current = restoredDraft;
         setDraft(restoredDraft);
       }
@@ -560,18 +567,19 @@ export const ConsoleCommentComposer = ({
           typeof result.markdown === 'string'
         ) {
           if (!isStillInDraft) {
-            uploadedMarkdownStashRef.current.set(file.name, result.markdown);
+            const stashed = uploadedMarkdownStashRef.current.get(file.name) ?? [];
+            uploadedMarkdownStashRef.current.set(file.name, [
+              ...stashed,
+              result.markdown,
+            ]);
             return;
           }
           saveCursorPosition();
-          const nextDraft =
-            draftGenerationRef.current !== uploadGeneration
-              ? draftRef.current.split(currentMarkdown).join(result.markdown)
-              : replaceAttachmentMarkdown(
-                  draftRef.current,
-                  currentMarkdown,
-                  result.markdown,
-                );
+          const nextDraft = replaceAttachmentMarkdown(
+            draftRef.current,
+            currentMarkdown,
+            result.markdown,
+          );
           const normalizedNextDraft =
             result.status === 'held'
               ? nextDraft.replace(/^\n+/, '')
