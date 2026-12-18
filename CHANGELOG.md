@@ -1,3 +1,10 @@
+## [2.262.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.12...v2.262.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* **story:** match story issues only to the shortest matching option ([#4090](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4090)) ([feb019b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/feb019b623353f3c52e9110e4c59b5a8e1d7a39e))
+
 ## [2.262.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.11...v2.262.12) (2026-12-18)
 
 
