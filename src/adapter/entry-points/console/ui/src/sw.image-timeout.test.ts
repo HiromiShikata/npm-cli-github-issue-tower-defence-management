@@ -83,11 +83,11 @@ describe('service worker image request timeout', () => {
     const harness = createHarness({ hangingPut: true });
     harness.mockFetch.mockResolvedValue(new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }));
     const promise = invokeImageFetch(harness);
-    let response: unknown;
-    void promise.then((value) => { response = value; });
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    const response = await Promise.race([
+      promise,
+      jest.advanceTimersByTimeAsync(60_000).then(() => 'timed-out'),
+    ]);
+    expect(response).not.toBe('timed-out');
     expect(response).toBeInstanceOf(UndiciResponse);
   });
 });
