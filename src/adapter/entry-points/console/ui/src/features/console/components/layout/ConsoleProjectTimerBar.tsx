@@ -56,7 +56,7 @@ const ConsoleProjectTimerBarLive = ({
   timerEndsAt,
   timerTotalSeconds,
 }: Omit<ConsoleProjectTimerBarProps, 'now'>) => {
-  const clockNow = useConsoleNow();
+  const clockNow = useConsoleNow(timerEndsAt !== null);
   return (
     <ConsoleProjectTimerBarContent
       timerEndsAt={timerEndsAt}
