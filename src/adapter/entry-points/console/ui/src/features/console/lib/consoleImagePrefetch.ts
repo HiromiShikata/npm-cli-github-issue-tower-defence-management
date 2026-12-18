@@ -41,7 +41,9 @@ const decodeHtmlEntities = (value: string): string =>
     return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
   });
 
-const imageUrlCandidatesFromMarkdown = (markdown: string): ImageUrlCandidate[] => {
+const imageUrlCandidatesFromMarkdown = (
+  markdown: string,
+): ImageUrlCandidate[] => {
   const candidates: ImageUrlCandidate[] = [];
   for (const match of (markdown.includes(')') ? markdown : '').matchAll(
     markdownImagePattern,

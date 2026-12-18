@@ -20,18 +20,19 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
     ['unordered list markers', '- x\n'.repeat(50_000)],
     ['ordered list markers', '1. x\n'.repeat(40_000)],
     ['underline markers', '=\n'.repeat(100_000)],
-    [
-      'nested lists',
-      nestedListInput,
-    ],
+    ['nested lists', nestedListInput],
     ['HTML img prefixes', '<img '.repeat(40_000)],
     ['unclosed markdown images', '![a]('.repeat(40_000)],
     ['long reference destination', `[a]: ${'x'.repeat(199_995)}`],
-  ])('%s completes within the budget', async (_name, markdown) => {
-    extractProxyableImageUrlsFromMarkdown('warm-up');
-    const startedAt = performance.now();
-    extractProxyableImageUrlsFromMarkdown(markdown);
-    const elapsedMilliseconds = performance.now() - startedAt;
-    expect(elapsedMilliseconds).toBeLessThan(200);
-  }, 10_000);
+  ])(
+    '%s completes within the budget',
+    async (_name, markdown) => {
+      extractProxyableImageUrlsFromMarkdown('warm-up');
+      const startedAt = performance.now();
+      extractProxyableImageUrlsFromMarkdown(markdown);
+      const elapsedMilliseconds = performance.now() - startedAt;
+      expect(elapsedMilliseconds).toBeLessThan(200);
+    },
+    10_000,
+  );
 });

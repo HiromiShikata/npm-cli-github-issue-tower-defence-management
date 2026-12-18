@@ -43,7 +43,9 @@ const createLocalPrefetcher = (
   createItemDetailPrefetcher({
     client: createClient(),
     signatureStore: createSignatureStore(
-      Object.fromEntries(targets.map((target) => [target.url, target.signature])),
+      Object.fromEntries(
+        targets.map((target) => [target.url, target.signature]),
+      ),
     ),
     hasLocalCopy: async () => true,
     concurrency: 25,
@@ -69,9 +71,9 @@ test('does not yield when the synchronous slice budget is not exceeded', async (
 
 test('yields when the synchronous slice budget is exceeded', async () => {
   let elapsedMilliseconds = 0;
-  jest.spyOn(performance, 'now').mockImplementation(
-    () => (elapsedMilliseconds += 10),
-  );
+  jest
+    .spyOn(performance, 'now')
+    .mockImplementation(() => (elapsedMilliseconds += 10));
   const targets = Array.from({ length: 120 }, (_value, index) =>
     createTarget(index),
   );
