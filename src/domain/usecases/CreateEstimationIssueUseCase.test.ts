@@ -262,8 +262,8 @@ describe('CreateEstimationIssueUseCase', () => {
       }));
       const project: Project = {
         ...projectWithStory,
-        story: {
-          ...projectWithStory.story!,
+        story: projectWithStory.story && {
+          ...projectWithStory.story,
           stories: storyOptions,
         },
       };
