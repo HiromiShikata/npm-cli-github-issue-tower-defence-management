@@ -8,6 +8,16 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/one'],
     ],
     [
+      'markdown image with balanced brackets in alt text',
+      '![a [b] c](https://github.com/user-attachments/assets/bracket)',
+      ['https://github.com/user-attachments/assets/bracket'],
+    ],
+    [
+      'markdown image with escaped bracket in alt text',
+      '![a \\] b](https://github.com/user-attachments/assets/escaped)',
+      ['https://github.com/user-attachments/assets/escaped'],
+    ],
+    [
       'markdown image with title and angle brackets',
       '![alt](<https://github.com/user-attachments/assets/angle one> "title")',
       ['https://github.com/user-attachments/assets/angle%20one'],
@@ -82,6 +92,16 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       'inline HTML image with double-quoted src',
       '<img src="https://private-user-images.githubusercontent.com/1/two.png">',
       ['https://private-user-images.githubusercontent.com/1/two.png'],
+    ],
+    [
+      'inline HTML image with uppercase tag and attribute',
+      '<IMG SRC="https://private-user-images.githubusercontent.com/1/upper.png">',
+      ['https://private-user-images.githubusercontent.com/1/upper.png'],
+    ],
+    [
+      'inline HTML image with mixed-case attribute name',
+      "<img Src='https://private-user-images.githubusercontent.com/1/mixed.png'>",
+      ['https://private-user-images.githubusercontent.com/1/mixed.png'],
     ],
     [
       'inline HTML image with single-quoted and unquoted src',
