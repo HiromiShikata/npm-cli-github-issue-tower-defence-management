@@ -574,19 +574,16 @@ self.addEventListener('fetch', (event) => {
                 response = await fetchImageWithTimeout(event.request);
               } catch (cause) {
                 const fallback = await cache.match(cacheKey);
-                if (
-                  fallback !== undefined &&
-                  isRasterImageResponse(fallback)
-                ) {
+                if (fallback !== undefined && isRasterImageResponse(fallback)) {
                   return fallback;
                 }
                 throw cause;
               }
               if (response.ok && isRasterImageResponse(response)) {
                 event.waitUntil(
-                  cache.put(cacheKey, response.clone()).then(() =>
-                    trimImageCache(cache, cacheKey),
-                  ),
+                  cache
+                    .put(cacheKey, response.clone())
+                    .then(() => trimImageCache(cache, cacheKey)),
                 );
               }
               return response;
@@ -594,16 +591,16 @@ self.addEventListener('fetch', (event) => {
           }
           return fetchImageWithTimeout(event.request).then(
             (response) => {
-            if (response.ok && isRasterImageResponse(response)) {
-              event.waitUntil(
-                cachePromise.then((cache) =>
-                  cache.put(cacheKey, response.clone()).then(() =>
-                    trimImageCache(cache, cacheKey),
+              if (response.ok && isRasterImageResponse(response)) {
+                event.waitUntil(
+                  cachePromise.then((cache) =>
+                    cache
+                      .put(cacheKey, response.clone())
+                      .then(() => trimImageCache(cache, cacheKey)),
                   ),
-                ),
-              );
-            }
-            return response;
+                );
+              }
+              return response;
             },
             async (cause) => {
               const cache = await cachePromise;

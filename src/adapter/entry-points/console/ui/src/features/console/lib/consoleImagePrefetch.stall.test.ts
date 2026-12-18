@@ -22,7 +22,8 @@ describe('shared console image prefetcher stall recovery', () => {
 
   it('frees a slot after a never-settling request times out', async () => {
     jest.resetModules();
-    const { sharedConsoleImagePrefetcher } = require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
     const fetchMock = global.fetch as jest.Mock;
     const sources = ['one', 'two', 'three', 'four'].map(imageUrl);
 
@@ -40,7 +41,8 @@ describe('shared console image prefetcher stall recovery', () => {
 
   it('retries a failed request after the browser comes online', async () => {
     jest.resetModules();
-    const { sharedConsoleImagePrefetcher } = require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
     const fetchMock = global.fetch as jest.Mock;
     fetchMock
       .mockRejectedValueOnce(new Error('offline'))
@@ -54,7 +56,8 @@ describe('shared console image prefetcher stall recovery', () => {
     window.dispatchEvent(new Event('online'));
     await Promise.resolve();
 
-    expect(fetchMock.mock.calls.filter(([url]) => url.includes('offline-retry')))
-      .toHaveLength(2);
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url.includes('offline-retry')),
+    ).toHaveLength(2);
   });
 });

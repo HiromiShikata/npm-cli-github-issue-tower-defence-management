@@ -21,7 +21,10 @@ type FetchEvent = {
 const source = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
 Object.assign(globalThis, { MessagePort, MessageChannel });
 const { Response: UndiciResponse } = require(
-  path.join(process.cwd(), 'node_modules/@actions/http-client/node_modules/undici'),
+  path.join(
+    process.cwd(),
+    'node_modules/@actions/http-client/node_modules/undici',
+  ),
 ) as {
   Response: typeof globalThis.Response;
 };
@@ -30,17 +33,25 @@ const image = 'https://github.com/user-attachments/assets/diagram.png';
 const item = 'https://github.com/owner/repo/issues/1';
 const proxy = `${origin}/api/img?url=${encodeURIComponent(image)}&itemUrl=${encodeURIComponent(item)}`;
 
-const createHarness = (options: { cached?: boolean; hangingPut?: boolean } = {}) => {
+const createHarness = (
+  options: { cached?: boolean; hangingPut?: boolean } = {},
+) => {
   const listeners: Record<string, (event: FetchEvent) => void> = {};
   const store = new Map<string, unknown>();
   let cachedResponse: InstanceType<typeof UndiciResponse> | undefined;
   if (options.cached) {
-    cachedResponse = new UndiciResponse('cached', { headers: { 'content-type': 'image/png' } });
-    store.set(`${origin}/api/img?url=${encodeURIComponent(image)}&repo=owner%2Frepo`, cachedResponse);
+    cachedResponse = new UndiciResponse('cached', {
+      headers: { 'content-type': 'image/png' },
+    });
+    store.set(
+      `${origin}/api/img?url=${encodeURIComponent(image)}&repo=owner%2Frepo`,
+      cachedResponse,
+    );
   }
   const open = jest.fn(async () => ({
     match: jest.fn(async (request: string | { url: string }) =>
-      store.get(typeof request === 'string' ? request : request.url)),
+      store.get(typeof request === 'string' ? request : request.url),
+    ),
     put: jest.fn(async (request: { url: string }, response: unknown) => {
       if (options.hangingPut) await new Promise<void>(() => {});
       store.set(request.url, response);
@@ -50,16 +61,36 @@ const createHarness = (options: { cached?: boolean; hangingPut?: boolean } = {})
   }));
   const mockFetch = jest.fn(() => new Promise<unknown>(() => {}));
   const context = vm.createContext({
-    self: { location: { origin }, addEventListener: (type: string, listener: (event: FetchEvent) => void) => { listeners[type] = listener; } },
-    caches: { open }, fetch: mockFetch, URL, Response: UndiciResponse, console,
-    setTimeout: setTimeout.bind(globalThis), clearTimeout: clearTimeout.bind(globalThis), AbortController,
+    self: {
+      location: { origin },
+      addEventListener: (
+        type: string,
+        listener: (event: FetchEvent) => void,
+      ) => {
+        listeners[type] = listener;
+      },
+    },
+    caches: { open },
+    fetch: mockFetch,
+    URL,
+    Response: UndiciResponse,
+    console,
+    setTimeout: setTimeout.bind(globalThis),
+    clearTimeout: clearTimeout.bind(globalThis),
+    AbortController,
   });
   vm.runInContext(source, context);
   return { listeners, mockFetch, cachedResponse };
 };
 
-const invokeImageFetch = (harness: ReturnType<typeof createHarness>): Promise<unknown> => {
-  const event: FetchEvent = { request: { method: 'GET', mode: 'cors', url: proxy }, respondWith: jest.fn(), waitUntil: jest.fn() };
+const invokeImageFetch = (
+  harness: ReturnType<typeof createHarness>,
+): Promise<unknown> => {
+  const event: FetchEvent = {
+    request: { method: 'GET', mode: 'cors', url: proxy },
+    respondWith: jest.fn(),
+    waitUntil: jest.fn(),
+  };
   harness.listeners.fetch(event);
   return (event.respondWith as jest.Mock).mock.calls[0][0] as Promise<unknown>;
 };
@@ -75,8 +106,12 @@ describe('service worker image request timeout', () => {
     const promise = invokeImageFetch(createHarness(options));
     let settled = false;
     void promise.then(
-      () => { settled = true; },
-      () => { settled = true; },
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
     );
     await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
     expect(settled).toBe(true);
@@ -84,7 +119,9 @@ describe('service worker image request timeout', () => {
 
   it('returns the fetched response without waiting for cache put', async () => {
     const harness = createHarness({ hangingPut: true });
-    harness.mockFetch.mockResolvedValue(new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }));
+    harness.mockFetch.mockResolvedValue(
+      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
+    );
     const promise = invokeImageFetch(harness);
     const response = await Promise.race([
       promise,

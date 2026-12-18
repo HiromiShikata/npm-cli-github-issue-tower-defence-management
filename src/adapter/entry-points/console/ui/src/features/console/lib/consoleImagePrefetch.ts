@@ -299,7 +299,12 @@ export const createImagePrefetcher = (options: {
             continue;
           }
           seen.add(key);
-          const item = { src, itemUrl, itemUrls: new Set([itemUrl]), attempts: 0 };
+          const item = {
+            src,
+            itemUrl,
+            itemUrls: new Set([itemUrl]),
+            attempts: 0,
+          };
           queue.push(item);
           queuedBySrc.set(key, item);
         }

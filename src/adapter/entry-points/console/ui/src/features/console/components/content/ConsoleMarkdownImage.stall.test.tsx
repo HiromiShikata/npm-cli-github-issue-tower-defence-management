@@ -10,7 +10,12 @@ describe('ConsoleMarkdownImage stall recovery', () => {
 
   it('shows a retry control when an image never settles', async () => {
     const { container } = render(
-      <ConsoleMarkdownImage src={source} alt="diagram" width={null} height={null} />,
+      <ConsoleMarkdownImage
+        src={source}
+        alt="diagram"
+        width={null}
+        height={null}
+      />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
 
@@ -27,12 +32,19 @@ describe('ConsoleMarkdownImage stall recovery', () => {
       'loading',
     );
     fireEvent.load(image);
-    expect(screen.queryByTestId('console-markdown-image-frame')).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('console-markdown-image-frame'),
+    ).not.toBeInTheDocument();
   });
 
   it('restarts loading after an image error and the browser comes online', () => {
     const { container } = render(
-      <ConsoleMarkdownImage src={source} alt="diagram" width={null} height={null} />,
+      <ConsoleMarkdownImage
+        src={source}
+        alt="diagram"
+        width={null}
+        height={null}
+      />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
     fireEvent.error(image);
@@ -46,12 +58,19 @@ describe('ConsoleMarkdownImage stall recovery', () => {
       new RegExp(`^${source.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}[?&]`),
     );
     fireEvent.load(image);
-    expect(screen.queryByTestId('console-markdown-image-frame')).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('console-markdown-image-frame'),
+    ).not.toBeInTheDocument();
   });
 
   it('uses a new image request after an image error and the browser comes online', () => {
     const { container } = render(
-      <ConsoleMarkdownImage src={source} alt="diagram" width={null} height={null} />,
+      <ConsoleMarkdownImage
+        src={source}
+        alt="diagram"
+        width={null}
+        height={null}
+      />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
     const failedSrc = image.getAttribute('src');
@@ -66,7 +85,12 @@ describe('ConsoleMarkdownImage stall recovery', () => {
 
   it('uses a new image request after a never-settling image times out and retries', async () => {
     const { container } = render(
-      <ConsoleMarkdownImage src={source} alt="diagram" width={null} height={null} />,
+      <ConsoleMarkdownImage
+        src={source}
+        alt="diagram"
+        width={null}
+        height={null}
+      />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
     const originalSrc = image.getAttribute('src');
