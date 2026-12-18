@@ -28,6 +28,9 @@ const TIMER_SETTINGS_SERVER_MIGRATION_KEY =
   'tdpm-timer-settings-server-migration-complete';
 const TIMER_SETTINGS_REFRESH_INTERVAL_MS = 15_000;
 
+const isSameJsonValue = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   const [saved, setSaved] = useState<TimerSettings>(readTimerSettings);
   const [isOpen, setIsOpen] = useState(false);
@@ -57,10 +60,11 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
   }, [isOpen]);
 
   const applyServerSettings = useCallback((settings: TimerSettings): void => {
-    setSaved(settings);
-    if (!isOpenRef.current) {
-      setDraft(settings);
-    }
+    setSaved((currentSaved) => {
+      if (isSameJsonValue(currentSaved, settings)) return currentSaved;
+      if (!isOpenRef.current) setDraft(settings);
+      return settings;
+    });
   }, []);
 
   const refreshServerSettings = useCallback(async (): Promise<void> => {

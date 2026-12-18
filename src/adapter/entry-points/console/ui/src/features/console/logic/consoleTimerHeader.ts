@@ -24,14 +24,18 @@ export type ConsoleTimerHeaderViewInput = {
   nowMs: number;
 };
 
-type ConsoleTimerHeaderViewBuildInput = Omit<
+export type ConsoleTimerHeaderViewBuildInput = Omit<
   ConsoleTimerHeaderViewInput,
-  'projectMinutes' | 'projectTodoByHumanCounts' | 'projectAwaitingOwnerCounts'
+  | 'projectMinutes'
+  | 'projectTodoByHumanCounts'
+  | 'projectAwaitingOwnerCounts'
+  | 'nowMs'
 > & {
   projectMinutes: Record<string, number | undefined>;
   projectTodoByHumanCounts: Record<string, number | undefined>;
   projectAwaitingOwnerCounts: Record<string, number | undefined>;
   projectErrors?: Record<string, string>;
+  nowMs?: number;
 };
 
 const numberRecordWithoutUndefined = (
@@ -66,7 +70,8 @@ export const buildConsoleTimerHeaderView = (
   }
 
   const remainingMilliseconds =
-    minutes * MILLISECONDS_PER_MINUTE - (input.nowMs - input.timerStartedAtMs);
+    minutes * MILLISECONDS_PER_MINUTE -
+    ((input.nowMs ?? Date.now()) - input.timerStartedAtMs);
   const nextPjcode = findNextPjcodeWithMinutes(
     input.pjcodes,
     input.pjcode,

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Fragment, useEffect, useState } from 'react';
+import { useConsoleNow } from '../../hooks/useConsoleNow';
 import { colorFromEnum } from '../../logic/colors';
 import { computeConsoleStoryCounts } from '../../logic/consoleStoryCounts';
 import { buildConsoleStoryRenderEntries } from '../../logic/consoleStoryHideFilters';
@@ -72,7 +73,7 @@ type StoryTaskListProps = {
   hiddenRowFields: ConsoleStoryRowField[];
   onOpenItem: (item: ConsoleListItem) => void;
   actions: ConsoleStoryTaskActions;
-  now: number;
+  now?: number;
 };
 
 type StoryTaskRowProps = Omit<StoryTaskListProps, 'items'> & {
@@ -116,7 +117,7 @@ const StoryVisibilityToggle = ({
   </div>
 );
 
-const StoryTaskRow = ({
+const StoryTaskRowContent = ({
   item,
   storyOptions,
   currentStoryOptionId,
@@ -126,7 +127,8 @@ const StoryTaskRow = ({
   onOpenItem,
   actions,
   now,
-}: StoryTaskRowProps) => {
+  clockNow,
+}: StoryTaskRowProps & { clockNow: number }) => {
   const [changePending, setChangePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
@@ -291,7 +293,10 @@ const StoryTaskRow = ({
     ),
   };
 
-  const pending = isConsoleStoryTaskReactivationPending(item, new Date(now));
+  const pending = isConsoleStoryTaskReactivationPending(
+    item,
+    new Date(now ?? clockNow),
+  );
 
   return (
     <li
@@ -319,6 +324,20 @@ const StoryTaskRow = ({
     </li>
   );
 };
+
+const StoryTaskRowLive = (props: StoryTaskRowProps) => {
+  const clockNow = useConsoleNow(
+    props.item.nextActionDate !== null || props.item.nextActionHour !== null,
+  );
+  return <StoryTaskRowContent {...props} clockNow={clockNow} />;
+};
+
+const StoryTaskRow = (props: StoryTaskRowProps) =>
+  props.now === undefined ? (
+    <StoryTaskRowLive {...props} />
+  ) : (
+    <StoryTaskRowContent {...props} clockNow={props.now} />
+  );
 
 const StoryTaskList = ({
   items,
@@ -434,7 +453,7 @@ export const ConsoleStoryList = ({
   onToggleRowField,
   taskActions,
   storyWriteInFlight = false,
-  now = Date.now(),
+  now,
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
     null,

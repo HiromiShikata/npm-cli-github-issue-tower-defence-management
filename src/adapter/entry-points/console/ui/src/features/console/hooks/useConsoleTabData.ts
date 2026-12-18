@@ -29,6 +29,9 @@ import type {
 import { CONSOLE_TABS } from '../logic/types';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 
+const isSameJsonValue = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];
   generatedAt: string;
@@ -591,7 +594,10 @@ export const useConsoleTabData = (
           if (cancelled) {
             return;
           }
-          setSettledTabs((previous) => ({ ...previous, [tabName]: true }));
+          setSettledTabs((previous) => {
+            const next = { ...previous, [tabName]: true };
+            return isSameJsonValue(previous, next) ? previous : next;
+          });
           if (snapshot === null) {
             return;
           }
@@ -603,7 +609,12 @@ export const useConsoleTabData = (
             snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
           const next = { ...current, [tabName]: snapshot };
           snapshotRegistry.current.set(pjcode, next);
-          setVisible({ pjcode, snapshots: next });
+          setVisible((previous) => {
+            const nextVisible = { pjcode, snapshots: next };
+            return isSameJsonValue(previous, nextVisible)
+              ? previous
+              : nextVisible;
+          });
           setIsLoading(false);
         },
       );
@@ -621,9 +632,19 @@ export const useConsoleTabData = (
         }
         freshDataReceived = true;
         snapshotRegistry.current.set(pjcode, next);
-        setVisible({ pjcode, snapshots: next });
+        setVisible((previous) => {
+          const nextVisible = { pjcode, snapshots: next };
+          return isSameJsonValue(previous, nextVisible)
+            ? previous
+            : nextVisible;
+        });
         setError(firstError !== null ? firstError.message : null);
-        setSettledTabs(emptySettledTabs(true));
+        setSettledTabs((previous) => {
+          const nextSettledTabs = emptySettledTabs(true);
+          return isSameJsonValue(previous, nextSettledTabs)
+            ? previous
+            : nextSettledTabs;
+        });
         setIsLoading(false);
       },
       onFailure: (cause: unknown) => {
@@ -638,13 +659,23 @@ export const useConsoleTabData = (
           );
           if (hasSnapshot) {
             snapshotRegistry.current.set(pjcode, result.snapshots);
-            setVisible({ pjcode, snapshots: result.snapshots });
+            setVisible((previous) => {
+              const nextVisible = { pjcode, snapshots: result.snapshots };
+              return isSameJsonValue(previous, nextVisible)
+                ? previous
+                : nextVisible;
+            });
           }
           setError(result.firstError?.message ?? null);
         } else {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
-        setSettledTabs(emptySettledTabs(true));
+        setSettledTabs((previous) => {
+          const nextSettledTabs = emptySettledTabs(true);
+          return isSameJsonValue(previous, nextSettledTabs)
+            ? previous
+            : nextSettledTabs;
+        });
         setIsLoading(false);
       },
     });
@@ -688,9 +719,15 @@ export const useConsoleTabData = (
           [tabName]: snapshot,
         });
       }
-      setVisible((prev) =>
-        applyTabSnapshotToVisibleState(prev, pjcode, tabName, snapshot),
-      );
+      setVisible((previous) => {
+        const next = applyTabSnapshotToVisibleState(
+          previous,
+          pjcode,
+          tabName,
+          snapshot,
+        );
+        return isSameJsonValue(previous, next) ? previous : next;
+      });
     },
     [pjcode],
   );

@@ -323,7 +323,7 @@ export type ConsoleItemDetailContainerProps = {
   storyName: string | null;
   storyOptionId?: string | null;
   overlayStatus: ConsoleOverlayStatus | null;
-  now: number;
+  now?: number;
   initialCommentDraft?: string;
   onCommentDraftChange?: (draft: string) => void;
   onUploadFile?: (

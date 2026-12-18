@@ -1,15 +1,13 @@
 import { badgeStyle } from '../../logic/colors';
-import {
-  formatFullTimestamp,
-  formatRelativeTime,
-} from '../../logic/relativeTime';
+import { formatFullTimestamp } from '../../logic/relativeTime';
 import type { ConsoleFieldOption, ConsoleListItem } from '../../logic/types';
+import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 import { ConsoleItemIcon } from '../detail/ConsoleItemIcon';
 
 export type ConsoleListItemRowProps = {
   item: ConsoleListItem;
   isActive: boolean;
-  now: number;
+  now?: number;
   statusOptions?: ConsoleFieldOption[];
   onSelect: (item: ConsoleListItem) => void;
 };
@@ -52,7 +50,7 @@ export const ConsoleItemSummary = ({
               className="console-item-createdat"
               title={formatFullTimestamp(item.createdAt)}
             >
-              {formatRelativeTime(item.createdAt, now)}
+              <ConsoleRelativeTime iso={item.createdAt} now={now} />
             </span>
           </span>
         )}
