@@ -1,3 +1,10 @@
+## [2.263.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.2...v2.263.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **console-ui:** read image URLs from marked rendering and make issue reference scan linear ([#4101](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4101)) ([c4c04c3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c4c04c367666ca865e7943e85feb120f78bfb0a2))
+
 ## [2.263.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.1...v2.263.2) (2026-12-18)
 
 
