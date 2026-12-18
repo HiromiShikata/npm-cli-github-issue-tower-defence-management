@@ -119,6 +119,9 @@ const createHarness = (
     URL,
     Response: UndiciResponse,
     console,
+    AbortController,
+    setTimeout,
+    clearTimeout,
   });
   vm.runInContext(swSource, context);
   return { listeners, stores, mockFetch, waitUntilPromises };
@@ -187,10 +190,15 @@ const fetchImage = async (
       url: proxyUrl(source, requestedItemUrl),
     },
     respondWith: jest.fn(),
-    waitUntil: jest.fn(),
+    waitUntil: jest.fn((promise: Promise<unknown>) => {
+      harness.waitUntilPromises.push(promise);
+    }),
   };
   harness.listeners.fetch(event);
-  return event.respondWith.mock.calls[0][0];
+  const responsePromise = event.respondWith.mock.calls[0][0];
+  await Promise.allSettled([responsePromise]);
+  await Promise.allSettled(harness.waitUntilPromises);
+  return responsePromise;
 };
 
 describe('offline image cache retention', () => {
@@ -489,7 +497,9 @@ describe('offline image cache retention', () => {
     });
     harness.mockFetch.mockResolvedValueOnce(networkResponse);
 
-    await expect(fetchImage(harness, source)).rejects.toBe(cachePutError);
+    await expect(fetchImage(harness, source)).resolves.toBe(networkResponse);
+    const waitUntilPromise = harness.waitUntilPromises[0];
+    await expect(waitUntilPromise).rejects.toBe(cachePutError);
   });
 
   it('handles resolved network failures for mutable images', async () => {
