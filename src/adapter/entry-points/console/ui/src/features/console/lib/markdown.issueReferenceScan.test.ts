@@ -37,6 +37,38 @@ describe('renderMarkdownToSafeHtml issue references', () => {
       'Visit http://x/#1 and then #123.',
       '<p>Visit <a href="http://x/#1" target="_blank" rel="noopener noreferrer">http://x/#1</a> and then <a href="https://github.com/current-owner/current-repo/issues/123" target="_blank" rel="noopener noreferrer">#123</a>.</p>\n',
     ],
+    [
+      'non-linked hash before slash reference',
+      'bug#1/repo#2 ok',
+      '<p>bug#1/repo#2 ok</p>\n',
+    ],
+    ['empty repository part', '1/#1', '<p>1/#1</p>\n'],
+    [
+      'adjacent issue references',
+      'a/b#1#2',
+      '<p><a href="https://github.com/a/b/issues/1" target="_blank" rel="noopener noreferrer">a/b#1</a><a href="https://github.com/current-owner/current-repo/issues/2" target="_blank" rel="noopener noreferrer">#2</a></p>\n',
+    ],
+    [
+      'slash after issue reference',
+      'x/y#1/z#2',
+      '<p><a href="https://github.com/x/y/issues/1" target="_blank" rel="noopener noreferrer">x/y#1</a>/z#2</p>\n',
+    ],
+    [
+      'linked and non-linked references',
+      'owner/repo#12 and bug#3/other#4',
+      '<p><a href="https://github.com/owner/repo/issues/12" target="_blank" rel="noopener noreferrer">owner/repo#12</a> and bug#3/other#4</p>\n',
+    ],
+    ['nested path before issue reference', '1/1/a#1', '<p>1/1/a#1</p>\n'],
+    [
+      'punctuated repository reference',
+      'a.b-c/d_e#9',
+      '<p><a href="https://github.com/a.b-c/d_e/issues/9" target="_blank" rel="noopener noreferrer">a.b-c/d_e#9</a></p>\n',
+    ],
+    [
+      'hash before repository reference',
+      '#1/repo#2',
+      '<p><a href="https://github.com/current-owner/current-repo/issues/1" target="_blank" rel="noopener noreferrer">#1</a>/repo#2</p>\n',
+    ],
   ])('%s', (_name, source, expected) => {
     expect(renderMarkdownToSafeHtml(source, repositoryContext)).toBe(expected);
   });
