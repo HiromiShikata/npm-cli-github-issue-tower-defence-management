@@ -237,4 +237,54 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
       );
     });
   });
+
+  it('restores the link of an upload whose file name contains a closing bracket when the post fails', async () => {
+    let resolveUpload!: (markdown: string) => void;
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    let rejectPost!: (cause: Error) => void;
+    const onSubmit = jest.fn(
+      (_body: string): Promise<ConsoleComment> =>
+        new Promise<ConsoleComment>((_resolve, reject) => {
+          rejectPost = reject;
+        }),
+    );
+    const { getByLabelText, getByPlaceholderText, getByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: {
+        files: [new File(['binary'], 'photo[1].png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      resolveUpload('![photo](https://example.test/photo)');
+    });
+    await act(async () => {
+      rejectPost(new Error('post failed'));
+    });
+
+    await waitFor(() => {
+      const value = (
+        getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement
+      ).value;
+      expect(value).toContain('![photo](https://example.test/photo)');
+      expect(value).not.toContain('uploading');
+    });
+  });
 });
