@@ -1,0 +1,69 @@
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import type { ConsoleComment } from '../../logic/types';
+import { ConsoleCommentComposer } from './ConsoleCommentComposer';
+
+const submitComment = async (body: string): Promise<ConsoleComment> => ({
+  id: 1,
+  author: 'HiromiShikata',
+  body,
+  createdAt: '2026-06-19T11:58:00.000Z',
+});
+
+describe('ConsoleCommentComposer attaching files while an upload is in progress', () => {
+  it('keeps the attach button enabled and uploads an additional file chosen during an upload', async () => {
+    const firstFile = new File(['first'], 'first.png', { type: 'image/png' });
+    const secondFile = new File(['second'], 'second.png', {
+      type: 'image/png',
+    });
+    const resolvers: ((markdown: string) => void)[] = [];
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push((markdown) => resolve(markdown));
+        }),
+    );
+    const { getByLabelText, getByPlaceholderText, getByText } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={uploadFiles}
+      />,
+    );
+    const textarea = getByPlaceholderText('Leave a comment…');
+
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [firstFile] },
+    });
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(1);
+    });
+    expect(getByText('📎 Attach files').closest('button')).not.toBeDisabled();
+
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [secondFile] },
+    });
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(2);
+    });
+    expect(uploadFiles).toHaveBeenLastCalledWith(secondFile);
+
+    await act(async () => {
+      resolvers[1]('![second.png](https://github.com/user-attachments/second)');
+      resolvers[0]('![first.png](https://github.com/user-attachments/first)');
+    });
+
+    await waitFor(() => {
+      expect(textarea).toHaveValue(
+        expect.stringContaining(
+          '![first.png](https://github.com/user-attachments/first)',
+        ),
+      );
+      expect(textarea).toHaveValue(
+        expect.stringContaining(
+          '![second.png](https://github.com/user-attachments/second)',
+        ),
+      );
+    });
+    expect(textarea).not.toHaveValue(expect.stringContaining('uploading'));
+  });
+});
