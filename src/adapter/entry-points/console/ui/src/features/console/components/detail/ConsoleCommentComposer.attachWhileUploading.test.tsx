@@ -67,4 +67,49 @@ describe('ConsoleCommentComposer attaching files while an upload is in progress'
       expect(value).not.toContain('uploading');
     });
   });
+
+  it('keeps a failure visible when another upload started during it succeeds afterwards', async () => {
+    const firstFile = new File(['first'], 'first.png', { type: 'image/png' });
+    const secondFile = new File(['second'], 'second.png', {
+      type: 'image/png',
+    });
+    const resolvers: ((markdown: string) => void)[] = [];
+    const uploadFiles = jest.fn(
+      (_files: File | File[]): Promise<string> =>
+        new Promise<string>((resolve) => {
+          resolvers.push((markdown) => resolve(markdown));
+        }),
+    );
+    const { getByLabelText, findByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={submitComment}
+        onUploadFile={uploadFiles}
+      />,
+    );
+
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [firstFile] },
+    });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [secondFile] },
+    });
+    await waitFor(() => {
+      expect(uploadFiles).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      resolvers[0](
+        JSON.stringify([
+          { fileName: 'first.png', status: 'failed', error: 'first failed' },
+        ]),
+      );
+    });
+    expect((await findByRole('alert')).textContent).toContain('first failed');
+
+    await act(async () => {
+      resolvers[1]('![second.png](https://github.com/user-attachments/second)');
+    });
+    expect((await findByRole('alert')).textContent).toContain('first failed');
+  });
 });
