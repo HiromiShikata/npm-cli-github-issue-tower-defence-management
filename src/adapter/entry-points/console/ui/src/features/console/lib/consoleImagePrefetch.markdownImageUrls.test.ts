@@ -30,17 +30,23 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
     [
       'reference URL containing image syntax',
       '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q![b](http://example.com/a.png)_![b](http://example.com/a.png)',
-      ['https://github.com/user-attachments/assets/q!%5Bb%5D(http://example.com/a.png)_!%5Bb%5D(http://example.com/a.png)'],
+      [
+        'https://github.com/user-attachments/assets/q!%5Bb%5D(http://example.com/a.png)_!%5Bb%5D(http://example.com/a.png)',
+      ],
     ],
     [
       'reference URL containing link syntax',
       '![r][r]\n\n[r]: https://github.com/user-attachments/assets/q[l](https://github.com/user-attachments/assets/w) ',
-      ['https://github.com/user-attachments/assets/q%5Bl%5D(https://github.com/user-attachments/assets/w)'],
+      [
+        'https://github.com/user-attachments/assets/q%5Bl%5D(https://github.com/user-attachments/assets/w)',
+      ],
     ],
     [
       'reference image syntax inside inline code',
       '`![r][r]\n\n[r]: https://github.com/user-attachments/assets/q![q](https://github.com/user-attachments/files/9/a.png)',
-      ['https://github.com/user-attachments/assets/q!%5Bq%5D(https://github.com/user-attachments/files/9/a.png)'],
+      [
+        'https://github.com/user-attachments/assets/q!%5Bq%5D(https://github.com/user-attachments/files/9/a.png)',
+      ],
     ],
     [
       'reference URL ending with an inline-code marker',

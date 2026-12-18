@@ -46,7 +46,10 @@ describe('renderMarkdownToSafeHtml issue reference scan performance', () => {
   it.each([
     ['word characters', 'a'.repeat(100_000)],
     ['word characters with punctuation', `${'a.'.repeat(50_000)}`],
-    ['a slash without an issue number', `${'a'.repeat(50_000)}/${'a'.repeat(49_999)}`],
+    [
+      'a slash without an issue number',
+      `${'a'.repeat(50_000)}/${'a'.repeat(49_999)}`,
+    ],
   ])('renders %s in under one second', (_name, source) => {
     const startedAt = performance.now();
     renderMarkdownToSafeHtml(source, repositoryContext);

@@ -27,7 +27,10 @@ const markedImageRenderer = new Renderer();
 
 const imageSourcesFromToken = (token: Tokens.Generic): string[] => {
   if (token.type === 'image') {
-    const imageToken = { ...token, tokens: undefined } as unknown as Tokens.Image;
+    const imageToken = {
+      ...token,
+      tokens: undefined,
+    } as unknown as Tokens.Image;
     return sanitizedHtmlImageSources(markedImageRenderer.image(imageToken));
   }
   if (token.type === 'html') {
