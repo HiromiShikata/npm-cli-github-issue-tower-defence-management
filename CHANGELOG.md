@@ -1,3 +1,10 @@
+## [2.263.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.3...v2.263.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **console:** stop running marked in the image prefetch path ([#4102](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4102)) ([42d6634](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/42d6634bb2f40220972f04d0ea5b861bf71aab6d))
+
 ## [2.263.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.2...v2.263.3) (2026-12-18)
 
 
