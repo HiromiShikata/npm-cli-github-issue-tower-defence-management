@@ -1,3 +1,17 @@
+# [2.263.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.14...v2.263.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ci:** install ffmpeg for the test job ([#4097](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4097)) ([a5515e1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a5515e1fa46ac519b0631beab12fcb2ffa4033cb))
+* **ci:** install ffmpeg for the video splitter tests ([#4096](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4096)) ([1cf36c8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1cf36c8c593ed1ea544b41a50a35934951eb00af))
+* **console:** stop item-detail prefetch and idle clock from freezing the console ([#4092](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4092)) ([2f5cb45](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2f5cb450e71066c092425c68d1467016495ca8f6))
+
+
+### Features
+
+* **console:** split oversized videos into parts for attachment upload ([#4093](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4093)) ([ca2292b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ca2292b367b6fd5e40d34c783ec2e69cec8cc9ba))
+
 ## [2.262.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.262.13...v2.262.14) (2026-12-18)
 
 
