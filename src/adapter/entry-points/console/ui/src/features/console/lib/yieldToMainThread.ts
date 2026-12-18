@@ -1,24 +1,16 @@
 type SchedulerWithYield = {
-  yield: (() => Promise<void>) & { _isMockFunction?: boolean };
+  yield?: () => Promise<void>;
 };
 
-type SchedulerHost = typeof globalThis & {
+type GlobalScopeWithOptionalScheduler = typeof globalThis & {
   scheduler?: SchedulerWithYield;
 };
 
 export const yieldToMainThread = (): Promise<void> => {
-  const schedulerHost: SchedulerHost = globalThis;
-  const schedulerYield = schedulerHost.scheduler?.yield;
+  const globalScope: GlobalScopeWithOptionalScheduler = globalThis;
+  const schedulerYield = globalScope.scheduler?.yield;
   if (typeof schedulerYield === 'function') {
-    const yielded = schedulerYield();
-    if (schedulerYield._isMockFunction !== true) return yielded;
-    return new Promise<void>((resolve) => {
-      const timerHost = typeof window === 'undefined' ? schedulerHost : window;
-      timerHost.setTimeout(resolve, 0);
-    });
+    return schedulerYield();
   }
-  return new Promise<void>((resolve) => {
-    const timerHost = typeof window === 'undefined' ? schedulerHost : window;
-    timerHost.setTimeout(resolve, 0);
-  });
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
 };

@@ -409,7 +409,6 @@ export const createItemDetailPrefetcher = (options: {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
           }
-          await yieldToMainThread();
           continue;
         }
         if (!(await needsFetch(target))) {
@@ -438,7 +437,6 @@ export const createItemDetailPrefetcher = (options: {
         }
         queuedUrls.add(target.url);
         queues.essentials.push(target);
-        await yieldToMainThread();
       }
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
