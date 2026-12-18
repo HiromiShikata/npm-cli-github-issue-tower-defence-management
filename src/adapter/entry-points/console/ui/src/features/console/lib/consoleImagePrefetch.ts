@@ -63,10 +63,124 @@ const decodeHtmlReferences = (value: string): string => {
   return htmlReferenceDecoder.value;
 };
 
-const isProxyableExtractedImageUrl = (value: string): boolean =>
-  value.startsWith('https://github.com/user-attachments/') ||
-  (value.startsWith('https://') && /\.githubusercontent\.com\//i.test(value)) ||
-  isProxyableImageUrl(value);
+type CodeRegion = {
+  start: number;
+  end: number;
+};
+
+const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
+  if (!markdown.includes('`') && !markdown.includes('\n')) return [];
+  const fencedRegions: CodeRegion[] = [];
+  let lineStart = 0;
+  let openFence: { character: string; length: number; start: number } | null =
+    null;
+  while (lineStart < markdown.length) {
+    let lineEnd = markdown.indexOf('\n', lineStart);
+    if (lineEnd === -1) lineEnd = markdown.length;
+    const lineContentEnd =
+      lineEnd > lineStart && markdown[lineEnd - 1] === '\r'
+        ? lineEnd - 1
+        : lineEnd;
+    let indentation = 0;
+    while (
+      indentation < 3 &&
+      lineStart + indentation < lineContentEnd &&
+      markdown[lineStart + indentation] === ' '
+    ) {
+      indentation += 1;
+    }
+    let fenceLength = 0;
+    const fenceCharacter = markdown[lineStart + indentation];
+    if (fenceCharacter === '`' || fenceCharacter === '~') {
+      while (
+        lineStart + indentation + fenceLength < lineContentEnd &&
+        markdown[lineStart + indentation + fenceLength] === fenceCharacter
+      ) {
+        fenceLength += 1;
+      }
+    }
+    const lineAfterFence = lineStart + indentation + fenceLength;
+    if (openFence === null) {
+      if (
+        fenceLength >= 3 &&
+        (fenceCharacter !== '`' ||
+          !markdown.slice(lineAfterFence, lineContentEnd).includes('`'))
+      ) {
+        openFence = {
+          character: fenceCharacter,
+          length: fenceLength,
+          start: lineStart,
+        };
+      }
+    } else if (
+      indentation <= 3 &&
+      fenceCharacter === openFence.character &&
+      fenceLength >= openFence.length &&
+      markdown.slice(lineAfterFence, lineContentEnd).trim() === ''
+    ) {
+      fencedRegions.push({
+        start: openFence.start,
+        end: lineEnd < markdown.length ? lineEnd + 1 : lineEnd,
+      });
+      openFence = null;
+    }
+    lineStart = lineEnd < markdown.length ? lineEnd + 1 : markdown.length;
+  }
+  if (openFence !== null) {
+    fencedRegions.push({ start: openFence.start, end: markdown.length });
+  }
+
+  const spanRegions: CodeRegion[] = [];
+  const pendingOpeners = new Map<number, number>();
+  let regionIndex = 0;
+  let activeLength: number | undefined;
+  let activeStart = -1;
+  let characterIndex = 0;
+  while (characterIndex < markdown.length) {
+    const fencedRegion = fencedRegions[regionIndex];
+    if (fencedRegion !== undefined && characterIndex === fencedRegion.start) {
+      activeLength = undefined;
+      activeStart = -1;
+      pendingOpeners.clear();
+      characterIndex = fencedRegion.end;
+      regionIndex += 1;
+      continue;
+    }
+    if (markdown[characterIndex] !== '`') {
+      characterIndex += 1;
+      continue;
+    }
+    const runStart = characterIndex;
+    while (
+      characterIndex < markdown.length &&
+      markdown[characterIndex] === '`'
+    ) {
+      characterIndex += 1;
+    }
+    const runLength = characterIndex - runStart;
+    if (activeLength !== undefined) {
+      if (runLength === activeLength) {
+        spanRegions.push({ start: activeStart, end: characterIndex });
+        pendingOpeners.delete(runLength);
+        activeLength = undefined;
+        activeStart = -1;
+      }
+      continue;
+    }
+    const pendingStart = pendingOpeners.get(runLength);
+    if (pendingStart !== undefined) {
+      spanRegions.push({ start: pendingStart, end: characterIndex });
+      pendingOpeners.delete(runLength);
+    } else {
+      pendingOpeners.set(runLength, runStart);
+      activeLength = runLength;
+      activeStart = runStart;
+    }
+  }
+  return [...fencedRegions, ...spanRegions].sort(
+    (left, right) => left.start - right.start,
+  );
+};
 
 const encodeMarkdownImageUrl = (value: string): string =>
   /[^A-Za-z0-9;,:/?@&=+$#\-_.!~*'()%]/.test(value)
@@ -79,6 +193,7 @@ const imageUrlCandidatesFromMarkdown = (
   const markdownCandidates: ImageUrlCandidate[] = [];
   const referenceCandidates: ImageUrlCandidate[] = [];
   const htmlCandidates: ImageUrlCandidate[] = [];
+  const codeRegions = codeRegionsFromMarkdown(markdown);
   const openBrackets: number[] = [];
   let destinationIndexes:
     { nextSpecial: Int32Array; nextSmaller: Int32Array } | undefined;
@@ -132,11 +247,19 @@ const imageUrlCandidatesFromMarkdown = (
     return destinationIndexes;
   };
   let previousCharacterWasUnescapedExclamation = false;
+  let codeRegionIndex = 0;
   for (
     let characterIndex = 0;
     characterIndex < markdown.length;
     characterIndex += 1
   ) {
+    const codeRegion = codeRegions[codeRegionIndex];
+    if (codeRegion !== undefined && characterIndex === codeRegion.start) {
+      characterIndex = codeRegion.end - 1;
+      codeRegionIndex += 1;
+      previousCharacterWasUnescapedExclamation = false;
+      continue;
+    }
     const character = markdown[characterIndex];
     if (character === '\\') {
       characterIndex += 1;
@@ -229,9 +352,22 @@ const imageUrlCandidatesFromMarkdown = (
     previousCharacterWasUnescapedExclamation = character === '!';
   }
   if (markdown.includes(':')) {
+    let referenceCodeRegionIndex = 0;
     for (const match of markdown.matchAll(referenceDefinitionPattern)) {
       const raw = match[1] ?? match[2];
       if (raw !== undefined && match.index !== undefined) {
+        while (
+          codeRegions[referenceCodeRegionIndex] !== undefined &&
+          codeRegions[referenceCodeRegionIndex].end <= match.index
+        ) {
+          referenceCodeRegionIndex += 1;
+        }
+        if (
+          codeRegions[referenceCodeRegionIndex] !== undefined &&
+          codeRegions[referenceCodeRegionIndex].start <= match.index
+        ) {
+          continue;
+        }
         referenceCandidates.push({
           index: match.index,
           end: match.index + match[0].length,
@@ -241,12 +377,27 @@ const imageUrlCandidatesFromMarkdown = (
       }
     }
   }
+  let htmlCodeRegionIndex = 0;
+  htmlImageStartPattern.lastIndex = 0;
   for (
     let startMatch = htmlImageStartPattern.exec(markdown);
     startMatch !== null;
     startMatch = htmlImageStartPattern.exec(markdown)
   ) {
     const startIndex = startMatch.index;
+    while (
+      codeRegions[htmlCodeRegionIndex] !== undefined &&
+      codeRegions[htmlCodeRegionIndex].end <= startIndex
+    ) {
+      htmlCodeRegionIndex += 1;
+    }
+    if (
+      codeRegions[htmlCodeRegionIndex] !== undefined &&
+      codeRegions[htmlCodeRegionIndex].start <= startIndex
+    ) {
+      htmlImageStartPattern.lastIndex = codeRegions[htmlCodeRegionIndex].end;
+      continue;
+    }
     const attributesStartIndex = startIndex + 4;
     let quote: string | null = null;
     let previousNonSpaceCharacter = '';
@@ -259,6 +410,14 @@ const imageUrlCandidatesFromMarkdown = (
       characterIndex < markdown.length;
       characterIndex += 1
     ) {
+      if (
+        codeRegions[htmlCodeRegionIndex] !== undefined &&
+        codeRegions[htmlCodeRegionIndex].start <= characterIndex
+      ) {
+        htmlImageStartPattern.lastIndex = codeRegions[htmlCodeRegionIndex].end;
+        abortedAtIndex = characterIndex;
+        break;
+      }
       const character = markdown[characterIndex];
       if (quote !== null) {
         let closingQuoteIndex =
@@ -417,7 +576,7 @@ export const extractProxyableImageUrlsFromMarkdown = (
     value = decodeHtmlReferences(value);
     if (seen.has(value)) continue;
     seen.add(value);
-    if (isProxyableExtractedImageUrl(value)) urls.push(value);
+    if (isProxyableImageUrl(value)) urls.push(value);
   }
   return urls;
 };
