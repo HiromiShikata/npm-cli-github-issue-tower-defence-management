@@ -2603,6 +2603,39 @@ describe('HandleScheduledEventUseCase', () => {
             ([params]) => params.state === 'open',
           ).length;
 
+        it.each([
+          {
+            name: 'creates the child option issue instead of treating the closed parent as its issue',
+            storyNames: ['Expo', 'Expo payment'],
+            remoteIssues: [buildStoryIssue({ number: 81, title: 'Expo' })],
+            projectCache: [
+              buildClosedStoryIssue({ number: 80, title: 'Expo' }),
+            ],
+            expectedCreatedTitles: ['Expo payment'],
+          },
+        ])(
+          '$name',
+          async ({
+            storyNames,
+            remoteIssues,
+            projectCache,
+            expectedCreatedTitles,
+          }) => {
+            const world: StoryIssueWorld = {
+              remoteIssues,
+              projectCache,
+            };
+            const { createdIssueTitles } = installStoryIssueWorld(
+              buildProjectWithStories(blueStoryOptions(storyNames)),
+              world,
+            );
+
+            await runCycle(buildUseCaseWithRealClosedStoryIssueReopen());
+
+            expect(createdIssueTitles).toEqual(expectedCreatedTitles);
+          },
+        );
+
         afterEach(() => {
           mockIssueRepository.reopenIssueByUrl.mockReset();
           mockIssueRepository.searchIssues.mockReset();

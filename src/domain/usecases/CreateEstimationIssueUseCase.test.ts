@@ -3,7 +3,7 @@ import { CreateEstimationIssueUseCase } from './CreateEstimationIssueUseCase';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { DateRepository } from './adapter-interfaces/DateRepository';
 import { Project } from '../entities/Project';
-import { StoryObject } from '../entities/StoryObjectMap';
+import { buildStoryObjectMap, StoryObject } from '../entities/StoryObjectMap';
 import { Issue } from '../entities/Issue';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isTransientApiError } from './isTransientApiError';
@@ -236,6 +236,63 @@ describe('CreateEstimationIssueUseCase', () => {
           targetDates: [thursdayAt07h],
         }),
       ).rejects.toThrow('Story issue not found: Feature Story');
+    });
+  });
+
+  describe('run — story option title ownership', () => {
+    const weekdayAt07hUTC = new Date(Date.UTC(2026, 0, 15, 7, 0, 0));
+
+    it.each([
+      {
+        name: 'does not let a parent option own its child option',
+        optionNames: ['Expo', 'Expo payment'],
+        expectedError: 'Story issue not found: Expo payment',
+      },
+      {
+        name: 'keeps an exact option associated with its open story issue',
+        optionNames: ['Expo'],
+        expectedError: null,
+      },
+    ])('$name', async ({ optionNames, expectedError }) => {
+      const storyOptions = optionNames.map((name, index) => ({
+        id: `story-${index + 1}`,
+        name,
+        color: 'BLUE' as const,
+        description: `${name} description`,
+      }));
+      const project: Project = {
+        ...projectWithStory,
+        story: {
+          ...projectWithStory.story!,
+          stories: storyOptions,
+        },
+      };
+      const openStoryIssue: Issue = {
+        ...mock<Issue>(),
+        title: 'Expo',
+        labels: ['story', 'story:action:schedule-control'],
+        isClosed: false,
+        isPr: false,
+        url: 'https://github.com/org/repo/issues/1',
+      };
+      const storyObjectMap = buildStoryObjectMap({
+        project,
+        issues: [openStoryIssue],
+      });
+
+      const runPromise = useCase.run({
+        ...commonInput,
+        project,
+        issues: [openStoryIssue],
+        storyObjectMap,
+        targetDates: [weekdayAt07hUTC],
+      });
+
+      if (expectedError) {
+        await expect(runPromise).rejects.toThrow(expectedError);
+      } else {
+        await expect(runPromise).resolves.toBeUndefined();
+      }
     });
   });
 
