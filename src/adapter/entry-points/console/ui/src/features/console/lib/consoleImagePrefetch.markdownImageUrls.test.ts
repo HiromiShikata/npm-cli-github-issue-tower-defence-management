@@ -8,6 +8,11 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/one'],
     ],
     [
+      'markdown image with title and angle brackets',
+      '![alt](<https://github.com/user-attachments/assets/angle one> "title")',
+      ['https://github.com/user-attachments/assets/angle%20one'],
+    ],
+    [
       'reference-style image',
       '[x]: https://github.com/user-attachments/assets/ref\n\n![alt][x]',
       ['https://github.com/user-attachments/assets/ref'],
@@ -54,9 +59,27 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/q%60'],
     ],
     [
-      'inline HTML image',
+      'reference URL decodes entities after cleanUrl',
+      '[r]: https://github.com/user-attachments/assets/a?x=1&amp;y=2',
+      ['https://github.com/user-attachments/assets/a?x=1&y=2'],
+    ],
+    [
+      'inline HTML image with double-quoted src',
       '<img src="https://private-user-images.githubusercontent.com/1/two.png">',
       ['https://private-user-images.githubusercontent.com/1/two.png'],
+    ],
+    [
+      'inline HTML image with single-quoted and unquoted src',
+      "<img src='https://private-user-images.githubusercontent.com/1/one.png'><img src=https://private-user-images.githubusercontent.com/1/two.png>",
+      [
+        'https://private-user-images.githubusercontent.com/1/one.png',
+        'https://private-user-images.githubusercontent.com/1/two.png',
+      ],
+    ],
+    [
+      'HTML image decodes entities without URI encoding',
+      '<img src="https://private-user-images.githubusercontent.com/1/a&amp;b.png">',
+      ['https://private-user-images.githubusercontent.com/1/a&b.png'],
     ],
     [
       'images in a list',
@@ -80,14 +103,16 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/quote'],
     ],
     [
-      'image in a fenced code block',
+      'image in a fenced code block is conservatively included',
+      // The direct scan may over-include code blocks because prefetching does not affect display.
       '```\n![code](https://github.com/user-attachments/assets/code)\n```',
-      [],
+      ['https://github.com/user-attachments/assets/code'],
     ],
     [
       'image in an inline code span',
+      // The direct scan intentionally accepts this marked-only exclusion because prefetching does not affect display.
       '`![inline](https://github.com/user-attachments/assets/inline)`',
-      [],
+      ['https://github.com/user-attachments/assets/inline'],
     ],
     [
       'legacy GitHub assets image',
