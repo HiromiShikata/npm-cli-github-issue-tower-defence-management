@@ -28,19 +28,21 @@ export const ConsoleMarkdownImage = ({
   const [status, setStatus] = useState<ConsoleMarkdownImageStatus>('loading');
   const statusRef = useRef<ConsoleMarkdownImageStatus>('loading');
   const [attempt, setAttempt] = useState(0);
+  const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   statusRef.current = status;
 
   const startAttempt = useCallback((reset = false) => {
-    setAttempt((currentAttempt) => {
-      const nextAttempt = reset ? 1 : currentAttempt + 1;
-      if (nextAttempt > 2) {
-        setStatus('failed');
-        return currentAttempt;
-      }
-      setStatus('loading');
-      return nextAttempt;
-    });
+    const currentAttempt = attemptRef.current;
+    const nextAttempt = reset ? 1 : currentAttempt + 1;
+    if (nextAttempt > 2) {
+      setAttempt(currentAttempt);
+      setStatus('failed');
+      return;
+    }
+    attemptRef.current = nextAttempt;
+    setAttempt(nextAttempt);
+    setStatus('loading');
   }, []);
 
   useEffect(() => {

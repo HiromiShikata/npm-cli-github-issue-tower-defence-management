@@ -43,10 +43,16 @@ export const ConsoleMarkdownImageFrame = ({
         data-status={status}
         data-testid="console-markdown-image-frame"
       >
-        <a href={src} rel="noopener noreferrer" target="_blank">
+        <a
+          className="console-markdown-image-frame-link"
+          href={src}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
           {content}
         </a>
         <button
+          className="console-markdown-image-retry"
           type="button"
           aria-label="画像の読み込みを再試行"
           onClick={onRetry}
