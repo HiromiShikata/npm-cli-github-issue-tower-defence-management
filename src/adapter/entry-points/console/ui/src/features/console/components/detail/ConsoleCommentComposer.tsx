@@ -10,7 +10,6 @@ import {
   ConsoleAttachmentPermanentFailureError,
 } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
-import { PendingUploadRefusedError } from '../../lib/pendingUploads';
 import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
 import type { ConsoleComment } from '../../logic/types';
 
@@ -719,12 +718,8 @@ export const ConsoleCommentComposer = ({
         }
       }
       saveCursorPosition();
-      const occurrence =
-        error instanceof PendingUploadRefusedError ? 'last' : 'first';
       for (const file of files) {
-        setDraft((previous) =>
-          removePlaceholder(previous, file.name, occurrence),
-        );
+        setDraft((previous) => removePlaceholder(previous, file.name, 'first'));
       }
       setUploadStatus({
         kind: 'error',

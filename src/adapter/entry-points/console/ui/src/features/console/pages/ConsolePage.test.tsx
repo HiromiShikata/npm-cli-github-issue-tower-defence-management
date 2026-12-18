@@ -1267,9 +1267,11 @@ describe('ConsolePage', () => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
     fireEvent.click(getByText('Add serveConsole subcommand'));
-    const textarea = (await waitFor(() =>
-      getByPlaceholderText('Leave a comment…'),
-    )) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(getByPlaceholderText('Leave a comment…')).toBeInTheDocument();
+    });
+    const currentDraft = (): string =>
+      (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement).value;
     const attach = (): void => {
       fireEvent.change(getByLabelText('Attach files'), {
         target: { files: [createUploadTestFile('shot.png')] },
@@ -1295,9 +1297,9 @@ describe('ConsolePage', () => {
     resolvers[0](uploadResponse('![shot](https://example.test/first)'));
 
     await waitFor(() => {
-      expect(textarea.value).toContain('![shot](https://example.test/first)');
-      expect(textarea.value).toContain('![shot](https://example.test/second)');
-      expect(textarea.value).not.toContain('uploading');
+      expect(currentDraft()).toContain('![shot](https://example.test/first)');
+      expect(currentDraft()).toContain('![shot](https://example.test/second)');
+      expect(currentDraft()).not.toContain('uploading');
     });
   });
 

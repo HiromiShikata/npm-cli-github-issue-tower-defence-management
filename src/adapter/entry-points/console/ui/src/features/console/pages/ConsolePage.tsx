@@ -121,8 +121,6 @@ import {
 } from '../lib/heldAttachmentRetryStorage';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
-  hasPendingUploadNamed,
-  PendingUploadRefusedError,
   registerPendingUploadBatch,
   uploadingPlaceholderFor,
 } from '../lib/pendingUploads';
@@ -1088,26 +1086,8 @@ export const ConsolePage = () => {
     restoreCommentDraft,
   });
   const handleUploadFile = useCallback(
-    async (
-      item: ConsoleListItem,
-      files: File | File[],
-      options?: {
-        isRetry?: boolean;
-      },
-    ): Promise<string> => {
+    async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
-      const selectedFileNames = selectedFiles.map((file) => file.name);
-      if (
-        !options?.isRetry &&
-        hasPendingUploadNamed(item.projectItemId, selectedFileNames)
-      ) {
-        const message = `An image named ${selectedFileNames.join(', ')} is still uploading`;
-        actionQueue.showError(
-          message,
-          'Wait for it to finish, then attach the image again.',
-        );
-        throw new PendingUploadRefusedError(selectedFileNames[0], message);
-      }
       let draftWithPlaceholders =
         commentDrafts.current.get(item.projectItemId) ?? '';
       for (const file of selectedFiles) {
@@ -3580,9 +3560,7 @@ export const ConsolePage = () => {
             commentDraftRevision={commentDraftRevision}
             onCommentDraftRestored={commentDraftRestored}
             onCommentDraftChange={handleCommentDraftChange}
-            onUploadFile={(files, options) =>
-              handleUploadFile(selectedItem, files, options)
-            }
+            onUploadFile={(files) => handleUploadFile(selectedItem, files)}
             onRetryHeldUpload={async (heldId) => {
               const storedRetryNotBeforeEpochMs =
                 loadHeldAttachmentRetryTime(heldId);

@@ -55,8 +55,6 @@ import {
 import {
   type ClaimedPendingUploads,
   claimPendingUploads,
-  hasPendingUploadNamed,
-  PendingUploadRefusedError,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
@@ -1561,15 +1559,6 @@ export const ConsoleItemDetailContainer = ({
             onUploadFile={
               onUploadFile ??
               ((files) => {
-                const fileNames = (Array.isArray(files) ? files : [files]).map(
-                  (file) => file.name,
-                );
-                if (hasPendingUploadNamed(item.projectItemId, fileNames)) {
-                  throw new PendingUploadRefusedError(
-                    fileNames[0],
-                    `An image named ${fileNames.join(', ')} is still uploading`,
-                  );
-                }
                 const upload = operations.uploadAttachment(item, files);
                 const releasePendingUploads = registerPendingUploadBatch(
                   item.projectItemId,
