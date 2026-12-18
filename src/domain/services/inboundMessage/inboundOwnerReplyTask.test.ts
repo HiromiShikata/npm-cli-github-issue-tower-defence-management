@@ -1,4 +1,7 @@
-import type { CandidateTask, InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../entities/inboundMessage/InboundMessage';
 import {
   inboundIssueRepositoryOf,
   inboundOwnerReplyMarkerOf,
@@ -20,11 +23,17 @@ const message: InboundMessage = {
   isSentByMailbox: false,
 };
 
-const candidateWithSummary = (issueUrl: string, summary: string | undefined): CandidateTask => ({
+const candidateWithSummary = (
+  issueUrl: string,
+  summary: string | undefined,
+): CandidateTask => ({
   issueUrl,
   title: 'owner reply',
   ...(summary === undefined ? {} : { summary }),
 });
+
+const ownerReplyBodyNote =
+  'Owner reply task body note for tests.';
 
 describe('inboundOwnerReplyMarkerOf', () => {
   it('builds the exact marker comment for a thread key', () => {
@@ -45,7 +54,10 @@ describe('inboundOwnerReplyTaskOf', () => {
       name: 'finds the candidate whose summary carries the marker of the same thread',
       threadKey: '42',
       candidates: [
-        candidateWithSummary('https://github.com/o/r/issues/7', inboundOwnerReplyMarkerOf('42')),
+        candidateWithSummary(
+          'https://github.com/o/r/issues/7',
+          inboundOwnerReplyMarkerOf('42'),
+        ),
       ],
       expectedIssueUrl: 'https://github.com/o/r/issues/7',
     },
@@ -53,7 +65,10 @@ describe('inboundOwnerReplyTaskOf', () => {
       name: 'does not match a marker of a longer thread key (4242 is not 42)',
       threadKey: '42',
       candidates: [
-        candidateWithSummary('https://github.com/o/r/issues/8', inboundOwnerReplyMarkerOf('4242')),
+        candidateWithSummary(
+          'https://github.com/o/r/issues/8',
+          inboundOwnerReplyMarkerOf('4242'),
+        ),
       ],
       expectedIssueUrl: null,
     },
@@ -61,7 +76,10 @@ describe('inboundOwnerReplyTaskOf', () => {
       name: 'matches the longer thread key itself when it is asked for',
       threadKey: '4242',
       candidates: [
-        candidateWithSummary('https://github.com/o/r/issues/8', inboundOwnerReplyMarkerOf('4242')),
+        candidateWithSummary(
+          'https://github.com/o/r/issues/8',
+          inboundOwnerReplyMarkerOf('4242'),
+        ),
       ],
       expectedIssueUrl: 'https://github.com/o/r/issues/8',
     },
@@ -69,15 +87,23 @@ describe('inboundOwnerReplyTaskOf', () => {
       name: 'picks the exact thread when both 42 and 4242 candidates are present',
       threadKey: '42',
       candidates: [
-        candidateWithSummary('https://github.com/o/r/issues/8', inboundOwnerReplyMarkerOf('4242')),
-        candidateWithSummary('https://github.com/o/r/issues/7', inboundOwnerReplyMarkerOf('42')),
+        candidateWithSummary(
+          'https://github.com/o/r/issues/8',
+          inboundOwnerReplyMarkerOf('4242'),
+        ),
+        candidateWithSummary(
+          'https://github.com/o/r/issues/7',
+          inboundOwnerReplyMarkerOf('42'),
+        ),
       ],
       expectedIssueUrl: 'https://github.com/o/r/issues/7',
     },
     {
       name: 'ignores a candidate without a summary',
       threadKey: '42',
-      candidates: [candidateWithSummary('https://github.com/o/r/issues/9', undefined)],
+      candidates: [
+        candidateWithSummary('https://github.com/o/r/issues/9', undefined),
+      ],
       expectedIssueUrl: null,
     },
     {
@@ -98,6 +124,7 @@ describe('inboundOwnerReplyTaskBodyOf', () => {
     threadKey: 'thread-1',
     ownerHeldIssueUrl: 'https://github.com/o/r/issues/3',
     message,
+    bodyNote: ownerReplyBodyNote,
   });
 
   it('starts with the marker line so that the task search summary carries it', () => {
@@ -109,10 +136,7 @@ describe('inboundOwnerReplyTaskBodyOf', () => {
     ['the sender address', 'sender@example.com'],
     ['the received time in UTC ISO-8601', '2026-12-18T01:02:03Z'],
     ['the message reference of its channel', 'gmail:m1'],
-    [
-      'the required instruction line',
-      'Owner reply task body note for tests.',
-    ],
+    ['the required instruction line', ownerReplyBodyNote],
   ])('contains %s', (_label, expectedText) => {
     expect(body).toContain(expectedText);
   });
@@ -136,7 +160,10 @@ describe('isInboundOwnerHeldStatus', () => {
 describe('inboundIssueRepositoryOf', () => {
   it.each([
     ['https://github.com/o/r/issues/1', 'o/r'],
-    ['https://github.com/example-org/example-tasks/issues/250', 'example-org/example-tasks'],
+    [
+      'https://github.com/example-org/example-tasks/issues/250',
+      'example-org/example-tasks',
+    ],
     ['https://github.com/o/r/pull/1', null],
     ['https://example.com/o/r/issues/1', null],
     ['not a url', null],

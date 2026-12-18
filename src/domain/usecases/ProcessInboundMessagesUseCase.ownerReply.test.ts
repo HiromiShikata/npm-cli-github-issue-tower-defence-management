@@ -29,6 +29,10 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
+const anything = (): unknown => expect.any(Array);
+const stringContaining = (text: string): unknown =>
+  expect.stringContaining(text);
+
 const message = (messageId: string): InboundMessage => ({
   messageId,
   channel: 'gmail',
@@ -77,7 +81,7 @@ type Setup = {
 const buildUseCase = (setup: Setup) => {
   const processed = new Set<string>();
   const comment = jest.fn(async (_url: string, _body: string) => undefined);
-  const createTask = jest.fn(async (_input: unknown) => {
+  const createTask = jest.fn(async (_input: { body: string }) => {
     if (setup.createTaskError) throw setup.createTaskError;
     return { issueUrl: createdReplyUrl, title: 'created' };
   });
@@ -102,8 +106,9 @@ const buildUseCase = (setup: Setup) => {
   }));
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
-    searchOpenTasksRecordingConversation: jest.fn(async (_repo: string, text: string) =>
-      text === 'thread-m1' && setup.thread ? setup.thread : [],
+    searchOpenTasksRecordingConversation: jest.fn(
+      async (_repo: string, text: string) =>
+        text === 'thread-m1' && setup.thread ? setup.thread : [],
     ),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,
@@ -127,6 +132,10 @@ const buildUseCase = (setup: Setup) => {
     ...(setup.withOwnerReplyDependencies === false
       ? {}
       : { issueStatusRepository }),
+    ownerReplyTask: {
+      bodyNote:
+        'Owner reply task body note for tests.',
+    },
   };
   return {
     useCase: new ProcessInboundMessagesUseCase(dependencies),
@@ -170,17 +179,17 @@ describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
         [message('m1')],
       );
       expect(built.readIssueStatus).toHaveBeenCalledTimes(1);
-      expect(built.readIssueStatus).toHaveBeenCalledWith(ownerHeldTask.issueUrl);
+      expect(built.readIssueStatus).toHaveBeenCalledWith(
+        ownerHeldTask.issueUrl,
+      );
       expect(built.createTask).toHaveBeenCalledTimes(1);
       expect(built.createTask).toHaveBeenCalledWith({
         taskRepository: 'o/r',
         title: inboundNewTaskTitleOf(message('m1')),
-        body: expect.stringContaining(
-          `${inboundOwnerReplyMarkerOf('thread-m1')}\n`,
-        ),
-        labelNames: expect.any(Array),
+        body: stringContaining(`${inboundOwnerReplyMarkerOf('thread-m1')}\n`),
+        labelNames: anything(),
       });
-      const body = built.createTask.mock.calls[0][0] as { body: string };
+      const body = built.createTask.mock.calls[0][0];
       expect(body.body).toContain(ownerHeldTask.issueUrl);
       expect(body.body).toContain('sender@example.com');
       expect(body.body).toContain('2026-12-18T01:02:03Z');
@@ -358,8 +367,16 @@ describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
       {
         rawTriageText: JSON.stringify({
           judgements: [
-            { messageId: 'm1', category: 'action', candidateIssueUrl: ownerHeldTask.issueUrl },
-            { messageId: 'm2', category: 'record', candidateIssueUrl: otherTask.issueUrl },
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: ownerHeldTask.issueUrl,
+            },
+            {
+              messageId: 'm2',
+              category: 'record',
+              candidateIssueUrl: otherTask.issueUrl,
+            },
           ],
         }),
         readStatusError: new Error('status boom'),
@@ -369,7 +386,11 @@ describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
     expect(outcomes).toEqual(
       expect.arrayContaining([
         { messageKey: 'gmail:m1', outcome: 'failed', reason: 'status boom' },
-        { messageKey: 'gmail:m2', outcome: 'recorded', issueUrl: otherTask.issueUrl },
+        {
+          messageKey: 'gmail:m2',
+          outcome: 'recorded',
+          issueUrl: otherTask.issueUrl,
+        },
       ]),
     );
     expect(built.createTask).not.toHaveBeenCalled();
@@ -395,7 +416,10 @@ describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
     const { outcomes, built } = await execute(
       {
         rawTriageText: actionJudgement('m1', ownerHeldTask.issueUrl),
-        searchError: new InboundSearchRateLimitError('search limited', 1700000000),
+        searchError: new InboundSearchRateLimitError(
+          'search limited',
+          1700000000,
+        ),
       },
       [message('m1')],
     );

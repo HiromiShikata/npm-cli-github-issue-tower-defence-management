@@ -1,4 +1,10 @@
-import type { ScheduleInboundInterimReplyResult } from '../../../domain/usecases/ScheduleInboundInterimReplyUseCase';
+import path from 'path';
+import {
+  ScheduleInboundInterimReplyUseCase,
+  type ScheduleInboundInterimReplyResult,
+} from '../../../domain/usecases/ScheduleInboundInterimReplyUseCase';
+import { NodeFileInboundInterimReplyStateRepository } from '../../repositories/NodeFileInboundInterimReplyStateRepository';
+import { readInboundOperationsConfig } from './inboundOperations';
 
 export const runScheduleInboundInterimReply = async (options: {
   configFilePath: string;
@@ -8,5 +14,19 @@ export const runScheduleInboundInterimReply = async (options: {
   dueAtIso: string;
   live: boolean;
 }): Promise<ScheduleInboundInterimReplyResult> => {
-  throw new Error('not implemented');
+  const config = readInboundOperationsConfig(options.configFilePath);
+  return new ScheduleInboundInterimReplyUseCase({
+    interimReplyStateRepository: new NodeFileInboundInterimReplyStateRepository(
+      path.join(
+        config.operations.stateDirectoryPath,
+        'interim-reply-pending.json',
+      ),
+    ),
+  }).execute({
+    issueUrl: options.issueUrl,
+    threadKey: options.threadKey,
+    receivedAtIso: options.receivedAtIso,
+    dueAtIso: options.dueAtIso,
+    dryRun: !options.live,
+  });
 };

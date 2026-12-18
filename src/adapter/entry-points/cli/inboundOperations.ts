@@ -57,6 +57,27 @@ import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inb
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { loadConfigFile } from './projectConfig';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
+import { parseInboundOwnerSenderIds } from '../../../domain/services/inboundMessage/inboundOwnerSenderIdsParse';
+import {
+  parseInboundInterimReplyDueCommentTemplate,
+  parseInboundOwnerReplyBodyNote,
+} from '../../../domain/services/inboundMessage/inboundOptionalTextConfigParse';
+import {
+  RunInboundInterimReplyTimerUseCase,
+  type RunInboundInterimReplyTimerResult,
+} from '../../../domain/usecases/RunInboundInterimReplyTimerUseCase';
+import { NodeFileInboundInterimReplyStateRepository } from '../../repositories/NodeFileInboundInterimReplyStateRepository';
+import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
+import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
+import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
+import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
+import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
+import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
+import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -66,9 +87,91 @@ export const readInboundOperationsConfig = (configFilePath: string) => {
   return {
     operations: parseInboundOperationsConfig(document.inboundMessageIngest),
     ingest: parseInboundIngestConfig(document.inboundMessageIngest),
+    ownerSenderIds: parseInboundOwnerSenderIds(document.inboundMessageIngest),
+    ownerReplyTaskBodyNote: parseInboundOwnerReplyBodyNote(
+      document.inboundMessageIngest,
+    ),
+    interimReplyDueCommentTemplate: parseInboundInterimReplyDueCommentTemplate(
+      document.inboundMessageIngest,
+    ),
   };
 };
-const projectOf = (
+
+export const threadAnswerRepositoryOf = (stateDirectoryPath: string) =>
+  new NodeFileInboundThreadAnswerRepository(
+    path.join(stateDirectoryPath, 'thread-answers.json'),
+  );
+
+export const issueStatusRepositoryOf = (projectUrl: string) =>
+  new GraphqlProjectInboundIssueStatusRepository({
+    projectUrl,
+    githubRepositories: inboundGithubRepositories,
+  });
+
+export const inboundGithubRepositories = () => {
+  const token = process.env.GH_TOKEN;
+  if (!token) throw new Error('GH_TOKEN environment variable is required');
+  const localStorageRepository = new LocalStorageRepository();
+  const cache = new LocalStorageCacheRepository(
+    localStorageRepository,
+    projectCacheDirectory('default'),
+  );
+  const projectRepository = new GraphqlProjectRepository(
+    localStorageRepository,
+    token,
+    cache,
+  );
+  const apiV3IssueRepository = new ApiV3IssueRepository(
+    localStorageRepository,
+    token,
+  );
+  const restIssueRepository = new RestIssueRepository(
+    localStorageRepository,
+    token,
+  );
+  const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
+    localStorageRepository,
+    token,
+  );
+  const issueRepository = new ApiV3CheerioRestIssueRepository(
+    apiV3IssueRepository,
+    restIssueRepository,
+    graphqlProjectItemRepository,
+    cache,
+    projectRepository,
+    new SystemDateRepository(),
+    localStorageRepository,
+    token,
+  );
+  return { issueRepository, projectRepository };
+};
+
+export const runInboundInterimReplyTimer = async (
+  options: {
+    configFilePath: string;
+    projectCode: string;
+    dryRun: boolean;
+    nowIso: string;
+  },
+  deps: {
+    taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
+  },
+): Promise<RunInboundInterimReplyTimerResult> => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  const { operations } = projectOf(config, options.projectCode);
+  const stateDirectoryPath = config.operations.stateDirectoryPath;
+  return new RunInboundInterimReplyTimerUseCase({
+    interimReplyStateRepository: new NodeFileInboundInterimReplyStateRepository(
+      path.join(stateDirectoryPath, 'interim-reply-pending.json'),
+    ),
+    threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
+    issueStatusRepository: issueStatusRepositoryOf(operations.projectUrl),
+    taskRepository: deps.taskRepository,
+    dueCommentTemplate: config.interimReplyDueCommentTemplate,
+  }).execute({ nowIso: options.nowIso, dryRun: options.dryRun });
+};
+
+export const projectOf = (
   config: ReturnType<typeof readInboundOperationsConfig>,
   code: string,
 ) => {
@@ -404,6 +507,19 @@ export const runIngestSlackInboundMessages = async (
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)
       : deferredProcessedStateRepository,
+    issueStatusRepository: issueStatusRepositoryOf(
+      projectOf(config, options.projectCode).operations.projectUrl,
+    ),
+    ...(options.dryRun
+      ? {}
+      : {
+          threadAnswerRepository: threadAnswerRepositoryOf(
+            config.operations.stateDirectoryPath,
+          ),
+        }),
+    ...(config.ownerReplyTaskBodyNote === null
+      ? {}
+      : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,
@@ -413,6 +529,7 @@ export const runIngestSlackInboundMessages = async (
     ),
     reserveNewTask,
     releaseNewTaskReservation,
+    ownerSenderIds: config.ownerSenderIds,
   });
   if (!options.dryRun) {
     await persistInboundRecords({

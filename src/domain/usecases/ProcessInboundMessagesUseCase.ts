@@ -36,6 +36,14 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
+import {
+  inboundIssueRepositoryOf,
+  inboundOwnerReplyMarkerOf,
+  inboundOwnerReplyTaskBodyOf,
+  inboundOwnerReplyTaskOf,
+  isInboundOwnerHeldStatus,
+} from '../services/inboundMessage/inboundOwnerReplyTask';
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
@@ -83,6 +91,7 @@ export type ProcessInboundMessagesDependencies = {
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
+  ownerReplyTask?: { bodyNote: string };
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -113,6 +122,23 @@ export class ProcessInboundMessagesUseCase {
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
       if (await state.isProcessed(messageKey)) continue;
+      const threadAnswer = inboundThreadAnswerOf(
+        message,
+        input.ownerSenderIds ?? [],
+      );
+      const threadAnswerRepository = this.dependencies.threadAnswerRepository;
+      if (threadAnswer !== null && threadAnswerRepository !== undefined) {
+        try {
+          await threadAnswerRepository.recordAnswer(threadAnswer);
+        } catch (error) {
+          outcomes.push({
+            messageKey,
+            outcome: 'failed',
+            reason: errorReasonOf(error),
+          });
+          continue;
+        }
+      }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
         await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, outcome: 'skipped' });
@@ -374,6 +400,75 @@ export class ProcessInboundMessagesUseCase {
     outcomes.push({ messageKey, ...fallbackOutcome });
   }
 
+  private async ownerReplyOutcomeOf(
+    message: InboundMessage,
+    ownerHeldIssueUrl: string,
+    project: InboundIngestProjectConfig,
+    reserveNewTask: () => boolean,
+    releaseNewTaskReservation?: () => void,
+  ): Promise<InboundOutcomeBody | null> {
+    const ownerReplyTask = this.dependencies.ownerReplyTask;
+    const statusRepository = this.dependencies.issueStatusRepository;
+    if (ownerReplyTask === undefined || statusRepository === undefined)
+      return null;
+    const snapshot = await statusRepository.readIssueStatus(ownerHeldIssueUrl);
+    if (
+      snapshot === null ||
+      snapshot.isClosed ||
+      !isInboundOwnerHeldStatus(snapshot.status)
+    )
+      return null;
+    const tasks = this.dependencies.taskRepository;
+    const threadKey = message.conversationId;
+    const replyRepository = inboundIssueRepositoryOf(ownerHeldIssueUrl);
+    const existing = inboundOwnerReplyTaskOf(
+      await tasks.searchOpenTasksMentioning(
+        replyRepository,
+        inboundOwnerReplyMarkerOf(threadKey),
+      ),
+      threadKey,
+    );
+    let replyTask: CandidateTask;
+    let createdOwnerReplyTask = false;
+    if (existing !== null) {
+      replyTask = existing;
+    } else {
+      if (!reserveNewTask()) return { outcome: 'rateLimited' };
+      try {
+        const title = inboundNewTaskTitleOf(message);
+        replyTask = await tasks.createTask({
+          taskRepository: replyRepository,
+          title,
+          body: inboundOwnerReplyTaskBodyOf({
+            threadKey,
+            ownerHeldIssueUrl,
+            message,
+            bodyNote: ownerReplyTask.bodyNote,
+          }),
+          labelNames: newTaskLabelNamesOf({ title, project }),
+        });
+      } catch (error) {
+        releaseNewTaskReservation?.();
+        throw error;
+      }
+      createdOwnerReplyTask = true;
+    }
+    await tasks.commentOnTask(
+      replyTask.issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+    await tasks.commentOnTask(
+      ownerHeldIssueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+    return {
+      outcome: 'ownerReplyTaskRouted',
+      issueUrl: ownerHeldIssueUrl,
+      ownerReplyIssueUrl: replyTask.issueUrl,
+      createdOwnerReplyTask,
+    };
+  }
+
   private async act(
     message: InboundMessage,
     judgement: InboundTriageJudgement,
@@ -395,6 +490,23 @@ export class ProcessInboundMessagesUseCase {
         issueUrl: threadTaskUrl,
         category: 'ignore',
       };
+    }
+    if (judgement.category === 'action') {
+      const ownerHeldIssueUrl =
+        threadTaskUrl ??
+        (judgement.destination.kind === 'existingTask'
+          ? judgement.destination.issueUrl
+          : null);
+      if (ownerHeldIssueUrl !== null) {
+        const routed = await this.ownerReplyOutcomeOf(
+          message,
+          ownerHeldIssueUrl,
+          project,
+          reserveNewTask,
+          releaseNewTaskReservation,
+        );
+        if (routed !== null) return routed;
+      }
     }
     if (threadTaskUrl !== null && judgement.category === 'action') {
       await tasks.commentOnTask(

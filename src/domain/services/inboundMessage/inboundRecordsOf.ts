@@ -64,6 +64,13 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'ownerReplyTaskRouted')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'action',
+        issueUrl: outcome.ownerReplyIssueUrl,
+        message: cappedMessage,
+      });
   }
   return records;
 };
@@ -71,9 +78,20 @@ export const inboundWakePendingOf = (input: {
   outcomes: InboundMessageOutcome[];
   recordedAtIso: string;
 }): InboundWakePending[] =>
-  input.outcomes.flatMap((outcome) =>
-    outcome.outcome === 'actionOnExistingTask' ||
-    outcome.outcome === 'threadMatchedWoken'
-      ? [{ issueUrl: outcome.issueUrl, recordedAtIso: input.recordedAtIso }]
-      : [],
-  );
+  input.outcomes.flatMap((outcome) => {
+    if (
+      outcome.outcome === 'actionOnExistingTask' ||
+      outcome.outcome === 'threadMatchedWoken'
+    )
+      return [
+        { issueUrl: outcome.issueUrl, recordedAtIso: input.recordedAtIso },
+      ];
+    if (outcome.outcome === 'ownerReplyTaskRouted')
+      return [
+        {
+          issueUrl: outcome.ownerReplyIssueUrl,
+          recordedAtIso: input.recordedAtIso,
+        },
+      ];
+    return [];
+  });
