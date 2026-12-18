@@ -18,6 +18,11 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       ['https://github.com/user-attachments/assets/escaped'],
     ],
     [
+      'markdown image with alt text spanning a line break',
+      '![a\nb](https://github.com/user-attachments/assets/multiline-alt)',
+      ['https://github.com/user-attachments/assets/multiline-alt'],
+    ],
+    [
       'markdown image with title and angle brackets',
       '![alt](<https://github.com/user-attachments/assets/angle one> "title")',
       ['https://github.com/user-attachments/assets/angle%20one'],
