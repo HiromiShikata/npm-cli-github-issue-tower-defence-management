@@ -5,6 +5,7 @@ import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { Project } from '../entities/Project';
 import {
   buildStoryObjectMap,
+  isStoryOptionOwnedByIssueTitle,
   StoryObjectMap,
 } from '../entities/StoryObjectMap';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
@@ -330,8 +331,10 @@ export class HandleScheduledEventUseCase {
     }
     const storyOptionWriteFailures: string[] = [];
     let openStoryIssueSummaries: IssueSummary[] | null = null;
+    const projectStory = project.story;
+    const allOptionNames =
+      projectStory?.stories.map((story) => story.name) ?? [];
     for (const storyObject of storyIssues.values()) {
-      const projectStory = project.story;
       if (!projectStory) {
         break;
       }
@@ -344,7 +347,11 @@ export class HandleScheduledEventUseCase {
       }
       const hasClosedStoryIssue = issues.some(
         (issue) =>
-          storyObject.story.name.startsWith(issue.title) &&
+          isStoryOptionOwnedByIssueTitle({
+            optionName: storyObject.story.name,
+            issueTitle: issue.title,
+            allOptionNames,
+          }) &&
           issue.isClosed &&
           issue.labels.includes('story'),
       );
