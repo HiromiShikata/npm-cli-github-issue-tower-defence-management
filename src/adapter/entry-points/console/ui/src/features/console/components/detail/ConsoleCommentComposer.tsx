@@ -202,6 +202,7 @@ export const ConsoleCommentComposer = ({
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
   });
+  const inFlightUploadCountRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cursorToRestoreRef = useRef<{ start: number; end: number } | null>(
@@ -459,7 +460,13 @@ export const ConsoleCommentComposer = ({
     }
   };
 
-  const uploadFiles = async (
+  const settleIdleUploadStatus = (): void => {
+    if (inFlightUploadCountRef.current <= 1) {
+      setUploadStatus({ kind: 'idle' });
+    }
+  };
+
+  const uploadFilesWithoutTracking = async (
     files: File[],
     heldAttachments: (
       { fileName: string; markdown: string } | undefined
@@ -489,7 +496,7 @@ export const ConsoleCommentComposer = ({
     });
     try {
       if (draftGenerationRef.current !== uploadGeneration) {
-        setUploadStatus({ kind: 'idle' });
+        settleIdleUploadStatus();
         return;
       }
       const uploadPromise = isRetry
@@ -665,23 +672,23 @@ export const ConsoleCommentComposer = ({
           }
         }
       } else {
-        setUploadStatus(
-          failedUploads.length === 0
-            ? { kind: 'idle' }
-            : {
-                kind: 'error',
-                message:
-                  failedUploads.length === 1
-                    ? failedUploads[0].error
-                    : failedUploads
-                        .map(({ fileName, error }) => `${fileName}: ${error}`)
-                        .join('; '),
-              },
-        );
+        if (failedUploads.length === 0) {
+          settleIdleUploadStatus();
+        } else {
+          setUploadStatus({
+            kind: 'error',
+            message:
+              failedUploads.length === 1
+                ? failedUploads[0].error
+                : failedUploads
+                    .map(({ fileName, error }) => `${fileName}: ${error}`)
+                    .join('; '),
+          });
+        }
       }
     } catch (error) {
       if (draftGenerationRef.current !== uploadGeneration) {
-        setUploadStatus({ kind: 'idle' });
+        settleIdleUploadStatus();
         return;
       }
       let retryAttempts = 0;
@@ -726,6 +733,26 @@ export const ConsoleCommentComposer = ({
               ? error.message
               : 'failed to upload file',
       });
+    }
+  };
+
+  const uploadFiles = async (
+    files: File[],
+    heldAttachments: (
+      { fileName: string; markdown: string } | undefined
+    )[] = [],
+    isRetry = false,
+  ): Promise<void> => {
+    inFlightUploadCountRef.current += 1;
+    try {
+      await uploadFilesWithoutTracking(files, heldAttachments, isRetry);
+    } finally {
+      inFlightUploadCountRef.current -= 1;
+      if (inFlightUploadCountRef.current === 0) {
+        setUploadStatus((previous) =>
+          previous.kind === 'uploading' ? { kind: 'idle' } : previous,
+        );
+      }
     }
   };
 
