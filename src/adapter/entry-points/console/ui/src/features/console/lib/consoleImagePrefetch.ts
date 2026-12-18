@@ -39,7 +39,11 @@ const imageUrlCandidatesFromMarkdown = (
   const htmlCandidates: ImageUrlCandidate[] = [];
   const openBrackets: Array<{ index: number; isImageOpener: boolean }> = [];
   let previousCharacterWasUnescapedExclamation = false;
-  for (let characterIndex = 0; characterIndex < markdown.length; characterIndex += 1) {
+  for (
+    let characterIndex = 0;
+    characterIndex < markdown.length;
+    characterIndex += 1
+  ) {
     const character = markdown[characterIndex];
     if (character === '\\') {
       characterIndex += 1;
@@ -145,11 +149,18 @@ const imageUrlCandidatesFromMarkdown = (
     }
   }
   const candidates: ImageUrlCandidate[] = [];
-  const candidateLists = [markdownCandidates, referenceCandidates, htmlCandidates];
+  const candidateLists = [
+    markdownCandidates,
+    referenceCandidates,
+    htmlCandidates,
+  ];
   const candidateIndexes = [0, 0, 0];
-  while (candidateIndexes.some((candidateIndex, listIndex) =>
-    candidateIndex < candidateLists[listIndex].length
-  )) {
+  while (
+    candidateIndexes.some(
+      (candidateIndex, listIndex) =>
+        candidateIndex < candidateLists[listIndex].length,
+    )
+  ) {
     let nextListIndex = -1;
     for (let listIndex = 0; listIndex < candidateLists.length; listIndex += 1) {
       const candidateIndex = candidateIndexes[listIndex];
@@ -163,7 +174,9 @@ const imageUrlCandidatesFromMarkdown = (
       }
     }
     if (nextListIndex === -1) break;
-    candidates.push(candidateLists[nextListIndex][candidateIndexes[nextListIndex]]);
+    candidates.push(
+      candidateLists[nextListIndex][candidateIndexes[nextListIndex]],
+    );
     candidateIndexes[nextListIndex] += 1;
   }
   let lastEnd = -1;
