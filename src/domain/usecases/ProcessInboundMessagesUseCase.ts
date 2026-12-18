@@ -34,6 +34,8 @@ import {
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
+import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped' }
@@ -48,6 +50,12 @@ export type InboundOutcomeBody =
       outcome: 'threadMatchedNotWoken';
       issueUrl: string;
       category: 'record' | 'ignore';
+    }
+  | {
+      outcome: 'ownerReplyTaskRouted';
+      issueUrl: string;
+      ownerReplyIssueUrl: string;
+      createdOwnerReplyTask: boolean;
     }
   | { outcome: 'rateLimited' }
   | {
@@ -73,6 +81,8 @@ export type ProcessInboundMessagesDependencies = {
   taskRepository: InboundTaskRepository;
   processedStateRepository: InboundProcessedStateRepository;
   clock?: () => Date;
+  issueStatusRepository?: InboundIssueStatusRepository;
+  threadAnswerRepository?: InboundThreadAnswerRepository;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -92,6 +102,7 @@ export class ProcessInboundMessagesUseCase {
     messages: InboundMessage[];
     reserveNewTask: () => boolean;
     releaseNewTaskReservation?: () => void;
+    ownerSenderIds?: readonly string[];
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];

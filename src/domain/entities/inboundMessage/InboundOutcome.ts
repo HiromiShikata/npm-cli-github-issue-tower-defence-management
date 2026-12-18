@@ -8,6 +8,7 @@ export type InboundOutcome =
   | 'taskCreated'
   | 'threadMatchedWoken'
   | 'threadMatchedNotWoken'
+  | 'ownerReplyTaskRouted'
   | 'ignored'
   | 'unjudged'
   | 'failed';
