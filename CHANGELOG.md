@@ -1,3 +1,10 @@
+## [2.264.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.2...v2.264.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** show offline bar on browser offline event ([#4121](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4121)) ([6e9f4a5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6e9f4a55c28cfbc728585956c3b190aba02c1c35))
+
 ## [2.264.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.1...v2.264.2) (2026-12-19)
 
 
