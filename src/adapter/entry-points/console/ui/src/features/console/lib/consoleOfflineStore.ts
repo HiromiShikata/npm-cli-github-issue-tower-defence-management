@@ -16,6 +16,7 @@ type StoredMetaRow = {
   syncedAt: string;
   itemCount: number;
   commentsCompleteCount: number;
+  revision: number;
 };
 type StoredDetailRow = StoredItemDetail & { pjcode: string };
 
@@ -73,26 +74,12 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
           .filter((row) => row.pjcode === payload.pjcode)
           .map((row) => [row.projectItemId, row]),
       );
-      const incomingDetails = new Map(
-        payload.details
-          .filter(
-            (detail): detail is ConsoleSyncDetail =>
-              typeof detail.projectItemId === 'string' &&
-              typeof detail.url === 'string',
-          )
-          .map((detail) => [detail.projectItemId, detail]),
-      );
       for (const row of oldLists)
         if (row.pjcode === payload.pjcode)
           await requestResult(lists.delete([row.pjcode, row.tab]));
       for (const row of oldDetails) {
         if (row.pjcode !== payload.pjcode) continue;
-        const incoming = incomingDetails.get(row.projectItemId);
-        if (
-          incoming === undefined ||
-          incoming.commentsComplete ||
-          !row.commentsComplete
-        )
+        if (!payload.detailProjectItemIds.includes(row.projectItemId))
           await requestResult(details.delete([row.pjcode, row.projectItemId]));
       }
       if (oldMeta !== undefined)
@@ -135,6 +122,7 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
           pjcode: payload.pjcode,
           syncedAt: payload.syncedAt,
           ...payload.completeness,
+          revision: payload.revision,
         } satisfies StoredMetaRow),
       );
       if (typeof window !== 'undefined')
@@ -199,6 +187,7 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
             syncedAt: row.syncedAt,
             itemCount: row.itemCount,
             commentsCompleteCount: row.commentsCompleteCount,
+            revision: row.revision,
           };
     },
     subscribe: (subscriber: () => void): (() => void) => {

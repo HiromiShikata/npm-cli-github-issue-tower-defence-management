@@ -2148,7 +2148,10 @@ const handleTokenedRequest = async (
   }
 
   if (method === 'GET') {
-    const dataRoute = parseConsoleDataRoute(requestPath);
+    const dataRoute = parseConsoleDataRoute(
+      requestPath,
+      new URL(request.url ?? '', 'http://localhost').searchParams,
+    );
     if (dataRoute !== null && options.consoleDataOutputDir !== null) {
       const dataResponse = buildConsoleDataResponse(
         options.consoleDataOutputDir,

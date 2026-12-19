@@ -26,10 +26,15 @@ export const useConsoleOfflineSync = ({
         ? store.subscribe(() => undefined)
         : undefined;
     const refresh = async (): Promise<void> => {
+      const meta =
+        typeof store.readSyncMeta === 'function'
+          ? await store.readSyncMeta(pjcode)
+          : null;
       const result = await fetchConsoleSyncPayload({
         baseUrl,
         pjcode,
         fetchFn: resolvedFetchFn,
+        sinceRevision: meta?.revision ?? null,
       });
       if ('kind' in result && result.kind !== 'network') {
         console.warn(

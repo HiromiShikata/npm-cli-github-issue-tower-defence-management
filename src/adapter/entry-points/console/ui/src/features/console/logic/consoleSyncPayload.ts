@@ -13,6 +13,7 @@ export type ConsoleSyncPullRequestInfo = {
 };
 
 export type ConsoleSyncDetail = {
+  revision: number;
   projectItemId: string;
   url: string;
   isPr: boolean;
@@ -30,8 +31,11 @@ export type ConsoleSyncPayload = {
   schemaVersion: 1;
   pjcode: string;
   syncedAt: string;
+  revision: number;
+  sinceRevision: number | null;
   lists: Record<string, unknown>;
   details: readonly ConsoleSyncDetail[];
+  detailProjectItemIds: string[];
   completeness: { itemCount: number; commentsCompleteCount: number };
 };
 
@@ -50,6 +54,16 @@ export const parseConsoleSyncPayload = (
   if (typeof json.pjcode !== 'string' || typeof json.syncedAt !== 'string') {
     return { kind: 'invalid', reason: 'missing project or sync timestamp' };
   }
+  if (
+    typeof json.revision !== 'number' ||
+    (json.sinceRevision !== null && typeof json.sinceRevision !== 'number') ||
+    !Array.isArray(json.detailProjectItemIds) ||
+    !json.detailProjectItemIds.every((id) => typeof id === 'string')
+  )
+    return {
+      kind: 'invalid',
+      reason: 'payload revision metadata has invalid shape',
+    };
   if (
     !isRecord(json.lists) ||
     !Array.isArray(json.details) ||
@@ -79,5 +93,11 @@ export const parseConsoleSyncPayload = (
         : [],
     };
   });
+  if (
+    details.some(
+      (detail) => !isRecord(detail) || typeof detail.revision !== 'number',
+    )
+  )
+    return { kind: 'invalid', reason: 'detail revision has invalid shape' };
   return { ...json, details } as unknown as ConsoleSyncPayload;
 };

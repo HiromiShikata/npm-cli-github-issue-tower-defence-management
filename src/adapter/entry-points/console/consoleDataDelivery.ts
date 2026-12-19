@@ -2,12 +2,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { readProjectTimer } from './consoleProjectTimerStore';
+import {
+  selectConsoleSyncDelta,
+  type ConsoleSyncPayload,
+} from './consoleSyncPayload';
 
 export { CONSOLE_LIST_TAB_NAMES };
 
 export type ConsoleDataRoute =
   | { kind: 'list'; pjcode: string; tab: string }
-  | { kind: 'sync'; pjcode: string }
+  | { kind: 'sync'; pjcode: string; sinceRevision: number | null }
   | { kind: 'detail'; pjcode: string; tab: string; key: string }
   | { kind: 'in-tmux'; pjcode: string; relativePath: string };
 
@@ -18,6 +22,7 @@ const isSafeSegment = (segment: string): boolean =>
 
 export const parseConsoleDataRoute = (
   requestPath: string,
+  searchParams?: URLSearchParams,
 ): ConsoleDataRoute | null => {
   const segments = requestPath
     .split('/')
@@ -41,7 +46,13 @@ export const parseConsoleDataRoute = (
     return { kind: 'in-tmux', pjcode, relativePath: rest.join('/') };
   }
   if (tab === 'sync.json' && segments.length === 3) {
-    return { kind: 'sync', pjcode };
+    const since = searchParams?.get('since') ?? null;
+    return {
+      kind: 'sync',
+      pjcode,
+      sinceRevision:
+        since !== null && /^(0|[1-9]\d*)$/.test(since) ? Number(since) : null,
+    };
   }
   if (!CONSOLE_LIST_TAB_NAMES.some((name) => name === tab)) {
     return null;
@@ -119,9 +130,13 @@ export const buildConsoleDataResponse = (
       path.join(consoleDataOutputDir, route.pjcode, 'sync.json'),
     );
     if (!syncResult.found) return notFoundJson();
+    const responseData =
+      route.sinceRevision !== null && isConsoleSyncPayload(syncResult.data)
+        ? selectConsoleSyncDelta(syncResult.data, route.sinceRevision)
+        : syncResult.data;
     return okJson(
       withTimerInEveryList(
-        syncResult.data,
+        responseData,
         readProjectTimer(consoleDataOutputDir, route.pjcode),
       ),
     );
@@ -192,3 +207,11 @@ const notFoundJson = (): ConsoleDataResponse => ({
   contentType: 'text/plain; charset=utf-8',
   body: 'Not Found',
 });
+
+const isConsoleSyncPayload = (value: unknown): value is ConsoleSyncPayload =>
+  typeof value === 'object' &&
+  value !== null &&
+  'revision' in value &&
+  typeof value.revision === 'number' &&
+  'details' in value &&
+  Array.isArray(value.details);

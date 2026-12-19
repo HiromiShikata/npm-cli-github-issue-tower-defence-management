@@ -15,6 +15,7 @@ import {
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
 import {
   buildConsoleSyncPayload,
+  type ConsoleSyncDetail,
   type ConsoleSyncPullRequestInfo,
 } from '../console/consoleSyncPayload';
 import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -70,6 +71,32 @@ const readPreviousPullRequestInfo = (
     return {};
   }
 };
+
+const readPreviousSync = (
+  syncPath: string,
+): { revision: number | null; details: ConsoleSyncDetail[] } => {
+  try {
+    const previous: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    if (!isRecord(previous) || !Array.isArray(previous.details))
+      return { revision: null, details: [] };
+    return {
+      revision:
+        typeof previous.revision === 'number' ? previous.revision : null,
+      details: previous.details.filter(isConsoleSyncDetail),
+    };
+  } catch {
+    return { revision: null, details: [] };
+  }
+};
+
+const isConsoleSyncDetail = (value: unknown): value is ConsoleSyncDetail =>
+  isRecord(value) &&
+  typeof value.projectItemId === 'string' &&
+  typeof value.url === 'string' &&
+  typeof value.revision === 'number' &&
+  typeof value.isPr === 'boolean' &&
+  typeof value.body === 'string' &&
+  Array.isArray(value.comments);
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
   date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -224,6 +251,7 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     params.issues.map((issue) => [issue.url, issue]),
   );
   const syncPath = path.join(consoleDataOutputDir, pjcode, 'sync.json');
+  const previousSync = readPreviousSync(syncPath);
   writeJsonAtomic(
     syncPath,
     buildConsoleSyncPayload({
@@ -236,6 +264,8 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
         ...readPreviousPullRequestInfo(syncPath),
         ...(params.pullRequestInfoByUrl ?? {}),
       },
+      previousRevision: previousSync.revision,
+      previousDetails: previousSync.details,
     }),
   );
 

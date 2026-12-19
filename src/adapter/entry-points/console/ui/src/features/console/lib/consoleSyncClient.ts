@@ -12,10 +12,14 @@ export const fetchConsoleSyncPayload = async (options: {
   baseUrl: string;
   pjcode: string;
   fetchFn: typeof fetch;
+  sinceRevision?: number | null;
 }): Promise<ConsoleSyncPayload | ConsoleSyncFetchError> => {
   try {
+    const url = `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`;
     const response = await options.fetchFn(
-      `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`,
+      options.sinceRevision === null || options.sinceRevision === undefined
+        ? url
+        : `${url}?since=${options.sinceRevision}`,
     );
     if (
       response.ok === false ||
