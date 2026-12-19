@@ -319,6 +319,21 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       '![a](https://github.com/user-attachments/assets/blank\n\n)',
       [],
     ],
+    [
+      'markdown image with an escaped quote inside its title',
+      '![a](https://github.com/user-attachments/assets/esc "a\\"b")',
+      ['https://github.com/user-attachments/assets/esc'],
+    ],
+    [
+      'blank line inside a markdown image title',
+      '![a](https://github.com/user-attachments/assets/gap "a\n\nb")',
+      [],
+    ],
+    [
+      'markdown image whose closing parenthesis follows a CRLF line ending',
+      '![a](https://github.com/user-attachments/assets/crlf\r\n)',
+      ['https://github.com/user-attachments/assets/crlf'],
+    ],
     ['empty text', '  ', []],
   ])('%s', (_name, markdown, expected) => {
     expect(extractProxyableImageUrlsFromMarkdown(markdown)).toEqual(expected);
