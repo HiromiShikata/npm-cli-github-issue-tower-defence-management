@@ -139,18 +139,24 @@ const installSyncPayloadAdapter = (): void => {
             }),
           )
         ).flat();
+        const generatedAtValues = Object.values(lists).flatMap((list) =>
+          typeof (list as { generatedAt?: unknown }).generatedAt === 'string'
+            ? [(list as { generatedAt: string }).generatedAt]
+            : [],
+        );
+        const newestGeneratedAt =
+          generatedAtValues.length > 0
+            ? generatedAtValues.reduce((newest, value) =>
+                Date.parse(value) > Date.parse(newest) ? value : newest,
+              )
+            : new Date().toISOString();
         return {
           ok: true,
           status: 200,
           json: async () => ({
             schemaVersion: 1,
             pjcode,
-            syncedAt:
-              typeof (Object.values(lists)[0] as { generatedAt?: unknown })
-                ?.generatedAt === 'string'
-                ? (Object.values(lists)[0] as { generatedAt: string })
-                    .generatedAt
-                : new Date().toISOString(),
+            syncedAt: newestGeneratedAt,
             lists,
             details,
             completeness: {
