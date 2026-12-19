@@ -20,6 +20,7 @@ import {
 } from './rateLimitWriteQueue';
 import { GraphqlRateLimitError } from './throwIfGraphqlRateLimitError';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
+import { runWithExpectedStatusName } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 const NOW = new Date('2026-10-25T00:00:00.000Z');
 const RESET_AT = '2026-10-25T00:01:00.000Z';
@@ -35,6 +36,7 @@ const queuedWrite = (
   enqueuedAt: NOW.toISOString(),
   rateLimitResetAt: null,
   resendAttempts: 0,
+  expectedStatusName: null,
   ...overrides,
 });
 
@@ -122,6 +124,60 @@ describe('wrapWithRateLimitWriteQueue', () => {
       ).toISOString(),
     );
   });
+
+  it('stores the expected status name captured by the execution context', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError('exhausted', RESET_AT);
+    const target = {
+      updateStatus: async () => {
+        throw error;
+      },
+      createComment: async () => {
+        throw error;
+      },
+    };
+
+    await runWithExpectedStatusName('Awaiting Workspace', async () => {
+      await expect(
+        wrapWithRateLimitWriteQueue({
+          target,
+          methodNames: ['updateStatus'],
+          tokenKey: 'status-token',
+          queue,
+          now: () => NOW,
+          log: () => undefined,
+        }).updateStatus(),
+      ).rejects.toBe(error);
+    });
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['updateStatus'],
+        tokenKey: 'outside-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).updateStatus(),
+    ).rejects.toBe(error);
+    await runWithExpectedStatusName('Preparation', async () => {
+      await expect(
+        wrapWithRateLimitWriteQueue({
+          target,
+          methodNames: ['createComment'],
+          tokenKey: 'comment-token',
+          queue,
+          now: () => NOW,
+          log: () => undefined,
+        }).createComment(),
+      ).rejects.toBe(error);
+    });
+
+    expect(queue.list().map((item) => item.expectedStatusName)).toEqual([
+      'Awaiting Workspace',
+      null,
+      'Preparation',
+    ]);
+  });
 });
 
 describe('createFileRateLimitWriteQueue', () => {
@@ -161,6 +217,17 @@ describe('createFileRateLimitWriteQueue', () => {
     expect(() => createFileRateLimitWriteQueue(corruptPath).list()).toThrow(
       corruptPath,
     );
+  });
+
+  it('loads a legacy entry without expectedStatusName as null', () => {
+    const filePath = join(directory, 'legacy.json');
+    const legacyEntry = { ...queuedWrite() };
+    delete legacyEntry.expectedStatusName;
+    writeFileSync(filePath, JSON.stringify([legacyEntry]));
+
+    expect(createFileRateLimitWriteQueue(filePath).list()).toEqual([
+      queuedWrite({ expectedStatusName: null }),
+    ]);
   });
 
   it('keeps the queue unchanged when the dead-letter file is corrupt', () => {
