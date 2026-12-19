@@ -435,13 +435,13 @@ export class ProcessInboundMessagesUseCase {
             sentRecordFailures.push(errorReasonOf(error));
           }
         }
+        outcomes.push({ messageKey, ...body }, ...sentRecordOutcomes);
         if (sentRecordFailures.length > 0)
           outcomes.push({
             messageKey,
             outcome: 'failed',
             reason: sentRecordFailures.join('\n'),
           });
-        else outcomes.push({ messageKey, ...body }, ...sentRecordOutcomes);
         await state.markProcessed([messageKey]);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
