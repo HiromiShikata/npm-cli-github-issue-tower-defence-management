@@ -37,7 +37,9 @@ function createHarness() {
     const store = new Map<string, unknown>();
     const entry: CacheEntry = {
       store,
-      put: jest.fn(async (key: string, response: unknown) => store.set(key, response)),
+      put: jest.fn(async (key: string, response: unknown) =>
+        store.set(key, response),
+      ),
       match: jest.fn(async (key: string) => store.get(key)),
       keys: jest.fn(async () => Array.from(store.keys(), (url) => ({ url }))),
       delete: jest.fn(async (key: string) => store.delete(key)),
@@ -56,10 +58,15 @@ function createHarness() {
         listeners[name] = handler;
       },
       location: { origin: 'http://localhost' },
-      clients: { claim: jest.fn(), matchAll: jest.fn(() => Promise.resolve([])) },
+      clients: {
+        claim: jest.fn(),
+        matchAll: jest.fn(() => Promise.resolve([{ id: 'client-1' }])),
+      },
       skipWaiting: jest.fn(),
     },
-    caches: { open: jest.fn((name: string) => Promise.resolve(getCache(name))) },
+    caches: {
+      open: jest.fn((name: string) => Promise.resolve(getCache(name))),
+    },
     fetch: mockFetch,
     URL,
     Response: UndiciResponse,
@@ -82,21 +89,43 @@ describe('sw.js additive image protection', () => {
     const harness = createHarness();
     const imageCache = harness.getCache('console-image-v1');
     for (let index = 0; index < 330; index += 1) {
-      imageCache.store.set(`http://localhost/api/img?url=old-${index}`, new UndiciResponse('old'));
+      imageCache.store.set(
+        `http://localhost/api/img?url=old-${index}`,
+        new UndiciResponse('old'),
+      );
     }
     const message = harness.listeners.message;
-    const initial = { data: { type: 'console-image-protect', imageProxyUrls: [proxyUrl('K1')] }, source: { id: 'client-1' }, waitUntil: jest.fn() };
+    const initial = {
+      data: { type: 'console-image-protect', imageProxyUrls: [proxyUrl('K1')] },
+      source: { id: 'client-1' },
+      waitUntil: jest.fn(),
+    };
     message(initial);
     await initial.waitUntil.mock.calls[0][0];
-    const addition = { data: { type: 'console-image-protect', addedImageProxyUrls: [proxyUrl('K2')] }, source: { id: 'client-1' }, waitUntil: jest.fn() };
+    const addition = {
+      data: {
+        type: 'console-image-protect',
+        addedImageProxyUrls: [proxyUrl('K2')],
+      },
+      source: { id: 'client-1' },
+      waitUntil: jest.fn(),
+    };
     message(addition);
     await addition.waitUntil.mock.calls[0][0];
 
     const cache = imageCache;
-    const request = (name: string) => ({ method: 'GET', url: `http://localhost${proxyUrl(name)}`, mode: 'cors' });
+    const request = (name: string) => ({
+      method: 'GET',
+      url: `http://localhost${proxyUrl(name)}`,
+      mode: 'cors',
+    });
     const fetchListener = harness.listeners.fetch;
     for (const name of ['K1', 'K2']) {
-      const event = { request: request(name), respondWith: jest.fn(), waitUntil: jest.fn() };
+      const event = {
+        request: request(name),
+        respondWith: jest.fn(),
+        waitUntil: jest.fn(),
+      };
       fetchListener(event);
       await event.respondWith.mock.calls[0][0];
       await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));

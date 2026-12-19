@@ -43,15 +43,15 @@ describe('createImagePrefetcher protected-image additions', () => {
 
     expect(protectImages).not.toHaveBeenCalled();
     expect(protectAddedImages).toHaveBeenCalledTimes(itemUrls.length);
-    expect(
-      protectAddedImages.mock.calls.flatMap(([urls]) => urls),
-    ).toEqual(
+    expect(protectAddedImages.mock.calls.flatMap(([urls]) => urls)).toEqual(
       itemUrls.map((itemUrl, index) => `${itemUrl}:${asset(`added-${index}`)}`),
     );
     expect(buildProxyUrl).toHaveBeenCalledTimes(itemUrls.length);
-    expect(new Set(buildProxyUrl.mock.calls.map(([src, itemUrl]) => `${src}:${itemUrl}`)).size).toBe(
-      itemUrls.length,
-    );
+    expect(
+      new Set(
+        buildProxyUrl.mock.calls.map(([src, itemUrl]) => `${src}:${itemUrl}`),
+      ).size,
+    ).toBe(itemUrls.length);
 
     prefetcher.protectItems(itemUrls);
     expect(protectImages).not.toHaveBeenCalled();
