@@ -107,7 +107,7 @@ describe('inbound Opus check', () => {
       },
     ]);
   });
-  it('packs greedily, handles empty input, and rejects an oversized single record', () => {
+  it('packs greedily, handles empty input, and isolates an oversized single record', () => {
     expect(
       packInboundOpusCheckBatches({
         rulesText: 'r',
@@ -122,13 +122,22 @@ describe('inbound Opus check', () => {
         records: [record('m1'), record('m2')],
       }),
     ).toEqual([[record('m1'), record('m2')]]);
-    expect(() =>
-      packInboundOpusCheckBatches({
-        rulesText: 'x'.repeat(120000),
-        criteriaText: '',
-        records: [record('m1')],
-      }),
-    ).toThrow();
+    const records = [
+      record('small-1'),
+      recordWithBody('oversized', 'x'.repeat(120000)),
+      record('small-2'),
+    ];
+    const batches = packInboundOpusCheckBatches({
+      rulesText: '',
+      criteriaText: '',
+      records,
+    });
+    expect(messageIdsIn(batches)).toEqual(
+      records.map((item) => item.message.messageId),
+    );
+    expect(
+      batches.find((batch) => batch[0]?.message.messageId === 'oversized'),
+    ).toEqual([records[1]]);
   });
   it('keeps an oversized record between other records in its own batch', () => {
     const records = [

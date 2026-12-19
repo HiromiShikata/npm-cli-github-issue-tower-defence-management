@@ -417,12 +417,18 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('fails on a single record larger than the prompt limit without consuming it', async () => {
+  it('judges other records and reports an oversized record as unjudged', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
       write: jest.fn(),
     };
-    const triage = { runTriage: jest.fn() };
+    const triage = {
+      runTriage: jest.fn(async (_input: { model: string; prompt: string }) => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
       triageLogRepository: {
@@ -432,6 +438,7 @@ describe('RunInboundTriageCheckUseCase', () => {
             '2026-12-13T01:00:00.000Z',
             'x'.repeat(200000),
           ),
+          makeRecord('small', '2026-12-13T01:01:00.000Z', 'small'),
         ]),
       },
       triageRepository: triage,
@@ -444,10 +451,28 @@ describe('RunInboundTriageCheckUseCase', () => {
       project,
       dryRun: false,
     });
-    expect(result.kind).toBe('failed');
-    expect(triage.runTriage).not.toHaveBeenCalled();
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        recordsChecked: 1,
+        leftoverRecordCount: 1,
+        failedFollowUps: [
+          {
+            messageId: 'too-large',
+            reason: 'Opus check prompt exceeds the byte limit',
+          },
+        ],
+      }),
+    );
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(triage.runTriage.mock.calls[0][0].prompt).toContain(
+      'messageId: small',
+    );
+    expect(triage.runTriage.mock.calls[0][0].prompt).not.toContain(
+      'messageId: too-large',
+    );
     expect(state.write).toHaveBeenLastCalledWith(
-      expect.objectContaining({ consumedRecordCount: 0, checksCompleted: 0 }),
+      expect.objectContaining({ consumedRecordCount: 2, checksCompleted: 0 }),
     );
   });
 

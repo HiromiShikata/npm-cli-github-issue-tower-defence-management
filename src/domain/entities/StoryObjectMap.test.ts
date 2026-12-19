@@ -192,11 +192,11 @@ describe('buildStoryObjectMap', () => {
       },
     },
     {
-      name: 'assigns an open prefix issue to a single suffixed option',
+      name: 'does not assign an open prefix issue to a single suffixed option',
       storyOptionNames: ['X 6/5(金)'],
       issues: [createBasicIssue({ title: 'X' })],
       expectedStoryIssueUrlsByOptionId: {
-        'story-0': 'https://github.com/org/repo/issues/1',
+        'story-0': null,
       },
     },
     {
@@ -210,12 +210,12 @@ describe('buildStoryObjectMap', () => {
       },
     },
     {
-      name: 'assigns a prefix issue to the shorter child when no exact option exists',
+      name: 'does not assign a prefix issue to the shorter child when no exact option exists',
       storyOptionNames: ['Expo payment', 'Expo panel'],
       issues: [createBasicIssue({ title: 'Expo' })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': null,
-        'story-1': 'https://github.com/org/repo/issues/1',
+        'story-1': null,
       },
     },
   ];
