@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useConsoleOfflineSync } from './useConsoleOfflineSync';
 
 const syncPayload = {
@@ -49,6 +49,36 @@ describe('useConsoleOfflineSync', () => {
       expect(callOrder).toEqual(['replaceSync', 'listener']);
     } finally {
       globalThis.fetch = priorFetch;
+    }
+  });
+
+  it('does not start a second request while the previous one is still pending', async () => {
+    jest.useFakeTimers();
+    try {
+      const store = {
+        replaceSync: jest.fn(async () => undefined),
+        subscribe: jest.fn(() => () => undefined),
+      } as never;
+      const fetchFn = jest.fn(() => new Promise<Response>(() => undefined));
+      renderHook(() =>
+        useConsoleOfflineSync({
+          store,
+          baseUrl: 'https://console.example',
+          pjcode: 'acme',
+          fetchFn,
+          intervalMs: 1000,
+        }),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+      expect(fetchFn.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      jest.useRealTimers();
     }
   });
 });

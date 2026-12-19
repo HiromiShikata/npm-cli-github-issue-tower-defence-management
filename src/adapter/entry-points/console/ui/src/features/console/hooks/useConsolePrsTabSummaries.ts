@@ -19,11 +19,16 @@ export const useConsolePrsTabSummaries = (
 
     let cancelled = false;
     if (!enabled || store === null || pjcode === null) return;
+    let latestRead = 0;
     const read = async (): Promise<void> => {
+      latestRead += 1;
+      const thisRead = latestRead;
       const next: Record<string, string | null> = {};
       await Promise.all(
         items.map(async (item) => {
-          const detail = await store.readItemDetailByUrl(pjcode, item.url);
+          const detail = await store
+            .readItemDetailByUrl(pjcode, item.url)
+            .catch(() => null);
           if (detail === null) {
             next[item.projectItemId] = null;
             return;
@@ -42,7 +47,7 @@ export const useConsolePrsTabSummaries = (
           );
         }),
       );
-      if (!cancelled) setSummaries(next);
+      if (!cancelled && thisRead === latestRead) setSummaries(next);
     };
     void read();
     const unsubscribe = store.subscribe(() => void read());

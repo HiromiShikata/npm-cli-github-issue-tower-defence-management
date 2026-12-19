@@ -130,4 +130,20 @@ describe('useConsolePrsTabSummaries', () => {
       expect(result.current['id-1']).toContain('second goal'),
     );
   });
+
+  it('sets null for an item whose stored read fails', async () => {
+    const store = {
+      readItemDetailByUrl: jest
+        .fn()
+        .mockRejectedValue(new Error('read failed')),
+      subscribe: jest.fn(() => () => undefined),
+    } as unknown as ConsoleOfflineStore;
+    const items = [makeItem('PVTI_1', 1)];
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, store, 'acme', true),
+    );
+    await waitFor(() => {
+      expect(result.current).toEqual({ PVTI_1: null });
+    });
+  });
 });
