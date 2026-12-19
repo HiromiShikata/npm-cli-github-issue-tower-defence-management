@@ -59,8 +59,19 @@ describe('useConsoleItemDetailData offline first', () => {
         return () => listeners.delete(listener);
       },
     } as never;
+    const caches = {
+      client: {
+        fetchPrFiles: jest.fn(),
+        fetchPrCommits: jest.fn(),
+        fetchPullRequestStatus: jest.fn(),
+        fetchRelatedPrs: jest.fn(),
+      },
+    } as never;
+    const onLineSpy = jest
+      .spyOn(window.navigator, 'onLine', 'get')
+      .mockReturnValue(false);
     const { result } = renderHook(() =>
-      useConsoleItemDetailData(null as never, item, null, store, 'acme'),
+      useConsoleItemDetailData(caches, item, null, store, 'acme'),
     );
 
     await waitFor(() => expect(result.current.body).toBe('first body'));
@@ -87,5 +98,6 @@ describe('useConsoleItemDetailData offline first', () => {
     });
     await waitFor(() => expect(result.current.body).toBe('updated body'));
     expect(result.current.comments[0]?.body).toBe('updated comment');
+    onLineSpy.mockRestore();
   });
 });

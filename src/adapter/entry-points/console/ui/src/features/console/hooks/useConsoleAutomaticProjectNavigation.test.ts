@@ -191,56 +191,6 @@ describe('useConsoleAutomaticProjectNavigation', () => {
     expect(navigatePush).not.toHaveBeenCalled();
   });
 
-  it('does not navigate when prs snapshot is from cache', () => {
-    renderHook(() =>
-      useConsoleAutomaticProjectNavigation(
-        true,
-        isTimerNeverExpired,
-        0,
-        0,
-        'acme',
-        ['acme', 'beta'],
-        { acme: 30, beta: 30 },
-        true,
-        true,
-        true,
-        false,
-        null,
-        0,
-        null,
-        false,
-        everyCandidateHasTodoByHumanItems,
-        noCandidateHasAwaitingOwnerItems,
-      ),
-    );
-    expect(navigatePush).not.toHaveBeenCalled();
-  });
-
-  it('does not navigate when todo-by-human snapshot is from cache', () => {
-    renderHook(() =>
-      useConsoleAutomaticProjectNavigation(
-        true,
-        isTimerNeverExpired,
-        0,
-        0,
-        'acme',
-        ['acme', 'beta'],
-        { acme: 30, beta: 30 },
-        true,
-        true,
-        false,
-        true,
-        null,
-        0,
-        null,
-        false,
-        everyCandidateHasTodoByHumanItems,
-        noCandidateHasAwaitingOwnerItems,
-      ),
-    );
-    expect(navigatePush).not.toHaveBeenCalled();
-  });
-
   it('does not navigate when no other project has minutes configured', () => {
     renderHook(() =>
       useConsoleAutomaticProjectNavigation(

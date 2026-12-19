@@ -42,7 +42,7 @@ describe('useConsoleOfflineSync', () => {
         expect(replaceSync).toHaveBeenCalledWith(syncPayload),
       );
       expect(fetchSpy).toHaveBeenCalledWith(
-        'http://localhost/projects/acme/workflow-blocker/list.json',
+        '/projects/acme/workflow-blocker/list.json',
         undefined,
       );
       expect(subscribe).toHaveBeenCalled();
