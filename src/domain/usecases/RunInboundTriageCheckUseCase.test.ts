@@ -1539,16 +1539,14 @@ describe('RunInboundTriageCheckUseCase', () => {
       dryRun: false,
     });
     expect(commentOnTask).not.toHaveBeenCalled();
-    expect(result).toEqual(
-      expect.objectContaining({
-        failedFollowUps: [
-          expect.objectContaining({
-            messageId: 'message',
-            reason: expect.stringContaining(unauthorizedIssueUrl),
-          }),
-        ],
-      }),
-    );
+    expect(result).toMatchObject({
+      failedFollowUps: [
+        {
+          messageId: 'message',
+          reason: `destination ${unauthorizedIssueUrl} is not allowed`,
+        },
+      ],
+    });
   });
 
   it.each([
@@ -1597,16 +1595,14 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect(commentOnTask).toHaveBeenCalledWith(issueUrl, expect.any(String));
     else {
       expect(commentOnTask).not.toHaveBeenCalled();
-      expect(result).toEqual(
-        expect.objectContaining({
-          failedFollowUps: [
-            expect.objectContaining({
-              messageId: 'pending-message',
-              reason: expect.stringContaining(issueUrl),
-            }),
-          ],
-        }),
-      );
+      expect(result).toMatchObject({
+        failedFollowUps: [
+          {
+            messageId: 'pending-message',
+            reason: `destination ${issueUrl} is not allowed`,
+          },
+        ],
+      });
     }
   });
 });
