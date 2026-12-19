@@ -132,6 +132,36 @@ describe('createItemDetailPrefetcher large batches', () => {
     expect(onMarkdownFetched).toHaveBeenCalledTimes(0);
   });
 
+  it('redelivers unchanged local markdown on the first enqueue of a reloaded page so the protection payload stays complete', async () => {
+    const targets = [createTarget(1), createTarget(2)];
+    const store = createSignatureStore({});
+    const readLocalMarkdownSources = jest
+      .fn()
+      .mockResolvedValue(['stored markdown']);
+    const onMarkdownFetched = jest.fn();
+    const createPageLoadPrefetcher = () =>
+      createItemDetailPrefetcher({
+        client: createClient(),
+        signatureStore: store,
+        hasLocalCopy: async () => true,
+        concurrency: 4,
+        onNetworkFailure: jest.fn(),
+        readLocalMarkdownSources,
+        onMarkdownFetched,
+      });
+    const prefetcher = createPageLoadPrefetcher();
+
+    await prefetcher.enqueue(targets);
+    await waitForPrefetchToFinish(prefetcher);
+    readLocalMarkdownSources.mockClear();
+    onMarkdownFetched.mockClear();
+
+    await createPageLoadPrefetcher().enqueue(targets);
+
+    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(targets.length);
+    expect(onMarkdownFetched).toHaveBeenCalledTimes(targets.length);
+  });
+
   it('retries failed images once per enqueue without re-reading the unchanged markdown', async () => {
     const targets = [createTarget(1), createTarget(2)];
     const store = createSignatureStore({});
