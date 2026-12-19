@@ -275,6 +275,11 @@ describe('HandleScheduledEventUseCase', () => {
           },
           urlOfStoryView: 'https://github.com/test-org/test-project/issues',
           disabled: false,
+          startPreparation: {
+            defaultAgentName: 'chore',
+            configFilePath: '/path/to/config.yml',
+            maximumPreparingIssuesCount: null,
+          },
         }),
       ).resolves.toBeDefined();
       expect(mockStartPreparationUseCase.run).toHaveBeenCalled();

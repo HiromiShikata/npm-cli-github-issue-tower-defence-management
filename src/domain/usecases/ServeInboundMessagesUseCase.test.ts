@@ -268,6 +268,12 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     };
     const { deps, recordIngestResult } = dependencies({
       pendingIngestRecordRepository,
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [],
+          triageUsages: [],
+        }),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),

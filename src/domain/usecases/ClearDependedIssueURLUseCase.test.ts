@@ -2677,9 +2677,11 @@ describe('ClearDependedIssueURLUseCase race conditions', () => {
       ],
     };
     const repository = {
-      clearProjectField: jest.fn(async () => {
-        liveIssue.dependedIssueUrls = [];
-      }),
+      clearProjectField: jest.fn(
+        async (_project: Project, _fieldId: string, issue: Issue) => {
+          liveIssue.dependedIssueUrls = issue.dependedIssueUrls;
+        },
+      ),
       createComment: jest.fn().mockResolvedValue(undefined),
       updateProjectTextField: jest.fn().mockResolvedValue(undefined),
       getIssueOrPullRequestComments: jest.fn().mockResolvedValue([]),

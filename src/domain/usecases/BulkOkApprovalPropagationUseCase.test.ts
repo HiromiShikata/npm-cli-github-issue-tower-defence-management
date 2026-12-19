@@ -252,17 +252,29 @@ describe('BulkOkApprovalPropagationUseCase', () => {
       [TARGET_A, target()],
     ]);
     const repository = new FakeRepository(issues);
+    const statusByProjectId = new Map([
+      [firstProject.id, 'Awaiting Workspace'],
+      [secondProject.id, 'Awaiting Owner'],
+    ]);
     jest
       .spyOn(repository, 'get')
       .mockImplementation(async (url, selectedProject) => {
-        if (url === TARGET_A && selectedProject?.id === firstProject.id)
-          return issueOf(url, 'Awaiting Workspace');
-        if (url === TARGET_A && selectedProject?.id === secondProject.id)
-          return issueOf(url, 'Awaiting Owner');
+        if (url === TARGET_A && selectedProject?.id !== undefined)
+          return issueOf(
+            url,
+            statusByProjectId.get(selectedProject.id) ?? null,
+          );
         const current = issues.get(url);
         return current === undefined || current.status === undefined
           ? null
           : issueOf(url, current.status);
+      });
+    const updateStatus = repository.updateStatus.bind(repository);
+    jest
+      .spyOn(repository, 'updateStatus')
+      .mockImplementation(async (selectedProject, issue, statusId) => {
+        await updateStatus(selectedProject, issue, statusId);
+        statusByProjectId.set(selectedProject.id, 'Awaiting Workspace');
       });
 
     const outcomes = await new BulkOkApprovalPropagationUseCase(
@@ -281,6 +293,9 @@ describe('BulkOkApprovalPropagationUseCase', () => {
       url: TARGET_A,
       statusId: 'workspace',
     });
+    await expect(repository.get(TARGET_A, secondProject)).resolves.toEqual(
+      expect.objectContaining({ status: 'Awaiting Workspace' }),
+    );
   });
 
   it('is idempotent: a second run posts and writes nothing', async () => {
