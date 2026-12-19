@@ -81,7 +81,10 @@ const readPreviousSync = (
       return { revision: null, details: [] };
     return {
       revision:
-        typeof previous.revision === 'number' ? previous.revision : null,
+        typeof previous.revision === 'number' &&
+        Number.isFinite(previous.revision)
+          ? previous.revision
+          : null,
       details: previous.details.filter(isConsoleSyncDetail),
     };
   } catch {
@@ -264,7 +267,7 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
         ...readPreviousPullRequestInfo(syncPath),
         ...(params.pullRequestInfoByUrl ?? {}),
       },
-      previousRevision: previousSync.revision,
+      previousRevision: previousSync.revision ?? Date.now(),
       previousDetails: previousSync.details,
     }),
   );
