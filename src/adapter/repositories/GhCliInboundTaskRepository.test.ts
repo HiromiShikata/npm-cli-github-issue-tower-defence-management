@@ -2,12 +2,20 @@ import type { LocalCommandRunner } from '../../domain/usecases/adapter-interface
 import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   GhCliInboundTaskRepository,
+  RECENT_OPEN_ISSUE_WINDOW_MS,
   searchTermOf,
 } from './GhCliInboundTaskRepository';
 
 const runnerReturning = (stdout: string, exitCode = 0) => {
-  const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
-    stdout,
+  const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+    stdout: args.includes('search/issues')
+      ? stdout
+      : args.some(
+            (arg) =>
+              arg.startsWith('repos/') && arg.includes('/issues?state=open'),
+          )
+        ? '[]'
+        : stdout,
     stderr: '',
     exitCode,
   }));
@@ -17,6 +25,13 @@ const runnerReturning = (stdout: string, exitCode = 0) => {
   };
   return { runner, runCommand };
 };
+
+const GhCliInboundTaskRepositoryWithClock =
+  GhCliInboundTaskRepository as unknown as new (
+    commandRunner: LocalCommandRunner,
+    assigneeLogin: string,
+    clock?: () => Date,
+  ) => GhCliInboundTaskRepository;
 
 describe('searchTermOf', () => {
   it.each([
@@ -59,6 +74,120 @@ describe('GhCliInboundTaskRepository', () => {
       'q=repo:o/r is:issue is:open "thread-1" in:body',
     );
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
+  });
+
+  it.each([
+    {
+      name: 'returns an issue found only in the recent REST list',
+      searchItems: [],
+      recentItems: [
+        {
+          html_url: 'https://github.com/o/r/issues/20',
+          title: 'Recent task',
+          state: 'open',
+          body: 'From: :robot: general (test-model)\n\nRecent thread-1 report',
+        },
+      ],
+      expected: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/20',
+          title: 'Recent task',
+          summary: 'Recent thread-1 report',
+        },
+      ],
+    },
+    {
+      name: 'merges an issue found in both sources exactly once',
+      searchItems: [
+        {
+          html_url: 'https://github.com/o/r/issues/21',
+          title: 'Duplicate task',
+          body: 'thread-1 from search',
+        },
+      ],
+      recentItems: [
+        {
+          html_url: 'https://github.com/o/r/issues/21',
+          title: 'Duplicate task',
+          state: 'open',
+          body: 'thread-1 from recent list',
+        },
+      ],
+      expected: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/21',
+          title: 'Duplicate task',
+          summary: 'thread-1 from recent list',
+        },
+      ],
+    },
+    {
+      name: 'excludes a recent issue whose body does not contain the term',
+      searchItems: [],
+      recentItems: [
+        {
+          html_url: 'https://github.com/o/r/issues/22',
+          title: 'Unrelated task',
+          state: 'open',
+          body: 'another conversation',
+        },
+      ],
+      expected: [],
+    },
+    {
+      name: 'skips a pull request whose body contains the term',
+      searchItems: [],
+      recentItems: [
+        {
+          html_url: 'https://github.com/o/r/pull/23',
+          title: 'Matching pull request',
+          state: 'open',
+          body: 'thread-1',
+          pull_request: { url: 'https://api.github.com/repos/o/r/pulls/23' },
+        },
+      ],
+      expected: [],
+    },
+  ])('$name', async ({ searchItems, recentItems, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('search/issues')
+        ? JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          })
+        : JSON.stringify(recentItems),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+    await expect(
+      repository.searchOpenTasksMentioning('o/r', 'thread-1'),
+    ).resolves.toEqual(expected);
+  });
+
+  it('uses the injected clock minus the recent issue window for the REST request', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+    const clock = () => new Date('2026-12-19T15:00:00Z');
+    await new GhCliInboundTaskRepositoryWithClock(
+      runner,
+      assigneeLogin,
+      clock,
+    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    expect(runCommand.mock.calls[1]).toEqual([
+      'gh',
+      [
+        'api',
+        'repos/o/r/issues?state=open&since=2026-12-19T14:50:00.000Z&per_page=100',
+      ],
+    ]);
+    expect(
+      new Date(clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS).toISOString(),
+    ).toBe('2026-12-19T14:50:00.000Z');
   });
 
   it('returns the exact-title closed issue while excluding pull requests and near titles', async () => {
@@ -204,6 +333,13 @@ describe('GhCliInboundTaskRepository', () => {
     const bodyWithoutRecord =
       'Conversation id: thread-1X\nquoted Conversation id: thread-1';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (
+        args.some(
+          (arg) =>
+            arg.startsWith('repos/') && arg.includes('/issues?state=open'),
+        )
+      )
+        return { stdout: '[]', stderr: '', exitCode: 0 };
       if (!args.includes('search/issues'))
         throw new Error(`unexpected command: ${args.join(' ')}`);
       return {
@@ -258,7 +394,42 @@ describe('GhCliInboundTaskRepository', () => {
       '-f',
       'per_page=100',
     ]);
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns an exact conversation record line from the recent REST list but not near matches', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('search/issues')
+        ? JSON.stringify({ total_count: 0, items: [] })
+        : JSON.stringify([
+            {
+              html_url: 'https://github.com/o/r/issues/24',
+              title: 'Near match',
+              state: 'open',
+              body: 'quoted Conversation id: thread-2',
+            },
+            {
+              html_url: 'https://github.com/o/r/issues/25',
+              title: 'Exact match',
+              state: 'open',
+              body: 'intro\n  Conversation id: thread-2  \nend',
+            },
+          ]),
+      stderr: '',
+      exitCode: 0,
+    }));
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksRecordingConversation('o/r', 'thread-2'),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/25',
+        title: 'Exact match',
+        summary: 'Conversation id: thread-2 end',
+      },
+    ]);
   });
 
   it('does not match an issue whose only record line is in a comment', async () => {
@@ -280,7 +451,7 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
       ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
     ).resolves.toEqual([]);
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
   it('searches the issue body only', async () => {
@@ -320,7 +491,7 @@ describe('GhCliInboundTaskRepository', () => {
       runner,
       assigneeLogin,
     ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
   it('applies recording search failures to the search request', async () => {
@@ -499,6 +670,52 @@ describe('GhCliInboundTaskRepository search failures', () => {
       'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
     );
     expect(String(error)).not.toContain('ghp_');
+  });
+
+  it('throws an inbound search rate-limit error for a REST recent-list failure', async () => {
+    const recentRateLimitStderr =
+      'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
+    );
+    const error = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    )
+      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
+      Date.parse('2026-12-19T16:00:00Z') / 1000,
+    );
+    expect(runCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws a plain error for a non-rate-limit REST recent-list failure', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
+    );
+    const error = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    )
+      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
+    expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
   it('includes the stderr text in the comment and issue creation failures', async () => {
