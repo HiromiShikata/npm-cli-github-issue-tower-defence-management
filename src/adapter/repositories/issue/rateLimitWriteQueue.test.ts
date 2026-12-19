@@ -234,12 +234,14 @@ describe('resendQueuedRateLimitWrites', () => {
       queuedWrite({ id: 'second', rateLimitResetAt: null }),
     ]);
     const calls: string[] = [];
+    let attempts = 0;
     const log: string[] = [];
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({
         postComment: async () => {
-          if (calls.length === 0) throw new Error('permanent failure');
+          attempts += 1;
+          if (attempts === 1) throw new Error('permanent failure');
           calls.push('second');
         },
       }),
