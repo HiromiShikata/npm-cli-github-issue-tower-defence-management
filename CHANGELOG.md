@@ -1,3 +1,10 @@
+# [2.267.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.266.0...v2.267.0) (2026-12-19)
+
+
+### Features
+
+* **console:** rebuild the console as offline-first with a bulk device sync ([#4126](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4126)) ([5ebbc78](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5ebbc7805db7ce99d75bb9ab521d720bf5a22190))
+
 # [2.266.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.6...v2.266.0) (2026-12-19)
 
 
