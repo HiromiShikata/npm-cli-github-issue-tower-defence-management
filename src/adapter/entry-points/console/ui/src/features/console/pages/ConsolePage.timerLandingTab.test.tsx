@@ -172,7 +172,7 @@ const createHarness = (
       return {
         ok: true,
         status: 200,
-        json: async () => ({ body: '# body' }),
+        json: async () => ({ ok: true, body: '# body' }),
       };
     }
     return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
@@ -201,10 +201,14 @@ const renderTimerModeConsoleAndSwitchProject = async (
     expect(view.getByText(acmeAwaitingOwnerItem.title)).toBeInTheDocument();
   });
   jest.setSystemTime(61 * 1000);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1_000);
+  });
   fireEvent.click(view.getByText(acmeAwaitingOwnerItem.title));
   fireEvent.click(await view.findByText('Approve & Merge'));
   await act(async () => {
     await settlePersistence();
+    await jest.advanceTimersByTimeAsync(60_000);
   });
   await waitFor(() => {
     expect(window.location.pathname).toContain('/projects/beta/');
