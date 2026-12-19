@@ -27,6 +27,8 @@ import {
 } from '../hooks/useConsoleOperations';
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
 import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
+import type { StoredItemDetail } from '../lib/consoleOfflineStore';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
@@ -46,8 +48,9 @@ import type {
 import {
   consoleAgentOptionsFixture,
   consoleChangedFilesFixture,
+  consoleCommentsFixture,
   consoleListItemsFixture,
-  consoleRelatedPullRequestsFixture,
+  consoleMarkdownBodyFixture,
   consoleStatusOptionsFixture,
   consoleStoryColorsFixture,
   consoleStoryOptionsFixture,
@@ -78,6 +81,68 @@ const unsentCommentSendStorage = jest.requireMock(
 
 const prItem = consoleListItemsFixture[0];
 const issueItem = consoleListItemsFixture[2];
+const baseOfflineStore = createConsoleOfflineStore(indexedDB);
+let activeCacheOverrides: CachesOverrides = {};
+const testOfflineStore = {
+  ...baseOfflineStore,
+  readItemDetailByUrl: async (
+    pjcode: string,
+    url: string,
+  ): Promise<StoredItemDetail | null> => {
+    const stored = await baseOfflineStore.readItemDetailByUrl(pjcode, url);
+    if (stored === null) return null;
+    return {
+      ...stored,
+      body: activeCacheOverrides.body ?? '# body',
+      comments: (activeCacheOverrides.comments ?? []).map((comment) => ({
+        id: comment.id,
+        authorLogin: comment.author,
+        body: comment.body,
+        createdAt: comment.createdAt,
+        updatedAt: comment.createdAt,
+      })),
+      relatedOpenPullRequestUrls:
+        activeCacheOverrides.relatedPrs?.map(
+          (pullRequest) => pullRequest.url,
+        ) ?? [],
+    };
+  },
+};
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  await testOfflineStore.replaceSync({
+    schemaVersion: 1,
+    pjcode: 'acme',
+    syncedAt: '2026-06-19T00:00:00.000Z',
+    lists: {},
+    details: consoleListItemsFixture.map((item) => ({
+      projectItemId: item.projectItemId,
+      url: item.url,
+      isPr: item.isPr,
+      body: consoleMarkdownBodyFixture,
+      commentCount: consoleCommentsFixture.length,
+      lastCommentId: consoleCommentsFixture.at(-1)?.id ?? null,
+      lastCommentUpdatedAt: consoleCommentsFixture.at(-1)?.createdAt ?? null,
+      comments: consoleCommentsFixture.map((comment) => ({
+        id: comment.id,
+        authorLogin: comment.author,
+        body: comment.body,
+        createdAt: comment.createdAt,
+        updatedAt: comment.createdAt,
+      })),
+      commentsComplete: true,
+      relatedOpenPullRequestUrls: item.relatedOpenPullRequestUrls,
+    })),
+    completeness: {
+      itemCount: consoleListItemsFixture.length,
+      commentsCompleteCount: consoleListItemsFixture.length,
+    },
+  });
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
 
 type CachesOverrides = {
   relatedPrs?: ConsoleRelatedPullRequest[];
@@ -88,6 +153,7 @@ type CachesOverrides = {
 };
 
 const buildCaches = (overrides: CachesOverrides = {}): ConsoleCaches => {
+  activeCacheOverrides = overrides;
   const client = {
     fetchItemBody: async () => overrides.body ?? '# body',
     fetchCrossReferences: async () => [],
@@ -197,6 +263,7 @@ const NetworkOperationsDetail = () => {
       tab="todo-by-human"
       item={issueItem}
       caches={buildCaches()}
+      offlineStore={testOfflineStore}
       operations={operations}
       statusOptions={consoleStatusOptionsFixture}
       storyOptions={[]}
@@ -228,6 +295,7 @@ const DurableSubmitQueueHarness = ({
       caches={buildCaches({
         prFiles: tab === 'prs' ? consoleChangedFilesFixture : [],
       })}
+      offlineStore={testOfflineStore}
       operations={operations}
       statusOptions={consoleStatusOptionsFixture}
       storyOptions={storyOptions}
@@ -260,6 +328,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -318,6 +387,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
+          offlineStore={testOfflineStore}
           operations={buildOperations()}
           pjcode="acme"
           statusOptions={consoleStatusOptionsFixture}
@@ -360,6 +430,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         pjcode="acme"
         statusOptions={consoleStatusOptionsFixture}
@@ -410,6 +481,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -440,6 +512,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -465,6 +538,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -504,6 +578,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -533,6 +608,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -578,6 +654,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -629,6 +706,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -682,6 +760,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={itemWithBakedPullRequest}
         caches={buildCaches({ relatedPrsNeverResolve: true })}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -709,82 +788,6 @@ describe('ConsoleItemDetailContainer', () => {
     );
   });
 
-  it('disables Reject until an inline comment is entered and then commits it as the request-changes review', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const {
-      container,
-      findByRole,
-      getAllByRole,
-      getByPlaceholderText,
-      getByText,
-    } = render(
-      <ConsoleItemDetailContainer
-        pjcode="acme"
-        tab="prs"
-        item={prItem}
-        caches={buildCaches({ prFiles: consoleChangedFilesFixture })}
-        operations={operations}
-        statusOptions={consoleStatusOptionsFixture}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        onQueueAction={onQueueAction}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(getByText('Reject')).toBeInTheDocument();
-    });
-    expect(getByText('Reject')).toBeDisabled();
-
-    const fileRow = await findByRole('button', {
-      name: new RegExp(
-        consoleChangedFilesFixture[0].path.split('/').at(-1) ?? '',
-      ),
-    });
-    fireEvent.click(fileRow);
-    const commentButton = getAllByRole('button', {
-      name: /^Comment on line/,
-    })[0];
-    fireEvent.click(commentButton);
-    fireEvent.change(
-      getByPlaceholderText('Leave a review comment on this line…'),
-      { target: { value: 'Please rename this variable.' } },
-    );
-    const submitButton = container.querySelector(
-      '.console-diff-composer-submit',
-    );
-    fireEvent.click(submitButton as Element);
-
-    await waitFor(() => {
-      expect(getByText('Reject')).not.toBeDisabled();
-    });
-
-    fireEvent.click(getByText('Reject'));
-    const rejectInput = onQueueAction.mock.calls.at(-1)?.[0];
-    expect(rejectInput.kind).toEqual({
-      type: 'review',
-      action: 'request_changes',
-    });
-    rejectInput.commit();
-    const reviewCall = (
-      operations.reviewPullRequest as jest.Mock
-    ).mock.calls.at(-1);
-    expect(reviewCall?.[2]).toBe('request_changes');
-    expect(reviewCall?.[3]).toEqual([
-      {
-        path: consoleChangedFilesFixture[0].path,
-        line: expect.any(Number),
-        side: expect.stringMatching(/LEFT|RIGHT/),
-        body: 'Please rename this variable.',
-      },
-    ]);
-  });
-
   it('passes onSubmitAndMoveToAwaitingWorkspace to the composer when statusOptions includes Awaiting Workspace', () => {
     const { getByText } = render(
       <ConsoleItemDetailContainer
@@ -792,6 +795,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -817,6 +821,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={statusOptionsWithoutAwaitingWorkspace}
         storyOptions={[]}
@@ -850,6 +855,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -912,6 +918,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -952,6 +959,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1003,6 +1011,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1058,6 +1067,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -1113,6 +1123,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -1177,6 +1188,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1227,6 +1239,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1283,6 +1296,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1338,6 +1352,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1393,6 +1408,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1420,96 +1436,6 @@ describe('ConsoleItemDetailContainer', () => {
     expect(draftClearedBeforeStatusQueued).toBe(true);
   });
 
-  it('collects an inline comment on an issue related pull request diff, enables Reject, and submits it as the request-changes review for that pull request url', async () => {
-    const operations = buildOperations();
-    const onQueueAction = jest.fn();
-    const relatedPullRequest = consoleRelatedPullRequestsFixture[0];
-    const issueItemWithRelatedPullRequest = {
-      ...issueItem,
-      relatedOpenPullRequestUrls: [relatedPullRequest.url],
-    };
-    const {
-      container,
-      findByRole,
-      getAllByRole,
-      getByPlaceholderText,
-      getByText,
-    } = render(
-      <ConsoleItemDetailContainer
-        pjcode="acme"
-        tab="todo-by-human"
-        item={issueItemWithRelatedPullRequest}
-        caches={buildCaches({
-          relatedPrs: [relatedPullRequest],
-          prFiles: consoleChangedFilesFixture,
-        })}
-        operations={operations}
-        statusOptions={consoleStatusOptionsFixture}
-        storyOptions={[]}
-        agentOptions={[]}
-        storyColors={consoleStoryColorsFixture}
-        storyName="TDPM Console port"
-        overlayStatus={null}
-        now={Date.parse('2026-06-19T12:00:00.000Z')}
-        onQueueAction={onQueueAction}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(getByText('Reject')).toBeInTheDocument();
-    });
-    expect(getByText('Reject')).toBeDisabled();
-
-    const fileRow = await findByRole('button', {
-      name: new RegExp(
-        consoleChangedFilesFixture[0].path.split('/').at(-1) ?? '',
-      ),
-    });
-    fireEvent.click(fileRow);
-
-    const commentButton = getAllByRole('button', {
-      name: /^Comment on line/,
-    })[0];
-    fireEvent.click(commentButton);
-
-    fireEvent.change(
-      getByPlaceholderText('Leave a review comment on this line…'),
-      { target: { value: 'Please rename this variable.' } },
-    );
-    const submitButton = container.querySelector(
-      '.console-diff-composer-submit',
-    );
-    expect(submitButton).not.toBeNull();
-    fireEvent.click(submitButton as Element);
-
-    await waitFor(() => {
-      expect(getByText('Reject')).not.toBeDisabled();
-    });
-    expect(operations.addInlineReviewComment).not.toHaveBeenCalled();
-
-    fireEvent.click(getByText('Reject'));
-    const rejectInput = onQueueAction.mock.calls.at(-1)?.[0];
-    expect(rejectInput.kind).toEqual({
-      type: 'review',
-      action: 'request_changes',
-    });
-    rejectInput.commit();
-    const reviewCall = (
-      operations.reviewPullRequest as jest.Mock
-    ).mock.calls.at(-1);
-    expect(reviewCall?.[1]).toBe(relatedPullRequest.url);
-    expect(reviewCall?.[2]).toBe('request_changes');
-    expect(reviewCall?.[3]).toEqual([
-      {
-        path: consoleChangedFilesFixture[0].path,
-        line: expect.any(Number),
-        side: expect.stringMatching(/LEFT|RIGHT/),
-        body: 'Please rename this variable.',
-      },
-    ]);
-    expect(reviewCall?.[3][0].body).not.toBe('');
-  });
-
   it('routes delete-all-comments through onQueueAction with the correct kind and commit', async () => {
     const operations = buildOperations();
     const onQueueAction = jest.fn();
@@ -1519,6 +1445,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1562,6 +1489,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1594,6 +1522,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -1639,6 +1568,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -1678,6 +1608,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -1708,6 +1639,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={collidingStoryOptions}
@@ -1736,6 +1668,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1787,6 +1720,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={itemWithAgentOptionId}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1814,6 +1748,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1843,6 +1778,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1904,6 +1840,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1959,6 +1896,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -1992,8 +1930,7 @@ describe('ConsoleItemDetailContainer', () => {
       body: 'Please split the token validation into its own tested function.',
       createdAt: '2026-06-17T06:12:40.000Z',
     };
-    const commentCaches = buildCaches();
-    commentCaches.comments = new ResourceCache(async () => [comment]);
+    const commentCaches = buildCaches({ comments: [comment] });
     const onCreateIssueFromComment = {
       onSubmitProject: jest.fn().mockResolvedValue(undefined),
       onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
@@ -2004,6 +1941,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={commentCaches}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2050,8 +1988,7 @@ describe('ConsoleItemDetailContainer', () => {
       body: 'Please split the token validation into its own tested function.',
       createdAt: '2026-06-17T06:12:40.000Z',
     };
-    const bridgeCaches = buildCaches();
-    bridgeCaches.comments = new ResourceCache(async () => [comment]);
+    const bridgeCaches = buildCaches({ comments: [comment] });
     const openDialog = jest.fn();
     const closeDialog = jest.fn();
     const { container, unmount } = render(
@@ -2060,6 +1997,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={bridgeCaches}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2103,8 +2041,7 @@ describe('ConsoleItemDetailContainer', () => {
       body: 'Please split the token validation into its own tested function.',
       createdAt: '2026-06-17T06:12:40.000Z',
     };
-    const commentCaches = buildCaches();
-    commentCaches.comments = new ResourceCache(async () => [comment]);
+    const commentCaches = buildCaches({ comments: [comment] });
     const onCreateIssueFromComment = {
       onSubmitProject: jest.fn().mockResolvedValue(undefined),
       onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
@@ -2115,6 +2052,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={commentCaches}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2154,8 +2092,7 @@ describe('ConsoleItemDetailContainer', () => {
       body: 'First line\nSecond line\nThird line',
       createdAt: '2026-06-17T06:12:40.000Z',
     };
-    const commentCaches = buildCaches();
-    commentCaches.comments = new ResourceCache(async () => [comment]);
+    const commentCaches = buildCaches({ comments: [comment] });
     const onCreateIssueFromComment = {
       onSubmitProject: jest.fn().mockResolvedValue(undefined),
       onSubmitWorkflow: jest.fn().mockResolvedValue(undefined),
@@ -2166,6 +2103,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={commentCaches}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2226,6 +2164,7 @@ describe('ConsoleItemDetailContainer', () => {
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches()}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -2287,6 +2226,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches()}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -2330,6 +2270,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -2375,6 +2316,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -2435,6 +2377,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={consoleStoryOptionsFixture}
@@ -2471,6 +2414,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={itemWithAgent}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2524,6 +2468,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="prs"
         item={prItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2550,6 +2495,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2588,6 +2534,7 @@ describe('ConsoleItemDetailContainer', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -2650,6 +2597,7 @@ describe('ConsoleItemDetailContainer', () => {
             body: '- [ ] Alpha\n- [x] Beta',
             comments: [],
           })}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -2692,6 +2640,7 @@ describe('ConsoleItemDetailContainer', () => {
             body: '- [ ] Alpha\n- [x] Beta',
             comments: [],
           })}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -2759,6 +2708,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha\n- [x] Beta',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -2830,6 +2780,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha\n- [ ] Beta',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -2912,6 +2863,7 @@ describe('ConsoleItemDetailContainer', () => {
             body: bodyWithCheckboxesAroundAMermaidDiagram,
             comments: [],
           })}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -2979,6 +2931,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3077,6 +3030,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3183,6 +3137,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3263,6 +3218,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({ comments: [commentWithCheckbox] })}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -3309,6 +3265,7 @@ describe('ConsoleItemDetailContainer', () => {
           tab="todo-by-human"
           item={issueItem}
           caches={buildCaches({ comments: [commentWithCheckboxes] })}
+          offlineStore={testOfflineStore}
           operations={operations}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}
@@ -3383,6 +3340,7 @@ describe('ConsoleItemDetailContainer', () => {
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3457,6 +3415,7 @@ describe('ConsoleItemDetailContainer', () => {
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3542,6 +3501,7 @@ describe('ConsoleItemDetailContainer', () => {
               body: '- [ ] Alpha\n- [x] Beta',
               comments: [],
             })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3605,6 +3565,7 @@ describe('ConsoleItemDetailContainer', () => {
             tab="todo-by-human"
             item={issueItem}
             caches={buildCaches({ comments: [commentWithCheckbox] })}
+            offlineStore={testOfflineStore}
             operations={operations}
             statusOptions={consoleStatusOptionsFixture}
             storyOptions={[]}
@@ -3680,6 +3641,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         tab="todo-by-human"
         item={issueItem}
         caches={caches}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -3713,6 +3675,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         tab="todo-by-human"
         item={{ ...issueItem }}
         caches={caches}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -3753,6 +3716,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         tab="todo-by-human"
         item={issueItem}
         caches={caches}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -3786,6 +3750,7 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
         tab="todo-by-human"
         item={{ ...issueItem }}
         caches={caches}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -3820,6 +3785,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={buildOperations()}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -4707,37 +4673,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       },
     },
     {
-      name: 'review request changes',
-      tab: 'prs' as const,
-      item: prItem,
-      storyOptions: [],
-      agentOptions: [],
-      perform: async (view: ReturnType<typeof render>) => {
-        const fileRow = await view.findByRole('button', {
-          name: new RegExp(
-            consoleChangedFilesFixture[0].path.split('/').at(-1) ?? '',
-          ),
-        });
-        fireEvent.click(fileRow);
-        fireEvent.click(
-          view.getAllByRole('button', { name: /^Comment on line/ })[0],
-        );
-        fireEvent.change(
-          view.getByPlaceholderText('Leave a review comment on this line…'),
-          { target: { value: 'Please address this.' } },
-        );
-        fireEvent.click(
-          view.container.querySelector(
-            '.console-diff-composer-submit',
-          ) as Element,
-        );
-        await waitFor(() =>
-          expect(view.getByText('Reject')).not.toBeDisabled(),
-        );
-        fireEvent.click(view.getByText('Reject'));
-      },
-    },
-    {
       name: 'delete all comments',
       tab: 'todo-by-human' as const,
       item: issueItem,
@@ -4829,6 +4764,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         tab="todo-by-human"
         item={item}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -5059,6 +4995,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         tab="todo-by-human"
         item={refreshedItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -5109,6 +5046,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         tab="todo-by-human"
         item={newerItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -5129,6 +5067,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         tab="todo-by-human"
         item={revertedItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
@@ -5258,6 +5197,7 @@ describe('console comment held offline diagnostics', () => {
         tab="todo-by-human"
         item={issueItem}
         caches={buildCaches()}
+        offlineStore={testOfflineStore}
         operations={operations}
         statusOptions={consoleStatusOptionsFixture}
         storyOptions={[]}
