@@ -679,6 +679,119 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
+  it('attempts every sent-record comment after one sent-record comment fails', async () => {
+    const sentRecordTasks = [
+      { issueUrl: 'https://github.com/o/r/issues/10', title: 'Sent record 1' },
+      { issueUrl: 'https://github.com/o/r/issues/11', title: 'Sent record 2' },
+      { issueUrl: 'https://github.com/o/r/issues/12', title: 'Sent record 3' },
+    ];
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+      comment: jest.fn(async (issueUrl: string) => {
+        if (issueUrl === sentRecordTasks[1].issueUrl) {
+          throw new Error('sent-record comment failed');
+        }
+      }),
+    });
+
+    const result = await run(fakes, [message('m1')]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTasks[0].issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTasks[2].issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'failed',
+        reason: 'sent-record comment failed',
+      },
+    ]);
+    expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('does not comment sent-record tasks when reserving a new task is rate limited', async () => {
+    const fakes = fakesWith({
+      sentRecordSearch: jest.fn(async () => [taskA]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await useCaseWith(fakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [message('m1')],
+      reserveNewTask: () => false,
+    });
+
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          messageKey: 'gmail:m1',
+          outcome: 'rateLimited',
+        }),
+      ]),
+    );
+    expect([...fakes.processed]).toEqual([]);
+  });
+
+  it('comments a sent-record task only once when it is also the existing task', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'sender@example.com' ? [taskA] : [],
+      ),
+      sentRecordSearch: jest.fn(async () => [taskA]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    await run(fakes, [message('m1')]);
+
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.stringContaining('Conversation id: thread-m1'),
+    );
+  });
+
   it('keeps the body-line match behavior when no sent-record task is found', async () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),

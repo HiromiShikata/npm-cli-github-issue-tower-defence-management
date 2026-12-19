@@ -512,6 +512,68 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
+  it('rejects when the sent-record comments lookup fails', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/31',
+                  title: 'Comments lookup failure',
+                  body: 'No sent record here',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : {
+            stdout: '',
+            stderr: 'gh: Not Found (HTTP 404)',
+            exitCode: 1,
+          },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksWithSentRecordInConversation('o/r', 'thread-1'),
+    ).rejects.toThrow(/comments lookup/);
+  });
+
+  it('rejects a sent-record comments lookup rate limit as InboundSearchRateLimitError', async () => {
+    const recentRateLimitStderr =
+      'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/32',
+                  title: 'Comments lookup rate limit',
+                  body: 'No sent record here',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksWithSentRecordInConversation('o/r', 'thread-1'),
+    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+  });
+
   it('keeps body-line conversation search separate from sent-record search', async () => {
     const conversationId = 'a1b2c3d4e5f60002';
     const searchItems = [
