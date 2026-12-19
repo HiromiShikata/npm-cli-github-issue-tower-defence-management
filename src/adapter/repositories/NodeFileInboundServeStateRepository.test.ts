@@ -42,5 +42,27 @@ describe('NodeFileInboundServeStateRepository', () => {
     expect(loaded.gmailMessagesListedAtIso).toBeNull();
     expect(loaded.chatBaselineAtIso).toBeNull();
     expect(loaded.recentNewTaskCreatedAtIso).toEqual([]);
+    expect(
+      (loaded as typeof loaded & { consumedCodeHolds?: unknown[] })
+        .consumedCodeHolds,
+    ).toEqual([]);
+  });
+
+  it('persists consumed-code holds and reloads them after a restart', () => {
+    const file = path.join(directory, 'consumed-code-holds.json');
+    const first = new NodeFileInboundServeStateRepository(file);
+    first.update(
+      () =>
+        ({
+          consumedCodeHolds: [
+            { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
+          ],
+        }) as never,
+    );
+    const restarted = new NodeFileInboundServeStateRepository(file).load();
+    expect(
+      (restarted as typeof restarted & { consumedCodeHolds?: unknown[] })
+        .consumedCodeHolds,
+    ).toEqual([{ messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' }]);
   });
 });

@@ -34,6 +34,27 @@ describe('parseInboundServeConfig', () => {
     expect(parseInboundServeConfig(valid)).toEqual(valid);
   });
 
+  it('parses a valid optional consumed-code notice', () => {
+    const configured = {
+      ...valid,
+      gmail: {
+        ...valid.gmail,
+        consumedCodeNotice: {
+          subjectIncludesAny: ['verification code', 'one-time passcode'],
+          labelName: 'consumed-code-label',
+          waitMinutes: 5,
+        },
+      },
+    };
+    expect(parseInboundServeConfig(configured)).toEqual(configured);
+  });
+
+  it('leaves the optional consumed-code notice absent when it is not configured', () => {
+    expect(parseInboundServeConfig(valid).gmail).not.toHaveProperty(
+      'consumedCodeNotice',
+    );
+  });
+
   it.each([
     {
       name: 'missing state path',
@@ -74,6 +95,52 @@ describe('parseInboundServeConfig', () => {
       },
       key: 'receivedLabelNames',
     },
+    ...[
+      {
+        name: 'empty consumed-code subject list',
+        consumedCodeNotice: {
+          subjectIncludesAny: [],
+          labelName: 'consumed-code-label',
+          waitMinutes: 5,
+        },
+      },
+      {
+        name: 'non-string consumed-code subject entry',
+        consumedCodeNotice: {
+          subjectIncludesAny: [5],
+          labelName: 'consumed-code-label',
+          waitMinutes: 5,
+        },
+      },
+      {
+        name: 'empty consumed-code label name',
+        consumedCodeNotice: {
+          subjectIncludesAny: ['verification code'],
+          labelName: '',
+          waitMinutes: 5,
+        },
+      },
+      {
+        name: 'negative consumed-code wait',
+        consumedCodeNotice: {
+          subjectIncludesAny: ['verification code'],
+          labelName: 'consumed-code-label',
+          waitMinutes: -1,
+        },
+      },
+      {
+        name: 'non-finite consumed-code wait',
+        consumedCodeNotice: {
+          subjectIncludesAny: ['verification code'],
+          labelName: 'consumed-code-label',
+          waitMinutes: Infinity,
+        },
+      },
+    ].map(({ name, consumedCodeNotice }) => ({
+      name,
+      raw: { ...valid, gmail: { ...valid.gmail, consumedCodeNotice } },
+      key: 'consumedCodeNotice',
+    })),
   ])('rejects $name and names $key', ({ raw, key }) => {
     expect(() => parseInboundServeConfig(raw)).toThrow(key);
   });

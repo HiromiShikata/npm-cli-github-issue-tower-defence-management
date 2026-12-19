@@ -12,6 +12,10 @@ describe('labelNameForOutcome', () => {
     { outcome: 'taskCreated', expected: 'new-task-label' },
     { outcome: 'ignored', expected: 'no-action-label' },
     {
+      outcome: 'consumedByAgent' as InboundOutcome,
+      expected: 'no-action-label',
+    },
+    {
       outcome: 'calendarNotificationExcluded',
       expected: 'no-action-label',
     },
