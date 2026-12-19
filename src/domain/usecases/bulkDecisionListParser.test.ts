@@ -61,4 +61,30 @@ describe('parseBulkDecisionList', () => {
       },
     ]);
   });
+
+  it('only parses decisions under the current report heading', () => {
+    const body = [
+      '## 前日の結果',
+      '- 前日の報告',
+      '  - https://github.com/o/r/issues/1',
+      '  - 判断 1: old decision 割合が最も高い選択肢は `old`（100%）です。',
+      '## 今の結果',
+      '- 今の報告',
+      '  - https://github.com/o/r/issues/2',
+      '  - 判断 1: current decision 割合が最も高い選択肢は `current`（100%）です。',
+    ].join('\n');
+
+    expect(parseBulkDecisionList(body)).toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/2',
+        decisions: [
+          {
+            decisionNumber: 1,
+            decisionText: 'current decision',
+            approvedOptionName: 'current',
+          },
+        ],
+      },
+    ]);
+  });
 });

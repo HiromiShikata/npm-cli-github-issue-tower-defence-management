@@ -62,4 +62,31 @@ describe('slackCursorsAfter', () => {
       }),
     ).toEqual({ C1: '2', C2: '5', C3: '9' });
   });
+
+  it('does not advance past a failed message when another message has the same timestamp', () => {
+    const processedMessage: SlackPolledEntry['message'] = {
+      messageId: 'processed',
+      channel: 'slack',
+      conversationId: 'C1',
+      senderAddress: 'slack:U1',
+      sentAtIso: '2026-12-13T00:00:00.000Z',
+      subject: 'processed',
+      body: 'processed',
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    };
+    const failedMessage = { ...processedMessage, messageId: 'failed' };
+
+    expect(
+      slackCursorsAfter({
+        previous: { C1: '4' },
+        entries: [
+          { channelId: 'C1', ts: '5', message: processedMessage },
+          { channelId: 'C1', ts: '5', message: failedMessage },
+        ],
+        isFullyProcessed: (message) => message.messageId === 'processed',
+      }),
+    ).toEqual({ C1: '4' });
+  });
 });

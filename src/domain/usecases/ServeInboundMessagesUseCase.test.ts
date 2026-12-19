@@ -1909,6 +1909,46 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow('Gmail label ensure (message m1) failed: label down');
   });
 
+  it('retries Gmail result labeling after a labeling failure instead of treating the message as processed', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'taskCreated',
+            issueUrl: 'https://github.com/example/tasks/issues/9',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const addLabel = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('label write failed'))
+      .mockResolvedValue(undefined);
+    const { deps, acked } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        addLabel,
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('label write failed');
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
+
+    expect(addLabel).toHaveBeenCalledTimes(2);
+    expect(acked).toEqual(['ack-1']);
+  });
+
   it('names the failing message and a redacted reason when triage fails', async () => {
     const { deps } = dependencies({
       processMessages: {

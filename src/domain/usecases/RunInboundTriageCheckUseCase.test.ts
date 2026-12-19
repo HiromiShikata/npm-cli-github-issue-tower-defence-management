@@ -451,6 +451,44 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
+  it('continues checking other records when one record cannot fit in a prompt batch', async () => {
+    const records = [
+      makeRecord('oversized', '2026-12-13T01:00:00.000Z', 'x'.repeat(100000)),
+      makeRecord('small', '2026-12-13T01:01:00.000Z', 'small'),
+    ];
+    const state = {
+      read: jest.fn(async () => initialState()),
+      write: jest.fn(),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(triage.runTriage).toHaveBeenCalled();
+    expect(triage.runTriage.mock.calls[0][0].prompt).toContain(
+      'messageId: small',
+    );
+  });
+
   it('leaves the consumed count unchanged when Claude throws', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
@@ -1346,7 +1384,11 @@ describe('RunInboundTriageCheckUseCase', () => {
         reason: 'judgement was wrong',
       },
     ]);
-  const checkWithCorrection = (rawText: string, taskRepository: typeof tasks) =>
+  const checkWithCorrection = (
+    rawText: string,
+    taskRepository: typeof tasks,
+    projectOverride: InboundIngestProjectConfig = project,
+  ) =>
     new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: {
         read: jest.fn(async () => initialState()),
@@ -1370,7 +1412,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       opusModel: 'opus',
       rulesText: 'rules',
       criteriaText: 'criteria',
-      project,
+      project: projectOverride,
       dryRun: false,
     });
 
@@ -1428,6 +1470,33 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect.objectContaining({
         title: inboundNewTaskTitleOf(record.message),
       }),
+    );
+  });
+
+  it('applies title-based labels when an action correction creates a task', async () => {
+    const taskRepository = {
+      ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
+        title: 'new task',
+      })),
+    };
+    await checkWithCorrection(
+      correctionOutput('message', 'action', null),
+      taskRepository,
+      {
+        ...project,
+        newTaskLabelNames: ['inbound-message'],
+        newTaskLabelRules: [
+          { titleIncludesAny: ['subject'], labelNames: ['subject-label'] },
+        ],
+      },
+    );
+
+    expect(taskRepository.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ labelNames: ['inbound-message', 'subject-label'] }),
     );
   });
 

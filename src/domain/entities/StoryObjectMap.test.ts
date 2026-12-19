@@ -161,6 +161,17 @@ describe('buildStoryObjectMap', () => {
     },
   );
 
+  it('does not select a general issue without the Story label as the story issue', () => {
+    const result = buildStoryObjectMap({
+      project: basicProject,
+      issues: [
+        createBasicIssue({ title: 'Story A', labels: ['bug'] }),
+      ],
+    });
+
+    expect(result.get('story-1')?.storyIssue).toBeNull();
+  });
+
   const storyIssuePrefixResolutionCases: {
     name: string;
     storyOptionNames: string[];

@@ -160,6 +160,24 @@ describe('gmailMessageToInboundMessage', () => {
     expect(result.body).toBe('Hello world');
   });
 
+  it('keeps the destination URL from an HTML link in the inbound body', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'html-link',
+      threadId: 'thread-html-link',
+      internalDate: '1734048000000',
+      payload: {
+        mimeType: 'text/html',
+        body: {
+          data: Buffer.from(
+            '<p>Open <a href="https://example.com/request">the request</a></p>',
+          ).toString('base64url'),
+        },
+      },
+    });
+
+    expect(result.body).toContain('https://example.com/request');
+  });
+
   it('scales HTML parsing linearly for an unterminated tag sequence', () => {
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);

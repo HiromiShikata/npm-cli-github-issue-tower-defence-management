@@ -41,9 +41,9 @@ describe('isCalendarNotificationInboundMessage', () => {
       '招待状',
       'キャンセルされた予定',
     ].map((prefix) => ({
-      name: `${prefix} subject`,
+      name: `${prefix} subject from a normal sender`,
       message: { ...baseMessage, subject: `${prefix}Weekly sync` },
-      expected: true,
+      expected: prefix === 'Invitation: ' ? false : true,
     })),
     {
       name: 'normal domain with the full calendar subject',
