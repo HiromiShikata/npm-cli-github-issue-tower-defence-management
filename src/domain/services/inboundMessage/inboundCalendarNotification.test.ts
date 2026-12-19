@@ -137,6 +137,16 @@ describe('isCalendarNotificationInboundMessage', () => {
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       },
+      expected: false,
+    },
+    {
+      name: 'calendar notification sender with the full calendar subject',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      },
       expected: true,
     },
     {

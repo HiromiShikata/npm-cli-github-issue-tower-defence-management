@@ -178,6 +178,21 @@ describe('gmailMessageToInboundMessage', () => {
     expect(result.body).toContain('https://example.com/request');
   });
 
+  it('parses an unterminated anchor flood of 150000 characters within one second', () => {
+    const body = '<a '.repeat(50000);
+    const startedAt = performance.now();
+    gmailMessageToInboundMessage({
+      id: 'html-anchor-flood',
+      threadId: 'thread-html-anchor-flood',
+      internalDate: '1734048000000',
+      payload: {
+        mimeType: 'text/html',
+        body: { data: Buffer.from(body).toString('base64url') },
+      },
+    });
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
   it('scales HTML parsing linearly for an unterminated tag sequence', () => {
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);

@@ -84,6 +84,14 @@ describe('ClearPastNextActionDateHourUseCase - date clear race re-read', () => {
         ],
       },
       {
+        name: 'does not clear the Next Action Hour when the live Next Action Hour was removed after the snapshot',
+        issue: openIssueWithHourAndDate,
+        liveGetResponsesInCallOrder: [
+          { ...openIssueWithHourAndDate, nextActionHour: null },
+        ],
+        expectedClearProjectFieldCalls: [],
+      },
+      {
         name: 'does not clear the Date field when only the live Next Action Hour was reconfigured on the same date',
         issue: openIssueWithHourAndDate,
         liveGetResponsesInCallOrder: [
