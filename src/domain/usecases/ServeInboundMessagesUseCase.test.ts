@@ -380,13 +380,7 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
     expect(consumedCodeHoldsOf(state.state)).toHaveLength(1);
 
-    deps.config = {
-      ...deps.config,
-      gmail: {
-        ...deps.config.gmail,
-        consumedCodeNotice: undefined,
-      } as InboundServeConfig['gmail'],
-    };
+    deps.config = config;
     processMessages.execute.mockClear();
     await useCase.sweepGmail();
 
