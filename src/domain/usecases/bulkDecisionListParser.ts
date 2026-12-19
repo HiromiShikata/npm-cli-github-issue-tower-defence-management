@@ -43,6 +43,9 @@ export const parseBulkDecisionList = (
         continue;
       }
       const indentation = line.search(/\S/);
+      if (blockIndent === null) {
+        continue;
+      }
       const issue = [...issueLines]
         .reverse()
         .find((candidate) => candidate.indentation <= indentation);
