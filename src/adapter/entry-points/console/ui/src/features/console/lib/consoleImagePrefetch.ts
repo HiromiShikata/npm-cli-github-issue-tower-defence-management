@@ -10,6 +10,8 @@ import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
+const destinationSuffixBeforeCloseParenthesisPattern =
+  /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^"\\\n]|\n(?![ \t\r]*\n))*"|'(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^'\\\n]|\n(?![ \t\r]*\n))*'|\((?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^()\\\n]|\n(?![ \t\r]*\n))*\))[ \t]*(?:\r?\n[ \t]*)?)?/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
@@ -182,6 +184,15 @@ const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
   );
 };
 
+const isDestinationEndBeforeClose = (
+  markdown: string,
+  destinationEnd: number,
+): boolean => {
+  destinationSuffixBeforeCloseParenthesisPattern.lastIndex = destinationEnd;
+  const suffix = destinationSuffixBeforeCloseParenthesisPattern.exec(markdown);
+  return suffix !== null && markdown[destinationEnd + suffix[0].length] === ')';
+};
+
 const encodeMarkdownImageUrl = (value: string): string =>
   /[^A-Za-z0-9;,:/?@&=+$#\-_.!~*'()%]/.test(value)
     ? encodeURI(value).replace(/%25/g, '%')
@@ -196,7 +207,12 @@ const imageUrlCandidatesFromMarkdown = (
   const codeRegions = codeRegionsFromMarkdown(markdown);
   const openBrackets: number[] = [];
   let destinationIndexes:
-    { nextSpecial: Int32Array; nextSmaller: Int32Array } | undefined;
+    | {
+        nextSpecial: Int32Array;
+        nextSmaller: Int32Array;
+        depthBefore: Int32Array;
+      }
+    | undefined;
   const getDestinationIndexes = () => {
     if (destinationIndexes !== undefined) return destinationIndexes;
     const nextSpecial = new Int32Array(markdown.length + 1);
@@ -243,7 +259,7 @@ const imageUrlCandidatesFromMarkdown = (
         markdown.length + 1;
       smallerDepthIndexes.push(characterIndex);
     }
-    destinationIndexes = { nextSpecial, nextSmaller };
+    destinationIndexes = { nextSpecial, nextSmaller, depthBefore };
     return destinationIndexes;
   };
   let previousCharacterWasUnescapedExclamation = false;
@@ -323,13 +339,16 @@ const imageUrlCandidatesFromMarkdown = (
             raw = markdown.slice(destinationIndex + 1, end);
           }
         } else if (destinationIndex < markdown.length) {
-          const { nextSpecial, nextSmaller } = getDestinationIndexes();
+          const { nextSpecial, nextSmaller, depthBefore } =
+            getDestinationIndexes();
           const unmatchedClose =
             nextSmaller[destinationIndex] <= markdown.length
               ? nextSmaller[destinationIndex] - 1
               : markdown.length;
           end = Math.min(nextSpecial[destinationIndex], unmatchedClose);
           if (
+            depthBefore[end] === depthBefore[destinationIndex] &&
+            isDestinationEndBeforeClose(markdown, end) &&
             markdown
               .slice(destinationIndex, destinationIndex + 8)
               .toLowerCase() === 'https://'
