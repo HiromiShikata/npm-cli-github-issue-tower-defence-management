@@ -12,6 +12,7 @@ export const labelNameForOutcome = (
       ? names.newTask
       : outcome === 'ignored' ||
           outcome === 'consumedByAgent' ||
+          outcome === 'dmarcAggregateAllPass' ||
           outcome === 'skipped' ||
           outcome === 'calendarNotificationExcluded' ||
           outcome === 'recordedWithoutDestination' ||

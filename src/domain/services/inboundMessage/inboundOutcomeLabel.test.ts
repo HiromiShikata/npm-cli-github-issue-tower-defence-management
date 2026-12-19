@@ -16,6 +16,10 @@ describe('labelNameForOutcome', () => {
       expected: 'no-action-label',
     },
     {
+      outcome: 'dmarcAggregateAllPass',
+      expected: 'no-action-label',
+    },
+    {
       outcome: 'calendarNotificationExcluded',
       expected: 'no-action-label',
     },
