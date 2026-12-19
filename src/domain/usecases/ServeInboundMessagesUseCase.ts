@@ -790,8 +790,41 @@ export class ServeInboundMessagesUseCase {
               .toLocaleLowerCase()
               .includes(entry.toLocaleLowerCase()),
           ) ?? false;
+        if (matches) {
+          const consumedLabelId =
+            notice === undefined
+              ? undefined
+              : gmailLabelIds?.[notice.labelName];
+          if (
+            consumedLabelId !== undefined &&
+            message.labelIds.includes(consumedLabelId)
+          ) {
+            precomputedOutcomes.push({
+              messageKey: `gmail:${message.messageId}`,
+              outcome: 'consumedByAgent',
+            });
+            continue;
+          }
+          if (notice !== undefined) {
+            const dueAtMilliseconds =
+              Date.parse(message.sentAtIso) + notice.waitMinutes * 60_000;
+            if (
+              !rechecked.has(message.messageId) &&
+              dueAtMilliseconds > nowMilliseconds
+            ) {
+              const dueAtIso = new Date(dueAtMilliseconds).toISOString();
+              if (!this.d.dryRun && !holdByMessageId.has(message.messageId))
+                this.namedState.update((current) => ({
+                  consumedCodeHolds: [
+                    ...(current.consumedCodeHolds ?? []),
+                    { messageId: message.messageId, dueAtIso },
+                  ],
+                }));
+              continue;
+            }
+          }
+        }
         if (
-          !matches &&
           this.d.config.gmail.dmarcAggregateAllPassSkip &&
           isDmarcAggregateReportSubject(message.subject)
         ) {
@@ -801,53 +834,7 @@ export class ServeInboundMessagesUseCase {
             continue;
           }
         }
-        if (!matches) {
-          messages.push(message);
-          continue;
-        }
-        const consumedLabelId =
-          notice === undefined ? undefined : gmailLabelIds?.[notice.labelName];
-        if (
-          consumedLabelId !== undefined &&
-          message.labelIds.includes(consumedLabelId)
-        ) {
-          precomputedOutcomes.push({
-            messageKey: `gmail:${message.messageId}`,
-            outcome: 'consumedByAgent',
-          });
-          continue;
-        }
-        if (
-          this.d.config.gmail.dmarcAggregateAllPassSkip &&
-          isDmarcAggregateReportSubject(message.subject)
-        ) {
-          const outcome = await this.dmarcAllPassOutcomeOf(message);
-          if (outcome !== null) {
-            precomputedOutcomes.push(outcome);
-            continue;
-          }
-        }
-        if (notice === undefined) {
-          messages.push(message);
-          continue;
-        }
-        const dueAtMilliseconds =
-          Date.parse(message.sentAtIso) + notice.waitMinutes * 60_000;
-        if (
-          rechecked.has(message.messageId) ||
-          dueAtMilliseconds <= nowMilliseconds
-        ) {
-          messages.push(message);
-          continue;
-        }
-        const dueAtIso = new Date(dueAtMilliseconds).toISOString();
-        if (!this.d.dryRun && !holdByMessageId.has(message.messageId))
-          this.namedState.update((current) => ({
-            consumedCodeHolds: [
-              ...(current.consumedCodeHolds ?? []),
-              { messageId: message.messageId, dueAtIso },
-            ],
-          }));
+        messages.push(message);
       }
       if (messages.length > 0) preparedUnits.push({ ...unit, messages });
       if (precomputedOutcomes.length > 0)
