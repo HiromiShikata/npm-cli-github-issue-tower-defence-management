@@ -127,6 +127,9 @@ const makeHarness = () => {
       callOrder.push('housekeeping');
     });
   });
+  dependencies[14].run = jest.fn().mockImplementation(async () => {
+    callOrder.push('status-label');
+  });
   const dependencyFive = jest.fn().mockResolvedValue(undefined);
   dependencies[5].removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue =
     dependencyFive;
@@ -229,12 +232,12 @@ const runEach = (
   );
 
 describe('HandleScheduledEventUseCase early preparation dispatch', () => {
-  it('dispatches eligible issues before the first housekeeping use case', async () => {
+  it('applies status labels before dispatching eligible issues', async () => {
     const harness = makeHarness();
     await runEach(harness, [makeIssue('eligible')]);
 
-    expect(harness.callOrder.indexOf('early')).toBeLessThan(
-      harness.callOrder.indexOf('housekeeping'),
+    expect(harness.callOrder.indexOf('status-label')).toBeLessThan(
+      harness.callOrder.indexOf('early'),
     );
     expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
       new Set(['eligible']),
@@ -413,7 +416,26 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     });
   });
 
-  it('protects early-launched issues from stale housekeeping writes', async () => {
+  it('excludes an issue moved to Todo by human by the status-label step from early dispatch', async () => {
+    const harness = makeHarness();
+    const issue = makeIssue('candidate', {
+      labels: ['status:todo-by-human'],
+    });
+    const statusLabelRun = jest.fn().mockImplementation(async ({ issues }) => {
+      harness.callOrder.push('status-label');
+      issues[0].status = 'Todo by human';
+    });
+    harness.dependencies[14].run = statusLabelRun;
+
+    await runEach(harness, [issue]);
+
+    expect(statusLabelRun).toHaveBeenCalledTimes(1);
+    expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+      'onlyIssueUrls',
+    );
+  });
+
+  it('protects early-launched issues from stale housekeeping writes after status-label application', async () => {
     const earlyIssue = makeIssue('early', {
       agent: null,
       labels: ['status:awaiting-workspace', 'agent'],
@@ -445,14 +467,23 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     jest
       .spyOn(issueRepository, 'setIssueAgentField')
       .mockResolvedValue('applied');
-    harness.dependencies[14].run = new UpdateIssueStatusByLabelUseCase(
+    const updateIssueStatusByLabel = new UpdateIssueStatusByLabelUseCase(
       issueRepository,
     ).run;
-    harness.dependencies[23].run = new AgentDesignationLabelAdoptUseCase(
+    harness.dependencies[14].run = jest.fn().mockImplementation(async (params) => {
+      harness.callOrder.push('status-label');
+      return updateIssueStatusByLabel(params);
+    });
+    const adoptAgentDesignationLabel = new AgentDesignationLabelAdoptUseCase(
       projectRepository,
       issueRepository,
     ).run;
+    harness.dependencies[23].run = jest.fn().mockImplementation(async (params) => {
+      harness.callOrder.push('agent-designation');
+      return adoptAgentDesignationLabel(params);
+    });
     harness.startPreparation.mockImplementationOnce(async (params) => {
+      harness.callOrder.push('early');
       if (!hasSpawnRecord(params)) throw new Error('spawn record missing');
       params.spawnRecord.issueUrls.push(earlyIssue.url);
       params.spawnRecord.countByToken.token = 1;
@@ -469,11 +500,27 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
 
     await runEach(harness, [earlyIssue]);
 
-    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(issueRepository.removeLabel).toHaveBeenCalledWith(
-      earlyIssue,
-      'status:awaiting-workspace',
+    expect(harness.callOrder.indexOf('status-label')).toBeLessThan(
+      harness.callOrder.indexOf('early'),
     );
+    expect(harness.dependencies[14].run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        earlyLaunchedIssueUrls: new Set(),
+      }),
+    );
+    expect(harness.callOrder.indexOf('early')).toBeLessThan(
+      harness.callOrder.indexOf('agent-designation'),
+    );
+    expect(harness.dependencies[23].run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        earlyLaunchedIssueUrls: new Set(['early']),
+      }),
+    );
+    expect(harness.startPreparation.mock.calls[1][0].preSpawned).toEqual({
+      issueUrls: new Set(['early']),
+      countByToken: { token: 1 },
+    });
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     expect(issueRepository.setIssueAgentField).not.toHaveBeenCalled();
     expect(issueRepository.removeLabel).not.toHaveBeenCalledWith(
       earlyIssue,
