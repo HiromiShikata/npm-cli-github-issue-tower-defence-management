@@ -128,48 +128,216 @@ const hasFeedbackRoot = (xml: string): boolean => {
   return xml.indexOf('>', nameEnd) >= 0;
 };
 
-const tag = (name: string): string => `(?:[A-Za-z_][\\w.-]*:)?${name}`;
-const element = (xml: string, name: string): string[] =>
-  [
-    ...xml.matchAll(
-      new RegExp(`<${tag(name)}\\b[^>]*>([\\s\\S]*?)</${tag(name)}\\s*>`, 'gi'),
-    ),
-  ].map((match) => match[1]);
-const hasElement = (xml: string, name: string): boolean =>
-  new RegExp(
-    `<${tag(name)}\\b[^>]*(?:/>|>[\\s\\S]*?</${tag(name)}\\s*>)`,
-    'i',
-  ).test(xml);
+type XmlTag = {
+  name: string;
+  localName: string;
+  isClosing: boolean;
+  isSelfClosing: boolean;
+  tagStart: number;
+  contentStart: number;
+};
 
-export const classifyDmarcAggregateXml = (
-  xml: string,
-):
+type XmlMarkup =
+  | { kind: 'end' }
+  | { kind: 'malformed' }
+  | { kind: 'skipped'; next: number }
+  | { kind: 'tag'; tag: XmlTag };
+
+type OpenElement = {
+  name: string;
+  contentStart: number;
+  hasChildElement: boolean;
+};
+
+type OpenRecord = { policyCount: number };
+
+type OpenPolicy = {
+  dkimCount: number;
+  dkimPasses: boolean;
+  spfCount: number;
+  spfPasses: boolean;
+};
+
+type DmarcScan = {
+  elements: OpenElement[];
+  records: OpenRecord[];
+  policies: OpenPolicy[];
+  rootClosed: boolean;
+  reportMetadataSeen: boolean;
+  recordCount: number;
+  hasFailingPolicy: boolean;
+};
+
+type DmarcClassification =
   | { kind: 'allPass' }
   | { kind: 'notAllPass' }
-  | { kind: 'unparseable'; reason: string } => {
-  if (!hasFeedbackRoot(xml) || !hasElement(xml, 'report_metadata'))
-    return { kind: 'unparseable', reason: 'invalidFeedbackDocument' };
-  const records = element(xml, 'record');
-  if (records.length === 0)
-    return { kind: 'unparseable', reason: 'recordMissing' };
-  for (const [recordIndex, record] of records.entries()) {
-    const policies = element(record, 'policy_evaluated');
-    if (policies.length === 0)
-      return {
-        kind: 'unparseable',
-        reason: `record${recordIndex + 1}PolicyEvaluatedMissing`,
-      };
-    for (const policy of policies) {
-      const dkim = element(policy, 'dkim');
-      const spf = element(policy, 'spf');
-      if (dkim.length !== 1 || spf.length !== 1)
-        return {
-          kind: 'unparseable',
-          reason: `record${recordIndex + 1}PolicyValueMissing`,
-        };
-      if (dkim[0].trim() !== 'pass' && spf[0].trim() !== 'pass')
-        return { kind: 'notAllPass' };
-    }
+  | { kind: 'unparseable'; reason: string };
+
+const unparseable = (reason: string): DmarcClassification => ({
+  kind: 'unparseable',
+  reason,
+});
+
+const XML_NAME_PATTERN = /[A-Za-z0-9_.:-]*/y;
+
+const skipPast = (xml: string, from: number, terminator: string): XmlMarkup => {
+  const end = xml.indexOf(terminator, from);
+  return end < 0
+    ? { kind: 'malformed' }
+    : { kind: 'skipped', next: end + terminator.length };
+};
+
+const readXmlMarkup = (xml: string, cursor: number): XmlMarkup => {
+  const tagStart = xml.indexOf('<', cursor);
+  if (tagStart < 0) return { kind: 'end' };
+  if (xml.startsWith('<!--', tagStart))
+    return skipPast(xml, tagStart + 4, '-->');
+  if (xml.startsWith('<![CDATA[', tagStart))
+    return skipPast(xml, tagStart + 9, ']]>');
+  if (xml.startsWith('<?', tagStart)) return skipPast(xml, tagStart + 2, '?>');
+  if (xml.startsWith('<!', tagStart)) return skipPast(xml, tagStart + 2, '>');
+  const tagEnd = xml.indexOf('>', tagStart + 1);
+  if (tagEnd < 0) return { kind: 'malformed' };
+  const isClosing = xml[tagStart + 1] === '/';
+  const nameStart = tagStart + (isClosing ? 2 : 1);
+  XML_NAME_PATTERN.lastIndex = nameStart;
+  const rawName = XML_NAME_PATTERN.exec(xml)?.[0] ?? '';
+  if (rawName.length === 0) return { kind: 'malformed' };
+  const name = rawName.toLowerCase();
+  return {
+    kind: 'tag',
+    tag: {
+      name,
+      localName: name.slice(name.lastIndexOf(':') + 1),
+      isClosing,
+      isSelfClosing: !isClosing && xml[tagEnd - 1] === '/',
+      tagStart,
+      contentStart: tagEnd + 1,
+    },
+  };
+};
+
+const openElement = (scan: DmarcScan, tag: XmlTag): string | undefined => {
+  const parent = scan.elements[scan.elements.length - 1];
+  if (parent === undefined && scan.rootClosed) return 'invalidFeedbackDocument';
+  if (parent !== undefined) parent.hasChildElement = true;
+  if (tag.localName === 'report_metadata') scan.reportMetadataSeen = true;
+  if (tag.localName === 'record') {
+    scan.recordCount++;
+    scan.records.push({ policyCount: 0 });
   }
-  return { kind: 'allPass' };
+  if (tag.localName === 'policy_evaluated')
+    scan.policies.push({
+      dkimCount: 0,
+      dkimPasses: false,
+      spfCount: 0,
+      spfPasses: false,
+    });
+  scan.elements.push({
+    name: tag.name,
+    contentStart: tag.contentStart,
+    hasChildElement: false,
+  });
+  return undefined;
+};
+
+const closeRecord = (scan: DmarcScan): string | undefined => {
+  const record = scan.records.pop();
+  if (record === undefined || record.policyCount === 0)
+    return 'recordPolicyEvaluatedMissing';
+  return undefined;
+};
+
+const closePolicy = (scan: DmarcScan): string | undefined => {
+  const policy = scan.policies.pop();
+  if (policy === undefined || policy.dkimCount !== 1 || policy.spfCount !== 1)
+    return 'policyValueMissing';
+  if (!policy.dkimPasses && !policy.spfPasses) scan.hasFailingPolicy = true;
+  const record = scan.records[scan.records.length - 1];
+  if (record !== undefined) record.policyCount++;
+  return undefined;
+};
+
+const closeProtocolValue = (
+  scan: DmarcScan,
+  element: OpenElement,
+  xml: string,
+  protocol: 'dkim' | 'spf',
+  closeStart: number,
+): string | undefined => {
+  const policy = scan.policies[scan.policies.length - 1];
+  if (policy === undefined) return undefined;
+  if (element.hasChildElement) return 'policyValueMissing';
+  const passes = xml.slice(element.contentStart, closeStart).trim() === 'pass';
+  if (protocol === 'dkim') {
+    policy.dkimCount++;
+    policy.dkimPasses = passes;
+  } else {
+    policy.spfCount++;
+    policy.spfPasses = passes;
+  }
+  return undefined;
+};
+
+const closeElement = (
+  scan: DmarcScan,
+  xml: string,
+  tag: XmlTag,
+  closeStart: number,
+): string | undefined => {
+  const element = scan.elements.pop();
+  if (element === undefined || element.name !== tag.name)
+    return 'mismatchedElement';
+  if (scan.elements.length === 0) scan.rootClosed = true;
+  if (tag.localName === 'record') return closeRecord(scan);
+  if (tag.localName === 'policy_evaluated') return closePolicy(scan);
+  if (tag.localName === 'dkim' || tag.localName === 'spf')
+    return closeProtocolValue(scan, element, xml, tag.localName, closeStart);
+  return undefined;
+};
+
+const applyTag = (
+  scan: DmarcScan,
+  xml: string,
+  tag: XmlTag,
+): string | undefined => {
+  if (tag.isClosing) return closeElement(scan, xml, tag, tag.tagStart);
+  const failure = openElement(scan, tag);
+  if (failure !== undefined || !tag.isSelfClosing) return failure;
+  return closeElement(scan, xml, tag, tag.contentStart);
+};
+
+const finishScan = (scan: DmarcScan): DmarcClassification => {
+  if (scan.elements.length > 0) return unparseable('unclosedElement');
+  if (!scan.rootClosed || !scan.reportMetadataSeen)
+    return unparseable('invalidFeedbackDocument');
+  if (scan.recordCount === 0) return unparseable('recordMissing');
+  return { kind: scan.hasFailingPolicy ? 'notAllPass' : 'allPass' };
+};
+
+export const classifyDmarcAggregateXml = (xml: string): DmarcClassification => {
+  if (!hasFeedbackRoot(xml)) return unparseable('invalidFeedbackDocument');
+  const scan: DmarcScan = {
+    elements: [],
+    records: [],
+    policies: [],
+    rootClosed: false,
+    reportMetadataSeen: false,
+    recordCount: 0,
+    hasFailingPolicy: false,
+  };
+  let cursor = 0;
+  while (cursor < xml.length) {
+    const markup = readXmlMarkup(xml, cursor);
+    if (markup.kind === 'end') break;
+    if (markup.kind === 'malformed') return unparseable('malformedMarkup');
+    if (markup.kind === 'skipped') {
+      cursor = markup.next;
+      continue;
+    }
+    const failure = applyTag(scan, xml, markup.tag);
+    if (failure !== undefined) return unparseable(failure);
+    cursor = markup.tag.contentStart;
+  }
+  return finishScan(scan);
 };
