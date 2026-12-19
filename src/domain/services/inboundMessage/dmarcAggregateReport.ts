@@ -80,6 +80,54 @@ export const extractDmarcReportXml = (
   }
 };
 
+const isXmlNameCharacter = (character: string): boolean => {
+  const code = character.charCodeAt(0);
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    character === '_' ||
+    character === '.' ||
+    character === ':' ||
+    character === '-'
+  );
+};
+
+const hasFeedbackRoot = (xml: string): boolean => {
+  let cursor = 0;
+  while (cursor < xml.length) {
+    while (cursor < xml.length && /\s/.test(xml[cursor])) cursor++;
+    if (xml.startsWith('<?', cursor)) {
+      const end = xml.indexOf('?>', cursor + 2);
+      if (end < 0) return false;
+      cursor = end + 2;
+      continue;
+    }
+    if (xml.startsWith('<!--', cursor)) {
+      const end = xml.indexOf('-->', cursor + 4);
+      if (end < 0) return false;
+      cursor = end + 3;
+      continue;
+    }
+    break;
+  }
+  if (xml[cursor] !== '<') return false;
+  let nameEnd = cursor + 1;
+  while (nameEnd < xml.length && isXmlNameCharacter(xml[nameEnd])) nameEnd++;
+  const name = xml.slice(cursor + 1, nameEnd);
+  const separator = name.lastIndexOf(':');
+  if (
+    (separator < 0 && name !== 'feedback') ||
+    (separator >= 0 &&
+      (separator === 0 ||
+        separator !== name.indexOf(':') ||
+        separator === name.length - 1 ||
+        name.slice(separator + 1).toLowerCase() !== 'feedback'))
+  )
+    return false;
+  return xml.indexOf('>', nameEnd) >= 0;
+};
+
 const tag = (name: string): string => `(?:[A-Za-z_][\\w.-]*:)?${name}`;
 const element = (xml: string, name: string): string[] =>
   [
@@ -99,12 +147,7 @@ export const classifyDmarcAggregateXml = (
   | { kind: 'allPass' }
   | { kind: 'notAllPass' }
   | { kind: 'unparseable'; reason: string } => {
-  if (
-    !/^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*<(?:[A-Za-z_][\w.-]*:)?feedback\b[^>]*>/i.test(
-      xml,
-    ) ||
-    !hasElement(xml, 'report_metadata')
-  )
+  if (!hasFeedbackRoot(xml) || !hasElement(xml, 'report_metadata'))
     return { kind: 'unparseable', reason: 'invalidFeedbackDocument' };
   const records = element(xml, 'record');
   if (records.length === 0)
