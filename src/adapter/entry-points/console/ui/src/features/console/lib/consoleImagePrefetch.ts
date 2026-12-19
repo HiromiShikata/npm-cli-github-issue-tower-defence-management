@@ -938,7 +938,7 @@ const repositoryOfItemUrl = (itemUrl: string): string | null => {
   return match === null ? null : `${match[1]}/${match[2]}`;
 };
 
-const storedImageCacheKeyOf = (proxyUrl: string): string | null => {
+export const storedImageCacheKeyOf = (proxyUrl: string): string | null => {
   const params = new URL(proxyUrl, window.location.href).searchParams;
   const imageUrl = params.get('url');
   const itemUrl = params.get('itemUrl');
@@ -948,7 +948,9 @@ const storedImageCacheKeyOf = (proxyUrl: string): string | null => {
   return `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`;
 };
 
-const hasStoredImageCopy = async (proxyUrl: string): Promise<boolean> => {
+export const hasStoredImageCopy = async (
+  proxyUrl: string,
+): Promise<boolean> => {
   try {
     if (typeof caches === 'undefined') return false;
     const cacheKey = storedImageCacheKeyOf(proxyUrl);

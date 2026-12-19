@@ -116,3 +116,43 @@ describe('createItemDetailPrefetcher skips unchanged items on a later refresh', 
     },
   );
 });
+
+describe('createItemDetailPrefetcher after a page reload', () => {
+  it('re-delivers the stored markdown sources once per page load so the image protection payload stays complete, then skips the item on later refreshes', async () => {
+    const signatureStore = createSignatureStore();
+    const build = () => {
+      const { client } = createRecordingClient('body markdown');
+      const readLocalMarkdownSources = jest
+        .fn()
+        .mockResolvedValue(['stored body']);
+      const onMarkdownFetched = jest.fn();
+      const prefetcher = createItemDetailPrefetcher({
+        client,
+        signatureStore,
+        hasLocalCopy: async () => true,
+        concurrency: 1,
+        onNetworkFailure: jest.fn(),
+        readLocalMarkdownSources,
+        onMarkdownFetched,
+      });
+      return { prefetcher, readLocalMarkdownSources, onMarkdownFetched };
+    };
+
+    const firstPage = build();
+    await firstPage.prefetcher.enqueue([target('u-reload', 'sig-1')]);
+    await flushAll();
+
+    const secondPage = build();
+    await secondPage.prefetcher.enqueue([target('u-reload', 'sig-1')]);
+    await flushAll();
+    expect(secondPage.onMarkdownFetched).toHaveBeenCalledTimes(1);
+    expect(secondPage.onMarkdownFetched).toHaveBeenCalledWith('u-reload', [
+      'stored body',
+    ]);
+
+    await secondPage.prefetcher.enqueue([target('u-reload', 'sig-1')]);
+    await flushAll();
+    expect(secondPage.readLocalMarkdownSources).toHaveBeenCalledTimes(1);
+    expect(secondPage.onMarkdownFetched).toHaveBeenCalledTimes(1);
+  });
+});
