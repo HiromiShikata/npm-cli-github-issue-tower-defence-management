@@ -90,11 +90,11 @@ describe('videoPartFileName', () => {
 });
 
 describe('createFfmpegVideoSplitter part discovery', () => {
-  it('lists four-digit ffmpeg parts in numeric order', async () => {
+  it('lists ffmpeg parts in numeric order from their lowest number', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'video-parts-'));
     try {
       await writeFile(join(directory, 'input.mp4'), Buffer.alloc(1));
-      await writeFile(join(directory, 'part-1000.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-3.mp4'), Buffer.alloc(1));
       await writeFile(join(directory, 'part-2.mp4'), Buffer.alloc(1));
       const runner: LocalCommandRunner = {
         runCommand: jest.fn(async (_program, args) => {
@@ -113,9 +113,9 @@ describe('createFfmpegVideoSplitter part discovery', () => {
         }),
       ).resolves.toEqual([
         join(directory, 'part-2.mp4'),
-        join(directory, 'part-1000.mp4'),
+        join(directory, 'part-3.mp4'),
       ]);
-      expect(basename(join(directory, 'part-1000.mp4'))).toBe('part-1000.mp4');
+      expect(basename(join(directory, 'part-3.mp4'))).toBe('part-3.mp4');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -142,6 +142,65 @@ describe('createFfmpegVideoSplitter part discovery', () => {
           partMaxBytes: 2,
         }),
       ).rejects.toThrow(/missing|part/i);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('returns contiguous ffmpeg parts numbered from zero in numeric order', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'video-parts-zero-'));
+    try {
+      await writeFile(join(directory, 'input.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-000.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-001.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-002.mp4'), Buffer.alloc(1));
+      const runner: LocalCommandRunner = {
+        runCommand: jest.fn(async (_program, args) =>
+          args.includes('-i')
+            ? { stdout: '', stderr: 'Duration: 00:01:00.00', exitCode: 0 }
+            : { stdout: '', stderr: '', exitCode: 0 },
+        ),
+        spawnInteractive: jest.fn(),
+      };
+      await expect(
+        createFfmpegVideoSplitter(runner)({
+          inputPath: join(directory, 'input.mp4'),
+          outputDirectory: directory,
+          partMaxBytes: 2,
+        }),
+      ).resolves.toEqual([
+        join(directory, 'part-000.mp4'),
+        join(directory, 'part-001.mp4'),
+        join(directory, 'part-002.mp4'),
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects zero-numbered ffmpeg parts when a number is missing', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'video-parts-zero-missing-'),
+    );
+    try {
+      await writeFile(join(directory, 'input.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-000.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-002.mp4'), Buffer.alloc(1));
+      const runner: LocalCommandRunner = {
+        runCommand: jest.fn(async (_program, args) =>
+          args.includes('-i')
+            ? { stdout: '', stderr: 'Duration: 00:01:00.00', exitCode: 0 }
+            : { stdout: '', stderr: '', exitCode: 0 },
+        ),
+        spawnInteractive: jest.fn(),
+      };
+      await expect(
+        createFfmpegVideoSplitter(runner)({
+          inputPath: join(directory, 'input.mp4'),
+          outputDirectory: directory,
+          partMaxBytes: 2,
+        }),
+      ).rejects.toThrow('missing video part 1');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

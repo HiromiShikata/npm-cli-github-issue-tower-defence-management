@@ -27,6 +27,22 @@ type TestPaths = {
   messagesFilePath: string;
 };
 
+type SlackPersistenceTestConfig = {
+  inboundMessageIngest: {
+    serve?: {
+      stateFilePath?: string;
+    };
+  };
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isSlackPersistenceTestConfig = (
+  value: unknown,
+): value is SlackPersistenceTestConfig =>
+  isRecord(value) && isRecord(value.inboundMessageIngest);
+
 const createTestPaths = async (): Promise<TestPaths> => {
   const root = await fs.promises.mkdtemp(
     path.join(os.tmpdir(), 'inbound-operations-'),
@@ -600,9 +616,13 @@ test('advances the Slack cursor for an ignored message', async () => {
 
 test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes creates 5 and reports the rest as rateLimited, with reservations persisted', async () => {
   const paths = await createTestPaths();
-  const config = YAML.parse(
+  const parsedConfig: unknown = YAML.parse(
     await fs.promises.readFile(paths.configFilePath, 'utf8'),
   );
+  if (!isSlackPersistenceTestConfig(parsedConfig)) {
+    throw new Error('test config must have an inboundMessageIngest section');
+  }
+  const config = parsedConfig;
   config.inboundMessageIngest.serve = {
     stateFilePath: path.join(paths.root, 'serve-state.json'),
   };

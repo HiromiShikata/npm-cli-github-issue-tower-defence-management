@@ -93,13 +93,13 @@ const assertContiguousParts = (partPaths: string[]): void => {
   const firstPartNumber = Number(
     PART_FILE_NAME_PATTERN.exec(partPaths[0]?.split('/').pop() ?? '')?.[1],
   );
-  if (firstPartNumber !== 1) return;
   for (const [index, partPath] of partPaths.entries()) {
     const partNumber = Number(
       PART_FILE_NAME_PATTERN.exec(partPath.split('/').pop() ?? '')?.[1],
     );
-    if (partNumber !== index + 1)
-      throw new Error(`missing video part ${index + 1}`);
+    const expectedPartNumber = firstPartNumber + index;
+    if (partNumber !== expectedPartNumber)
+      throw new Error(`missing video part ${expectedPartNumber}`);
   }
 };
 
