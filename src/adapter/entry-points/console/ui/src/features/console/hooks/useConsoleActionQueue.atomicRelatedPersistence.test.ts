@@ -1,7 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { whenPersistedWritesSettled } from './consoleActionDelivery';
-import { useConsoleActionQueue } from './useConsoleActionQueue';
+import {
+  type ConsoleOfflinePayload,
+  useConsoleActionQueue,
+} from './useConsoleActionQueue';
 
 describe('useConsoleActionQueue related persistence failure', () => {
   it('removes a successfully persisted sibling when another sibling cannot be saved', async () => {
@@ -14,16 +17,20 @@ describe('useConsoleActionQueue related persistence failure', () => {
       .mockResolvedValue(undefined);
     const onPersistenceFailed = jest.fn();
     const { result } = renderHook(() => useConsoleActionQueue());
-    const first = {
-      id: 'related-comment',
+    const payload = (actionId: string): ConsoleOfflinePayload => ({
+      id: actionId,
+      itemUrl: 'https://github.com/example/repo/issues/1',
+      projectItemId: 'item-1',
+      itemNumber: 1,
+      itemTitle: 'Item',
+      repo: 'repo',
+      nameWithOwner: 'example/repo',
+      isPr: false,
       apiPath: '/api/comment',
-      requestBody: { actionId: 'related-comment' },
-    };
-    const second = {
-      id: 'related-close',
-      apiPath: '/api/triage',
-      requestBody: { actionId: 'related-close' },
-    };
+      requestBody: { actionId },
+    });
+    const first = payload('related-comment');
+    const second = { ...payload('related-close'), apiPath: '/api/triage' };
     try {
       act(() => {
         result.current.enqueue({
