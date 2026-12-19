@@ -349,6 +349,21 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       '![a](https://github.com/user-attachments/assets/bs "a\\\nb")',
       ['https://github.com/user-attachments/assets/bs'],
     ],
+    [
+      'balanced parentheses inside a double-quoted title',
+      '![a](https://github.com/user-attachments/assets/yz "x(y)(z")',
+      ['https://github.com/user-attachments/assets/yz'],
+    ],
+    [
+      'unbalanced opening parenthesis in a title that spans two lines',
+      '![a](https://github.com/user-attachments/assets/twoline "x(y\nz")',
+      ['https://github.com/user-attachments/assets/twoline'],
+    ],
+    [
+      'backslash before a CRLF line break inside a title',
+      '![a](https://github.com/user-attachments/assets/bscrlf "a\\\r\nb")',
+      ['https://github.com/user-attachments/assets/bscrlf'],
+    ],
     ['empty text', '  ', []],
   ])('%s', (_name, markdown, expected) => {
     expect(extractProxyableImageUrlsFromMarkdown(markdown)).toEqual(expected);
