@@ -1,5 +1,7 @@
 import { gunzipSync, inflateRawSync } from 'node:zlib';
 
+const DMARC_DECOMPRESSION_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+
 export const isDmarcAggregateReportSubject = (subject: string): boolean =>
   /^report domain:/i.test(subject.trim());
 
@@ -11,7 +13,12 @@ export const extractDmarcReportXml = (
     if (filename.endsWith('.xml'))
       return { kind: 'ok', xml: bytes.toString('utf8') };
     if (filename.endsWith('.xml.gz'))
-      return { kind: 'ok', xml: gunzipSync(bytes).toString('utf8') };
+      return {
+        kind: 'ok',
+        xml: gunzipSync(bytes, {
+          maxOutputLength: DMARC_DECOMPRESSION_MAX_OUTPUT_BYTES,
+        }).toString('utf8'),
+      };
     if (!filename.endsWith('.zip'))
       return { kind: 'error', reason: 'unsupportedFilename' };
     const end = bytes.lastIndexOf(Buffer.from('PK\x05\x06'));
@@ -49,11 +56,23 @@ export const extractDmarcReportXml = (
         return { kind: 'error', reason: 'corruptZip' };
       if (method !== 0 && method !== 8)
         return { kind: 'error', reason: 'unsupportedCompression' };
-      const content = method === 0 ? compressed : inflateRawSync(compressed);
+      const content =
+        method === 0
+          ? compressed
+          : inflateRawSync(compressed, {
+              maxOutputLength: DMARC_DECOMPRESSION_MAX_OUTPUT_BYTES,
+            });
       return { kind: 'ok', xml: content.toString('utf8') };
     }
     return { kind: 'error', reason: 'xmlEntryMissing' };
-  } catch {
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'ERR_BUFFER_TOO_LARGE'
+    )
+      return { kind: 'error', reason: 'decompressedSizeLimitExceeded' };
     return {
       kind: 'error',
       reason: filename.endsWith('.zip') ? 'corruptZip' : 'unreadableAttachment',
@@ -81,22 +100,33 @@ export const classifyDmarcAggregateXml = (
   | { kind: 'notAllPass' }
   | { kind: 'unparseable'; reason: string } => {
   if (
-    !/^\s*<(?:[A-Za-z_][\w.-]*:)?feedback\b[^>]*>/i.test(xml) ||
+    !/^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*<(?:[A-Za-z_][\w.-]*:)?feedback\b[^>]*>/i.test(
+      xml,
+    ) ||
     !hasElement(xml, 'report_metadata')
   )
     return { kind: 'unparseable', reason: 'invalidFeedbackDocument' };
-  if (element(xml, 'record').length === 0)
+  const records = element(xml, 'record');
+  if (records.length === 0)
     return { kind: 'unparseable', reason: 'recordMissing' };
-  const policies = element(xml, 'policy_evaluated');
-  if (policies.length === 0)
-    return { kind: 'unparseable', reason: 'policyEvaluatedMissing' };
-  for (const policy of policies) {
-    const dkim = element(policy, 'dkim');
-    const spf = element(policy, 'spf');
-    if (dkim.length !== 1 || spf.length !== 1)
-      return { kind: 'unparseable', reason: 'policyValueMissing' };
-    if (dkim[0].trim() !== 'pass' && spf[0].trim() !== 'pass')
-      return { kind: 'notAllPass' };
+  for (const [recordIndex, record] of records.entries()) {
+    const policies = element(record, 'policy_evaluated');
+    if (policies.length === 0)
+      return {
+        kind: 'unparseable',
+        reason: `record${recordIndex + 1}PolicyEvaluatedMissing`,
+      };
+    for (const policy of policies) {
+      const dkim = element(policy, 'dkim');
+      const spf = element(policy, 'spf');
+      if (dkim.length !== 1 || spf.length !== 1)
+        return {
+          kind: 'unparseable',
+          reason: `record${recordIndex + 1}PolicyValueMissing`,
+        };
+      if (dkim[0].trim() !== 'pass' && spf[0].trim() !== 'pass')
+        return { kind: 'notAllPass' };
+    }
   }
   return { kind: 'allPass' };
 };

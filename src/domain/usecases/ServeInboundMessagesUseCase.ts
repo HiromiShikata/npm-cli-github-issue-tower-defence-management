@@ -766,11 +766,13 @@ export class ServeInboundMessagesUseCase {
       outcome: 'dmarcAggregateAllPass',
     };
   }
-  private async prepareGmailUnits(
+  async prepareGmailUnits(
     units: Unit[],
     gmailLabelIds: Record<string, string> | null,
   ): Promise<Unit[]> {
     const notice = this.d.config.gmail.consumedCodeNotice;
+    if (notice === undefined && !this.d.config.gmail.dmarcAggregateAllPassSkip)
+      return units;
     const nowMilliseconds = Date.parse(this.d.clock.nowIso());
     const holdByMessageId = new Map(
       (this.namedState.load().consumedCodeHolds ?? []).map((hold) => [
