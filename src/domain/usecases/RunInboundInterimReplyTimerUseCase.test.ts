@@ -172,8 +172,8 @@ describe('RunInboundInterimReplyTimerUseCase decision per status', () => {
         expect(h.commentOnTask).toHaveBeenCalledWith(url, noticeText);
         expect(h.log).toEqual([
           `read:${url}`,
-          `comment:${url}:${noticeText}`,
           `status:${url}:Awaiting Workspace`,
+          `comment:${url}:${noticeText}`,
         ]);
       } else {
         expect(h.commentOnTask).not.toHaveBeenCalled();

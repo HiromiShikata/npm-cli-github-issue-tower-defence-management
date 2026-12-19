@@ -81,16 +81,20 @@ export class RunInboundInterimReplyTimerUseCase {
           });
         } else if (decision.kind === 'postNotice') {
           if (!input.dryRun) {
+            // The status moves first: when it fails, no notice is posted and
+            // the reservation stays, so the next run retries without repeating
+            // a comment. A failed comment after the move is reported as failed
+            // and the reservation is then dropped by the next run.
+            await this.dependencies.issueStatusRepository.updateIssueStatus(
+              entry.issueUrl,
+              AWAITING_WORKSPACE_STATUS_NAME,
+            );
             await this.dependencies.taskRepository.commentOnTask(
               entry.issueUrl,
               inboundInterimReplyNoticeBodyOf(
                 entry.dueAtIso,
                 dueCommentTemplate,
               ),
-            );
-            await this.dependencies.issueStatusRepository.updateIssueStatus(
-              entry.issueUrl,
-              AWAITING_WORKSPACE_STATUS_NAME,
             );
           }
           removedEntries.push(entry);

@@ -12,7 +12,7 @@ export const runScheduleInboundInterimReply = async (options: {
   threadKey: string;
   receivedAtIso: string;
   dueAtIso: string;
-  live: boolean;
+  dryRun: boolean;
 }): Promise<ScheduleInboundInterimReplyResult> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   return new ScheduleInboundInterimReplyUseCase({
@@ -27,6 +27,6 @@ export const runScheduleInboundInterimReply = async (options: {
     threadKey: options.threadKey,
     receivedAtIso: options.receivedAtIso,
     dueAtIso: options.dueAtIso,
-    dryRun: !options.live,
+    dryRun: options.dryRun,
   });
 };

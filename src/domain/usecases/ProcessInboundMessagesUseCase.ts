@@ -128,7 +128,12 @@ export class ProcessInboundMessagesUseCase {
         input.ownerSenderIds ?? [],
       );
       const threadAnswerRepository = this.dependencies.threadAnswerRepository;
-      if (threadAnswer !== null && threadAnswerRepository !== undefined) {
+      const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
+      if (
+        ownerReplyEnabled &&
+        threadAnswer !== null &&
+        threadAnswerRepository !== undefined
+      ) {
         try {
           await threadAnswerRepository.recordAnswer(threadAnswer);
         } catch (error) {

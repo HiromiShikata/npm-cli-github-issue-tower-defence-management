@@ -120,6 +120,7 @@ describe('ProcessInboundMessagesUseCase thread answer tracking', () => {
       messages: [
         chatMessage({ senderAddress: 'users/MAILBOX', isSentByMailbox: true }),
       ],
+      ownerSenderIds: ['users/123'],
     });
     expect(recordAnswer).toHaveBeenCalledWith({
       threadKey: 'spaces/A/threads/T1',
@@ -136,8 +137,14 @@ describe('ProcessInboundMessagesUseCase thread answer tracking', () => {
     [
       'mailbox-sent message',
       { senderAddress: 'users/MAILBOX', isSentByMailbox: true },
-      [],
+      ['users/123'],
       true,
+    ],
+    [
+      'mailbox-sent message with no owner sender ids configured',
+      { senderAddress: 'users/MAILBOX', isSentByMailbox: true },
+      [],
+      false,
     ],
     ['owner sender id', { senderAddress: 'users/123' }, ['users/123'], true],
     [

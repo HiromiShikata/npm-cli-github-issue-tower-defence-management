@@ -1108,8 +1108,9 @@ inboundMessageIngest:
     dueCommentTemplate: Example interim reply due at {dueAtIso} # must contain {dueAtIso}; posted as a comment when the due time passes
 ```
 
+- Thread answers (for the interim reply timer) are recorded only when `ownerSenderIds` is set. Without it, inbound messages are handled as before.
 - A message recorded on an owner-held task (Status `Todo by human` or `In Tmux by human`) creates one owner reply task per conversation thread. A later message in the same thread, including one in the same run, reuses that task.
-- `scheduleInboundInterimReply --configFilePath <yaml> --issueUrl <url> --threadKey <key> --receivedAtIso <iso> --dueAtIso <iso> [--live]` registers an interim reply reservation for a thread. Without `--live` it prints the entry and writes nothing.
+- `scheduleInboundInterimReply --configFilePath <yaml> --issueUrl <url> --threadKey <key> --receivedAtIso <iso> --dueAtIso <iso> [--dryRun]` registers an interim reply reservation for a thread in the state file. With `--dryRun` it prints the entry and writes nothing.
 - `wakeInboundRecordedIssues` also runs the interim reply timer on each run. For a due reservation, the timer decides from the thread's answers and the reply task's state:
   - An owner answer in the thread after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
   - `Preparation` keeps the reservation for a later run.

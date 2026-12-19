@@ -48,7 +48,7 @@ const options = (
   threadKey: 'spaces/A/threads/T1',
   receivedAtIso: '2026-12-18T10:00:00Z',
   dueAtIso: '2026-12-18T13:00:00Z',
-  live: true,
+  dryRun: false,
   ...overrides,
 });
 
@@ -66,7 +66,7 @@ describe('runScheduleInboundInterimReply', () => {
   const pendingFile = () =>
     path.join(fixture.stateDirectoryPath, 'interim-reply-pending.json');
 
-  it('upserts the reservation into interim-reply-pending.json when live is given', async () => {
+  it('upserts the reservation into interim-reply-pending.json when dryRun is not given', async () => {
     const result = await runScheduleInboundInterimReply(
       options(fixture.configFilePath),
     );
@@ -83,9 +83,9 @@ describe('runScheduleInboundInterimReply', () => {
     });
   });
 
-  it('writes nothing and reports the entry when live is not given', async () => {
+  it('writes nothing and reports the entry when dryRun is given', async () => {
     const result = await runScheduleInboundInterimReply(
-      options(fixture.configFilePath, { live: false }),
+      options(fixture.configFilePath, { dryRun: true }),
     );
     expect(result.written).toBe(false);
     expect(result.entry.dueAtIso).toBe('2026-12-18T13:00:00Z');

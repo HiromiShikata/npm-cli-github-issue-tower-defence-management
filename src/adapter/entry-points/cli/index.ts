@@ -2476,8 +2476,8 @@ program
   .requiredOption('--receivedAtIso <iso>')
   .requiredOption('--dueAtIso <iso>')
   .option(
-    '--live',
-    'Write the reservation to the interim reply state file',
+    '--dryRun',
+    'Print the reservation without writing the interim reply state file',
     false,
   )
   .action(
@@ -2487,7 +2487,7 @@ program
       threadKey: string;
       receivedAtIso: string;
       dueAtIso: string;
-      live: boolean;
+      dryRun: boolean;
     }) => {
       try {
         const result = await runScheduleInboundInterimReply(options);
