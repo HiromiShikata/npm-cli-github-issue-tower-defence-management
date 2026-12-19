@@ -341,6 +341,41 @@ describe('parseBulkDecisionList', () => {
         },
       ],
     ],
+    [
+      'a shallower non-issue bullet closes the issue block',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '  - 判断 1: a 割合が最も高い選択肢は `A`（60%）です。',
+        '- 内容',
+        '  - 判断 2: b 割合が最も高い選択肢は `B`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'a', approvedOptionName: 'A' },
+          ],
+        },
+      ],
+    ],
+    [
+      'an issuecomment URL after a closed block does not attach a decision',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '  - 判断 1: a 割合が最も高い選択肢は `A`（60%）です。',
+        '- 内容',
+        '  - https://github.com/o/r/issues/5#issuecomment-9',
+        '  - 判断 2: b 割合が最も高い選択肢は `B`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'a', approvedOptionName: 'A' },
+          ],
+        },
+      ],
+    ],
   ])('%s', (_label, body, expected) => {
     expect(parseBulkDecisionList(body)).toEqual(expected);
   });
@@ -405,34 +440,30 @@ const scanRegressionFixture = (
     /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`（(\d+)%）/;
   const decisionPattern = /^\s+- 判断 (\d+): (.*)$/;
   const choicePattern = /^\s+- 最も割合の高い選択肢: `([^`]+)`（(\d+)%）/;
-  const issueLines: {
-    issueUrl: string;
-    indentation: number;
-    lineIndex: number;
-  }[] = [];
+  let currentIssue:
+    | {
+        issueUrl: string;
+        indentation: number;
+        lineIndex: number;
+      }
+    | undefined;
   const lines = body.split('\n');
   const decisions: OracleDecision[] = [];
 
   for (const [lineIndex, line] of lines.entries()) {
     const indentation = line.search(/\S/);
-    if (indentation >= 0) {
-      let currentIssue = issueLines.at(-1);
-      while (
-        currentIssue !== undefined &&
-        currentIssue.indentation > indentation
-      ) {
-        issueLines.pop();
-        currentIssue = issueLines.at(-1);
-      }
+    if (
+      indentation >= 0 &&
+      currentIssue !== undefined &&
+      indentation < currentIssue.indentation
+    ) {
+      currentIssue = undefined;
     }
     const oneLineMatch = oneLineDecisionPattern.exec(line);
     if (oneLineMatch !== null) {
-      const issue = [...issueLines]
-        .reverse()
-        .find((candidate) => candidate.indentation <= line.search(/\S/));
-      if (issue !== undefined) {
+      if (currentIssue !== undefined) {
         decisions.push({
-          issueUrl: issue.issueUrl,
+          issueUrl: currentIssue.issueUrl,
           decisionNumber: Number(oneLineMatch[1]),
           decisionText: oneLineMatch[2],
           approvedOptionName: oneLineMatch[3],
@@ -445,12 +476,9 @@ const scanRegressionFixture = (
     const decisionMatch = decisionPattern.exec(line);
     const choiceMatch = choicePattern.exec(lines[lineIndex + 1] ?? '');
     if (decisionMatch !== null && choiceMatch !== null) {
-      const issue = [...issueLines]
-        .reverse()
-        .find((candidate) => candidate.indentation <= line.search(/\S/));
-      if (issue !== undefined) {
+      if (currentIssue !== undefined) {
         decisions.push({
-          issueUrl: issue.issueUrl,
+          issueUrl: currentIssue.issueUrl,
           decisionNumber: Number(decisionMatch[1]),
           decisionText: decisionMatch[2],
           approvedOptionName: choiceMatch[1],
@@ -460,17 +488,16 @@ const scanRegressionFixture = (
       }
     }
     const issueMatch = issueLinePattern.exec(line);
-    const currentIssue = issueLines.at(-1);
     if (
       issueMatch !== null &&
       !line.includes('#issuecomment-') &&
       (currentIssue === undefined || indentation <= currentIssue.indentation)
     ) {
-      issueLines.push({
+      currentIssue = {
         issueUrl: issueMatch[1],
         indentation,
         lineIndex,
-      });
+      };
     }
   }
   return { decisions };
