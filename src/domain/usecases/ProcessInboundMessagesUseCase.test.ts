@@ -718,13 +718,34 @@ describe('ProcessInboundMessagesUseCase', () => {
       sentRecordTasks[2].issueUrl,
       expect.any(String),
     );
-    expect(result.outcomes).toEqual([
-      {
-        messageKey: 'gmail:m1',
-        outcome: 'failed',
-        reason: 'sent-record comment failed',
-      },
-    ]);
+    expect(result.outcomes).toHaveLength(4);
+    expect(result.outcomes).toEqual(
+      expect.arrayContaining([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: taskA.issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: sentRecordTasks[0].issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: sentRecordTasks[2].issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'failed',
+          reason: 'sent-record comment failed',
+        },
+      ]),
+    );
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
