@@ -60,6 +60,7 @@ import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlPr
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
 import {
   createFileRateLimitWriteQueue,
+  createNonOverlappingRunner,
   resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
@@ -105,11 +106,13 @@ import {
   createConsoleGithubTokenResolverByProjectUrl,
   createConsoleGithubTokenResolverByRepository,
   createConsoleGithubTokenResolverByItemUrl,
-  extractProjectOwner,
-  extractRepositoryReference,
   createConsoleRepositoryProjectNameResolver,
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
+import {
+  resolveQueuedWriteMethods,
+  routeQueuedWriteTokenKey,
+} from '../console/consoleRateLimitWriteRouting';
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
@@ -1690,45 +1693,20 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       now: () => new Date(),
       log: console.log,
     });
-  const resolveQueuedWriteTargetFromObject = (
-    target: object,
-    methodNames: readonly string[],
-  ): Record<string, (...args: unknown[]) => Promise<unknown>> => {
-    const methods: Record<string, (...args: unknown[]) => Promise<unknown>> =
-      {};
-    for (const methodName of methodNames) {
-      let current: object | null = target;
-      let method: unknown;
-      while (current !== null) {
-        const descriptor = Object.getOwnPropertyDescriptor(current, methodName);
-        if (descriptor !== undefined) {
-          method = descriptor.value;
-          break;
-        }
-        current = Reflect.getPrototypeOf(current);
-      }
-      if (typeof method === 'function') {
-        methods[methodName] = (...args: unknown[]) =>
-          Promise.resolve(Reflect.apply(method, target, args));
-      }
-    }
-    return methods;
-  };
   const resolveQueuedWriteTarget = (
     tokenKey: string,
   ): Record<string, (...args: unknown[]) => Promise<unknown>> | undefined => {
-    if (tokenKey.includes('/projects/')) {
-      if (extractProjectOwner(tokenKey) === null) return undefined;
-      return resolveQueuedWriteTargetFromObject(
+    const route = routeQueuedWriteTokenKey(tokenKey);
+    if (route === null) return undefined;
+    if (route.kind === 'project') {
+      return resolveQueuedWriteMethods(
         rawResolveProjectRepository(tokenKey),
         CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
       );
     }
-    const reference = extractRepositoryReference(tokenKey);
-    if (reference === null) return undefined;
-    return resolveQueuedWriteTargetFromObject(
+    return resolveQueuedWriteMethods(
       buildIssueRepositoryForToken(
-        resolveGithubTokenByRepository(reference.owner, reference.repo),
+        resolveGithubTokenByRepository(route.owner, route.repo),
       ),
       CONSOLE_RATE_LIMIT_WRITE_METHODS,
     );
@@ -1828,13 +1806,16 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
   });
-  const resendConsoleRateLimitWrites = (): void => {
-    void resendQueuedRateLimitWrites({
+  const runConsoleRateLimitWriteResend = createNonOverlappingRunner(() =>
+    resendQueuedRateLimitWrites({
       queue: rateLimitWriteQueue,
       resolveTarget: resolveQueuedWriteTarget,
       now: () => new Date(),
       log: console.log,
-    }).catch((error: unknown) => {
+    }).then(() => undefined),
+  );
+  const resendConsoleRateLimitWrites = (): void => {
+    void runConsoleRateLimitWriteResend().catch((error: unknown) => {
       console.error(
         `[console-write-queue] resend failure ${error instanceof Error ? error.message : String(error)}`,
       );
