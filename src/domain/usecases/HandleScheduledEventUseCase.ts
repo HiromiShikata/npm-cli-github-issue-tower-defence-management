@@ -67,6 +67,7 @@ import {
   isTransientApiError,
 } from './isTransientApiError';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
+import { hasStatusLabelMismatch } from './statusLabelMismatch';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -653,6 +654,16 @@ ${JSON.stringify(error)}
       topLevel: input.allowedIssueAuthors,
       startPreparation: input.startPreparation?.allowedIssueAuthors,
     });
+    await this.runOperationIsolated(
+      `update issue status by label for project ${project.url}`,
+      () =>
+        this.updateIssueStatusByLabelUseCase.run({
+          project,
+          issues,
+          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
+        }),
+      failures,
+    );
     if (input.startPreparation && !runSlowSweep) {
       const startPreparation = input.startPreparation;
       const earlyDispatchIssueUrls = new Set(
@@ -666,26 +677,7 @@ ${JSON.stringify(error)}
                 ) ||
                 (typeof startPreparation.defaultAgentName === 'string' &&
                   startPreparation.defaultAgentName.length > 0)) &&
-              issue.labels
-                .filter((label) =>
-                  label
-                    .toLowerCase()
-                    .startsWith(
-                      UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
-                    ),
-                )
-                .every(
-                  (label) =>
-                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
-                      label.slice(
-                        UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX
-                          .length,
-                      ),
-                    ) ===
-                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
-                      issue.status ?? '',
-                    ),
-                ),
+              !hasStatusLabelMismatch(issue),
           )
           .map((issue) => issue.url),
       );
@@ -811,16 +803,6 @@ ${JSON.stringify(error)}
           project,
           issues,
           cacheUsed,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `update issue status by label for project ${project.url}`,
-      () =>
-        this.updateIssueStatusByLabelUseCase.run({
-          project,
-          issues,
-          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
         }),
       failures,
     );
