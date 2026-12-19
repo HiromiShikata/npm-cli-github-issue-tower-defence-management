@@ -604,6 +604,7 @@ export const createImagePrefetcher = (options: {
   fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;
   buildProxyUrl: (src: string, itemUrl: string) => string;
   dedupeKeyOf?: (src: string, itemUrl: string) => string;
+  hasStoredCopy?: (proxyUrl: string) => Promise<boolean>;
   concurrency: number;
   maxAttempts?: number;
   timeoutMs?: number;
@@ -711,30 +712,35 @@ export const createImagePrefetcher = (options: {
               }
               pump();
             }, options.timeoutMs);
-      void options
-        .fetchImage(
-          options.buildProxyUrl(item.src, item.itemUrl),
-          runningItem.controller.signal,
-        )
-        .then(
-          () => {
-            if (timeoutId !== undefined) clearTimeout(timeoutId);
-            if (runningItem.abortedByForeground || !finish()) return;
-            pump();
-          },
-          (error: unknown) => {
-            if (timeoutId !== undefined) clearTimeout(timeoutId);
-            if (runningItem.abortedByForeground || !finish()) return;
-            const key = keyOf(item.src, item.itemUrl);
-            seen.delete(keyOf(item.src, item.itemUrl));
-            failed.set(key, item);
-            console.warn(
-              `Failed to prefetch console image ${item.src}:`,
-              error,
-            );
-            pump();
-          },
-        );
+      const proxyUrl = options.buildProxyUrl(item.src, item.itemUrl);
+      const requestImage = (): Promise<void> =>
+        options.fetchImage(proxyUrl, runningItem.controller.signal);
+      const requested =
+        options.hasStoredCopy === undefined
+          ? requestImage()
+          : options
+              .hasStoredCopy(proxyUrl)
+              .then((stored) =>
+                stored || runningItem.controller.signal.aborted
+                  ? undefined
+                  : requestImage(),
+              );
+      void requested.then(
+        () => {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
+          if (runningItem.abortedByForeground || !finish()) return;
+          pump();
+        },
+        (error: unknown) => {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
+          if (runningItem.abortedByForeground || !finish()) return;
+          const key = keyOf(item.src, item.itemUrl);
+          seen.delete(keyOf(item.src, item.itemUrl));
+          failed.set(key, item);
+          console.warn(`Failed to prefetch console image ${item.src}:`, error);
+          pump();
+        },
+      );
     }
   };
   if (gate !== undefined) {
@@ -911,6 +917,49 @@ export const createImagePrefetcher = (options: {
   };
 };
 
+export const CONSOLE_IMAGE_CACHE_NAME = 'console-image-v1';
+
+const repositoryOfItemUrl = (itemUrl: string): string | null => {
+  let parsed: URL;
+  try {
+    parsed = new URL(itemUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+    return null;
+  }
+  const match = parsed.pathname.match(
+    /^\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/,
+  );
+  return match === null ? null : `${match[1]}/${match[2]}`;
+};
+
+export const storedImageCacheKeyOf = (proxyUrl: string): string | null => {
+  const params = new URL(proxyUrl, window.location.href).searchParams;
+  const imageUrl = params.get('url');
+  const itemUrl = params.get('itemUrl');
+  if (imageUrl === null || itemUrl === null) return null;
+  const repository = repositoryOfItemUrl(itemUrl);
+  if (repository === null) return null;
+  return `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`;
+};
+
+export const hasStoredImageCopy = async (
+  proxyUrl: string,
+): Promise<boolean> => {
+  try {
+    if (typeof caches === 'undefined') return false;
+    const cacheKey = storedImageCacheKeyOf(proxyUrl);
+    if (cacheKey === null) return false;
+    const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+    return (await cache.match(cacheKey)) !== undefined;
+  } catch (cause: unknown) {
+    console.warn(`Failed to look up the stored copy of ${proxyUrl}:`, cause);
+    return false;
+  }
+};
+
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   maxAttempts: 3,
@@ -918,6 +967,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   gate: sharedConsoleRequestPriorityGate,
   buildProxyUrl: buildImageProxyUrl,
   dedupeKeyOf: buildImageProxyUrl,
+  hasStoredCopy: 'caches' in globalThis ? hasStoredImageCopy : undefined,
   protectImages: sendConsoleImageProtectionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
