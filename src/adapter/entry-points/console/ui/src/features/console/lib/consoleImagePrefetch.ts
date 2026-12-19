@@ -669,6 +669,7 @@ export const createImagePrefetcher = (options: {
     }));
   };
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
+  const proxyUrlsByItemUrl = new Map<string, Map<string, string>>();
   const gate = options.gate;
   const running = new Set<{
     item: (typeof queue)[number];
@@ -791,8 +792,18 @@ export const createImagePrefetcher = (options: {
   const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
     for (const itemUrl of itemUrls) {
-      imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-        proxyUrls.add(options.buildProxyUrl(src, itemUrl));
+      const imageSrcs = imageSrcsByItemUrl.get(itemUrl);
+      if (imageSrcs === undefined) continue;
+      const proxyUrlsBySrc =
+        proxyUrlsByItemUrl.get(itemUrl) ?? new Map<string, string>();
+      proxyUrlsByItemUrl.set(itemUrl, proxyUrlsBySrc);
+      imageSrcs.forEach((src) => {
+        let proxyUrl = proxyUrlsBySrc.get(src);
+        if (proxyUrl === undefined) {
+          proxyUrl = options.buildProxyUrl(src, itemUrl);
+          proxyUrlsBySrc.set(src, proxyUrl);
+        }
+        proxyUrls.add(proxyUrl);
       });
     }
     return proxyUrls;
