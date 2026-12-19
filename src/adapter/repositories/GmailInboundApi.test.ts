@@ -159,6 +159,38 @@ describe('GmailInboundApi', () => {
     expect(client.users.messages.modify).toHaveBeenCalled();
   });
 
+  it('decodes base64url attachment data into bytes', async () => {
+    const attachmentBytes = Buffer.from('synthetic attachment');
+    const client = {
+      users: {
+        history: { list: jest.fn() },
+        messages: {
+          list: jest.fn(),
+          get: jest.fn(),
+          modify: jest.fn(),
+          attachments: {
+            get: jest.fn().mockResolvedValue({
+              data: { data: attachmentBytes.toString('base64url') },
+            }),
+          },
+        },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.getAttachment('message-1', 'attachment-1')).resolves.toEqual(
+      attachmentBytes,
+    );
+    expect(client.users.messages.attachments.get).toHaveBeenCalledWith({
+      userId: 'me',
+      messageId: 'message-1',
+      id: 'attachment-1',
+    });
+  });
+
   it('returns null for a message that no longer exists', async () => {
     const client = {
       users: {
