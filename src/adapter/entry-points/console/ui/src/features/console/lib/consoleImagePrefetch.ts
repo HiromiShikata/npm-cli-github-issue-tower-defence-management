@@ -11,7 +11,7 @@ const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
 const destinationSuffixBeforeCloseParenthesisPattern =
-  /[ \t]*(?:\n[ \t]*)?(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*(?:\n[ \t]*)?)?/y;
+  /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:\\.|[^"\\\n]|\n(?![ \t\r]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t\r]*\n))*'|\((?:\\.|[^()\\\n]|\n(?![ \t\r]*\n))*\))[ \t]*(?:\r?\n[ \t]*)?)?/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
