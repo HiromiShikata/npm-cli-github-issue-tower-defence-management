@@ -120,7 +120,7 @@ const snapshotFromStoredList = (stored: {
       typeof list.defaultNameWithOwner === 'string'
         ? list.defaultNameWithOwner
         : null,
-    fromCache: true,
+    fromCache: false,
     storyOrder: strings(list.storyOrder),
     timerEndsAt: typeof list.timerEndsAt === 'string' ? list.timerEndsAt : null,
     timerTotalSeconds:
