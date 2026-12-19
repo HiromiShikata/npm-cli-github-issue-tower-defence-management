@@ -263,6 +263,84 @@ describe('parseBulkDecisionList', () => {
         },
       ],
     ],
+    [
+      'a nested bare URL remains a reference inside the preceding issue block',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - https://github.com/o/r/issues/9',
+        '    - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'x', approvedOptionName: 'A' },
+          ],
+        },
+      ],
+    ],
+    [
+      'a markdown-link issue header starts an issue entry',
+      [
+        '  - [t](https://github.com/o/r/issues/2)',
+        '    - 判断 1: y 割合が最も高い選択肢は `B`（70%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/2',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'y', approvedOptionName: 'B' },
+          ],
+        },
+      ],
+    ],
+    [
+      'an issue under a shallower numbered line starts its own block',
+      [
+        '3. section',
+        '   - https://github.com/o/r/issues/5',
+        '      - 判断 1: z 割合が最も高い選択肢は `C`（50%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/5',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'z', approvedOptionName: 'C' },
+          ],
+        },
+      ],
+    ],
+    [
+      'sibling issues at the same indentation each own their decisions',
+      [
+        '  - https://github.com/o/r/issues/6',
+        '    - 判断 1: first 割合が最も高い選択肢は `D`（40%）です。',
+        '  - https://github.com/o/r/issues/7',
+        '    - 判断 2: second 割合が最も高い選択肢は `E`（50%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/6',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'first',
+              approvedOptionName: 'D',
+            },
+          ],
+        },
+        {
+          issueUrl: 'https://github.com/o/r/issues/7',
+          decisions: [
+            {
+              decisionNumber: 2,
+              decisionText: 'second',
+              approvedOptionName: 'E',
+            },
+          ],
+        },
+      ],
+    ],
   ])('%s', (_label, body, expected) => {
     expect(parseBulkDecisionList(body)).toEqual(expected);
   });
@@ -320,6 +398,9 @@ const scanRegressionFixture = (
 ): { decisions: OracleDecision[] } => {
   const issueUrlPattern =
     /(https:\/\/github\.com\/example-owner\/example-repo\/issues\/\d+)(?![\d#])/;
+  const issueLinePattern = new RegExp(
+    `^\\s*(?:- )?(?:\\[[^\\]]+\\]\\()?(${issueUrlPattern.source})(?:\\))?\\s*$`,
+  );
   const oneLineDecisionPattern =
     /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`（(\d+)%）/;
   const decisionPattern = /^\s+- 判断 (\d+): (.*)$/;
@@ -333,14 +414,16 @@ const scanRegressionFixture = (
   const decisions: OracleDecision[] = [];
 
   for (const [lineIndex, line] of lines.entries()) {
-    const issueMatch = issueUrlPattern.exec(line);
-    if (issueMatch !== null && !line.includes('#issuecomment-')) {
-      issueLines.push({
-        issueUrl: issueMatch[1],
-        indentation: line.search(/\S/),
-        lineIndex,
-      });
-      continue;
+    const indentation = line.search(/\S/);
+    if (indentation >= 0) {
+      let currentIssue = issueLines.at(-1);
+      while (
+        currentIssue !== undefined &&
+        currentIssue.indentation > indentation
+      ) {
+        issueLines.pop();
+        currentIssue = issueLines.at(-1);
+      }
     }
     const oneLineMatch = oneLineDecisionPattern.exec(line);
     if (oneLineMatch !== null) {
@@ -375,6 +458,19 @@ const scanRegressionFixture = (
           sourceLine: lines[lineIndex + 1],
         });
       }
+    }
+    const issueMatch = issueLinePattern.exec(line);
+    const currentIssue = issueLines.at(-1);
+    if (
+      issueMatch !== null &&
+      !line.includes('#issuecomment-') &&
+      (currentIssue === undefined || indentation <= currentIssue.indentation)
+    ) {
+      issueLines.push({
+        issueUrl: issueMatch[1],
+        indentation,
+        lineIndex,
+      });
     }
   }
   return { decisions };
