@@ -22,6 +22,10 @@ import {
   formatConsoleGeneratedAt,
   writeConsoleLists,
 } from './consoleListsWriter';
+import {
+  selectConsoleSyncDelta,
+  type ConsoleSyncPayload,
+} from '../console/consoleSyncPayload';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -180,7 +184,7 @@ describe('writeConsoleLists', () => {
     });
   });
 
-  it('increments sync revisions while preserving unchanged detail revisions', () => {
+  it('starts near the current time and increments sync revisions while preserving unchanged detail revisions', () => {
     const base = {
       consoleDataOutputDir: outDir,
       pjcode: 'demo',
@@ -190,7 +194,9 @@ describe('writeConsoleLists', () => {
       generatedAt: '2026-06-14T07:22:33Z',
     };
     const readSync = (): Record<string, unknown> =>
-      JSON.parse(fs.readFileSync(path.join(outDir, 'demo', 'sync.json'), 'utf8')) as Record<string, unknown>;
+      JSON.parse(
+        fs.readFileSync(path.join(outDir, 'demo', 'sync.json'), 'utf8'),
+      ) as Record<string, unknown>;
     const detailRevision = (): unknown => {
       const details = readSync().details;
       return Array.isArray(details) && isRecord(details[0])
@@ -198,12 +204,60 @@ describe('writeConsoleLists', () => {
         : undefined;
     };
 
-    writeConsoleLists(base);
-    expect(readSync().revision).toBe(1);
-    expect(detailRevision()).toBe(1);
-    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
-    expect(readSync().revision).toBe(2);
-    expect(detailRevision()).toBe(1);
+    const nowMs = Date.now();
+    writeConsoleLists({ ...base, nowMs });
+    const firstRevision = readSync().revision;
+    expect(typeof firstRevision).toBe('number');
+    expect(firstRevision as number).toBeGreaterThan(nowMs - 60_000);
+    expect(detailRevision()).toBe(firstRevision);
+
+    writeConsoleLists({
+      ...base,
+      nowMs: nowMs + 1,
+      generatedAt: '2026-06-14T07:30:00Z',
+    });
+    expect(readSync().revision).toBe((firstRevision as number) + 1);
+    expect(detailRevision()).toBe(firstRevision);
+  });
+
+  it('resets to a revision newer than the previous one when sync.json is deleted', () => {
+    const base = {
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [makeIssue({ status: 'Awaiting Owner' })],
+      generatedAt: '2026-06-14T07:22:33Z',
+    };
+    const syncPath = path.join(outDir, 'demo', 'sync.json');
+    const readSync = (): Record<string, unknown> =>
+      JSON.parse(fs.readFileSync(syncPath, 'utf8')) as Record<string, unknown>;
+
+    writeConsoleLists({ ...base, nowMs: 1_700_000_000_000 });
+    const previousRevision = readSync().revision;
+    expect(typeof previousRevision).toBe('number');
+    fs.rmSync(syncPath);
+
+    const resetNowMs = Date.now();
+    writeConsoleLists({
+      ...base,
+      nowMs: resetNowMs,
+      generatedAt: '2026-06-14T07:30:00Z',
+    });
+    const resetPayload = readSync() as unknown as ConsoleSyncPayload;
+    const resetRevision = resetPayload.revision;
+    expect(typeof resetRevision).toBe('number');
+    expect(resetRevision as number).toBeGreaterThan(previousRevision as number);
+    expect(
+      Array.isArray(resetPayload.details)
+        ? resetPayload.details.every(
+            (detail) => isRecord(detail) && detail.revision === resetRevision,
+          )
+        : false,
+    ).toBe(true);
+    expect(
+      selectConsoleSyncDelta(resetPayload, previousRevision as number).details,
+    ).toEqual(resetPayload.details);
   });
 
   it('writes workflow-blocker items matched by story name regardless of status or actionability', () => {
