@@ -7,6 +7,7 @@ export { CONSOLE_LIST_TAB_NAMES };
 
 export type ConsoleDataRoute =
   | { kind: 'list'; pjcode: string; tab: string }
+  | { kind: 'sync'; pjcode: string }
   | { kind: 'detail'; pjcode: string; tab: string; key: string }
   | { kind: 'in-tmux'; pjcode: string; relativePath: string };
 
@@ -38,6 +39,9 @@ export const parseConsoleDataRoute = (
       return null;
     }
     return { kind: 'in-tmux', pjcode, relativePath: rest.join('/') };
+  }
+  if (tab === 'sync.json' && segments.length === 3) {
+    return { kind: 'sync', pjcode };
   }
   if (!CONSOLE_LIST_TAB_NAMES.some((name) => name === tab)) {
     return null;
@@ -82,6 +86,12 @@ export const buildConsoleDataResponse = (
   consoleDataOutputDir: string,
   route: ConsoleDataRoute,
 ): ConsoleDataResponse => {
+  if (route.kind === 'sync') {
+    const syncResult = readJsonFile(
+      path.join(consoleDataOutputDir, route.pjcode, 'sync.json'),
+    );
+    return syncResult.found ? okJson(syncResult.data) : notFoundJson();
+  }
   if (route.kind === 'list') {
     const filePath = path.join(
       consoleDataOutputDir,

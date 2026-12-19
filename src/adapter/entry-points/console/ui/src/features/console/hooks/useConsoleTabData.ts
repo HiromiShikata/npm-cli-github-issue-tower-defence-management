@@ -5,7 +5,6 @@ import {
   runWithNetworkTimeout,
 } from '../lib/consoleApi';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
-import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
@@ -205,65 +204,6 @@ const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
 
 export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
 
-const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
-
-const persistListSnapshot = (url: string, payload: unknown): void => {
-  try {
-    if (!('caches' in globalThis)) {
-      return;
-    }
-    globalThis.caches
-      .open(CONSOLE_LIST_CACHE_NAME)
-      .then((cache) =>
-        cache.put(
-          url,
-          new Response(JSON.stringify(payload), {
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        ),
-      )
-      .catch((e: unknown) => {
-        console.warn('Failed to persist tab snapshot to cache:', e);
-      });
-  } catch (e: unknown) {
-    console.warn('Failed to access cache storage:', e);
-  }
-};
-
-const loadListSnapshotFromCache = async (
-  url: string,
-): Promise<ConsoleTabSnapshot | null> => {
-  if (!('caches' in globalThis)) {
-    return null;
-  }
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_LIST_CACHE_NAME);
-    const cached = await cache.match(url);
-    if (cached === undefined) {
-      return null;
-    }
-    const payload: unknown = await cached.json();
-    return { ...parseSnapshotData(payload), fromCache: true };
-  } catch {
-    return null;
-  }
-};
-
-const loadAllSnapshotsFromCache = async (
-  pjcode: string,
-): Promise<Record<ConsoleTabName, ConsoleTabSnapshot | null>> => {
-  const results = await Promise.all(
-    CONSOLE_TABS.map(async (tab) => ({
-      tabName: tab.name,
-      snapshot: await loadListSnapshotFromCache(buildListUrl(pjcode, tab.name)),
-    })),
-  );
-  const cached = emptySnapshots();
-  for (const { tabName, snapshot } of results) {
-    cached[tabName] = snapshot;
-  }
-  return cached;
-};
 
 type SingleSnapshotResult = {
   snapshot: ConsoleTabSnapshot | null;
@@ -305,9 +245,7 @@ const fetchSingleSnapshotFromNetwork = async (
   const url = buildListUrl(pjcode, tabName);
   try {
     const payload = await readListPayload(url);
-    persistListSnapshot(url, payload);
     writeConsoleLastRefreshAt(pjcode, Date.now());
-    enqueueConsoleItemDetailPrefetch(payload, tabName);
     return {
       snapshot: { ...parseSnapshotData(payload), fromCache: false },
       error: null,
@@ -315,10 +253,6 @@ const fetchSingleSnapshotFromNetwork = async (
     };
   } catch (e: unknown) {
     const networkFailed = e instanceof ConsoleNetworkError;
-    const cached = await loadListSnapshotFromCache(url);
-    if (cached !== null) {
-      return { snapshot: cached, error: null, networkFailed };
-    }
     return {
       snapshot: null,
       error: e instanceof Error ? e : new Error(String(e)),
@@ -399,9 +333,7 @@ export const refreshProjectTabsToCache = (
       const url = buildListUrl(pjcode, tab.name);
       try {
         const payload = await readListPayload(url);
-        persistListSnapshot(url, payload);
         writeConsoleLastRefreshAt(pjcode, Date.now());
-        enqueueConsoleItemDetailPrefetch(payload, tab.name);
         const parsed = parseSnapshotData(payload);
         itemUrls.push(
           ...parsed.items.map((item) => item.url),
@@ -535,7 +467,6 @@ export const useConsoleTabData = (
 
   useEffect(() => {
     let cancelled = false;
-    let freshDataReceived = false;
     setError(null);
 
     if (pjcode === null) {
@@ -550,18 +481,7 @@ export const useConsoleTabData = (
 
     const hasRegistryData = snapshotRegistry.current.has(pjcode);
 
-    loadAllSnapshotsFromCache(pjcode).then((cached) => {
-      if (cancelled) return;
-      const hasAny = Object.values(cached).some((s) => s !== null);
-      if (hasAny && !freshDataReceived) {
-        snapshotRegistry.current.set(pjcode, cached);
-        setVisible({ pjcode, snapshots: cached });
-        setIsLoading(false);
-      } else if (!hasAny && !freshDataReceived && !hasRegistryData) {
-        setIsLoading(true);
-        setVisible({ pjcode, snapshots: emptySnapshots() });
-      }
-    });
+    if (!hasRegistryData) setIsLoading(true);
 
     let listLoadInFlight = false;
     let hasFinishedFirstLoad = false;
@@ -602,7 +522,6 @@ export const useConsoleTabData = (
             return;
           }
           if (!snapshot.fromCache) {
-            freshDataReceived = true;
             setLastRefreshedAt(Date.now());
           }
           const current =
@@ -630,7 +549,6 @@ export const useConsoleTabData = (
         if (cancelled) {
           return;
         }
-        freshDataReceived = true;
         snapshotRegistry.current.set(pjcode, next);
         setVisible((previous) => {
           const nextVisible = { pjcode, snapshots: next };
@@ -651,7 +569,6 @@ export const useConsoleTabData = (
         if (cancelled) {
           return;
         }
-        freshDataReceived = true;
         if (cause instanceof ListNetworkFailure) {
           const { result } = cause;
           const hasSnapshot = Object.values(result.snapshots).some(
