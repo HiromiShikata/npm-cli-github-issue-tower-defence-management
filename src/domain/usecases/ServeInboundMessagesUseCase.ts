@@ -443,6 +443,7 @@ export class ServeInboundMessagesUseCase {
         if (this.d.dryRun && unit.messages.length > 0)
           this.d.logWriter.write('dryRun skipped inbound message');
         ack.push(...unit.ackIds);
+        this.releaseConsumedCodeHolds(unit);
         continue;
       }
       const result = unit.precomputedOutcomes
@@ -468,6 +469,7 @@ export class ServeInboundMessagesUseCase {
           await this.savePendingIngestRecords();
           throw error;
         }
+        this.releaseConsumedCodeHolds(unit);
       }
       let unitOk = true;
       for (const o of result.outcomes) {
@@ -612,13 +614,13 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (!this.d.dryRun)
+      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+      else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
             (currentHold) => currentHold.messageId !== hold.messageId,
           ),
         }));
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
     }
     return {
       units:
@@ -630,10 +632,23 @@ export class ServeInboundMessagesUseCase {
                 publishTimeIso: this.d.clock.nowIso(),
                 messages,
                 recheckedMessageIds: dueIds,
+                releasedHoldMessageIds: messages.map(
+                  (message) => message.messageId,
+                ),
               },
             ],
       excludedMessageIds,
     };
+  }
+  private releaseConsumedCodeHolds(unit: Unit): void {
+    if (this.d.dryRun || unit.releasedHoldMessageIds === undefined) return;
+    const releasedMessageIds = new Set(unit.releasedHoldMessageIds);
+    if (releasedMessageIds.size === 0) return;
+    this.namedState.update((current) => ({
+      consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
+        (hold) => !releasedMessageIds.has(hold.messageId),
+      ),
+    }));
   }
   private prepareGmailUnits(
     units: Unit[],
@@ -867,6 +882,7 @@ type Unit = {
   messages: InboundMessage[];
   precomputedOutcomes?: InboundMessageOutcome[];
   recheckedMessageIds?: Set<string>;
+  releasedHoldMessageIds?: string[];
 };
 type GmailCycle = {
   units: Unit[];
