@@ -32,8 +32,7 @@ const candidateWithSummary = (
   ...(summary === undefined ? {} : { summary }),
 });
 
-const ownerReplyBodyNote =
-  'Owner reply task body note for tests.';
+const ownerReplyBodyNote = 'Owner reply task body note for tests.';
 
 describe('inboundOwnerReplyMarkerOf', () => {
   it('builds the exact marker comment for a thread key', () => {

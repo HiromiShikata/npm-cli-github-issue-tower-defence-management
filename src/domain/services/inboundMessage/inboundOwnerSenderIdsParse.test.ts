@@ -4,7 +4,11 @@ describe('parseInboundOwnerSenderIds', () => {
   it.each([
     ['absent', {}, []],
     ['an empty list', { ownerSenderIds: [] }, []],
-    ['a list of sender ids', { ownerSenderIds: ['users/123', 'users/456'] }, ['users/123', 'users/456']],
+    [
+      'a list of sender ids',
+      { ownerSenderIds: ['users/123', 'users/456'] },
+      ['users/123', 'users/456'],
+    ],
   ])('returns the ids for %s', (_label, section, expected) => {
     expect(parseInboundOwnerSenderIds(section)).toEqual(expected);
   });

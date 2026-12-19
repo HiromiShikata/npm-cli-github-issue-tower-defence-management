@@ -16,7 +16,10 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const pending = (issueUrl: string, threadKey: string): InboundInterimReplyPending => ({
+const pending = (
+  issueUrl: string,
+  threadKey: string,
+): InboundInterimReplyPending => ({
   issueUrl,
   threadKey,
   receivedAtIso: '2026-12-18T10:00:00Z',
@@ -41,7 +44,9 @@ describe('NodeFileInboundInterimReplyStateRepository', () => {
 
   it('replaces the whole pending list on each write', async () => {
     const repository = new NodeFileInboundInterimReplyStateRepository(filePath);
-    await repository.writePending([pending('https://github.com/o/r/issues/12', 'T1')]);
+    await repository.writePending([
+      pending('https://github.com/o/r/issues/12', 'T1'),
+    ]);
     const replacement = [pending('https://github.com/o/r/issues/13', 'T2')];
     await repository.writePending(replacement);
     await expect(repository.readPending()).resolves.toEqual(replacement);

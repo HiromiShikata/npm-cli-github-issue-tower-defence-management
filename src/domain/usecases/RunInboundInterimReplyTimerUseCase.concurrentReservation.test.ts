@@ -46,7 +46,8 @@ class InMemoryInboundInterimReplyStateRepository implements InboundInterimReplyS
 }
 
 const nowIso = '2026-12-18T13:00:00Z';
-const dueCommentTemplate = 'Interim reply due at {dueAtIso}; no owner reply in the thread yet.';
+const dueCommentTemplate =
+  'Interim reply due at {dueAtIso}; no owner reply in the thread yet.';
 const dueUrl = 'https://github.com/o/r/issues/12';
 
 const dueEntry: InboundInterimReplyPending = {

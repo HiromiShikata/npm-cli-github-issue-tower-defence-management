@@ -133,8 +133,7 @@ const buildUseCase = (setup: Setup) => {
       ? {}
       : { issueStatusRepository }),
     ownerReplyTask: {
-      bodyNote:
-        'Owner reply task body note for tests.',
+      bodyNote: 'Owner reply task body note for tests.',
     },
   };
   return {
@@ -194,9 +193,7 @@ describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
       expect(body.body).toContain('sender@example.com');
       expect(body.body).toContain('2026-12-18T01:02:03Z');
       expect(body.body).toContain('gmail:m1');
-      expect(body.body).toContain(
-        'Owner reply task body note for tests.',
-      );
+      expect(body.body).toContain('Owner reply task body note for tests.');
       expect(built.comment).toHaveBeenCalledWith(
         createdReplyUrl,
         inboundTaskCommentBodyOf(message('m1')),

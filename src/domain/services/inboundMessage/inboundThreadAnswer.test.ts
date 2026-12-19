@@ -52,20 +52,31 @@ describe('inboundThreadAnswerOf', () => {
       expectedThreadKey: null,
     },
   ];
-  it.each(cases)('$name', ({ message: overrides, ownerSenderIds, expectedThreadKey }) => {
-    const answer = inboundThreadAnswerOf(message(overrides), ownerSenderIds);
-    expect(answer === null ? null : answer.threadKey).toBe(expectedThreadKey);
-  });
+  it.each(cases)(
+    '$name',
+    ({ message: overrides, ownerSenderIds, expectedThreadKey }) => {
+      const answer = inboundThreadAnswerOf(message(overrides), ownerSenderIds);
+      expect(answer === null ? null : answer.threadKey).toBe(expectedThreadKey);
+    },
+  );
 
   it('uses the sent time of the message as the answered time', () => {
     expect(
-      inboundThreadAnswerOf(message({ senderAddress: 'users/123' }), ['users/123']),
-    ).toEqual({ threadKey: 'spaces/A/threads/T1', answeredAtIso: '2026-12-18T10:00:00Z' });
+      inboundThreadAnswerOf(message({ senderAddress: 'users/123' }), [
+        'users/123',
+      ]),
+    ).toEqual({
+      threadKey: 'spaces/A/threads/T1',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
   });
 });
 
 describe('mergeInboundThreadAnswers', () => {
-  const answerAt = (threadKey: string, answeredAtIso: string): InboundThreadAnswer => ({
+  const answerAt = (
+    threadKey: string,
+    answeredAtIso: string,
+  ): InboundThreadAnswer => ({
     threadKey,
     answeredAtIso,
   });
@@ -97,15 +108,20 @@ describe('mergeInboundThreadAnswers', () => {
       name: 'keeps answers of other threads untouched',
       existing: [answerAt('T2', '2026-12-18T09:00:00Z')],
       incoming: answerAt('T1', '2026-12-18T10:00:00Z'),
-      expectedAnsweredAt: { T1: '2026-12-18T10:00:00Z', T2: '2026-12-18T09:00:00Z' },
+      expectedAnsweredAt: {
+        T1: '2026-12-18T10:00:00Z',
+        T2: '2026-12-18T09:00:00Z',
+      },
     },
   ];
   it.each(cases)('$name', ({ existing, incoming, expectedAnsweredAt }) => {
     const merged = mergeInboundThreadAnswers(existing, incoming);
-    expect(Object.fromEntries(merged.map((a) => [a.threadKey, a.answeredAtIso]))).toEqual(
-      expectedAnsweredAt,
-    );
-    expect(merged.filter((a) => a.threadKey === incoming.threadKey)).toHaveLength(1);
+    expect(
+      Object.fromEntries(merged.map((a) => [a.threadKey, a.answeredAtIso])),
+    ).toEqual(expectedAnsweredAt);
+    expect(
+      merged.filter((a) => a.threadKey === incoming.threadKey),
+    ).toHaveLength(1);
   });
 });
 
@@ -119,6 +135,8 @@ describe('isThreadAnsweredAfter', () => {
     ['answer earlier than receipt', 'T1', '2026-12-18T10:00:01Z', false],
     ['no answer for the thread', 'T2', '2026-12-18T09:00:00Z', false],
   ])('%s', (_label, threadKey, receivedAtIso, expected) => {
-    expect(isThreadAnsweredAfter(answers, threadKey, receivedAtIso)).toBe(expected);
+    expect(isThreadAnsweredAfter(answers, threadKey, receivedAtIso)).toBe(
+      expected,
+    );
   });
 });

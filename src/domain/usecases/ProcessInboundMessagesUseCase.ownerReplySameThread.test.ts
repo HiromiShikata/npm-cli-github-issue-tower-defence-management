@@ -112,8 +112,7 @@ const buildUseCase = (input: {
     processedStateRepository,
     issueStatusRepository,
     ownerReplyTask: {
-      bodyNote:
-        'Owner reply task body note for tests.',
+      bodyNote: 'Owner reply task body note for tests.',
     },
   };
   return {
