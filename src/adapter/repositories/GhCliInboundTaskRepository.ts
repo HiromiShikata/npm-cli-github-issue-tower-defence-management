@@ -11,6 +11,7 @@ import type { InboundTaskRepository } from '../../domain/usecases/adapter-interf
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
+export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
 
 const issueUrlPattern =
   /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
@@ -62,6 +63,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
+    private readonly clock: () => Date = () => new Date(),
   ) {
     if (assigneeLogin.trim() === '') {
       throw new Error('assigneeLogin must be a non-blank GitHub login');
@@ -72,19 +74,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     searchText: string,
   ): Promise<CandidateTask[]> {
+    const term = searchTermOf(searchText);
+    if (term === '') return [];
     const items = await this.searchOpenTasksByTerm(
       taskRepository,
       searchText,
       GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
     );
-    return items.map((item) => {
-      const task: CandidateTask = {
-        issueUrl: item.htmlUrl,
-        title: item.title,
-      };
-      if (item.hasBody) task.summary = summaryOf(item.body);
-      return task;
-    });
+    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    const recentMatches = recentItems.filter(
+      (item) =>
+        item.body !== null &&
+        item.body.toLowerCase().includes(term.toLowerCase()),
+    );
+    return this.mergeCandidateTasks(recentMatches, items).slice(
+      0,
+      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+    );
   }
 
   async searchOpenTasksRecordingConversation(
@@ -97,16 +103,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       conversationId,
       100,
     );
-    return items
-      .filter((item) => hasConversationRecordLine(item.body, conversationId))
-      .map((item) => {
-        const task: CandidateTask = {
-          issueUrl: item.htmlUrl,
-          title: item.title,
-        };
-        if (item.hasBody) task.summary = summaryOf(item.body);
-        return task;
-      });
+    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    return this.mergeCandidateTasks(
+      recentItems.flatMap((item) => {
+        if (!hasConversationRecordLine(item.body, conversationId)) return [];
+        if (item.body === null) return [];
+        const lines = item.body.split('\n');
+        const recordLineIndex = lines.findIndex(
+          (line) => line.trim() === `Conversation id: ${conversationId}`,
+        );
+        return [{ ...item, body: lines.slice(recordLineIndex).join('\n') }];
+      }),
+      items.filter((item) =>
+        hasConversationRecordLine(item.body, conversationId),
+      ),
+    );
   }
 
   async findTaskByExactTitleUpdatedSince(input: {
@@ -220,6 +231,72 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         hasBody: 'body' in item,
         body,
       };
+    });
+  }
+
+  private async recentOpenIssueItems(
+    taskRepository: string,
+  ): Promise<SearchItem[]> {
+    const since = new Date(
+      this.clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS,
+    ).toISOString();
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      `repos/${taskRepository}/issues?state=open&since=${since}&per_page=100`,
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh issue list', result);
+      if (isSearchRateLimitStderr(result.stderr)) {
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('core')),
+        );
+      }
+      throw new Error(message);
+    }
+    const parsed: unknown = JSON.parse(result.stdout);
+    if (!Array.isArray(parsed))
+      throw new Error('gh issue list returned an unexpected shape');
+    return parsed.flatMap((item: unknown): SearchItem[] => {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        !('html_url' in item) ||
+        typeof item.html_url !== 'string' ||
+        !('title' in item) ||
+        typeof item.title !== 'string' ||
+        !('body' in item) ||
+        (item.body !== null && typeof item.body !== 'string')
+      ) {
+        throw new Error('gh issue list item has an unexpected shape');
+      }
+      if ('pull_request' in item) return [];
+      return [
+        {
+          htmlUrl: item.html_url,
+          title: item.title,
+          hasBody: 'body' in item,
+          body: item.body,
+        },
+      ];
+    });
+  }
+
+  private mergeCandidateTasks(
+    firstItems: SearchItem[],
+    secondItems: SearchItem[],
+  ): CandidateTask[] {
+    const seenIssueUrls = new Set<string>();
+    return [...firstItems, ...secondItems].flatMap((item) => {
+      if (seenIssueUrls.has(item.htmlUrl)) return [];
+      seenIssueUrls.add(item.htmlUrl);
+      const task: CandidateTask = {
+        issueUrl: item.htmlUrl,
+        title: item.title,
+      };
+      if (item.hasBody) task.summary = summaryOf(item.body);
+      return [task];
     });
   }
 
