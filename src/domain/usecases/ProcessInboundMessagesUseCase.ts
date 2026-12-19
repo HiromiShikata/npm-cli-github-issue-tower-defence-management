@@ -99,6 +99,21 @@ export type ProcessInboundMessagesDependencies = {
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
+  if (body.outcome === 'ownerReplyTaskRouted')
+    return [body.issueUrl, body.ownerReplyIssueUrl];
+  if (body.outcome === 'threadMatchedWoken' && body.createdTask) return [];
+  if (
+    body.outcome === 'threadMatchedWoken' ||
+    body.outcome === 'threadMatchedNotWoken' ||
+    body.outcome === 'recordedToDigest' ||
+    body.outcome === 'recorded' ||
+    body.outcome === 'actionOnExistingTask'
+  )
+    return [body.issueUrl];
+  return [];
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -394,25 +409,40 @@ export class ProcessInboundMessagesUseCase {
           reserveNewTask,
           releaseNewTaskReservation,
         );
-        if (body.outcome !== 'rateLimited')
-          await state.markProcessed([messageKey]);
-        outcomes.push({ messageKey, ...body });
-        const threadTaskUrl = threadTaskByMessageKey.get(messageKey) ?? null;
+        if (body.outcome === 'rateLimited') {
+          outcomes.push({ messageKey, ...body });
+          continue;
+        }
+        const commentedIssueUrls = new Set(commentedIssueUrlsOf(body));
+        const sentRecordFailures: string[] = [];
+        const sentRecordOutcomes: InboundMessageOutcome[] = [];
         for (const sentRecordTask of sentRecordTasksByMessageKey.get(
           messageKey,
         ) ?? []) {
-          if (sentRecordTask.issueUrl === threadTaskUrl) continue;
-          await this.dependencies.taskRepository.commentOnTask(
-            sentRecordTask.issueUrl,
-            inboundTaskCommentBodyOf(message),
-          );
+          if (commentedIssueUrls.has(sentRecordTask.issueUrl)) continue;
+          try {
+            await this.dependencies.taskRepository.commentOnTask(
+              sentRecordTask.issueUrl,
+              inboundTaskCommentBodyOf(message),
+            );
+            sentRecordOutcomes.push({
+              messageKey,
+              outcome: 'threadMatchedWoken',
+              issueUrl: sentRecordTask.issueUrl,
+              createdTask: false,
+            });
+          } catch (error) {
+            sentRecordFailures.push(errorReasonOf(error));
+          }
+        }
+        if (sentRecordFailures.length > 0)
           outcomes.push({
             messageKey,
-            outcome: 'threadMatchedWoken',
-            issueUrl: sentRecordTask.issueUrl,
-            createdTask: false,
+            outcome: 'failed',
+            reason: sentRecordFailures.join('\n'),
           });
-        }
+        else outcomes.push({ messageKey, ...body }, ...sentRecordOutcomes);
+        await state.markProcessed([messageKey]);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
