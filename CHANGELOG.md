@@ -1,3 +1,11 @@
+## [2.264.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.1...v2.264.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** skip stored images and unchanged items in the warm-visit prefetch ([#4118](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4118)) ([3ae0dfb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3ae0dfb763031ad71703792ff1439fe4274c05ab))
+* **dispatch:** exclude status-label mismatched issues from preparation and queued tab ([#4116](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4116)) ([f429535](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f429535dd01ffffe00ce9749d7129c3d994d0210))
+
 ## [2.264.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.0...v2.264.1) (2026-12-19)
 
 
