@@ -81,10 +81,7 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
           ]),
         ),
       );
-      const claim = claimPendingUploads(
-        `placeholder-${fileName}`,
-        draft,
-      );
+      const claim = claimPendingUploads(`placeholder-${fileName}`, draft);
       const markdown = await claim.resolve();
       const completedDraft = replacePlaceholderWithMarkdown(
         draft,
@@ -93,7 +90,9 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
       );
 
       expect(completedDraft).not.toContain(placeholder);
-      expect(() => assertNoUnfinishedUploadPlaceholder(completedDraft)).not.toThrow();
+      expect(() =>
+        assertNoUnfinishedUploadPlaceholder(completedDraft),
+      ).not.toThrow();
     },
   );
 });
