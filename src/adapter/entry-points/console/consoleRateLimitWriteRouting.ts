@@ -48,3 +48,30 @@ export const resolveQueuedWriteMethods = (
   }
   return methods;
 };
+
+export const createQueuedWriteTargetResolver =
+  (params: {
+    resolveProjectTarget: (projectUrl: string) => object;
+    resolveRepositoryTarget: (
+      owner: string,
+      repo: string,
+    ) => object | undefined;
+    projectMethodNames: readonly string[];
+    repositoryMethodNames: readonly string[];
+  }): ((
+    tokenKey: string,
+  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined) =>
+  (tokenKey) => {
+    const route = routeQueuedWriteTokenKey(tokenKey);
+    if (route === null) return undefined;
+    if (route.kind === 'project') {
+      return resolveQueuedWriteMethods(
+        params.resolveProjectTarget(tokenKey),
+        params.projectMethodNames,
+      );
+    }
+    const target = params.resolveRepositoryTarget(route.owner, route.repo);
+    return target === undefined
+      ? undefined
+      : resolveQueuedWriteMethods(target, params.repositoryMethodNames);
+  };
