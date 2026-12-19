@@ -420,6 +420,17 @@ describe('ingestInboundMessages', () => {
           stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
           stderr: '',
         };
+      if (
+        command === 'gh' &&
+        args[0] === 'api' &&
+        args[1]?.startsWith('repos/') &&
+        args[1].includes('/issues?state=open')
+      )
+        return {
+          exitCode: 0,
+          stdout: '[]',
+          stderr: '',
+        };
       if (command === 'gh')
         return {
           exitCode: 0,
