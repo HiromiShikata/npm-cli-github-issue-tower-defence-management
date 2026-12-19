@@ -1,3 +1,10 @@
+## [2.264.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.0...v2.264.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** skip markdown images without a closing parenthesis ([#4115](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4115)) ([b263cea](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b263cea81b01162be1a00e5166fc4082eec2f514))
+
 # [2.264.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.7...v2.264.0) (2026-12-19)
 
 
