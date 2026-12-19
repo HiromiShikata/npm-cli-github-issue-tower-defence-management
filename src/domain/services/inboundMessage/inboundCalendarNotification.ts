@@ -48,16 +48,12 @@ export const isCalendarNotificationInboundMessage = (
   const senderDomain = message.senderAddress
     .slice(message.senderAddress.lastIndexOf('@') + 1)
     .toLowerCase();
-  const subject =
-    message.subject.length > INBOUND_CALENDAR_SUBJECT_MAX_CHARACTERS
-      ? ''
-      : message.subject;
   return (
     message.channel === 'gmail' &&
     (CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain) ||
       CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some((prefix) =>
-        subject.startsWith(prefix),
+        message.subject.startsWith(prefix),
       ) ||
-      isGoogleCalendarRsvpSubject(subject))
+      isGoogleCalendarRsvpSubject(message.subject))
   );
 };
