@@ -1,5 +1,5 @@
 const GITHUB_ISSUE_URL_PATTERN =
-  /^\s*(?:- )?(https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/issues\/\d+(?!\d|#issuecomment-))\s*$/;
+  /https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/issues\/\d+(?!\d|#issuecomment-)/;
 const ONE_LINE_DECISION_PATTERN =
   /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`/;
 const DECISION_LINE_PATTERN = /^\s+- 判断 (\d+): (.*)$/;
@@ -21,6 +21,7 @@ export const parseBulkDecisionList = (
 ): BulkDecisionListItem[] => {
   const decisionsByIssueUrl = new Map<string, BulkDecision[]>();
   const issueLines: { issueUrl: string; indentation: number }[] = [];
+  let blockIndent: number | null = null;
   const lines = commentBody.split('\n');
   for (const [lineIndex, line] of lines.entries()) {
     if (line.trim() === '') {
@@ -65,12 +66,20 @@ export const parseBulkDecisionList = (
       decisionsByIssueUrl.set(issue.issueUrl, decisions);
       continue;
     }
+    const indentation = line.search(/\S/);
+    if (blockIndent !== null && indentation < blockIndent) {
+      blockIndent = null;
+    }
     const urlMatch = GITHUB_ISSUE_URL_PATTERN.exec(line);
-    if (urlMatch !== null) {
+    if (
+      urlMatch !== null &&
+      (blockIndent === null || indentation <= blockIndent)
+    ) {
       issueLines.push({
-        issueUrl: urlMatch[1],
-        indentation: line.search(/\S/),
+        issueUrl: urlMatch[0],
+        indentation,
       });
+      blockIndent = indentation;
     }
   }
   return [...decisionsByIssueUrl.entries()].map(([issueUrl, decisions]) => ({
