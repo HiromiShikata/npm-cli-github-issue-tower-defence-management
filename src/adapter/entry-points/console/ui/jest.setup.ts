@@ -27,14 +27,28 @@ const installSyncPayloadAdapter = (): void => {
     get: () => fetchImplementation,
     set: (next: typeof fetch) => {
       const original = next;
-      const adaptedFetch = (async (
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ) => {
+      const adaptedFetch = (async (...args: Parameters<typeof fetch>) => {
+        const [input, init] = args;
         const path = new URL(String(input), window.location.origin).pathname;
         const match = path.match(/^\/projects\/([^/]+)\/sync\.json$/);
-        if (match === null) return original(input, init);
+        if (match === null) return original(...args);
         const pjcode = match[1];
+        const served = await Promise.resolve(original(...args)).catch(
+          () => null,
+        );
+        if (served !== null && served.ok === true) {
+          const servedJson: unknown = await served.json().catch(() => null);
+          if (
+            typeof servedJson === 'object' &&
+            servedJson !== null &&
+            (servedJson as { schemaVersion?: unknown }).schemaVersion === 1
+          )
+            return {
+              ok: true,
+              status: 200,
+              json: async () => servedJson,
+            } as Response;
+        }
         const lists: Record<string, unknown> = {};
         const responses = await Promise.all(
           consoleTabs.map(async (tab) => ({

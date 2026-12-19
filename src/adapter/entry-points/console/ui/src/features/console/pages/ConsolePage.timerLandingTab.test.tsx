@@ -88,84 +88,110 @@ const createHarness = (
   projectTabItems: ProjectTabItems,
   actionableCounts: ActionableCounts,
   heldListResponse: HeldListResponse | null = null,
-): jest.Mock =>
-  jest.fn(async (url: string, init?: { method?: string }) => {
-    const syncMatch = url.match(/\/projects\/([^/]+)\/sync\.json/);
-    if (syncMatch !== null) {
-      const [, pjcode] = syncMatch;
-      const projectTabs = projectTabItems[pjcode] ?? {};
-      const lists = Object.fromEntries(
-        Object.entries(projectTabs).map(([tab, items]) => [
-          tab,
-          listPayload(pjcode, tab, items),
-        ]),
-      );
-      const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
-        items.map((item) => ({
-          projectItemId: item.projectItemId,
-          url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
-          isPr: tab === 'prs',
-          body: '# body',
-          commentCount: 0,
-          lastCommentId: null,
-          lastCommentUpdatedAt: null,
-          comments: [],
-          commentsComplete: true,
-          relatedOpenPullRequestUrls: [],
-        })),
-      );
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          schemaVersion: 1,
-          pjcode,
-          syncedAt: snapshotGeneratedAt,
-          lists,
-          details,
-          completeness: {
-            itemCount: details.length,
-            commentsCompleteCount: details.length,
-          },
-        }),
-      };
-    }
-    const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
-    if (listMatch !== null) {
-      const [, pjcode, tab] = listMatch;
-      if (
-        heldListResponse !== null &&
-        heldListResponse.pjcode === pjcode &&
-        heldListResponse.tab === tab
-      ) {
-        await heldListResponse.release;
+): jest.Mock => {
+  const writtenItemUrls: string[] = [];
+  const unwritten = (items: FixtureItem[], tab: string): FixtureItem[] =>
+    items.filter(
+      (item) =>
+        !writtenItemUrls.some((writtenUrl) =>
+          writtenUrl.endsWith(
+            `/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
+          ),
+        ),
+    );
+  return jest.fn(
+    async (url: string, init?: { method?: string; body?: string }) => {
+      const syncMatch = url.match(/\/projects\/([^/]+)\/sync\.json/);
+      if (syncMatch !== null) {
+        const [, pjcode] = syncMatch;
+        const projectTabs = Object.fromEntries(
+          Object.entries(projectTabItems[pjcode] ?? {}).map(([tab, items]) => [
+            tab,
+            unwritten(items, tab),
+          ]),
+        );
+        const lists = Object.fromEntries(
+          Object.entries(projectTabs).map(([tab, items]) => [
+            tab,
+            listPayload(pjcode, tab, items),
+          ]),
+        );
+        const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
+          items.map((item) => ({
+            projectItemId: item.projectItemId,
+            url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
+            isPr: tab === 'prs',
+            body: '# body',
+            commentCount: 0,
+            lastCommentId: null,
+            lastCommentUpdatedAt: null,
+            comments: [],
+            commentsComplete: true,
+            relatedOpenPullRequestUrls: [],
+          })),
+        );
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            schemaVersion: 1,
+            pjcode,
+            syncedAt: snapshotGeneratedAt,
+            lists,
+            details,
+            completeness: {
+              itemCount: details.length,
+              commentsCompleteCount: details.length,
+            },
+          }),
+        };
       }
-      return {
-        ok: true,
-        status: 200,
-        json: async () =>
-          listPayload(pjcode, tab, projectTabItems[pjcode]?.[tab] ?? []),
-      };
-    }
-    if (url === '/api/projects') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          pjcodes: ['acme', 'beta'],
-          actionableCounts,
-        }),
-      };
-    }
-    if (init?.method === 'POST') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ ok: true, body: '# body' }),
-      };
-    }
-    return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
-  }) as unknown as jest.Mock;
+      const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const [, pjcode, tab] = listMatch;
+        if (
+          heldListResponse !== null &&
+          heldListResponse.pjcode === pjcode &&
+          heldListResponse.tab === tab
+        ) {
+          await heldListResponse.release;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            listPayload(
+              pjcode,
+              tab,
+              unwritten(projectTabItems[pjcode]?.[tab] ?? [], tab),
+            ),
+        };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pjcodes: ['acme', 'beta'],
+            actionableCounts,
+          }),
+        };
+      }
+      if (init?.method === 'POST') {
+        for (const written of String(init.body ?? '').match(
+          /https:\/\/github\.com\/[^"\\]+/g,
+        ) ?? [])
+          writtenItemUrls.push(written);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, body: '# body' }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    },
+  ) as unknown as jest.Mock;
+};
 
 const renderTimerModeConsoleAndSwitchProject = async (
   projectTabItems: ProjectTabItems,
@@ -201,7 +227,6 @@ const renderTimerModeConsoleAndSwitchProject = async (
   await waitFor(() => {
     expect(window.location.pathname).toContain('/projects/beta/');
   });
-  if (heldListResponse === null) await seedConsoleOfflineStore(projectTabItems);
   return pushStateSpy;
 };
 

@@ -1128,7 +1128,10 @@ const installStoriesCloseTimingFetch = (
       return {
         ok: true,
         status: 200,
-        json: async () => listPayload(listMatch[1]),
+        json: async () => ({
+          ...listPayload(listMatch[1]),
+          generatedAt: storiesGeneratedAt,
+        }),
       };
     }
     if (url === '/api/projects') {
@@ -1891,6 +1894,9 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
+      await act(async () => {
+        await settlePersistence();
+      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -1935,7 +1941,7 @@ describe('ConsolePage', () => {
           container.querySelector('.console-error-toast-retry'),
         ).not.toBeNull();
       });
-      triage.setStoriesGeneratedAt('2026-01-01T00:00:01Z');
+      triage.setStoriesGeneratedAt('2026-01-01T00:00:06Z');
       const storiesListRequestsBefore = triage.storiesListRequestCount();
       act(() => {
         jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
@@ -1944,6 +1950,9 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -1991,6 +2000,9 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -2057,6 +2069,9 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
+      await act(async () => {
+        await settlePersistence();
+      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -2104,6 +2119,9 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
+      await act(async () => {
+        await settlePersistence();
+      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -2150,6 +2168,9 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -3301,6 +3322,10 @@ describe('ConsolePage', () => {
       expect(storyNames).toEqual(['Red story', 'Blue story']);
     });
 
+    await waitFor(() => {
+      const buttons = view.getAllByRole('button', { name: 'Move up' });
+      expect(buttons[buttons.length - 1]).toBeEnabled();
+    });
     const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
@@ -7479,8 +7504,16 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
+        await act(async () => {
+          await settlePersistence();
+        });
       }
 
+      await waitFor(() => {
+        expect(navigatePush).toHaveBeenCalledWith(
+          `/projects/${candidateWithActionableItems}/todo-by-human`,
+        );
+      });
       expect(navigatePush).toHaveBeenCalledWith(
         `/projects/${candidateWithActionableItems}/todo-by-human`,
       );
@@ -7577,8 +7610,14 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
+        await act(async () => {
+          await settlePersistence();
+        });
       }
 
+      await waitFor(() => {
+        expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
+      });
       expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
       expect(navigatePush).toHaveBeenCalledWith(
         `/projects/${candidateWithActionableItems}/todo-by-human`,
@@ -7691,6 +7730,9 @@ describe('ConsolePage auto-advance tab', () => {
       for (let refresh = 0; refresh < refreshCount; refresh += 1) {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+        });
+        await act(async () => {
+          await settlePersistence();
         });
       }
 
@@ -7828,7 +7870,7 @@ describe('ConsolePage auto-advance tab', () => {
     }
   });
 
-  it('does not switch projects within 120 seconds in timer mode when the active tab list of the displayed project is restored from the local cache without the opened item while the Awaiting Owner and Todo by human lists are live and empty', async () => {
+  it('does not switch projects within 120 seconds in timer mode when the sync cannot be reached and the device copy of the active tab still lists the opened item while the other lists are empty', async () => {
     const automaticSwitchDeadlineMs = 120000;
     const openedItemTitle = 'Fix flaky CI step';
     const activeTabName = 'failed-preparation';
@@ -7862,36 +7904,12 @@ describe('ConsolePage auto-advance tab', () => {
       labels: [],
       createdAt: '2026-06-18T00:00:00.000Z',
     };
-    let activeTabListIsServedOnlyFromCache = false;
-    const cacheServingEmptyActiveTabList = {
-      put: jest.fn(),
-      match: jest.fn(async (url: string) => {
-        if (
-          !activeTabListIsServedOnlyFromCache ||
-          !url.includes(`/${activeTabName}/`)
-        ) {
-          return undefined;
-        }
-        return new Response(
-          JSON.stringify({ ...listPayload(activeTabName), items: [] }),
-          { headers: { 'Content-Type': 'application/json' } },
-        );
-      }),
-    };
-    const originalCachesDescriptor = Object.getOwnPropertyDescriptor(
-      global,
-      'caches',
-    );
-    Object.defineProperty(global, 'caches', {
-      writable: true,
-      configurable: true,
-      value: { open: jest.fn(async () => cacheServingEmptyActiveTabList) },
-    });
+    let syncIsUnreachable = false;
     global.fetch = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         const tab = listMatch[1];
-        if (tab === activeTabName && activeTabListIsServedOnlyFromCache) {
+        if (syncIsUnreachable) {
           throw new Error('Network unavailable');
         }
         return {
@@ -7934,7 +7952,7 @@ describe('ConsolePage auto-advance tab', () => {
       expect(window.location.hash).toBe('#item/PVTI_9');
       expect(navigatePush).not.toHaveBeenCalled();
 
-      activeTabListIsServedOnlyFromCache = true;
+      syncIsUnreachable = true;
       const refreshCount = Math.floor(
         automaticSwitchDeadlineMs / CONSOLE_TAB_REFRESH_INTERVAL_MS,
       );
@@ -7942,17 +7960,16 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
+        await act(async () => {
+          await settlePersistence();
+        });
       }
 
-      expect(queryByText(openedItemTitle)).not.toBeInTheDocument();
+      expect(queryByText(openedItemTitle)).toBeInTheDocument();
+      expect(window.location.hash).toBe('#item/PVTI_9');
       expect(navigatePush).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
-      if (originalCachesDescriptor === undefined) {
-        delete (global as Record<string, unknown>).caches;
-      } else {
-        Object.defineProperty(global, 'caches', originalCachesDescriptor);
-      }
     }
   });
 
@@ -12045,6 +12062,19 @@ describe('ConsolePage workflow issue creation', () => {
           getByRole('button', { name: 'Create fleet task' }),
         ).toBeEnabled();
       });
+      await waitFor(async () => {
+        const stored = await createConsoleOfflineStore(indexedDB).readTabList(
+          'acme',
+          'stories',
+        );
+        expect(
+          (stored?.list as { defaultNameWithOwner?: string } | undefined)
+            ?.defaultNameWithOwner,
+        ).toBe('o/r');
+      });
+      await act(async () => {
+        await settlePersistence();
+      });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
         expect(getByRole('dialog')).toBeInTheDocument();
@@ -12061,6 +12091,9 @@ describe('ConsolePage workflow issue creation', () => {
         jest.advanceTimersByTime(5100);
         await Promise.resolve();
         await Promise.resolve();
+      });
+      await act(async () => {
+        await settlePersistence();
       });
       const createIssueCalls = fetchSpy.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
