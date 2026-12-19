@@ -7,6 +7,7 @@ import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
+import { isInboundTaskCommentBody } from '../services/inboundMessage/inboundTaskComment';
 
 export const isHumanComment = (
   comment: { author: string; content: string },
@@ -14,6 +15,9 @@ export const isHumanComment = (
 ): boolean => {
   if (!isTrustedAuthor(comment.author)) {
     return true;
+  }
+  if (isInboundTaskCommentBody(comment.content)) {
+    return false;
   }
   if (isAgentReportBody(comment.content)) {
     return false;

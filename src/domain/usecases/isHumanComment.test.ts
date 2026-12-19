@@ -14,6 +14,8 @@ import {
   SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
   SOME_DEPENDED_ICEBOX_REMOVED_COMMENT_HEAD,
 } from './dependencyNotificationCommentHeads';
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
 import { isHumanComment } from './isHumanComment';
 
 const trustAll = (): boolean => true;
@@ -271,5 +273,78 @@ describe('isHumanComment', () => {
         (author: string): boolean => author === 'bot',
       ),
     ).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'gmail inbound ingest comment from a trusted author',
+      input: inboundTaskCommentBodyOf({
+        messageId: 'gmail-message-1',
+        channel: 'gmail',
+        conversationId: 'thread-1',
+        senderAddress: 'sender@example.com',
+        senderDisplayName: null,
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 'Inbound email',
+        body: 'Email body',
+        labelIds: [],
+        isSentByMailbox: false,
+      } satisfies InboundMessage),
+      author: 'bot',
+      isHumanExpected: false,
+    },
+    {
+      name: 'chat inbound ingest comment from a trusted author',
+      input: inboundTaskCommentBodyOf({
+        messageId: 'chat-message-1',
+        channel: 'chat',
+        conversationId: 'spaces/x/threads/y',
+        senderAddress: 'users/123',
+        senderDisplayName: 'Chat sender',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 'Inbound chat',
+        body: 'Chat body',
+        labelIds: [],
+        isSentByMailbox: false,
+      } satisfies InboundMessage),
+      author: 'bot',
+      isHumanExpected: false,
+    },
+    {
+      name: 'ordinary owner comment mentioning Sender in the middle',
+      input: 'Please follow up with Sender: someone about this.',
+      author: 'bot',
+      isHumanExpected: true,
+    },
+    {
+      name: 'ordinary owner comment starting with an incomplete Sender header',
+      input: 'Sender: someone\nOrdinary owner reply.',
+      author: 'bot',
+      isHumanExpected: true,
+    },
+    {
+      name: 'inbound ingest comment from an untrusted author',
+      input: inboundTaskCommentBodyOf({
+        messageId: 'gmail-message-2',
+        channel: 'gmail',
+        conversationId: 'thread-2',
+        senderAddress: 'sender@example.com',
+        senderDisplayName: null,
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 'Inbound email from stranger',
+        body: 'Email body',
+        labelIds: [],
+        isSentByMailbox: false,
+      } satisfies InboundMessage),
+      author: 'stranger',
+      isHumanExpected: true,
+    },
+  ])('$name: human: $isHumanExpected', ({ input, author, isHumanExpected }) => {
+    expect(
+      isHumanComment(
+        { author, content: input },
+        (candidate: string): boolean => candidate === 'bot',
+      ),
+    ).toBe(isHumanExpected);
   });
 });
