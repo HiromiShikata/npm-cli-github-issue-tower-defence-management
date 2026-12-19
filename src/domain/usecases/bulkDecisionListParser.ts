@@ -21,7 +21,6 @@ export const parseBulkDecisionList = (
 ): BulkDecisionListItem[] => {
   const decisionsByIssueUrl = new Map<string, BulkDecision[]>();
   const issueLines: { issueUrl: string; indentation: number }[] = [];
-  let blockIndent: number | null = null;
   const lines = commentBody.split('\n');
   for (const [lineIndex, line] of lines.entries()) {
     if (line.trim() === '') {
@@ -43,9 +42,6 @@ export const parseBulkDecisionList = (
         continue;
       }
       const indentation = line.search(/\S/);
-      if (blockIndent === null) {
-        continue;
-      }
       const issue = [...issueLines]
         .reverse()
         .find((candidate) => candidate.indentation <= indentation);
@@ -70,19 +66,21 @@ export const parseBulkDecisionList = (
       continue;
     }
     const indentation = line.search(/\S/);
-    if (blockIndent !== null && indentation < blockIndent) {
-      blockIndent = null;
-    }
-    const urlMatch = GITHUB_ISSUE_URL_PATTERN.exec(line);
+    const listItemText = line.trimStart().replace(/^- /, '');
+    const urlMatch = GITHUB_ISSUE_URL_PATTERN.exec(listItemText);
+    const markdownLinkMatch =
+      /^\[[^\]]*\]\((https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/issues\/\d+(?!\d|#issuecomment-))\)/.exec(
+        listItemText,
+      );
+    const issueUrl = markdownLinkMatch?.[1] ?? urlMatch?.[0];
     if (
-      urlMatch !== null &&
-      (blockIndent === null || indentation <= blockIndent)
+      issueUrl !== undefined &&
+      (urlMatch?.index === 0 || markdownLinkMatch !== null)
     ) {
       issueLines.push({
-        issueUrl: urlMatch[0],
+        issueUrl,
         indentation,
       });
-      blockIndent = indentation;
     }
   }
   return [...decisionsByIssueUrl.entries()].map(([issueUrl, decisions]) => ({
