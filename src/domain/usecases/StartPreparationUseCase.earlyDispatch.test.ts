@@ -230,6 +230,28 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
   );
   afterEach(() => jest.restoreAllMocks());
 
+  it.each([
+    { name: 'storied', story: 'Default Story' },
+    { name: 'unstoried', story: null },
+  ])(
+    'does not launch a mismatched status-label issue on the $name path',
+    async ({ story }) => {
+      const issue = {
+        ...createIssue(1),
+        story,
+        labels: ['status:todo-by-human'],
+      };
+      const harness = createHarness([issue]);
+
+      const result = await runEarlyDispatch(harness.useCase, {
+        ...parameters(1),
+      });
+
+      expect(harness.localCommandRunner.runCommand).not.toHaveBeenCalled();
+      expect(result.launchedWorkerCount).toBe(0);
+    },
+  );
+
   it('restricts spawn candidates to onlyIssueUrls', async () => {
     const outsideIssue = createIssue(1);
     const selectedIssue = createIssue(2);

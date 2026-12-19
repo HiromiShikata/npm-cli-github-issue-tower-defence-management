@@ -1017,6 +1017,30 @@ describe('GenerateConsoleListsUseCase', () => {
       expect(result.queued.items).toHaveLength(1);
     });
 
+    it('keeps an Awaiting Workspace issue with a matching status label in queued', () => {
+      const result = run([
+        makeIssue({
+          status: 'Awaiting Workspace',
+          labels: ['status:awaiting-workspace'],
+        }),
+      ]);
+
+      expect(result.queued.items).toHaveLength(1);
+      expect(result['todo-by-human'].items).toHaveLength(0);
+    });
+
+    it('places an Awaiting Workspace issue with a Todo by human status label in todo-by-human, not queued', () => {
+      const result = run([
+        makeIssue({
+          status: 'Awaiting Workspace',
+          labels: ['status:todo-by-human'],
+        }),
+      ]);
+
+      expect(result['todo-by-human'].items).toHaveLength(1);
+      expect(result.queued.items).toHaveLength(0);
+    });
+
     it('includes Preparation issues', () => {
       const result = run([
         makeIssue({ status: 'Preparation', assignees: [ASSIGNEE] }),
