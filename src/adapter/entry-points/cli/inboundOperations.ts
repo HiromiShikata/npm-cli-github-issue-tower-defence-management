@@ -60,6 +60,7 @@ import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { parseInboundOwnerSenderIds } from '../../../domain/services/inboundMessage/inboundOwnerSenderIdsParse';
 import {
   parseInboundInterimReplyDueCommentTemplate,
+  parseInboundInterimReplyLive,
   parseInboundOwnerReplyBodyNote,
 } from '../../../domain/services/inboundMessage/inboundOptionalTextConfigParse';
 import {
@@ -84,14 +85,25 @@ export const readInboundOperationsConfig = (configFilePath: string) => {
   const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
   if (!isRecord(document) || document.inboundMessageIngest === undefined)
     throw new Error('config file must have an inboundMessageIngest section');
+  const ownerSenderIds = parseInboundOwnerSenderIds(
+    document.inboundMessageIngest,
+  );
+  const ownerReplyTaskBodyNote = parseInboundOwnerReplyBodyNote(
+    document.inboundMessageIngest,
+  );
+  const interimReplyDueCommentTemplate =
+    parseInboundInterimReplyDueCommentTemplate(document.inboundMessageIngest);
+  // Owner reply handling works only when both wording values are configured.
+  const ownerReplyTextsConfigured =
+    ownerReplyTaskBodyNote !== null && interimReplyDueCommentTemplate !== null;
   return {
     operations: parseInboundOperationsConfig(document.inboundMessageIngest),
     ingest: parseInboundIngestConfig(document.inboundMessageIngest),
-    ownerSenderIds: parseInboundOwnerSenderIds(document.inboundMessageIngest),
-    ownerReplyTaskBodyNote: parseInboundOwnerReplyBodyNote(
-      document.inboundMessageIngest,
-    ),
-    interimReplyDueCommentTemplate: parseInboundInterimReplyDueCommentTemplate(
+    ownerSenderIds: ownerReplyTextsConfigured ? ownerSenderIds : [],
+    ownerReplyTaskBodyNote,
+    interimReplyDueCommentTemplate,
+    // The timer comments and moves tasks only when this is set to true.
+    interimReplyLive: parseInboundInterimReplyLive(
       document.inboundMessageIngest,
     ),
   };
@@ -168,7 +180,10 @@ export const runInboundInterimReplyTimer = async (
     issueStatusRepository: issueStatusRepositoryOf(operations.projectUrl),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
-  }).execute({ nowIso: options.nowIso, dryRun: options.dryRun });
+  }).execute({
+    nowIso: options.nowIso,
+    dryRun: options.dryRun || !config.interimReplyLive,
+  });
 };
 
 export const projectOf = (

@@ -172,8 +172,8 @@ describe('RunInboundInterimReplyTimerUseCase decision per status', () => {
         expect(h.commentOnTask).toHaveBeenCalledWith(url, noticeText);
         expect(h.log).toEqual([
           `read:${url}`,
-          `status:${url}:Awaiting Workspace`,
           `comment:${url}:${noticeText}`,
+          `status:${url}:Awaiting Workspace`,
         ]);
       } else {
         expect(h.commentOnTask).not.toHaveBeenCalled();
@@ -291,7 +291,7 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
   const urlB = 'https://github.com/o/r/issues/13';
   const urlC = 'https://github.com/o/r/issues/14';
 
-  it('keeps the failed entry, continues the others, and reports every failure', async () => {
+  it('keeps the entry whose comment failed, drops the one whose status move failed after its notice, and reports both', async () => {
     const h = harness({
       pending: [dueEntry(urlA, 'A'), dueEntry(urlB, 'B'), dueEntry(urlC, 'C')],
       answers: [],
@@ -319,7 +319,7 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
         reason: stringContaining('status failed'),
       },
     ]);
-    expect(h.state()).toEqual([dueEntry(urlA, 'A'), dueEntry(urlC, 'C')]);
+    expect(h.state()).toEqual([dueEntry(urlA, 'A')]);
   });
 
   it('keeps an entry whose issue status read fails and reports it', async () => {

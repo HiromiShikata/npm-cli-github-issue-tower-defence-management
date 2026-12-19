@@ -1095,7 +1095,7 @@ Run `serveInboundMessageIngest --configFilePath <yaml> --projectCode <code> --li
 
 ## Owner reply tasks and interim replies
 
-These settings are optional. When `inboundMessageIngest.ownerSenderIds` is not set, inbound messages are handled as before.
+These settings are optional. Owner reply handling runs only when both `ownerReplyTask.bodyNote` and `interimReply.dueCommentTemplate` are set, together with `ownerSenderIds`; otherwise inbound messages are handled as before.
 
 Config keys, all inside the `inboundMessageIngest` section (placeholder values only):
 
@@ -1106,12 +1106,14 @@ inboundMessageIngest:
     bodyNote: Example note line # one line placed after the thread marker in the body of each owner reply task
   interimReply:
     dueCommentTemplate: Example interim reply due at {dueAtIso} # must contain {dueAtIso}; posted as a comment when the due time passes
+    live: false # set to true to let the timer comment and move tasks; false (default) only computes the decisions
 ```
 
-- Thread answers (for the interim reply timer) are recorded only when `ownerSenderIds` is set. Without it, inbound messages are handled as before.
+- Thread answers (for the interim reply timer) are recorded only while owner reply handling is active.
 - A message recorded on an owner-held task (Status `Todo by human` or `In Tmux by human`) creates one owner reply task per conversation thread. A later message in the same thread, including one in the same run, reuses that task.
 - `scheduleInboundInterimReply --configFilePath <yaml> --issueUrl <url> --threadKey <key> --receivedAtIso <iso> --dueAtIso <iso> [--dryRun]` registers an interim reply reservation for a thread in the state file. With `--dryRun` it prints the entry and writes nothing.
 - `wakeInboundRecordedIssues` also runs the interim reply timer on each run. For a due reservation, the timer decides from the thread's answers and the reply task's state:
   - An owner answer in the thread after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
   - `Preparation` keeps the reservation for a later run.
-  - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, moves that task to `Awaiting Workspace`, and removes the reservation.
+  - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, removes the reservation, and then moves that task to `Awaiting Workspace`. A failed status move is reported as failed and is not retried, so the notice is never posted twice.
+  - Without `interimReply.live: true` the timer runs in dry-run mode: it reports the decisions and writes nothing. Nothing is commented or moved until the value is set.

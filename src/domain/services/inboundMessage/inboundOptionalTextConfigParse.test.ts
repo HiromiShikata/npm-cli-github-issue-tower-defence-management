@@ -1,5 +1,6 @@
 import {
   parseInboundInterimReplyDueCommentTemplate,
+  parseInboundInterimReplyLive,
   parseInboundOwnerReplyBodyNote,
 } from './inboundOptionalTextConfigParse';
 
@@ -45,5 +46,21 @@ describe('parseInboundInterimReplyDueCommentTemplate', () => {
       return;
     }
     expect(parseInboundInterimReplyDueCommentTemplate(section)).toBe(expected);
+  });
+});
+
+describe('parseInboundInterimReplyLive', () => {
+  it.each([
+    ['an absent section', {}, false],
+    ['an absent key', { interimReply: {} }, false],
+    ['live set to false', { interimReply: { live: false } }, false],
+    ['live set to true', { interimReply: { live: true } }, true],
+    ['a non-boolean live value', { interimReply: { live: 'yes' } }, 'throw'],
+  ])('reads %s', (_label, section, expected) => {
+    if (expected === 'throw') {
+      expect(() => parseInboundInterimReplyLive(section)).toThrow('live');
+      return;
+    }
+    expect(parseInboundInterimReplyLive(section)).toBe(expected);
   });
 });

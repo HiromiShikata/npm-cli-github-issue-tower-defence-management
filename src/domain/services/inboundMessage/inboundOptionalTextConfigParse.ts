@@ -20,6 +20,17 @@ export const parseInboundOwnerReplyBodyNote = (
   section: unknown,
 ): string | null => optionalText(section, 'ownerReplyTask', 'bodyNote');
 
+export const parseInboundInterimReplyLive = (section: unknown): boolean => {
+  if (!isRecord(section) || !isRecord(section.interimReply)) return false;
+  const value = section.interimReply.live;
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean')
+    throw new Error(
+      'inboundMessageIngest.interimReply.live must be true or false',
+    );
+  return value;
+};
+
 export const parseInboundInterimReplyDueCommentTemplate = (
   section: unknown,
 ): string | null => {
