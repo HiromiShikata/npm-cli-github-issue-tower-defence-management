@@ -87,7 +87,8 @@ export const packInboundOpusCheckBatches = (input: {
           buildInboundOpusCheckPrompt({ ...input, records: [record] }),
           'utf8',
         ) <= INBOUND_TRIAGE_PROMPT_MAX_BYTES
-      ) current = [record];
+      )
+        current = [record];
     }
   }
   if (current.length) batches.push(current);

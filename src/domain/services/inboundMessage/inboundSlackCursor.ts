@@ -40,7 +40,8 @@ export const slackCursorsAfter = (input: {
       }
       cursor = entry.ts;
     }
-    if (timestampFailed && blockedTimestamp !== null) cursor = cursorBeforeBlocked;
+    if (timestampFailed && blockedTimestamp !== null)
+      cursor = cursorBeforeBlocked;
     if (
       cursor !== null &&
       (result[channelId] === undefined ||

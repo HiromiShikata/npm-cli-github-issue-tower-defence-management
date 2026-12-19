@@ -252,18 +252,22 @@ describe('BulkOkApprovalPropagationUseCase', () => {
       [TARGET_A, target()],
     ]);
     const repository = new FakeRepository(issues);
-    jest.spyOn(repository, 'get').mockImplementation(async (url, selectedProject) => {
-      if (url === TARGET_A && selectedProject?.id === firstProject.id)
-        return issueOf(url, 'Awaiting Workspace');
-      if (url === TARGET_A && selectedProject?.id === secondProject.id)
-        return issueOf(url, 'Awaiting Owner');
-      const current = issues.get(url);
-      return current === undefined || current.status === undefined
-        ? null
-        : issueOf(url, current.status);
-    });
+    jest
+      .spyOn(repository, 'get')
+      .mockImplementation(async (url, selectedProject) => {
+        if (url === TARGET_A && selectedProject?.id === firstProject.id)
+          return issueOf(url, 'Awaiting Workspace');
+        if (url === TARGET_A && selectedProject?.id === secondProject.id)
+          return issueOf(url, 'Awaiting Owner');
+        const current = issues.get(url);
+        return current === undefined || current.status === undefined
+          ? null
+          : issueOf(url, current.status);
+      });
 
-    const outcomes = await new BulkOkApprovalPropagationUseCase(() => undefined).run({
+    const outcomes = await new BulkOkApprovalPropagationUseCase(
+      () => undefined,
+    ).run({
       workIssueUrl: WORK_URL,
       workIssueRepository: repository,
       projects: [firstProject, secondProject],

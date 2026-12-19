@@ -209,8 +209,7 @@ export class ServeInboundMessagesUseCase {
           ackIds: processableDeliveries.map((delivery) => delivery.ackId),
           publishTimeIso:
             processableDeliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
-          messages:
-            baseline !== null && this.d.dryRun ? [] : messages,
+          messages: baseline !== null && this.d.dryRun ? [] : messages,
         },
       ],
       cursor,

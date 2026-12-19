@@ -21,9 +21,9 @@ describe('parseInboundMessages', () => {
   it('preserves a sender display name supplied by the message payload', () => {
     const senderDisplayName = '山田 太郎';
 
-    expect(
-      parseInboundMessages([{ ...valid, senderDisplayName }]),
-    ).toEqual([{ ...valid, senderDisplayName }]);
+    expect(parseInboundMessages([{ ...valid, senderDisplayName }])).toEqual([
+      { ...valid, senderDisplayName },
+    ]);
   });
 
   it.each([

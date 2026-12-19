@@ -1496,7 +1496,9 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
 
     expect(taskRepository.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({ labelNames: ['inbound-message', 'subject-label'] }),
+      expect.objectContaining({
+        labelNames: ['inbound-message', 'subject-label'],
+      }),
     );
   });
 

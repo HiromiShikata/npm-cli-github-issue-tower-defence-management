@@ -33,16 +33,20 @@ export const buildStoryObjectMap = (input: {
   for (const story of stories) {
     const openIssues = input.issues.filter((issue) => !issue.isClosed);
     const exactStoryIssue = openIssues.find(
-      (issue) => issue.title === story.name && (issue.labels ?? []).includes('story'),
-    );
-    const storyIssue = exactStoryIssue ?? openIssues.find(
       (issue) =>
-        ((issue.labels ?? []).length === 0 || (issue.labels ?? []).includes('story')) &&
-        isStoryOptionOwnedByIssueTitle({
-          optionName: story.name,
-          issueTitle: issue.title,
-          allOptionNames,
-        }),
+        issue.title === story.name && (issue.labels ?? []).includes('story'),
+    );
+    const storyIssue =
+      exactStoryIssue ??
+      openIssues.find(
+        (issue) =>
+          ((issue.labels ?? []).length === 0 ||
+            (issue.labels ?? []).includes('story')) &&
+          isStoryOptionOwnedByIssueTitle({
+            optionName: story.name,
+            issueTitle: issue.title,
+            allOptionNames,
+          }),
       );
     storyObjectMap.set(story.id, {
       story,

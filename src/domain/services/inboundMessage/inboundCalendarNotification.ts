@@ -63,6 +63,7 @@ export const isCalendarNotificationInboundMessage = (
     message.channel === 'gmail' &&
     (isCalendarSender ||
       isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix && (isCalendarSender || hasCalendarEventSuffix)))
+      (hasCalendarSubjectPrefix &&
+        (isCalendarSender || hasCalendarEventSuffix)))
   );
 };
