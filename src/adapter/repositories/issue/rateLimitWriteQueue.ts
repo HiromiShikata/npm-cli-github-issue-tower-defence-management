@@ -16,13 +16,19 @@ export type RateLimitQueuedWrite = {
   args: unknown[];
   enqueuedAt: string;
   rateLimitResetAt: string | null;
+  resendAttempts: number;
 };
 
 export type RateLimitWriteQueue = {
   append(item: RateLimitQueuedWrite): void;
   list(): RateLimitQueuedWrite[];
+  update(item: RateLimitQueuedWrite): void;
   remove(id: string): void;
+  deadLetter(id: string): void;
 };
+
+export const RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS = 60 * 60 * 1000;
+export const RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS = 5;
 
 const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
   if (!existsSync(filePath)) return [];
@@ -61,7 +67,9 @@ const isRateLimitQueuedWrite = (
   typeof value.enqueuedAt === 'string' &&
   'rateLimitResetAt' in value &&
   (value.rateLimitResetAt === null ||
-    typeof value.rateLimitResetAt === 'string');
+    typeof value.rateLimitResetAt === 'string') &&
+  'resendAttempts' in value &&
+  typeof value.resendAttempts === 'number';
 
 const writeQueueItems = (
   filePath: string,
@@ -75,16 +83,64 @@ const writeQueueItems = (
 
 export const createFileRateLimitWriteQueue = (
   filePath: string,
-): RateLimitWriteQueue => ({
-  append: (item) =>
-    writeQueueItems(filePath, [...readQueueItems(filePath), item]),
-  list: () => readQueueItems(filePath),
-  remove: (id) =>
-    writeQueueItems(
-      filePath,
-      readQueueItems(filePath).filter((item) => item.id !== id),
-    ),
-});
+): RateLimitWriteQueue => {
+  const deadLetterFilePath = `${filePath}.dead-letter.json`;
+  return {
+    append: (item) =>
+      writeQueueItems(filePath, [...readQueueItems(filePath), item]),
+    list: () => readQueueItems(filePath),
+    update: (item) => {
+      const items = readQueueItems(filePath);
+      const index = items.findIndex((storedItem) => storedItem.id === item.id);
+      if (index >= 0) items[index] = item;
+      writeQueueItems(filePath, items);
+    },
+    remove: (id) =>
+      writeQueueItems(
+        filePath,
+        readQueueItems(filePath).filter((item) => item.id !== id),
+      ),
+    deadLetter: (id) => {
+      const items = readQueueItems(filePath);
+      const item = items.find((storedItem) => storedItem.id === id);
+      if (item === undefined) return;
+      writeQueueItems(
+        filePath,
+        items.filter((storedItem) => storedItem.id !== id),
+      );
+      const deadLetterValue: unknown = existsSync(deadLetterFilePath)
+        ? JSON.parse(readFileSync(deadLetterFilePath, 'utf8'))
+        : [];
+      if (
+        !Array.isArray(deadLetterValue) ||
+        !deadLetterValue.every(isRateLimitQueuedWrite)
+      ) {
+        throw new Error(`The dead-letter queue is not an array`);
+      }
+      writeQueueItems(deadLetterFilePath, [...deadLetterValue, item]);
+    },
+  };
+};
+
+export const createNonOverlappingRunner = (
+  task: () => Promise<void>,
+): (() => Promise<void>) => {
+  let running = false;
+  return (): Promise<void> => {
+    if (running) return Promise.resolve();
+    running = true;
+    try {
+      return task().finally(() => {
+        running = false;
+      });
+    } catch (error) {
+      running = false;
+      return Promise.reject(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  };
+};
 
 const isGraphqlErrorResponse = (error: unknown): error is { errors: unknown } =>
   typeof error === 'object' && error !== null && 'errors' in error;
@@ -148,7 +204,12 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             method: property,
             args,
             enqueuedAt: params.now().toISOString(),
-            rateLimitResetAt: rateLimitResetAtOf(error),
+            rateLimitResetAt:
+              rateLimitResetAtOf(error) ??
+              new Date(
+                params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+              ).toISOString(),
+            resendAttempts: 0,
           };
           params.queue.append(item);
           params.log(
@@ -182,7 +243,7 @@ export const resendQueuedRateLimitWrites = async (params: {
     }
     const target = params.resolveTarget(item.tokenKey);
     if (target === undefined || typeof target[item.method] !== 'function') {
-      params.queue.remove(item.id);
+      params.queue.deadLetter(item.id);
       failed += 1;
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`,
@@ -202,10 +263,25 @@ export const resendQueuedRateLimitWrites = async (params: {
         `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
       );
       if (isRateLimitWriteError(error)) {
-        waitingUntil = rateLimitResetAtOf(error);
+        waitingUntil =
+          rateLimitResetAtOf(error) ??
+          new Date(
+            params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+          ).toISOString();
+        params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
       }
-      params.queue.remove(item.id);
+      const resendAttempts = item.resendAttempts + 1;
+      if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+        params.queue.deadLetter(item.id);
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
+        );
+      } else {
+        params.queue.update({ ...item, resendAttempts });
+      }
+      waitingUntil = null;
+      break;
     }
   }
   return { sent, failed, waitingUntil };
