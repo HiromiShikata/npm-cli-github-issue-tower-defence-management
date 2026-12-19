@@ -3,22 +3,37 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 
 export const INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS = 500;
 
+export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
+  'Sender',
+  'Sent at (UTC)',
+  'Channel',
+  'Conversation id',
+  'Subject',
+] as const;
+
 export const inboundMessageKeyOf = (message: InboundMessage): string =>
   `${message.channel}:${message.messageId}`;
 
 export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
   [
-    `Sender: ${message.senderAddress}`,
-    `Sent at (UTC): ${message.sentAtIso}`,
-    `Channel: ${message.channel}`,
-    `Conversation id: ${message.conversationId}`,
-    `Subject: ${message.subject}`,
+    `${INBOUND_TASK_COMMENT_HEADER_LABELS[0]}: ${message.senderAddress}`,
+    `${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: ${message.sentAtIso}`,
+    `${INBOUND_TASK_COMMENT_HEADER_LABELS[2]}: ${message.channel}`,
+    `${INBOUND_TASK_COMMENT_HEADER_LABELS[3]}: ${message.conversationId}`,
+    `${INBOUND_TASK_COMMENT_HEADER_LABELS[4]}: ${message.subject}`,
     '',
     inboundBodyExcerptOf(message.body).slice(
       0,
       INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS,
     ),
   ].join('\n');
+
+export const isInboundTaskCommentBody = (body: string): boolean => {
+  const lines = body.split('\n');
+  return INBOUND_TASK_COMMENT_HEADER_LABELS.every((label, index) =>
+    lines[index]?.startsWith(`${label}: `),
+  );
+};
 
 export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
   const displayName =
