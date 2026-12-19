@@ -16,7 +16,16 @@ const props = {
 };
 
 describe('ConsoleTimerSettingsModalDialog numeric input', () => {
-  it('interprets the complete scientific-notation value as minutes', () => {
+  it.each([
+    ['1e2', 100],
+    ['1000', 1000],
+    ['1.5', 1],
+    ['2.9', 2],
+    ['-3', 0],
+    ['', 0],
+    ['NaN', 0],
+    ['not-a-number', 0],
+  ])('converts %s to %d minutes', (value, expectedMinutes) => {
     const onChangeMinutes = jest.fn();
     const { getByLabelText } = render(
       <ConsoleTimerSettingsModalDialog
@@ -24,19 +33,7 @@ describe('ConsoleTimerSettingsModalDialog numeric input', () => {
         onChangeMinutes={onChangeMinutes}
       />,
     );
-    fireEvent.change(getByLabelText('alpha'), { target: { value: '1e2' } });
-    expect(onChangeMinutes).toHaveBeenCalledWith('alpha', 100);
-  });
-
-  it('keeps integer values above 999', () => {
-    const onChangeMinutes = jest.fn();
-    const { getByLabelText } = render(
-      <ConsoleTimerSettingsModalDialog
-        {...props}
-        onChangeMinutes={onChangeMinutes}
-      />,
-    );
-    fireEvent.change(getByLabelText('alpha'), { target: { value: '1000' } });
-    expect(onChangeMinutes).toHaveBeenCalledWith('alpha', 1000);
+    fireEvent.change(getByLabelText('alpha'), { target: { value } });
+    expect(onChangeMinutes).toHaveBeenCalledWith('alpha', expectedMinutes);
   });
 });
