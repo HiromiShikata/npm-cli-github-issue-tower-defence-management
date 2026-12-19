@@ -1,6 +1,7 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
+import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
 import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
 import { chatMessageEventToInboundMessage } from '../services/inboundMessage/inboundChatEvent';
@@ -80,6 +81,7 @@ export class ServeInboundMessagesUseCase {
       }) => Promise<void>;
       pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
       triageAvailability?: () => boolean;
+      ownerSenderIds?: readonly string[];
     },
   ) {
     this.chatConstructionTimeIso = d.clock.nowIso();
@@ -447,7 +449,9 @@ export class ServeInboundMessagesUseCase {
     }
     for (const unit of units) {
       const processable = unit.messages.filter(
-        (m) => !isSkippedInboundMessage(m, this.d.project.skipLabelIds),
+        (m) =>
+          !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
+          this.isOwnerAnswer(m),
       );
       if (processable.length === 0) {
         if (this.d.dryRun && unit.messages.length > 0)
@@ -519,6 +523,7 @@ export class ServeInboundMessagesUseCase {
         const name =
           o.outcome !== 'rateLimited' &&
           o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'skipped' &&
           source === 'gmail'
             ? labelNameForOutcome(
                 o.outcome,
@@ -617,6 +622,13 @@ export class ServeInboundMessagesUseCase {
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );
+  }
+  private isOwnerAnswer(message: InboundMessage): boolean {
+    const ownerSenderIds = this.d.ownerSenderIds ?? [];
+    return (
+      ownerSenderIds.length > 0 &&
+      inboundThreadAnswerOf(message, ownerSenderIds) !== null
+    );
   }
   private persistIngestRecord(input: {
     outcomes: InboundMessageOutcome[];

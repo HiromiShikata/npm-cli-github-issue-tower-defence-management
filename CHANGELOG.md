@@ -1,3 +1,17 @@
+## [2.265.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.1...v2.265.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **parser:** attach bulk decisions to the nearest preceding issue ([#4123](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4123)) ([ca04025](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ca04025f8ab46de0f58f2d2d590bbbaa145f14d5))
+
+## [2.265.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.0...v2.265.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **inbound:** record owner answers and match direct-message replies by space ([#4122](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4122)) ([3d0908a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3d0908a1841be4d015aec687eced3bf3cc5c0eca))
+
 # [2.265.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.3...v2.265.0) (2026-12-19)
 
 
