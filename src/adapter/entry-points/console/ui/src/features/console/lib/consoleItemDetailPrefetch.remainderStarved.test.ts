@@ -143,10 +143,18 @@ describe('item detail prefetch when the remainder stage never completes', () => 
     for (let index = 0; index < 100; index += 1) await tick();
     first.prefetcher.flush();
 
-    expect(Object.keys(device.signatureStore.load())).toEqual([]);
+    expect({
+      bodyAttempted: first.requested.filter((url) =>
+        url.startsWith('/api/itembody'),
+      ).length,
+      stored: Object.keys(device.signatureStore.load()),
+    }).toEqual({
+      bodyAttempted: 1,
+      stored: [],
+    });
   });
 
-  it('redelivers the stored body and comments of an item whose remaining signature changed', async () => {
+  it('redelivers the stored body and comments of an unchanged item whose remaining resources never completed', async () => {
     const first = openPage(device);
     await first.prefetcher.enqueue(
       itemDetailTargetsFromListPayload(
@@ -163,17 +171,23 @@ describe('item detail prefetch when the remainder stage never completes', () => 
     });
     await second.prefetcher.enqueue(
       itemDetailTargetsFromListPayload(
-        listPayload({ 1: '2026-12-19T02:00:00Z' }),
+        listPayload({ 1: '2026-12-18T00:00:00Z' }),
         null,
       ),
     );
     for (let index = 0; index < 100; index += 1) await tick();
 
-    expect(
-      delivered.filter(
+    expect({
+      delivered: delivered.filter(
         (entry) => entry.url === 'https://github.com/o/r/issues/1',
       ),
-    ).toEqual([{ url: 'https://github.com/o/r/issues/1', sources: ['b'] }]);
+      bodyRequests: second.requested.filter((url) =>
+        url.startsWith('/api/itembody'),
+      ),
+    }).toEqual({
+      delivered: [{ url: 'https://github.com/o/r/issues/1', sources: ['b'] }],
+      bodyRequests: [],
+    });
   });
 
   it('keeps stored bodies and comments of unchanged items across a hidden page and a reload', async () => {
