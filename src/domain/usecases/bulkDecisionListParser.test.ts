@@ -224,6 +224,45 @@ describe('parseBulkDecisionList', () => {
         },
       ],
     ],
+    [
+      'a nested non-decision URL does not replace the preceding issue',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '      - 関連: https://github.com/o/r/issues/9',
+        '      - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'x',
+              approvedOptionName: 'A',
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      'a bare URL bullet remains an issue entry',
+      [
+        '- https://github.com/o/r/issues/1',
+        '  - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'x',
+              approvedOptionName: 'A',
+            },
+          ],
+        },
+      ],
+    ],
   ])('%s', (_label, body, expected) => {
     expect(parseBulkDecisionList(body)).toEqual(expected);
   });
