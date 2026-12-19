@@ -138,8 +138,6 @@ export const notifyElapsedCommentFailure = (
   }
 };
 
-const CONSOLE_API_CACHE_NAME = 'console-api-v1';
-
 const consoleItemDetailCacheKey = (
   apiPath: string,
   resourceUrl: string,
@@ -168,44 +166,14 @@ export const consoleItemDetailCacheKeys = (
   );
 };
 
-export const hasLocalCopyForKeys = async (keys: string[]): Promise<boolean> => {
-  if (!('caches' in globalThis)) return false;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const matches = await Promise.all(keys.map((key) => cache.match(key)));
-    return matches.every((match) => match !== undefined);
-  } catch (e: unknown) {
-    console.warn('Failed to check the local copy of a console item:', e);
-    return false;
-  }
+export const hasLocalCopyForKeys = async (_keys: string[]): Promise<boolean> => {
+  return false;
 };
 
 export const readLocalItemMarkdownSources = async (
-  itemUrl: string,
+  _itemUrl: string,
 ): Promise<string[] | null> => {
-  if (!('caches' in globalThis)) return null;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const [bodyResponse, commentsResponse] = await Promise.all([
-      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
-      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
-    ]);
-    if (bodyResponse === undefined || commentsResponse === undefined) {
-      return null;
-    }
-    const [bodyPayload, commentsPayload] = await Promise.all([
-      bodyResponse.json(),
-      commentsResponse.json(),
-    ]);
-    const body = isRecord(bodyPayload) ? getString(bodyPayload.body) : '';
-    return [
-      body,
-      ...parseComments(commentsPayload).map((comment) => comment.body),
-    ];
-  } catch (cause: unknown) {
-    console.warn('Failed to read the local item markdown sources:', cause);
-    return null;
-  }
+  return null;
 };
 
 export class ConsoleNetworkError extends Error {
@@ -301,36 +269,6 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
   cause instanceof ConsoleUpstreamUnavailableError ||
   cause instanceof ConsoleRateLimitedError;
 
-const matchLocalCopyJson = async (url: string): Promise<unknown> => {
-  if (!('caches' in globalThis)) return undefined;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const cached = await cache.match(url);
-    return cached === undefined ? undefined : await cached.json();
-  } catch (e: unknown) {
-    console.warn('Failed to read the local copy of a console response:', e);
-    return undefined;
-  }
-};
-
-const storeLocalCopyJson = async (
-  url: string,
-  payload: unknown,
-): Promise<void> => {
-  if (!('caches' in globalThis)) return;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    await cache.put(
-      url,
-      new Response(JSON.stringify(payload), {
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-  } catch (e: unknown) {
-    console.warn('Failed to store the local copy of a console response:', e);
-  }
-};
-
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
 
 export const announceServerReachable = (): void => {
@@ -341,37 +279,18 @@ export const announceServerReachable = (): void => {
 
 export const CONSOLE_LOCAL_COPY_SERVED_EVENT = 'console-local-copy-served';
 
-export const announceLocalCopyServed = (): void => {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(CONSOLE_LOCAL_COPY_SERVED_EVENT));
-  }
-};
-
-const localCopyServedRequestUrls = new Set<string>();
+export const announceLocalCopyServed = (): void => undefined;
 
 export const isConsoleResourceServedFromLocalCopy = (
-  apiPath: string,
-  resourceUrl: string,
+  _apiPath: string,
+  _resourceUrl: string,
 ): boolean =>
-  localCopyServedRequestUrls.has(
-    consoleItemDetailCacheKey(apiPath, resourceUrl),
-  );
-
-const recordResourceSource = (
-  requestUrl: string,
-  isLocalCopy: boolean,
-): void => {
-  if (isLocalCopy) {
-    localCopyServedRequestUrls.add(requestUrl);
-  } else {
-    localCopyServedRequestUrls.delete(requestUrl);
-  }
-};
+  false;
 
 export const readJsonWithLocalCopy = async (
-  url: string,
+  _url: string,
   readFromNetwork: () => Promise<unknown>,
-  serveOnNetworkFailure = true,
+  _serveOnNetworkFailure = true,
   onSource?: (isLocalCopy: boolean) => void,
 ): Promise<unknown> => {
   let payload: unknown;
@@ -381,15 +300,10 @@ export const readJsonWithLocalCopy = async (
     const isUnreachable =
       cause instanceof ConsoleNetworkError ||
       cause instanceof ConsoleUpstreamUnavailableError;
-    if (!isUnreachable || !serveOnNetworkFailure) throw cause;
-    const localCopy = await matchLocalCopyJson(url);
-    if (localCopy === undefined) throw cause;
-    onSource?.(true);
-    announceLocalCopyServed();
-    return localCopy;
+    if (!isUnreachable) throw cause;
+    throw cause;
   }
   onSource?.(false);
-  void storeLocalCopyJson(url, payload);
   announceServerReachable();
   return payload;
 };
@@ -397,7 +311,7 @@ export const readJsonWithLocalCopy = async (
 const requestJson = async (
   apiPath: string,
   resourceUrl: string,
-  serveOnNetworkFailure = true,
+  _serveOnNetworkFailure = true,
   signal?: AbortSignal,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
@@ -443,8 +357,7 @@ const requestJson = async (
         CONSOLE_DETAIL_READ_TIMEOUT_MS,
         signal,
       ),
-    serveOnNetworkFailure && !(signal?.aborted ?? false),
-    (isLocalCopy) => recordResourceSource(url, isLocalCopy),
+    false,
   );
 };
 
@@ -628,16 +541,13 @@ const parseState = (payload: unknown): ConsoleIssueState => {
   };
 };
 
-export const createConsoleApiClient = (
-  options: { localCopyFallback?: boolean } = {},
-): ConsoleApiClient => {
-  const serveOnNetworkFailure = options.localCopyFallback ?? true;
+export const createConsoleApiClient = (): ConsoleApiClient => {
   const readDetail = (
     apiPath: string,
     url: string,
     signal?: AbortSignal,
   ): Promise<unknown> =>
-    requestJson(apiPath, url, serveOnNetworkFailure, signal);
+    requestJson(apiPath, url, false, signal);
   return {
     fetchItemBody: async (url, signal) => {
       const payload = await readDetail('/api/itembody', url, signal);
@@ -664,79 +574,11 @@ export const createConsoleApiClient = (
   };
 };
 
-export type ConsoleLocalCopyReaders = {
-  readItemBody: (url: string) => Promise<string | undefined>;
-  readComments: (url: string) => Promise<ConsoleComment[] | undefined>;
-  readCrossReferences: (
-    url: string,
-  ) => Promise<ConsoleCrossReference[] | undefined>;
-  readPrFiles: (url: string) => Promise<ConsoleChangedFile[] | undefined>;
-  readPrCommits: (url: string) => Promise<ConsoleCommit[] | undefined>;
-  readRelatedPrs: (
-    url: string,
-  ) => Promise<ConsoleRelatedPullRequest[] | undefined>;
-  readIssueState: (url: string) => Promise<ConsoleIssueState | undefined>;
-  readPullRequestStatus: (
-    url: string,
-  ) => Promise<ConsolePullRequestStatus | undefined>;
-};
-
-export const createConsoleLocalCopyReaders = (): ConsoleLocalCopyReaders => {
-  const readLocal =
-    <T>(apiPath: string, parse: (payload: unknown) => T) =>
-    async (url: string): Promise<T | undefined> => {
-      const payload = await matchLocalCopyJson(
-        consoleItemDetailCacheKey(apiPath, url),
-      );
-      return payload === undefined ? undefined : parse(payload);
-    };
-  return {
-    readItemBody: readLocal('/api/itembody', (payload) =>
-      isRecord(payload) ? getString(payload.body) : '',
-    ),
-    readComments: readLocal('/api/comments', parseComments),
-    readCrossReferences: readLocal(
-      '/api/crossreferences',
-      parseCrossReferences,
-    ),
-    readPrFiles: readLocal('/api/prfiles', parseFiles),
-    readPrCommits: readLocal('/api/prcommits', parseCommits),
-    readRelatedPrs: readLocal('/api/relatedprs', parseRelatedPrs),
-    readIssueState: readLocal('/api/issuetitle', parseState),
-    readPullRequestStatus: readLocal(
-      '/api/pullrequeststatus',
-      parsePullRequestStatus,
-    ),
-  };
-};
 
 export const hasLocalItemDetailCopy = async (
-  target: ConsoleItemDetailCacheSubject & { url: string },
+  _target: ConsoleItemDetailCacheSubject & { url: string },
 ): Promise<boolean> => {
-  if (
-    !(await hasLocalCopyForKeys(consoleItemDetailCacheKeys(target.url, target)))
-  ) {
-    return false;
-  }
-  if (!target.loadsRelatedPullRequests) {
-    return true;
-  }
-  try {
-    const relatedPullRequests =
-      await createConsoleLocalCopyReaders().readRelatedPrs(target.url);
-    if (relatedPullRequests === undefined) {
-      return false;
-    }
-    return await hasLocalCopyForKeys(
-      relatedPullRequests.flatMap((pullRequest) => [
-        consoleItemDetailCacheKey('/api/prfiles', pullRequest.url),
-        consoleItemDetailCacheKey('/api/prcommits', pullRequest.url),
-      ]),
-    );
-  } catch (cause: unknown) {
-    console.warn('Failed to read the stored related pull requests:', cause);
-    return false;
-  }
+  return false;
 };
 
 export const hasLocalItemEssentialsCopy = (target: {

@@ -42,7 +42,6 @@ import {
   type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
-import { useConsoleOfflineSync } from '../hooks/useConsoleOfflineSync';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
@@ -55,6 +54,7 @@ import {
   parseTabFromPath,
   useConsoleNavigation,
 } from '../hooks/useConsoleNavigation';
+import { useConsoleOfflineSync } from '../hooks/useConsoleOfflineSync';
 import {
   generateActionId,
   useConsoleOperations,
@@ -103,8 +103,8 @@ import {
   buildBoardImageGroups,
   buildBoardItemUrls,
 } from '../lib/consoleImagePrefetch';
-import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
   isServerVersionSkewed,
@@ -869,7 +869,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
-  } = useConsoleTabData(pjcode);
+  } = useConsoleTabData(pjcode, offlineStore);
   const {
     timerMode,
     projectMinutes,
@@ -3535,6 +3535,7 @@ export const ConsolePage = () => {
             tab={activeTab}
             item={selectedItem}
             caches={caches}
+            offlineStore={offlineStore}
             operations={operations}
             pjcode={pjcode}
             statusOptions={statusOptions}

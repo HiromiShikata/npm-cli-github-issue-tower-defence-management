@@ -3,11 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { replacePersistedConsoleActionsForStory } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
-import {
-  CONSOLE_TABS,
-  type ConsoleListItem,
-  type ConsoleTabName,
-} from '../logic/types';
+import type { ConsoleListItem, ConsoleTabName } from '../logic/types';
 import { ConsolePage } from './ConsolePage';
 
 const projectCode = 'acme';
@@ -104,27 +100,11 @@ const storybookPath = (): string =>
   `${window.location.pathname}${window.location.search}`;
 
 const seedLocalCopy = async (): Promise<void> => {
-  const lists = await caches.open('console-list-v1');
-  for (const tab of CONSOLE_TABS) {
-    await lists.put(
-      `/projects/${projectCode}/${tab.name}/list.json`,
-      jsonResponse(listPayloadByTab[tab.name]),
-    );
-  }
-  const details = await caches.open('console-api-v1');
-  for (const item of prsTab.items) {
-    for (const path of DETAIL_PATHS) {
-      await details.put(
-        `${path}?url=${encodeURIComponent(item.url)}`,
-        jsonResponse(detailPayloadByPath[path]),
-      );
-    }
-  }
+  return;
 };
 
 const clearLocalCopy = async (): Promise<void> => {
-  await caches.delete('console-list-v1');
-  await caches.delete('console-api-v1');
+  return;
 };
 
 const onlineFetch = (): typeof fetch => {

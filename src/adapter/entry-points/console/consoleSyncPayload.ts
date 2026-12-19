@@ -19,7 +19,7 @@ export type ConsoleSyncDetail = {
   lastCommentUpdatedAt: string | null;
   comments: ConsoleSyncComment[];
   commentsComplete: boolean;
-  relatedOpenPullRequestUrls: string[];
+  relatedOpenPullRequestUrls?: string[];
 };
 
 export type ConsoleSyncPayload = {
@@ -32,7 +32,7 @@ export type ConsoleSyncPayload = {
 };
 
 type ConsoleSyncIssue = Pick<Issue, 'itemId' | 'url' | 'isPr' | 'body'> & {
-  relatedOpenPullRequestUrls: string[];
+  relatedOpenPullRequestUrls?: string[];
   commentCount?: number;
   lastCommentId?: number | null;
   lastCommentUpdatedAt?: Date | null;
@@ -70,17 +70,17 @@ const issueMapOf = (
     ? new Map(issues.map((issue) => [issue.url, issue]))
     : new Map(Object.entries(issues));
 
-const listItems = (lists: Record<string, unknown>): { url: string; projectItemId: string }[] => {
-  const result: { url: string; projectItemId: string }[] = [];
+const listItems = (lists: Record<string, unknown>): { url: string; projectItemId: string; relatedOpenPullRequestUrls: string[] }[] => {
+  const result: { url: string; projectItemId: string; relatedOpenPullRequestUrls: string[] }[] = [];
   for (const list of Object.values(lists)) {
     if (typeof list !== 'object' || list === null) continue;
     const items = (list as { items?: unknown }).items;
     if (!Array.isArray(items)) continue;
     for (const item of items) {
       if (typeof item !== 'object' || item === null) continue;
-      const value = item as { url?: unknown; projectItemId?: unknown; itemId?: unknown };
+      const value = item as { url?: unknown; projectItemId?: unknown; itemId?: unknown; relatedOpenPullRequestUrls?: unknown };
       if (typeof value.url === 'string' && typeof (value.projectItemId ?? value.itemId) === 'string') {
-        result.push({ url: value.url, projectItemId: String(value.projectItemId ?? value.itemId) });
+        result.push({ url: value.url, projectItemId: String(value.projectItemId ?? value.itemId), relatedOpenPullRequestUrls: Array.isArray(value.relatedOpenPullRequestUrls) ? value.relatedOpenPullRequestUrls.filter((url): url is string => typeof url === 'string') : [] });
       }
     }
   }
@@ -127,7 +127,7 @@ export const buildConsoleSyncPayload = (
       lastCommentUpdatedAt,
       comments,
       commentsComplete: comments.length === commentCount,
-      relatedOpenPullRequestUrls: issue.relatedOpenPullRequestUrls,
+      relatedOpenPullRequestUrls: issue.relatedOpenPullRequestUrls ?? reference.relatedOpenPullRequestUrls,
     });
   }
   return {

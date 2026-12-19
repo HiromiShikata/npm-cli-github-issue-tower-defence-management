@@ -7,8 +7,6 @@ const ANONYMOUS_CLIENT_ID = 'anonymous-client';
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
-  'console-list-v1',
-  'console-api-v1',
   IMAGE_CACHE,
   IMAGE_PINS_CACHE,
 ];
