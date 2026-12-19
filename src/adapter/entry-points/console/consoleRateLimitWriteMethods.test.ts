@@ -53,7 +53,7 @@ describe('console rate-limit write method lists', () => {
 
 describe('never-queued console writes', () => {
   it('does not queue any never-queued method', async () => {
-    for (const methodName of CONSOLE_NEVER_QUEUED_WRITE_METHODS as readonly string[]) {
+    for (const methodName of CONSOLE_NEVER_QUEUED_WRITE_METHODS) {
       const queue = inMemoryQueue();
       const error = new GitHubRateLimitError('exhausted', null);
       const target = {
