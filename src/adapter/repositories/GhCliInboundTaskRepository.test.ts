@@ -390,6 +390,173 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
+  it('returns only open issues whose body or comments contain a sent record', async () => {
+    const conversationId = 'a1b2c3d4e5f60002';
+    const searchItems = [
+      {
+        html_url:
+          'https://github.com/example/tasks/issues/1002',
+        title: 'Body conversation record',
+        body: `Conversation id: ${conversationId}`,
+      },
+      {
+        html_url:
+          'https://github.com/example/tasks/issues/1001',
+        title: 'Comment sent record',
+        body: 'Body without the conversation record table',
+      },
+      {
+        html_url:
+          'https://github.com/example/tasks/issues/1003',
+        title: 'Prose only',
+        body: `同じスレッドで当社が 2026-12-18T15:46:46Z に送ったメール（Gmail ID a1b2c3d4e5f60001）を記録した。\nスレッド ID: ${conversationId}`,
+      },
+    ];
+    const commentsByIssueNumber: Record<string, string> = {
+      '37288': [
+        `| スレッド | ${conversationId} |`,
+        '| 送信 | 2026-12-18T15:46:46Z、Gmail ID a1b2c3d4e5f60001 |',
+      ].join('\n'),
+      '36262':
+        '同じスレッドで当社が送ったメール（Gmail ID a1b2c3d4e5f60001）を記録した。',
+    };
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      const commentsPath = args.find(
+        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      );
+      if (commentsPath !== undefined) {
+        const issueNumber = commentsPath.split('/')[3];
+        return {
+          stdout: JSON.stringify(
+            commentsByIssueNumber[issueNumber] === undefined
+              ? []
+              : [{ body: commentsByIssueNumber[issueNumber] }],
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksWithSentRecordInConversation(
+        'example/tasks',
+        conversationId,
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl:
+          'https://github.com/example/tasks/issues/1001',
+        title: 'Comment sent record',
+        summary: 'Body without the conversation record table',
+      },
+    ]);
+    expect(runCommand.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        'q=repo:example/tasks is:issue is:open "a1b2c3d4e5f60002"',
+      ]),
+    );
+    expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
+  });
+
+  it('returns an issue whose body itself contains a sent record', async () => {
+    const conversationId = 'a1b2c3d4e5f60002';
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/30',
+                  title: 'Body sent record',
+                  body: [
+                    `| スレッド | ${conversationId} |`,
+                    '| 送信 | Gmail ID a1b2c3d4e5f60001 |',
+                  ].join('\n'),
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksWithSentRecordInConversation('o/r', conversationId),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/30',
+        title: 'Body sent record',
+        summary:
+          '| スレッド | a1b2c3d4e5f60002 | | 送信 | Gmail ID a1b2c3d4e5f60001 |',
+      },
+    ]);
+  });
+
+  it('keeps body-line conversation search separate from sent-record search', async () => {
+    const conversationId = 'a1b2c3d4e5f60002';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/o/r/issues/1002',
+        title: 'Body conversation record',
+        body: `Conversation id: ${conversationId}`,
+      },
+      {
+        html_url: 'https://github.com/o/r/issues/1001',
+        title: 'Comment sent record',
+        body: 'Body without the conversation record table',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: searchItems.length,
+              items: searchItems,
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksRecordingConversation('o/r', conversationId),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/1002',
+        title: 'Body conversation record',
+        summary: `Conversation id: ${conversationId}`,
+      },
+    ]);
+    expect(runCommand.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        `q=repo:o/r is:issue is:open "${conversationId}" in:body`,
+      ]),
+    );
+  });
+
   it('returns an exact conversation record line from the recent REST list but not near matches', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => ({
       stdout: args.includes('search/issues')

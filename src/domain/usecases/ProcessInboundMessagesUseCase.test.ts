@@ -57,6 +57,7 @@ type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
   recordingSearch: jest.Mock;
+  sentRecordSearch: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
   findTaskByExactTitleUpdatedSince: jest.Mock;
@@ -74,6 +75,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     })),
     search: jest.fn(async () => []),
     recordingSearch: jest.fn(async () => []),
+    sentRecordSearch: jest.fn(async () => []),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
@@ -93,6 +95,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    searchOpenTasksWithSentRecordInConversation: fakes.sentRecordSearch,
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
@@ -602,6 +605,93 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [message('m1')]);
     expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.stringContaining('Conversation id: thread-m1'),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+        createdTask: false,
+      },
+    ]);
+  });
+
+  it('records both the body-line match and the task with a sent record of the thread', async () => {
+    const conversationId = 'a1b2c3d4e5f60002';
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/1001',
+      title: 'Sent record task',
+    };
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      sentRecordSearch: jest.fn(async () => [sentRecordTask]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const inboundMessage = message('m1', { conversationId });
+
+    const result = await run(fakes, [inboundMessage]);
+
+    expect(fakes.sentRecordSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      conversationId,
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.stringContaining(`Conversation id: ${conversationId}`),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTask.issueUrl,
+      expect.stringContaining(`Conversation id: ${conversationId}`),
+    );
+    expect(fakes.comment).toHaveBeenCalledTimes(2);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+        createdTask: false,
+      },
+    ]);
+    expect([...fakes.processed]).toEqual(['gmail:m1']);
+  });
+
+  it('keeps the body-line match behavior when no sent-record task is found', async () => {
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      sentRecordSearch: jest.fn(async () => []),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [message('m1')]);
+
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
       expect.stringContaining('Conversation id: thread-m1'),
