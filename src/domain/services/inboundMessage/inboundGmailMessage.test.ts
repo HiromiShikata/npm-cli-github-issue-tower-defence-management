@@ -105,4 +105,46 @@ describe('gmailMessageToInboundMessage', () => {
     });
     expect(result.senderDisplayName).toBe('Back\\slash');
   });
+
+  it('pins normal HTML tag stripping', () => {
+    const result = gmailMessageToInboundMessage({
+      id: 'html-pinned',
+      threadId: 'thread-html-pinned',
+      internalDate: '1734048000000',
+      payload: {
+        mimeType: 'text/html',
+        body: {
+          data: Buffer.from('<div>Hello <strong>world</strong></div>').toString(
+            'base64url',
+          ),
+        },
+      },
+    });
+    expect(result.body).toBe('Hello world');
+  });
+
+  it('scales HTML parsing linearly for an unterminated tag sequence', () => {
+    const elapsedFor = (size: number): number => {
+      const body = '<'.repeat(size);
+      const startedAt = performance.now();
+      gmailMessageToInboundMessage({
+        id: `html-scale-${size}`,
+        threadId: `thread-html-scale-${size}`,
+        internalDate: '1734048000000',
+        payload: {
+          mimeType: 'text/html',
+          body: { data: Buffer.from(body).toString('base64url') },
+        },
+      });
+      return performance.now() - startedAt;
+    };
+    const median = (values: number[]): number => {
+      const sorted = [...values].sort((left, right) => left - right);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    elapsedFor(4000);
+    const small = median([4000, 4000, 4000].map(elapsedFor));
+    const large = median([16000, 16000, 16000].map(elapsedFor));
+    expect(large / Math.max(small, 0.01)).toBeLessThan(10);
+  });
 });

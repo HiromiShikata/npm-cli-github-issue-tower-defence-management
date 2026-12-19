@@ -191,4 +191,32 @@ describe('isCalendarNotificationInboundMessage', () => {
   ])('$name is classified as $expected', ({ message, expected }) => {
     expect(isCalendarNotificationInboundMessage(message)).toBe(expected);
   });
+
+  it('pins a real Google Calendar RSVP subject', () => {
+    expect(
+      isCalendarNotificationInboundMessage({
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      }),
+    ).toBe(true);
+  });
+
+  it('scales RSVP subject parsing linearly for repeated separators', () => {
+    const elapsedFor = (size: number): number => {
+      const subject = `Accepted: ${'meeting @ '.repeat(size)}not a calendar suffix`;
+      const startedAt = performance.now();
+      isCalendarNotificationInboundMessage({ ...baseMessage, subject });
+      return performance.now() - startedAt;
+    };
+    const median = (values: number[]): number => {
+      const sorted = [...values].sort((left, right) => left - right);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    elapsedFor(4000);
+    const small = median([4000, 4000, 4000].map(elapsedFor));
+    const large = median([16000, 16000, 16000].map(elapsedFor));
+    expect(large / Math.max(small, 0.01)).toBeLessThan(6);
+  });
 });
