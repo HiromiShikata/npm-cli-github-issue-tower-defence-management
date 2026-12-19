@@ -26,6 +26,19 @@ describe('parseInboundMessages', () => {
     ]);
   });
 
+  it('uses null when sender display name is absent from the message payload', () => {
+    const messageWithoutDisplayName = Object.fromEntries(
+      Object.entries(valid).filter(([key]) => key !== 'senderDisplayName'),
+    );
+
+    expect(() =>
+      parseInboundMessages([messageWithoutDisplayName]),
+    ).not.toThrow();
+    expect(parseInboundMessages([messageWithoutDisplayName])).toEqual([
+      { ...messageWithoutDisplayName, senderDisplayName: null },
+    ]);
+  });
+
   it.each([
     { name: 'not an array', raw: {}, message: 'messages must be an array' },
     {

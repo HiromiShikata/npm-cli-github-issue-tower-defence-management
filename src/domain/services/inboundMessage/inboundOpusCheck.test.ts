@@ -6,6 +6,7 @@ import {
   inboundRuleFixTaskTitleOf,
 } from './inboundOpusCheck';
 import type { InboundTriageRecord } from '../../entities/inboundMessage/InboundTriageRecord';
+import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from './inboundTriage';
 
 const record = (id: string): InboundTriageRecord => ({
   recordedAtIso: '2026-12-13T00:00:00.000Z',
@@ -24,6 +25,20 @@ const record = (id: string): InboundTriageRecord => ({
     senderDisplayName: null,
   },
 });
+const recordWithBody = (id: string, body: string): InboundTriageRecord => ({
+  ...record(id),
+  message: { ...record(id).message, body },
+});
+const promptBytesFor = (item: InboundTriageRecord): number =>
+  new TextEncoder().encode(
+    buildInboundOpusCheckPrompt({
+      rulesText: 'r',
+      criteriaText: 'c',
+      records: [item],
+    }),
+  ).length;
+const messageIdsIn = (batches: InboundTriageRecord[][]): string[] =>
+  batches.flat().map((item) => item.message.messageId);
 const documentedErrorExample =
   '{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}';
 describe('inbound Opus check', () => {
@@ -114,6 +129,73 @@ describe('inbound Opus check', () => {
         records: [record('m1')],
       }),
     ).toThrow();
+  });
+  it('keeps an oversized record between other records in its own batch', () => {
+    const records = [
+      record('small-1'),
+      recordWithBody('oversized', 'x'.repeat(INBOUND_TRIAGE_PROMPT_MAX_BYTES)),
+      record('small-2'),
+      record('small-3'),
+    ];
+    const batches = packInboundOpusCheckBatches({
+      rulesText: 'r',
+      criteriaText: 'c',
+      records,
+    });
+
+    expect(messageIdsIn(batches)).toEqual(
+      records.map((item) => item.message.messageId),
+    );
+    expect(
+      batches.find((batch) => batch[0]?.message.messageId === 'oversized'),
+    ).toEqual([records[1]]);
+  });
+  it('keeps an oversized first record in its own batch', () => {
+    const records = [
+      recordWithBody(
+        'oversized-first',
+        'x'.repeat(INBOUND_TRIAGE_PROMPT_MAX_BYTES),
+      ),
+      record('small-1'),
+      record('small-2'),
+    ];
+    const batches = packInboundOpusCheckBatches({
+      rulesText: 'r',
+      criteriaText: 'c',
+      records,
+    });
+
+    expect(messageIdsIn(batches)).toEqual(
+      records.map((item) => item.message.messageId),
+    );
+    expect(batches[0]).toEqual([records[0]]);
+  });
+  it('keeps a record whose prompt is exactly at the byte limit', () => {
+    let body = 'x'.repeat(INBOUND_TRIAGE_PROMPT_MAX_BYTES);
+    let item = recordWithBody('at-limit', body);
+    while (promptBytesFor(item) > INBOUND_TRIAGE_PROMPT_MAX_BYTES) {
+      body = body.slice(0, -1);
+      item = recordWithBody('at-limit', body);
+    }
+    while (promptBytesFor(item) < INBOUND_TRIAGE_PROMPT_MAX_BYTES) {
+      body += 'x';
+      item = recordWithBody('at-limit', body);
+    }
+    if (promptBytesFor(item) > INBOUND_TRIAGE_PROMPT_MAX_BYTES) {
+      body = body.slice(0, -1);
+      item = recordWithBody('at-limit', body);
+    }
+    expect(promptBytesFor(item)).toBe(INBOUND_TRIAGE_PROMPT_MAX_BYTES);
+    const records = [record('small-1'), item, record('small-2')];
+    const batches = packInboundOpusCheckBatches({
+      rulesText: 'r',
+      criteriaText: 'c',
+      records,
+    });
+
+    expect(messageIdsIn(batches)).toEqual(
+      records.map((record) => record.message.messageId),
+    );
   });
   it('strictly parses only the exact schema and known IDs', () => {
     expect(parseInboundOpusCheckOutput('[]', new Set())).toEqual([]);

@@ -127,26 +127,30 @@ describe('buildStoryObjectMap', () => {
   const storyIssueResolutionCases: {
     name: string;
     matchingIssueIsClosed: boolean;
+    labels: string[];
     expectStoryIssueSelected: boolean;
   }[] = [
     {
       name: 'excludes a closed issue whose title is a prefix-match of the option name from storyIssue',
       matchingIssueIsClosed: true,
+      labels: ['story'],
       expectStoryIssueSelected: false,
     },
     {
       name: 'selects an open issue whose title is a prefix-match of the option name as storyIssue',
       matchingIssueIsClosed: false,
+      labels: ['story'],
       expectStoryIssueSelected: true,
     },
   ];
   it.each(storyIssueResolutionCases)(
     '$name',
-    ({ matchingIssueIsClosed, expectStoryIssueSelected }) => {
+    ({ matchingIssueIsClosed, labels, expectStoryIssueSelected }) => {
       const matchingIssue = createBasicIssue({
         number: 1,
         title: 'Story A',
         isClosed: matchingIssueIsClosed,
+        labels,
       });
 
       const result = buildStoryObjectMap({
@@ -161,10 +165,13 @@ describe('buildStoryObjectMap', () => {
     },
   );
 
-  it('does not select a general issue without the Story label as the story issue', () => {
+  it.each([
+    ['a general issue with another label', ['bug']],
+    ['a general issue with no labels', []],
+  ])('does not select %s as the story issue', (_name, labels) => {
     const result = buildStoryObjectMap({
       project: basicProject,
-      issues: [createBasicIssue({ title: 'Story A', labels: ['bug'] })],
+      issues: [createBasicIssue({ title: 'Story A', labels })],
     });
 
     expect(result.get('story-1')?.storyIssue).toBeNull();
