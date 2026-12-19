@@ -6126,7 +6126,7 @@ describe('HandleScheduledEventUseCase', () => {
       completionDate50PercentConfidence: null,
       url: 'https://github.com/user/repo/issues/1',
       assignees: [],
-      labels: [],
+      labels: ['story'],
       org: 'user',
       repo: 'repo',
       body: '',
