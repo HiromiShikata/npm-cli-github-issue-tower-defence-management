@@ -176,7 +176,7 @@ describe('createLiveStatusReplayGuard', () => {
     expect(readLiveStatusName).not.toHaveBeenCalled();
     expect(log).toHaveLength(1);
     expect(log[0]).toEqual(
-      expect.stringMatching(/write-1.*skipped.*unrecorded/),
+      expect.stringMatching(/write-1.*unrecorded.*skipped/),
     );
   });
 
@@ -358,7 +358,7 @@ describe('resendQueuedRateLimitWrites', () => {
       log.some(
         (line) =>
           line.includes(item.tokenKey) &&
-          line.includes('storedStatus=Awaiting Workspace') &&
+          line.includes('expectedStatus=Awaiting Workspace') &&
           line.includes('liveStatus=Preparation'),
       ),
     ).toBe(true);
@@ -428,6 +428,117 @@ describe('resendQueuedRateLimitWrites', () => {
 
     expect(result.failed).toBe(1);
     expect(queue.list()[0]?.resendAttempts).toBe(1);
+  });
+
+  it('keeps a held status queued and logs the failure when the comment target is unavailable', async () => {
+    const item = queuedWrite({
+      method: 'updateStatus',
+      expectedStatusName: 'Awaiting Workspace',
+      args: ['Preparation'],
+    });
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const log: string[] = [];
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue('Preparation'),
+      resolveTarget: () => ({ updateStatus }),
+      log: (line) => log.push(line),
+    });
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: (line) => log.push(line),
+      shouldSend: guard,
+    });
+
+    expect(result.failed).toBe(1);
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(queue.list()).toHaveLength(1);
+    expect(queue.list()[0]?.resendAttempts).toBe(1);
+    expect(
+      log.some((line) =>
+        line.includes('status hold comment target unavailable'),
+      ),
+    ).toBe(true);
+  });
+
+  it('holds an unrecorded status with a comment and removes it only after the comment is posted', async () => {
+    const item = queuedWrite({
+      method: 'updateStatus',
+      args: ['Preparation'],
+    });
+    delete item.expectedStatusName;
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
+    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() => {
+      expect(queue.list()).toHaveLength(1);
+      return Promise.resolve();
+    });
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName,
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      log: () => undefined,
+    });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+      shouldSend: guard,
+    });
+
+    expect(readLiveStatusName).not.toHaveBeenCalled();
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(createCommentByUrl.mock.calls[0]?.[0]).toBe(item.tokenKey);
+    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringContaining('not recorded'),
+    );
+    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringContaining('to: "Preparation"'),
+    );
+    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringContaining(item.enqueuedAt),
+    );
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('keeps an unrecorded held status queued when its comment is rate limited', async () => {
+    const item = queuedWrite({
+      method: 'updateStatus',
+      args: ['Preparation'],
+    });
+    delete item.expectedStatusName;
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() =>
+      Promise.reject(
+        new GitHubRateLimitError('comment limited', '2026-10-25T00:02:00.000Z'),
+      ),
+    );
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName: jest.fn<Promise<string | null>, [string]>(),
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      log: () => undefined,
+    });
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+      shouldSend: guard,
+    });
+
+    expect(result.waitingUntil).toBe('2026-10-25T00:02:00.000Z');
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(queue.list()).toHaveLength(1);
   });
 
   it('sends an explicitly null status when the live status is null', async () => {

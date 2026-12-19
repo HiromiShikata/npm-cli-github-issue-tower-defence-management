@@ -1171,6 +1171,37 @@ describe('consoleOperationApi', () => {
       ]);
     });
 
+    it('writes a status for a cached issue without a status inside a null owner-seen status context', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [{ ...issue, url: prUrl, status: null }],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-null-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(observed).toEqual([
+        { hasContext: true, expectedStatusName: null },
+      ]);
+    });
+
     it('writes a status without an owner-seen status outside any context when the issue is not cached', async () => {
       issueRepository.readCachedIssues.mockResolvedValue({
         issues: [

@@ -1003,13 +1003,16 @@ const writeStatusForDecision = async (
     );
   } else {
     const cachedIssues = await issueRepository.readCachedIssues(project.id);
-    const cachedStatus = cachedIssues?.issues.find(
+    const cachedIssue = cachedIssues?.issues.find(
       (issue) => issue.url === issueUrl,
-    )?.status;
-    if (typeof cachedStatus === 'string') {
-      await runWithExpectedStatusName(cachedStatus, updateStatus);
-    } else {
+    );
+    if (cachedIssue === undefined) {
       await updateStatus();
+    } else {
+      await runWithExpectedStatusName(
+        typeof cachedIssue.status === 'string' ? cachedIssue.status : null,
+        updateStatus,
+      );
     }
   }
 };
