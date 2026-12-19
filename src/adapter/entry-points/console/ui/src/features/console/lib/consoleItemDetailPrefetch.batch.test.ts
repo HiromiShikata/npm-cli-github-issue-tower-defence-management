@@ -104,7 +104,7 @@ describe('createItemDetailPrefetcher large batches', () => {
     );
   });
 
-  it('redelivers unchanged local markdown on each enqueue so failed images are retried', async () => {
+  it('skips re-reading and re-delivering unchanged local markdown on a later enqueue when no image failed', async () => {
     const targets = [createTarget(1), createTarget(2)];
     const store = createSignatureStore({});
     const readLocalMarkdownSources = jest
@@ -119,6 +119,36 @@ describe('createItemDetailPrefetcher large batches', () => {
       onNetworkFailure: jest.fn(),
       readLocalMarkdownSources,
       onMarkdownFetched,
+    });
+
+    await prefetcher.enqueue(targets);
+    await waitForPrefetchToFinish(prefetcher);
+    readLocalMarkdownSources.mockClear();
+    onMarkdownFetched.mockClear();
+
+    await prefetcher.enqueue(targets);
+
+    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(0);
+    expect(onMarkdownFetched).toHaveBeenCalledTimes(0);
+  });
+
+  it('re-reads and re-delivers unchanged local markdown on a later enqueue when an image of the item failed', async () => {
+    const targets = [createTarget(1), createTarget(2)];
+    const failedItemUrls = new Set(targets.map((item) => item.url));
+    const store = createSignatureStore({});
+    const readLocalMarkdownSources = jest
+      .fn()
+      .mockResolvedValue(['stored markdown']);
+    const onMarkdownFetched = jest.fn();
+    const prefetcher = createItemDetailPrefetcher({
+      client: createClient(),
+      signatureStore: store,
+      hasLocalCopy: async () => true,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources,
+      onMarkdownFetched,
+      hasFailedImages: (itemUrl: string) => failedItemUrls.has(itemUrl),
     });
 
     await prefetcher.enqueue(targets);
