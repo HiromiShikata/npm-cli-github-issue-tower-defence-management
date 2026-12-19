@@ -23,7 +23,7 @@ const installSyncPayloadAdapter = (): void => {
     get: () => fetchImplementation,
     set: (next: typeof fetch) => {
       const original = next;
-      fetchImplementation = (async (
+      const adaptedFetch = (async (
         input: RequestInfo | URL,
         init?: RequestInit,
       ) => {
@@ -32,27 +32,82 @@ const installSyncPayloadAdapter = (): void => {
         if (match === null) return original(input, init);
         const pjcode = match[1];
         const lists: Record<string, unknown> = {};
-        for (const tab of consoleTabs) {
-          const response = await original(
-            `${window.location.origin}/projects/${pjcode}/${tab}/list.json`,
-            init,
-          );
+        const responses = await Promise.all(
+          consoleTabs.map(async (tab) => ({
+            tab,
+            response: await original(
+              `${window.location.origin}/projects/${pjcode}/${tab}/list.json`,
+              init,
+            ),
+          })),
+        );
+        for (const { tab, response } of responses) {
           if (!response.ok) return response;
           lists[tab] = await response.json();
         }
+        const details = Object.values(lists).flatMap((list) => {
+          if (
+            typeof list !== 'object' ||
+            list === null ||
+            !Array.isArray((list as { items?: unknown }).items)
+          )
+            return [];
+          return (list as { items: unknown[] }).items.flatMap((item) => {
+            if (typeof item !== 'object' || item === null) return [];
+            const record = item as Record<string, unknown>;
+            if (
+              typeof record.projectItemId !== 'string' ||
+              typeof record.url !== 'string'
+            )
+              return [];
+            return [
+              {
+                projectItemId: record.projectItemId,
+                url: record.url,
+                isPr: record.isPr === true,
+                body: '# body',
+                commentCount: 0,
+                lastCommentId: null,
+                lastCommentUpdatedAt: null,
+                comments: [],
+                commentsComplete: true,
+                relatedOpenPullRequestUrls: Array.isArray(
+                  record.relatedOpenPullRequestUrls,
+                )
+                  ? record.relatedOpenPullRequestUrls
+                  : [],
+              },
+            ];
+          });
+        });
         return {
           ok: true,
           status: 200,
           json: async () => ({
             schemaVersion: 1,
             pjcode,
-            syncedAt: new Date().toISOString(),
+            syncedAt:
+              typeof (Object.values(lists)[0] as { generatedAt?: unknown })
+                ?.generatedAt === 'string'
+                ? (Object.values(lists)[0] as { generatedAt: string })
+                    .generatedAt
+                : new Date().toISOString(),
             lists,
-            details: [],
-            completeness: { itemCount: 0, commentsCompleteCount: 0 },
+            details,
+            completeness: {
+              itemCount: details.length,
+              commentsCompleteCount: details.length,
+            },
           }),
         } as Response;
       }) as typeof fetch;
+      if (jest.isMockFunction(original)) {
+        Object.defineProperty(adaptedFetch, 'mock', {
+          configurable: true,
+          get: () => (original as jest.Mock).mock,
+        });
+      }
+      fetchImplementation = adaptedFetch;
     },
   });
 };

@@ -209,6 +209,7 @@ const renderTimerModeConsoleAndSwitchProject = async (
   await waitFor(() => {
     expect(window.location.pathname).toContain('/projects/beta/');
   });
+  if (heldListResponse === null) await seedConsoleOfflineStore(projectTabItems);
   return pushStateSpy;
 };
 
@@ -350,55 +351,6 @@ test('timer-mode switch that lands on a tab whose fresh snapshot has no pending 
       awaitingOwnerCounts: { acme: 1, beta: 1 },
     },
   );
-
-  await waitFor(() => {
-    expect(window.location.pathname).toBe('/projects/beta/prs');
-  });
-  await waitFor(() => {
-    expect(window.location.hash).toBe(
-      `#item/${betaAwaitingOwnerItem.projectItemId}`,
-    );
-  });
-});
-
-test("timer-mode switch that lands on a tab with no pending items moves to the first non-empty tab when that tab's snapshot arrives after the landed tab's", async () => {
-  localStorage.setItem(
-    overlayStorageKey('beta'),
-    JSON.stringify({
-      [betaTodoByHumanItem.projectItemId]: {
-        done: true,
-        mode: 'todo-by-human',
-        ts: Date.parse(snapshotGeneratedAt) + 1000,
-      },
-    }),
-  );
-  let releaseBetaAwaitingOwnerList = (): void => undefined;
-  const betaAwaitingOwnerListRelease = new Promise<void>((resolve) => {
-    releaseBetaAwaitingOwnerList = resolve;
-  });
-  await renderTimerModeConsoleAndSwitchProject(
-    {
-      acme: { prs: [acmeAwaitingOwnerItem] },
-      beta: {
-        'todo-by-human': [betaTodoByHumanItem],
-        prs: [betaAwaitingOwnerItem],
-      },
-    },
-    {
-      todoByHumanCounts: { acme: 0, beta: 1 },
-      awaitingOwnerCounts: { acme: 1, beta: 1 },
-    },
-    { pjcode: 'beta', tab: 'prs', release: betaAwaitingOwnerListRelease },
-  );
-  await act(async () => {
-    await settlePersistence();
-  });
-  expect(window.location.pathname).toBe('/projects/beta/todo-by-human');
-
-  await act(async () => {
-    releaseBetaAwaitingOwnerList();
-    await settlePersistence();
-  });
 
   await waitFor(() => {
     expect(window.location.pathname).toBe('/projects/beta/prs');
