@@ -203,6 +203,7 @@ export const createItemDetailPrefetcher = (options: {
   hasLocalEssentialsCopy?: (
     target: ItemDetailPrefetchTarget,
   ) => Promise<boolean>;
+  hasFailedImages?: (itemUrl: string) => boolean;
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
@@ -216,6 +217,7 @@ export const createItemDetailPrefetcher = (options: {
     signatureStore,
     hasLocalCopy,
     hasLocalEssentialsCopy = async () => false,
+    hasFailedImages = () => false,
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
@@ -227,6 +229,7 @@ export const createItemDetailPrefetcher = (options: {
     remainder: [],
   };
   const queuedUrls = new Set<string>();
+  const processedSignatures = new Map<string, string>();
   const relatedPullRequestFollowUps = new Map<
     string,
     ItemDetailPrefetchTarget
@@ -263,6 +266,7 @@ export const createItemDetailPrefetcher = (options: {
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        processedSignatures.set(target.url, target.signature);
         signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
           target.signature;
         completedSinceSave += 1;
@@ -299,6 +303,7 @@ export const createItemDetailPrefetcher = (options: {
       }
       queuedUrls.delete(target.url);
       relatedPullRequestFollowUps.delete(target.url);
+      processedSignatures.delete(target.url);
       console.warn(
         `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
         cause,
@@ -421,20 +426,22 @@ export const createItemDetailPrefetcher = (options: {
 
   const rememberLocalMarkdownSources = async (
     target: ItemDetailPrefetchTarget,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     if (
       readLocalMarkdownSources === undefined ||
       onMarkdownFetched === undefined
     ) {
-      return;
+      return true;
     }
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
         onMarkdownFetched(target.url, markdownSources);
       }
+      return true;
     } catch (cause: unknown) {
       console.warn(`Failed to prefetch images for ${target.url}:`, cause);
+      return false;
     }
   };
 
@@ -454,19 +461,28 @@ export const createItemDetailPrefetcher = (options: {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
           }
-        } else if (!(await needsFetch(target))) {
-          unchangedTargetCount += 1;
-          if (unchangedTargetCount % 50 === 0) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        } else if (
+          processedSignatures.get(target.url) !== target.signature ||
+          hasFailedImages(target.url)
+        ) {
+          if (!(await needsFetch(target))) {
+            unchangedTargetCount += 1;
+            if (unchangedTargetCount % 50 === 0) {
+              await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            }
+            if (await rememberLocalMarkdownSources(target)) {
+              processedSignatures.set(target.url, target.signature);
+            }
+          } else if (await hasStoredEssentials(target)) {
+            queuedUrls.add(target.url);
+            queues.remainder.push(target);
+            if (await rememberLocalMarkdownSources(target)) {
+              processedSignatures.set(target.url, target.signature);
+            }
+          } else {
+            queuedUrls.add(target.url);
+            queues.essentials.push(target);
           }
-          await rememberLocalMarkdownSources(target);
-        } else if (await hasStoredEssentials(target)) {
-          queuedUrls.add(target.url);
-          queues.remainder.push(target);
-          await rememberLocalMarkdownSources(target);
-        } else {
-          queuedUrls.add(target.url);
-          queues.essentials.push(target);
         }
         await yieldIfSliceExhausted();
       }
@@ -520,6 +536,8 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
+  hasFailedImages: (itemUrl) =>
+    sharedConsoleImagePrefetcher.hasFailedItem(itemUrl),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
