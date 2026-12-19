@@ -1,5 +1,5 @@
 const GITHUB_ISSUE_URL_PATTERN =
-  /https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/issues\/\d+(?!\d|#issuecomment-)/;
+  /^\s*(?:- )?(https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/issues\/\d+(?!\d|#issuecomment-))\s*$/;
 const ONE_LINE_DECISION_PATTERN =
   /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`/;
 const DECISION_LINE_PATTERN = /^\s+- 判断 (\d+): (.*)$/;
@@ -68,7 +68,7 @@ export const parseBulkDecisionList = (
     const urlMatch = GITHUB_ISSUE_URL_PATTERN.exec(line);
     if (urlMatch !== null) {
       issueLines.push({
-        issueUrl: urlMatch[0],
+        issueUrl: urlMatch[1],
         indentation: line.search(/\S/),
       });
     }
