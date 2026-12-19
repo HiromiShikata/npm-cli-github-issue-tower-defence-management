@@ -86,6 +86,29 @@ describe('buildConsoleSyncPayload', () => {
       },
       expectedItemCount: 3,
       expectedCompleteCount: 3,
+      expectedDetails: [
+        {
+          projectItemId: 'PVTI_1',
+          body: 'body-PVTI_1',
+          comments: [comment(1)],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/1/pull/9'],
+        },
+        {
+          projectItemId: 'PVTI_2',
+          body: 'body-PVTI_2',
+          comments: [],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/pull/2/pull/9'],
+        },
+        {
+          projectItemId: 'PVTI_3',
+          body: 'body-PVTI_3',
+          comments: [comment(3)],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/3/pull/9'],
+        },
+      ],
     },
     {
       name: 'marks a mismatched comment record incomplete and keeps comments empty',
@@ -115,6 +138,15 @@ describe('buildConsoleSyncPayload', () => {
       },
       expectedItemCount: 1,
       expectedCompleteCount: 0,
+      expectedDetails: [
+        {
+          projectItemId: 'PVTI_4',
+          body: 'body-PVTI_4',
+          comments: [],
+          commentsComplete: false,
+          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/4/pull/9'],
+        },
+      ],
     },
   ])(
     '$name',
@@ -124,6 +156,7 @@ describe('buildConsoleSyncPayload', () => {
       commentsByUrl,
       expectedItemCount,
       expectedCompleteCount,
+      expectedDetails,
     }) => {
       const payload = buildConsoleSyncPayload({
         pjcode: 'acme',
@@ -140,31 +173,13 @@ describe('buildConsoleSyncPayload', () => {
         itemCount: expectedItemCount,
         commentsCompleteCount: expectedCompleteCount,
       });
-      expect(
-        payload.details.find(
-          (detail: ConsoleSyncPayload['details'][number]) =>
-            detail.projectItemId === 'PVTI_1',
-        ),
-      ).toMatchObject({
-        body: 'body-PVTI_1',
-        comments: [comment(1)],
-        commentsComplete: true,
-        relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/1/pull/9'],
-      });
-      expect(
-        payload.details.find(
-          (detail: ConsoleSyncPayload['details'][number]) =>
-            detail.projectItemId === 'PVTI_2',
-        ),
-      ).toMatchObject({
-        comments: [],
-        commentsComplete: true,
-      });
-      if (expectedItemCount === 1) {
-        expect(payload.details[0]).toMatchObject({
-          comments: [],
-          commentsComplete: false,
-        });
+      for (const expectedDetail of expectedDetails) {
+        expect(
+          payload.details.find(
+            (detail: ConsoleSyncPayload['details'][number]) =>
+              detail.projectItemId === expectedDetail.projectItemId,
+          ),
+        ).toMatchObject(expectedDetail);
       }
     },
   );
