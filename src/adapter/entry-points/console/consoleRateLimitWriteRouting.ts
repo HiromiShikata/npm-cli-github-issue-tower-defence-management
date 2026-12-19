@@ -2,9 +2,21 @@ import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
+import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWriteQueue';
 
 export type QueuedWriteRoute =
   { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
+
+export const createLiveStatusReplayGuard =
+  (params: {
+    readLiveStatusName: (tokenKey: string) => Promise<string | null>;
+    preparationStatusName: string;
+  }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
+  async (item) => {
+    if (item.method !== 'updateStatus') return true;
+    const liveStatusName = await params.readLiveStatusName(item.tokenKey);
+    return liveStatusName !== params.preparationStatusName;
+  };
 
 export const routeQueuedWriteTokenKey = (
   tokenKey: string,

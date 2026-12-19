@@ -109,7 +109,10 @@ import {
   createConsoleRepositoryProjectNameResolver,
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
-import { createQueuedWriteTargetResolver } from '../console/consoleRateLimitWriteRouting';
+import {
+  createLiveStatusReplayGuard,
+  createQueuedWriteTargetResolver,
+} from '../console/consoleRateLimitWriteRouting';
 import {
   CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
   CONSOLE_RATE_LIMIT_WRITE_METHODS,
@@ -181,6 +184,7 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
+import { PREPARATION_STATUS_NAME } from '../console/consoleOperationApi';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1757,6 +1761,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveTarget: resolveQueuedWriteTarget,
       now: () => new Date(),
       log: console.log,
+      shouldSend: createLiveStatusReplayGuard({
+        readLiveStatusName: async (tokenKey) =>
+          (
+            await rawResolveIssueRepository(tokenKey).getIssueByUrl(tokenKey, {
+              bypassCache: true,
+            })
+          )?.status?.toLowerCase() ?? null,
+        preparationStatusName: PREPARATION_STATUS_NAME,
+      }),
     }).then(() => undefined),
   );
   const resendConsoleRateLimitWrites = (): void => {
