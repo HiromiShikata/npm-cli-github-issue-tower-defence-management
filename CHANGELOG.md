@@ -1,3 +1,10 @@
+# [2.265.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.3...v2.265.0) (2026-12-19)
+
+
+### Features
+
+* **inbound:** hold Gmail messages with a consumed-code notice until the wait elapses ([#4120](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4120)) ([2b08505](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2b08505d7f223712ee896f59bd07c74f8266fe86))
+
 ## [2.264.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.264.2...v2.264.3) (2026-12-19)
 
 
