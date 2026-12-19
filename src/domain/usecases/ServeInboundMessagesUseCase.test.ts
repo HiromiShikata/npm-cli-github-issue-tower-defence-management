@@ -190,8 +190,8 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
       ensureLabelIds: jest.fn().mockResolvedValue({ 'no-action': 'label-1' }),
-      addLabel: jest.fn(async (id: string) => {
-        labels.push(id);
+      addLabel: jest.fn(async (_messageId: string, labelId: string) => {
+        labels.push(labelId);
       }),
       renewWatch: jest
         .fn()
@@ -231,10 +231,14 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
 
 describe('ServeInboundMessagesUseCase', () => {
   it('applies consumedByAgent when a matching message already has the configured label', async () => {
-    const { deps, processMessages, state, logs, labels } = dependencies({
+    const appliedLabels: string[] = [];
+    const { deps, processMessages, state, logs } = dependencies({
       config: consumedCodeConfig(),
       gmailApi: {
         ...dependencies().deps.gmailApi,
+        addLabel: jest.fn(async (_messageId: string, labelId: string) => {
+          appliedLabels.push(labelId);
+        }),
         getMessage: jest
           .fn()
           .mockResolvedValue(
@@ -253,9 +257,9 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(processMessages.execute).not.toHaveBeenCalled();
-    expect(labels).toEqual(['no-action-id']);
+    expect(appliedLabels).toEqual(['no-action-id']);
     expect(consumedCodeHoldsOf(state.state)).toEqual([]);
-    expect(logs).toContain(
+    expect(logs).toContainEqual(
       expect.stringContaining('"outcome":"consumedByAgent"'),
     );
   });
@@ -299,10 +303,14 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('rechecks a held message and applies consumedByAgent when it gains the label', async () => {
     let labelled = false;
-    const { deps, processMessages, state, labels } = dependencies({
+    const appliedLabels: string[] = [];
+    const { deps, processMessages, state } = dependencies({
       config: consumedCodeConfig(),
       gmailApi: {
         ...dependencies().deps.gmailApi,
+        addLabel: jest.fn(async (_messageId: string, labelId: string) => {
+          appliedLabels.push(labelId);
+        }),
         listHistoryMessageIds: jest.fn().mockResolvedValue({
           kind: 'ok',
           historyId: 'h1',
@@ -329,7 +337,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
     expect(processMessages.execute).not.toHaveBeenCalled();
     expect(consumedCodeHoldsOf(state.state)).toEqual([]);
-    expect(labels).toContain('no-action-id');
+    expect(appliedLabels).toContain('no-action-id');
   });
 
   it('rechecks a held message and triages it normally when it remains unlabelled', async () => {
