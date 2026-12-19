@@ -158,12 +158,7 @@ const listItems = (
         if (isRecord(story)) addItems(story.items);
     }
   }
-  const seen = new Set<string>();
-  return result.filter((item) => {
-    if (seen.has(item.projectItemId)) return false;
-    seen.add(item.projectItemId);
-    return true;
-  });
+  return result;
 };
 
 const detailContent = (detail: ConsoleSyncDetail): string => {
@@ -297,7 +292,7 @@ export function buildConsoleSyncPayload(
     details,
     detailProjectItemIds: details.map((detail) => detail.projectItemId),
     completeness: {
-      itemCount: itemReferences.length,
+      itemCount: seen.size,
       commentsCompleteCount: details.filter((detail) => detail.commentsComplete)
         .length,
     },
