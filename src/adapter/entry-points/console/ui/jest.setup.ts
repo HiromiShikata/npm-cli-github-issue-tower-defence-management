@@ -48,41 +48,97 @@ const installSyncPayloadAdapter = (): void => {
           if (!response.ok) return response;
           lists[tab] = await response.json();
         }
-        const details = Object.values(lists).flatMap((list) => {
+        const readDetailJson = async (
+          apiPath: string,
+          itemUrl: string,
+        ): Promise<Record<string, unknown> | null> => {
+          try {
+            const response = await original(
+              `${apiPath}?url=${encodeURIComponent(itemUrl)}`,
+              init,
+            );
+            if (!response.ok) return null;
+            const json: unknown = await response.json();
+            return typeof json === 'object' && json !== null
+              ? (json as Record<string, unknown>)
+              : null;
+          } catch {
+            return null;
+          }
+        };
+        const itemRecords = Object.values(lists).flatMap((list) => {
           if (
             typeof list !== 'object' ||
             list === null ||
             !Array.isArray((list as { items?: unknown }).items)
           )
             return [];
-          return (list as { items: unknown[] }).items.flatMap((item) => {
-            if (typeof item !== 'object' || item === null) return [];
-            const record = item as Record<string, unknown>;
-            if (
-              typeof record.projectItemId !== 'string' ||
-              typeof record.url !== 'string'
-            )
-              return [];
-            return [
-              {
-                projectItemId: record.projectItemId,
-                url: record.url,
-                isPr: record.isPr === true,
-                body: '# body',
-                commentCount: 0,
-                lastCommentId: null,
-                lastCommentUpdatedAt: null,
-                comments: [],
-                commentsComplete: true,
-                relatedOpenPullRequestUrls: Array.isArray(
-                  record.relatedOpenPullRequestUrls,
-                )
-                  ? record.relatedOpenPullRequestUrls
-                  : [],
-              },
-            ];
-          });
+          return (list as { items: unknown[] }).items.flatMap((item) =>
+            typeof item === 'object' && item !== null
+              ? [item as Record<string, unknown>]
+              : [],
+          );
         });
+        const details = (
+          await Promise.all(
+            itemRecords.map(async (record) => {
+              if (
+                typeof record.projectItemId !== 'string' ||
+                typeof record.url !== 'string'
+              )
+                return [];
+              const bodyJson = await readDetailJson(
+                '/api/itembody',
+                record.url,
+              );
+              const commentsJson = await readDetailJson(
+                '/api/comments',
+                record.url,
+              );
+              const comments = Array.isArray(commentsJson?.comments)
+                ? (commentsJson.comments as Record<string, unknown>[]).map(
+                    (comment, index) => ({
+                      id:
+                        typeof comment.id === 'number' ? comment.id : index + 1,
+                      authorLogin: String(comment.author ?? ''),
+                      body: String(comment.body ?? ''),
+                      createdAt: String(comment.createdAt ?? ''),
+                      updatedAt: String(
+                        comment.updatedAt ?? comment.createdAt ?? '',
+                      ),
+                    }),
+                  )
+                : [];
+              return [
+                {
+                  projectItemId: record.projectItemId,
+                  url: record.url,
+                  isPr: record.isPr === true,
+                  body:
+                    typeof bodyJson?.body === 'string'
+                      ? bodyJson.body
+                      : '# body',
+                  commentCount: comments.length,
+                  lastCommentId:
+                    comments.length > 0
+                      ? comments[comments.length - 1].id
+                      : null,
+                  lastCommentUpdatedAt:
+                    comments.length > 0
+                      ? comments[comments.length - 1].updatedAt
+                      : null,
+                  comments,
+                  commentsComplete: true,
+                  relatedOpenPullRequestUrls: Array.isArray(
+                    record.relatedOpenPullRequestUrls,
+                  )
+                    ? record.relatedOpenPullRequestUrls
+                    : [],
+                },
+              ];
+            }),
+          )
+        ).flat();
         return {
           ok: true,
           status: 200,
