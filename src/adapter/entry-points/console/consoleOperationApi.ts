@@ -72,6 +72,8 @@ import {
   shouldRecordConsoleElapsedTime,
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
+import { warmConsoleIssueComments } from '../handlers/warmConsoleIssueComments';
+import { runWithExpectedStatusName } from './consoleRateLimitWriteRouting';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -969,6 +971,7 @@ const writeStatusForDecision = async (
   projectItemId: string,
   statusId: string,
   statusName: string,
+  expectedStatusName: string | null,
   decision: { kind: 'write'; staleOverwrite: StaleOverwrite | null },
 ): Promise<void> => {
   if (decision.staleOverwrite !== null) {
@@ -980,11 +983,14 @@ const writeStatusForDecision = async (
       statusName,
     );
   }
-  await issueRepository.updateStatus(
-    project,
-    projectItemReference(issueUrl, projectItemId),
-    statusId,
-  );
+  const updateStatus = () =>
+    issueRepository.updateStatus(
+      project,
+      projectItemReference(issueUrl, projectItemId),
+      statusId,
+    );
+  if (expectedStatusName === null) await updateStatus();
+  else await runWithExpectedStatusName(expectedStatusName, updateStatus);
 };
 
 type StatusWriteOutcome =
@@ -1034,6 +1040,9 @@ const updateStatusByName = async (
       projectItemId,
       statusId,
       statusName,
+      expectedStatusAtActionTime.present
+        ? expectedStatusAtActionTime.statusName
+        : null,
       decision,
     );
   }
@@ -1701,6 +1710,7 @@ const handleTriageImpl = async (
             projectItemId,
             statusId,
             statusName,
+            expectedStatusAtTap.present ? expectedStatusAtTap.statusName : null,
             decision,
           );
         }

@@ -112,6 +112,7 @@ import {
 import {
   createLiveStatusReplayGuard,
   createQueuedWriteTargetResolver,
+  currentExpectedStatusName,
 } from '../console/consoleRateLimitWriteRouting';
 import {
   CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
@@ -184,7 +185,6 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
-import { PREPARATION_STATUS_NAME } from '../console/consoleOperationApi';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1613,6 +1613,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       queue: rateLimitWriteQueue,
       now: () => new Date(),
       log: console.log,
+      currentExpectedStatusName,
     });
   const resolveGithubTokenForItemUrl =
     createConsoleGithubTokenResolverByItemUrl(
@@ -1651,6 +1652,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       queue: rateLimitWriteQueue,
       now: () => new Date(),
       log: console.log,
+      currentExpectedStatusName,
     });
   const resolveQueuedWriteTarget = createQueuedWriteTargetResolver({
     resolveProjectTarget: (projectUrl) =>
@@ -1768,7 +1770,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
               bypassCache: true,
             })
           )?.status?.toLowerCase() ?? null,
-        preparationStatusName: PREPARATION_STATUS_NAME,
+        log: console.log,
       }),
     }).then(() => undefined),
   );
