@@ -54,7 +54,9 @@ const dmarcXml = (dkim: string, spf: string) =>
 
 const dmarcMessage = (
   id: string,
-  attachment: Partial<NonNullable<GmailMessageResource['payload']['parts']>[number]> | null,
+  attachment: Partial<
+    NonNullable<GmailMessageResource['payload']['parts']>[number]
+  > | null,
 ): GmailMessageResource => ({
   ...gmailResource(),
   id,
@@ -261,12 +263,14 @@ describe('ServeInboundMessagesUseCase', () => {
           dmarcMessage('dmarc-1', {
             filename: 'aggregate.xml',
             body: { attachmentId: 'attachment-1' },
-          } as GmailMessageResource['payload']),
+          }),
         ),
         getAttachment: jest
           .fn()
           .mockResolvedValue(Buffer.from(dmarcXml('pass', 'fail'))),
-        ensureLabelIds: jest.fn().mockResolvedValue({ 'no-action': 'no-action-id' }),
+        ensureLabelIds: jest
+          .fn()
+          .mockResolvedValue({ 'no-action': 'no-action-id' }),
         addLabel: jest.fn(async (_messageId: string, labelId: string) => {
           labels.push(labelId);
         }),
@@ -284,7 +288,9 @@ describe('ServeInboundMessagesUseCase', () => {
     );
     expect(processMessages.execute).not.toHaveBeenCalled();
     expect(labels).toEqual(['no-action-id']);
-    expect(logs).toContainEqual(expect.stringContaining('dmarcAggregateAllPass'));
+    expect(logs).toContainEqual(
+      expect.stringContaining('dmarcAggregateAllPass'),
+    );
   });
 
   it('triages a DMARC aggregate report that has a record failing both checks', async () => {
@@ -301,7 +307,7 @@ describe('ServeInboundMessagesUseCase', () => {
           dmarcMessage('dmarc-2', {
             filename: 'aggregate.xml',
             body: { attachmentId: 'attachment-2' },
-          } as GmailMessageResource['payload']),
+          }),
         ),
         getAttachment: jest
           .fn()
@@ -331,42 +337,42 @@ describe('ServeInboundMessagesUseCase', () => {
       message: dmarcMessage('dmarc-corrupt', {
         filename: 'aggregate.xml.gz',
         body: { attachmentId: 'attachment-corrupt' },
-      } as GmailMessageResource['payload']),
+      }),
       attachmentResult: Buffer.from('not gzip'),
       expectedReason: undefined,
       expectedFetches: 1,
     },
-  ])('$name is logged and sent to normal triage', async ({
-    message,
-    attachmentResult,
-    expectedReason,
-    expectedFetches,
-  }) => {
-    const { deps, processMessages, logs } = dependencies({
-      config: dmarcConfig(true),
-      gmailApi: {
-        ...dependencies().deps.gmailApi,
-        listHistoryMessageIds: jest.fn().mockResolvedValue({
-          kind: 'ok',
-          historyId: 'h1',
-          messageIds: [message.id],
-        }),
-        getMessage: jest.fn().mockResolvedValue(message),
-        getAttachment: jest.fn().mockResolvedValue(attachmentResult),
-      },
-    });
-    const useCase = new ServeInboundMessagesUseCase(deps);
+  ])(
+    '$name is logged and sent to normal triage',
+    async ({ message, attachmentResult, expectedReason, expectedFetches }) => {
+      const { deps, processMessages, logs } = dependencies({
+        config: dmarcConfig(true),
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [message.id],
+          }),
+          getMessage: jest.fn().mockResolvedValue(message),
+          getAttachment: jest.fn().mockResolvedValue(attachmentResult),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
 
-    await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
-    ]);
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
 
-    expect(processMessages.execute).toHaveBeenCalledTimes(1);
-    expect(deps.gmailApi.getAttachment).toHaveBeenCalledTimes(expectedFetches);
-    const parseFailureLog = logs.find((line) => line.includes(message.id));
-    expect(parseFailureLog).toEqual(expect.any(String));
-    if (expectedReason) expect(parseFailureLog).toContain(expectedReason);
-  });
+      expect(processMessages.execute).toHaveBeenCalledTimes(1);
+      expect(deps.gmailApi.getAttachment).toHaveBeenCalledTimes(
+        expectedFetches,
+      );
+      const parseFailureLog = logs.find((line) => line.includes(message.id));
+      expect(parseFailureLog).toEqual(expect.any(String));
+      if (expectedReason) expect(parseFailureLog).toContain(expectedReason);
+    },
+  );
 
   it('does not fetch a DMARC attachment when the feature is disabled', async () => {
     const { deps, processMessages } = dependencies({
@@ -382,7 +388,7 @@ describe('ServeInboundMessagesUseCase', () => {
           dmarcMessage('dmarc-off', {
             filename: 'aggregate.xml',
             body: { attachmentId: 'attachment-off' },
-          } as GmailMessageResource['payload']),
+          }),
         ),
       },
     });
