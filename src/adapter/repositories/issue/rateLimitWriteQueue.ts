@@ -29,6 +29,13 @@ export type RateLimitWriteQueue = {
 
 export const RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS = 60 * 60 * 1000;
 export const RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS = 5;
+const NEVER_QUEUED_WRITE_METHODS = new Set([
+  'approvePullRequest',
+  'mergePullRequest',
+  'requestChangesWithInlineComment',
+  'closePullRequest',
+  'updateBranch',
+]);
 
 const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
   if (!existsSync(filePath)) return [];
@@ -104,20 +111,12 @@ export const createFileRateLimitWriteQueue = (
       const items = readQueueItems(filePath);
       const item = items.find((storedItem) => storedItem.id === id);
       if (item === undefined) return;
+      const deadLetterItems = readQueueItems(deadLetterFilePath);
       writeQueueItems(
         filePath,
         items.filter((storedItem) => storedItem.id !== id),
       );
-      const deadLetterValue: unknown = existsSync(deadLetterFilePath)
-        ? JSON.parse(readFileSync(deadLetterFilePath, 'utf8'))
-        : [];
-      if (
-        !Array.isArray(deadLetterValue) ||
-        !deadLetterValue.every(isRateLimitQueuedWrite)
-      ) {
-        throw new Error(`The dead-letter queue is not an array`);
-      }
-      writeQueueItems(deadLetterFilePath, [...deadLetterValue, item]);
+      writeQueueItems(deadLetterFilePath, [...deadLetterItems, item]);
     },
   };
 };
@@ -186,6 +185,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
       if (
         typeof property !== 'string' ||
         !methodNames.has(property) ||
+        NEVER_QUEUED_WRITE_METHODS.has(property) ||
         typeof value !== 'function'
       )
         return value;

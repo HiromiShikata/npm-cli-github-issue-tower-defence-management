@@ -109,10 +109,11 @@ import {
   createConsoleRepositoryProjectNameResolver,
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
+import { createQueuedWriteTargetResolver } from '../console/consoleRateLimitWriteRouting';
 import {
-  resolveQueuedWriteMethods,
-  routeQueuedWriteTokenKey,
-} from '../console/consoleRateLimitWriteRouting';
+  CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+  CONSOLE_RATE_LIMIT_WRITE_METHODS,
+} from '../console/consoleRateLimitWriteMethods';
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
@@ -352,52 +353,6 @@ const DEFAULT_IN_TMUX_DATA_DIR =
 const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
-
-const CONSOLE_RATE_LIMIT_WRITE_METHODS = [
-  'createNewIssue',
-  'updateIssue',
-  'updateIssueTitle',
-  'updateIssueBody',
-  'updateIssueCommentBody',
-  'updateNextActionDate',
-  'updateNextActionHour',
-  'updateProjectTextField',
-  'updateStory',
-  'updateStoryOptionColor',
-  'updateStatus',
-  'clearProjectField',
-  'createComment',
-  'updateLabels',
-  'removeLabel',
-  'getOrCreateLabel',
-  'updateAssigneeList',
-  'update',
-  'approvePullRequest',
-  'mergePullRequest',
-  'requestChangesWithInlineComment',
-  'createPullRequestReviewComment',
-  'closePullRequest',
-  'closeIssueByUrl',
-  'reopenIssueByUrl',
-  'deletePullRequestBranch',
-  'createCommentByUrl',
-  'addIssueToProject',
-  'removeIssueFromProject',
-  'updateStoryByProjectItemId',
-  'setDependedIssueUrl',
-  'replaceDependedIssueUrlField',
-  'setIssueAgentField',
-  'updateBranch',
-  'deleteAllCommentsByUrl',
-] as const;
-
-const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS = [
-  'createField',
-  'updateStoryList',
-  'updateStatusList',
-  'updateAgentList',
-  'updateNextActionHourList',
-] as const;
 
 const defaultConsoleActionsDir = (
   env: NodeJS.ProcessEnv = process.env,
@@ -1693,24 +1648,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       now: () => new Date(),
       log: console.log,
     });
-  const resolveQueuedWriteTarget = (
-    tokenKey: string,
-  ): Record<string, (...args: unknown[]) => Promise<unknown>> | undefined => {
-    const route = routeQueuedWriteTokenKey(tokenKey);
-    if (route === null) return undefined;
-    if (route.kind === 'project') {
-      return resolveQueuedWriteMethods(
-        rawResolveProjectRepository(tokenKey),
-        CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
-      );
-    }
-    return resolveQueuedWriteMethods(
-      buildIssueRepositoryForToken(
-        resolveGithubTokenByRepository(route.owner, route.repo),
-      ),
-      CONSOLE_RATE_LIMIT_WRITE_METHODS,
-    );
-  };
+  const resolveQueuedWriteTarget = createQueuedWriteTargetResolver({
+    resolveProjectTarget: (projectUrl) =>
+      rawResolveProjectRepository(projectUrl),
+    resolveRepositoryTarget: (owner, repo) =>
+      buildIssueRepositoryForToken(resolveGithubTokenByRepository(owner, repo)),
+    projectMethodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+    repositoryMethodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+  });
 
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
   const resolvePjcodeForProjectUrl =
