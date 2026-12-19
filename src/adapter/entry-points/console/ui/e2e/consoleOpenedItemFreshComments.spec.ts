@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { IssueComment } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { startConsoleE2eHarness } from './consoleTestHarness';
+import {
+  CONSOLE_E2E_PJCODE,
+  refreshConsoleE2eSyncSnapshot,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
 
 const FRESH_COMMENTS_BUDGET_MS = 2000;
+const SYNC_INTERVAL_MS = 60_000;
 
 const buildComment = (id: number, body: string): IssueComment => ({
   id,
@@ -11,7 +16,7 @@ const buildComment = (id: number, body: string): IssueComment => ({
   createdAt: new Date('2026-06-17T06:12:40.000Z'),
 });
 
-test('reopening an item in the same page shows comments added on the server after the first open', async ({
+test('reopening an item in the same page shows comments added on the server after the first open once the next sync has stored them', async ({
   page,
 }) => {
   const serverComments: IssueComment[] = [
@@ -21,6 +26,7 @@ test('reopening an item in the same page shows comments added on the server afte
     getIssueOrPullRequestComments: async () => [...serverComments],
   });
   try {
+    await page.clock.install();
     await page.goto(harness.appUrl);
     const rows = page.locator('.console-item-row');
     await expect(rows.first()).toBeVisible();
@@ -38,6 +44,13 @@ test('reopening an item in the same page shows comments added on the server afte
     serverComments.push(
       buildComment(2, 'Comment added on the server after the first open.'),
     );
+
+    await refreshConsoleE2eSyncSnapshot(harness.consoleDataOutputDir);
+    const syncResponse = page.waitForResponse((response) =>
+      response.url().includes(`/projects/${CONSOLE_E2E_PJCODE}/sync.json`),
+    );
+    await page.clock.fastForward(SYNC_INTERVAL_MS);
+    await syncResponse;
 
     const reopenedAt = Date.now();
     await rows.first().click();

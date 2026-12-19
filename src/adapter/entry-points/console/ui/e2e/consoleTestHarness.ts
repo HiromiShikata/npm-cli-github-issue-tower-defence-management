@@ -752,16 +752,22 @@ type FixtureContentLoad = {
   slowCommentsCount?: number;
 };
 
+const buildFixtureImageMarkdown = (
+  url: string,
+  load: FixtureContentLoad | undefined,
+): string[] =>
+  Array.from(
+    { length: load?.imagesPerItem ?? 0 },
+    (_, index) =>
+      `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
+  );
+
 const buildFixtureIssueBody = (
   url: string,
   itemBody: string | undefined,
   load: FixtureContentLoad | undefined,
 ): string => {
-  const images = Array.from(
-    { length: load?.imagesPerItem ?? 0 },
-    (_, index) =>
-      `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
-  );
+  const images = buildFixtureImageMarkdown(url, load);
   if (itemBody !== undefined) return itemBody;
   return [
     '## Console E2E fixture',
@@ -795,10 +801,11 @@ const buildFixtureComments = (
   const commentsPerItem = isSlowCommentsIssue
     ? (load?.slowCommentsCount ?? 1)
     : (load?.commentsPerItem ?? 1);
+  const images = buildFixtureImageMarkdown(url, load);
   return Array.from({ length: commentsPerItem }, (_, index) => ({
     id: index + 1,
     author: 'HiromiShikata',
-    body:
+    body: [
       index === commentsPerItem - 1
         ? load === undefined
           ? 'Console E2E fixture comment.'
@@ -808,6 +815,8 @@ const buildFixtureComments = (
         : isSlowCommentsIssue || hasRealisticCommentsPayload
           ? buildDeterministicCommentBody(issueNumber, index)
           : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+      ...(index === commentsPerItem - 1 ? images : []),
+    ].join('\n'),
     createdAt: new Date('2026-06-17T06:12:40.000Z'),
   }));
 };
