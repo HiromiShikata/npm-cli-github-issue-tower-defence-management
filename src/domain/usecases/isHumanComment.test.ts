@@ -339,15 +339,12 @@ describe('isHumanComment', () => {
       author: 'stranger',
       isHumanExpected: true,
     },
-  ])(
-    '$name: human: $isHumanExpected',
-    ({ input, author, isHumanExpected }) => {
-      expect(
-        isHumanComment(
-          { author, content: input },
-          (candidate: string): boolean => candidate === 'bot',
-        ),
-      ).toBe(isHumanExpected);
-    },
-  );
+  ])('$name: human: $isHumanExpected', ({ input, author, isHumanExpected }) => {
+    expect(
+      isHumanComment(
+        { author, content: input },
+        (candidate: string): boolean => candidate === 'bot',
+      ),
+    ).toBe(isHumanExpected);
+  });
 });
