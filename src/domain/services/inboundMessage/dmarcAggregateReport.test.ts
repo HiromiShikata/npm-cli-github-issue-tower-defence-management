@@ -209,6 +209,43 @@ describe('classifyDmarcAggregateXml', () => {
 
   it.each([
     {
+      name: 'many comments before the feedback root',
+      prefix: `<!--${'--><!--'.repeat(30)}-->`,
+      expected: { kind: 'allPass' },
+    },
+    {
+      name: 'many processing instructions before the feedback root',
+      prefix: `<?x${'?><?x'.repeat(30)}?>`,
+      expected: { kind: 'allPass' },
+    },
+    {
+      name: 'an unclosed comment before the feedback root',
+      prefix: `<!--${'--><!--'.repeat(30)}`,
+      expected: 'unparseable',
+    },
+    {
+      name: 'an unclosed processing instruction before the feedback root',
+      prefix: `<?x${'?><?x'.repeat(30)}`,
+      expected: 'unparseable',
+    },
+  ])(
+    '$name remains bounded while scanning the prolog',
+    ({ prefix, expected }) => {
+      const startedAt = performance.now();
+      const result = classifyDmarcAggregateXml(
+        `${prefix}${xmlDocument(record('pass', 'fail'))}`,
+      );
+      expect(performance.now() - startedAt).toBeLessThan(1000);
+      if (expected === 'unparseable') {
+        expect(result.kind).toBe(expected);
+        return;
+      }
+      expect(result).toEqual(expected);
+    },
+  );
+
+  it.each([
+    {
       name: 'a record without policy evaluated values',
       xml: '<feedback><report_metadata /><record><row /></record><record><row><policy_evaluated><dkim>pass</dkim><spf>pass</spf></policy_evaluated></row></record></feedback>',
       expected: 'unparseable',
