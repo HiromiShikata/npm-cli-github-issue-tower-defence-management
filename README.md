@@ -1092,3 +1092,25 @@ MIT
 ## Serve inbound messages (`serveInboundMessageIngest`)
 
 Run `serveInboundMessageIngest --configFilePath <yaml> --projectCode <code> --live` to continuously receive inbound messages. `--tokenConfigFilePath` is optional and points to the TDPM project YAML containing the Claude OAuth token-list path; when omitted, the command falls back to `claudeCodeOauthTokenListJsonPath` in `--configFilePath`, then `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`. Without `--live` the command runs one read-only cycle (`--dryRun`, the default): it lists pending notifications and the messages they lead to, and does not acknowledge deliveries or write state, labels, tasks, or subscriptions. Configure `inboundMessageIngest.serve` with `stateFilePath`, sweep/stall/renewal intervals, and `gmail` and `chat` settings such as mailbox, topic, subscription, credential-file placeholders, and received label names. Messages are acknowledged only after processing reaches a terminal outcome.
+
+## Owner reply tasks and interim replies
+
+These settings are optional. When `inboundMessageIngest.ownerSenderIds` is not set, inbound messages are handled as before.
+
+Config keys, all inside the `inboundMessageIngest` section (placeholder values only):
+
+```yaml
+inboundMessageIngest:
+  ownerSenderIds: [users/EXAMPLE_OWNER_ID] # Chat sender ids of the owner; their message in a thread is recorded as the thread answer
+  ownerReplyTask:
+    bodyNote: Example note line # one line placed after the thread marker in the body of each owner reply task
+  interimReply:
+    dueCommentTemplate: Example interim reply due at {dueAtIso} # must contain {dueAtIso}; posted as a comment when the due time passes
+```
+
+- A message recorded on an owner-held task (Status `Todo by human` or `In Tmux by human`) creates one owner reply task per conversation thread. A later message in the same thread, including one in the same run, reuses that task.
+- `scheduleInboundInterimReply --configFilePath <yaml> --issueUrl <url> --threadKey <key> --receivedAtIso <iso> --dueAtIso <iso> [--live]` registers an interim reply reservation for a thread. Without `--live` it prints the entry and writes nothing.
+- `wakeInboundRecordedIssues` also runs the interim reply timer on each run. For a due reservation, the timer decides from the thread's answers and the reply task's state:
+  - An owner answer in the thread after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
+  - `Preparation` keeps the reservation for a later run.
+  - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, moves that task to `Awaiting Workspace`, and removes the reservation.
