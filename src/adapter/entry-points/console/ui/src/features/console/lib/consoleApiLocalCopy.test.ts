@@ -288,13 +288,11 @@ describe('readJsonWithLocalCopy', () => {
       issue: [
         `/api/itembody?url=${encoded}`,
         `/api/comments?url=${encoded}`,
-        `/api/crossreferences?url=${encoded}`,
         `/api/issuetitle?url=${encoded}`,
       ],
       pullRequest: [
         `/api/itembody?url=${encoded}`,
         `/api/comments?url=${encoded}`,
-        `/api/crossreferences?url=${encoded}`,
         `/api/issuetitle?url=${encoded}`,
         `/api/prfiles?url=${encoded}`,
         `/api/prcommits?url=${encoded}`,
