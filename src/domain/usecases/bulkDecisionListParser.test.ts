@@ -172,6 +172,58 @@ describe('parseBulkDecisionList', () => {
         },
       ],
     ],
+    [
+      'a one-line decision URL does not create a new issue entry',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - 判断 1: see https://github.com/o/r/issues/9 割合が最も高い選択肢は `A`（60%）です。',
+        '    - 判断 2: x 割合が最も高い選択肢は `B`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'see https://github.com/o/r/issues/9',
+              approvedOptionName: 'A',
+            },
+            {
+              decisionNumber: 2,
+              decisionText: 'x',
+              approvedOptionName: 'B',
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      'a two-line decision URL does not create a new issue entry',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - 判断 1: see https://github.com/o/r/issues/9',
+        '    - 最も割合の高い選択肢: `A`（60%）',
+        '    - 判断 2: x',
+        '    - 最も割合の高い選択肢: `B`（60%）',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'see https://github.com/o/r/issues/9',
+              approvedOptionName: 'A',
+            },
+            {
+              decisionNumber: 2,
+              decisionText: 'x',
+              approvedOptionName: 'B',
+            },
+          ],
+        },
+      ],
+    ],
   ])('%s', (_label, body, expected) => {
     expect(parseBulkDecisionList(body)).toEqual(expected);
   });
