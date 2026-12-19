@@ -334,8 +334,26 @@ test.describe('console shows every tab item detail from the device store while o
     context,
   }) => {
     const storedByNumber = writeSyncJson(harness, null);
-    const storyItem = listItemsOf(readTabList(harness, 'stories'))[0];
+    const nonStoryProjectItemIds = new Set(
+      TAB_KEYS.filter((tab) => tab !== 'stories').flatMap((tab) =>
+        listItemsOf(readTabList(harness, tab)).map(
+          (item) => item.projectItemId,
+        ),
+      ),
+    );
+    const storyItem = listItemsOf(readTabList(harness, 'stories')).find(
+      (item) => !nonStoryProjectItemIds.has(item.projectItemId),
+    );
     expect(storyItem).toBeDefined();
+    expect(
+      storyItem === undefined
+        ? []
+        : TAB_KEYS.filter((tab) => tab !== 'stories').flatMap((tab) =>
+            listItemsOf(readTabList(harness, tab))
+              .filter((item) => item.projectItemId === storyItem.projectItemId)
+              .map((item) => item.projectItemId),
+          ),
+    ).toEqual([]);
     const stored =
       storyItem === undefined ? undefined : storedByNumber[storyItem.number];
     expect(stored).toBeDefined();

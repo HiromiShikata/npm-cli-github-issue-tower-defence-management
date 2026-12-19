@@ -184,7 +184,7 @@ describe('writeConsoleLists', () => {
     });
   });
 
-  it('starts near the current time and increments sync revisions while preserving unchanged detail revisions', () => {
+  it('increments sync revisions while preserving unchanged detail revisions', () => {
     const base = {
       consoleDataOutputDir: outDir,
       pjcode: 'demo',
@@ -204,20 +204,12 @@ describe('writeConsoleLists', () => {
         : undefined;
     };
 
-    const nowMs = Date.now();
-    writeConsoleLists({ ...base, nowMs });
-    const firstRevision = readSync().revision;
-    expect(typeof firstRevision).toBe('number');
-    expect(firstRevision as number).toBeGreaterThan(nowMs - 60_000);
-    expect(detailRevision()).toBe(firstRevision);
-
-    writeConsoleLists({
-      ...base,
-      nowMs: nowMs + 1,
-      generatedAt: '2026-06-14T07:30:00Z',
-    });
-    expect(readSync().revision).toBe((firstRevision as number) + 1);
-    expect(detailRevision()).toBe(firstRevision);
+    writeConsoleLists(base);
+    expect(readSync().revision).toBe(1);
+    expect(detailRevision()).toBe(1);
+    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
+    expect(readSync().revision).toBe(2);
+    expect(detailRevision()).toBe(1);
   });
 
   it('resets to a revision newer than the previous one when sync.json is deleted', () => {
@@ -258,6 +250,31 @@ describe('writeConsoleLists', () => {
     expect(
       selectConsoleSyncDelta(resetPayload, previousRevision as number).details,
     ).toEqual(resetPayload.details);
+  });
+
+  it('uses the sidecar revision after sync.json is deleted', () => {
+    const base = {
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [makeIssue({ status: 'Awaiting Owner' })],
+      generatedAt: '2026-06-14T07:22:33Z',
+    };
+    const syncPath = path.join(outDir, 'demo', 'sync.json');
+    const readSync = (): ConsoleSyncPayload =>
+      JSON.parse(fs.readFileSync(syncPath, 'utf8')) as ConsoleSyncPayload;
+
+    writeConsoleLists(base);
+    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
+    expect(readSync().revision).toBe(2);
+    fs.rmSync(syncPath);
+
+    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:40:00Z' });
+    const payload = readSync();
+    expect(payload.revision).toBe(3);
+    expect(payload.details.every((detail) => detail.revision === 3)).toBe(true);
+    expect(selectConsoleSyncDelta(payload, 2).details).toEqual(payload.details);
   });
 
   it('writes workflow-blocker items matched by story name regardless of status or actionability', () => {

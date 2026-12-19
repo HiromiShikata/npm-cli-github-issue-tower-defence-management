@@ -237,6 +237,32 @@ describe('buildConsoleSyncPayload', () => {
     });
   });
 
+  it('counts a listed item with a missing issue record without counting it as a complete detail', () => {
+    const payload = buildConsoleSyncPayload({
+      pjcode: 'acme',
+      syncedAt: '2026-12-19T00:00:00.000Z',
+      lists: {
+        prs: {
+          items: [
+            {
+              projectItemId: 'PVTI_missing',
+              url: 'https://github.com/o/r/issues/404',
+              isPr: false,
+            },
+          ],
+        },
+      },
+      issues: {},
+      commentsByUrl: {},
+    });
+
+    expect(payload.details).toHaveLength(0);
+    expect(payload.completeness).toEqual({
+      itemCount: 1,
+      commentsCompleteCount: 0,
+    });
+  });
+
   it('assigns and preserves detail revisions while changing only changed content', () => {
     const first = buildConsoleSyncPayload({
       pjcode: 'acme',
