@@ -64,6 +64,8 @@ export type ConsoleRelatedPullRequestView = {
 };
 
 const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
+const isStoredCopyStatusMessage = (message: string | null): boolean =>
+  message === 'No copy on this device yet' || message === 'PR detail is not stored on this device';
 
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
@@ -226,11 +228,11 @@ export const ConsoleItemDetail = ({
       section: 'pull request status',
       message: item.isPr ? pullRequestStatusError : null,
     },
-    { section: 'description', message: bodyError },
-    { section: 'comments', message: commentsError },
+    { section: 'description', message: isStoredCopyStatusMessage(bodyError) ? null : bodyError },
+    { section: 'comments', message: isStoredCopyStatusMessage(commentsError) ? null : commentsError },
     { section: 'cross references', message: crossReferencesError },
-    { section: 'changed files', message: item.isPr ? filesError : null },
-    { section: 'commits', message: item.isPr ? commitsError : null },
+    { section: 'changed files', message: item.isPr && !isStoredCopyStatusMessage(filesError) ? filesError : null },
+    { section: 'commits', message: item.isPr && !isStoredCopyStatusMessage(commitsError) ? commitsError : null },
     {
       section: 'related pull requests',
       message: item.isPr ? null : relatedPullRequestsError,

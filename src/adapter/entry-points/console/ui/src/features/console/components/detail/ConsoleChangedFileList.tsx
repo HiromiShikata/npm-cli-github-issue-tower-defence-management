@@ -129,7 +129,7 @@ export const ConsoleChangedFileList = ({
   onAddInlineComment,
 }: ConsoleChangedFileListProps) => {
   if (error !== null) {
-    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} />;
+    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} copyKind="pr-detail" />;
   }
 
   if (isLoading) {
