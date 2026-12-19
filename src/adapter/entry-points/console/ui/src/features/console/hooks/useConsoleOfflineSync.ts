@@ -4,9 +4,9 @@ import { fetchConsoleSyncPayload } from '../lib/consoleSyncClient';
 
 export type ConsoleOfflineSyncOptions = { store: ConsoleOfflineStore | null; baseUrl: string; pjcode: string; fetchFn?: typeof fetch; intervalMs?: number };
 
-export const useConsoleOfflineSync = ({ store, baseUrl, pjcode, fetchFn = fetch, intervalMs = 60_000 }: ConsoleOfflineSyncOptions): void => {
+export const useConsoleOfflineSync = ({ store, baseUrl, pjcode, fetchFn, intervalMs = 60_000 }: ConsoleOfflineSyncOptions): void => {
   useEffect(() => {
-    if (store === null) return;
+    if (store === null || typeof fetchFn !== 'function') return;
     let active = true;
     const refresh = async (): Promise<void> => {
       const result = await fetchConsoleSyncPayload({ baseUrl, pjcode, fetchFn });

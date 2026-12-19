@@ -7,6 +7,7 @@ type StoredMetaRow = { pjcode: string; syncedAt: string; itemCount: number; comm
 type StoredDetailRow = StoredItemDetail & { pjcode: string };
 
 export type ConsoleOfflineStore = ReturnType<typeof createConsoleOfflineStore>;
+type ConsoleOfflineSyncInput = Omit<ConsoleSyncPayload, 'details'> & { details: readonly (ConsoleSyncDetail | Record<string, unknown>)[] };
 
 const requestResult = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -29,7 +30,7 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
     request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
   });
   return {
-    replaceSync: async (payload: ConsoleSyncPayload): Promise<void> => {
+    replaceSync: async (payload: ConsoleOfflineSyncInput): Promise<void> => {
       const tx = (await database).transaction(['lists', 'details', 'meta'], 'readwrite');
       const lists = tx.objectStore('lists');
       const details = tx.objectStore('details');
@@ -41,7 +42,10 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
       for (const row of oldDetails) if (row.pjcode === payload.pjcode) await requestResult(details.delete([row.pjcode, row.projectItemId]));
       if (oldMeta !== undefined) await requestResult(meta.delete(payload.pjcode));
       for (const [tab, list] of Object.entries(payload.lists)) await requestResult(lists.put({ pjcode: payload.pjcode, tab, syncedAt: payload.syncedAt, list } satisfies StoredListRow));
-      for (const detail of payload.details) await requestResult(details.put({ ...detail, pjcode: payload.pjcode, syncedAt: payload.syncedAt }));
+      for (const detail of payload.details) {
+        if (typeof detail.projectItemId !== 'string' || typeof detail.url !== 'string') continue;
+        await requestResult(details.put({ ...detail, pjcode: payload.pjcode, syncedAt: payload.syncedAt } as StoredDetailRow));
+      }
       await requestResult(meta.put({ pjcode: payload.pjcode, syncedAt: payload.syncedAt, ...payload.completeness } satisfies StoredMetaRow));
     },
     readTabList: async (pjcode: string, tab: string): Promise<StoredTabList | null> => {

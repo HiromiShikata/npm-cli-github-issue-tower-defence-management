@@ -44,9 +44,19 @@ export const useConsoleItemDetailData = (
           next.comments = stored.comments.map((comment): ConsoleComment => ({ id: comment.id, author: comment.authorLogin, body: comment.body, createdAt: comment.createdAt }));
           next.relatedPullRequests = stored.relatedOpenPullRequestUrls.map((url): ConsoleRelatedPullRequestView => ({
             pullRequest: { url, branchName: null, createdAt: '', isDraft: false, isConflicted: false, mergeableStatus: 'UNKNOWN', isPassedAllCiJob: false, isCiStateSuccess: false, isResolvedAllReviewComments: false, isBranchOutOfDate: false, missingRequiredCheckNames: [], ciStatusAvailability: 'UNAVAILABLE', summary: null },
-            files: [], filesAreLoading: false, filesError: null, commits: [], commitsAreLoading: false, commitsError: null,
+            files: [], filesAreLoading: false, filesError: 'PR detail is not stored on this device', commits: [], commitsAreLoading: false, commitsError: 'PR detail is not stored on this device',
           }));
+          if (stored.isPr) {
+            next.filesError = 'PR detail is not stored on this device';
+            next.commitsError = 'PR detail is not stored on this device';
+          }
+        } else {
+          next.bodyError = 'No copy on this device yet';
+          next.commentsError = 'No copy on this device yet';
         }
+      } else if (item !== null) {
+        next.bodyError = 'No copy on this device yet';
+        next.commentsError = 'No copy on this device yet';
       }
       if (active) setDetail(next);
     };
