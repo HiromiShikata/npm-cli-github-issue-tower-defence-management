@@ -130,6 +130,14 @@ const createCommandRunner = (
       if (
         program === 'gh' &&
         args[0] === 'api' &&
+        args[1]?.startsWith('repos/') &&
+        args[1].includes('/issues?state=open')
+      ) {
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      }
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
         args.includes('search/issues')
       ) {
         const query = args.find((argument) => argument.startsWith('q=')) ?? '';
@@ -655,6 +663,13 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
       createdIssueUrls.push(issueUrl);
       return { stdout: issueUrl, stderr: '', exitCode: 0 };
     }
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[1]?.startsWith('repos/') &&
+      args[1].includes('/issues?state=open')
+    )
+      return { stdout: '[]', stderr: '', exitCode: 0 };
     if (program === 'gh' && args.includes('search/issues'))
       return {
         stdout: JSON.stringify({ total_count: 0, items: [] }),
@@ -718,6 +733,13 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
         stderr: '',
         exitCode: 0,
       };
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[1]?.startsWith('repos/') &&
+      args[1].includes('/issues?state=open')
+    )
+      return { stdout: '[]', stderr: '', exitCode: 0 };
     if (program === 'gh' && args.includes('search/issues'))
       return {
         stdout: JSON.stringify({ total_count: 0, items: [] }),

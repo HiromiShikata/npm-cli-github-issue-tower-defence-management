@@ -506,6 +506,13 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       if (
         program === 'gh' &&
         args[0] === 'api' &&
+        args[1]?.startsWith('repos/') &&
+        args[1].includes('/issues?state=open')
+      )
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
         args.includes('search/issues')
       )
         return {
@@ -665,6 +672,13 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
           stderr: '',
           exitCode: 0,
         };
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args[1]?.startsWith('repos/') &&
+        args[1].includes('/issues?state=open')
+      )
+        return { stdout: '[]', stderr: '', exitCode: 0 };
       if (
         program === 'gh' &&
         args[0] === 'api' &&
