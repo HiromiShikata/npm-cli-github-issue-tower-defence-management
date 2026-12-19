@@ -266,6 +266,15 @@ export const resendQueuedRateLimitWrites = async (params: {
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
         );
+        if (isRateLimitWriteError(error)) {
+          waitingUntil =
+            rateLimitResetAtOf(error) ??
+            new Date(
+              params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+            ).toISOString();
+          params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
+          break;
+        }
         const resendAttempts = item.resendAttempts + 1;
         if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
           params.queue.deadLetter(item.id);
