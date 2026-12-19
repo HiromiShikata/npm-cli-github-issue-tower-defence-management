@@ -13,6 +13,7 @@ import type {
   ConsoleIssueState,
   ConsoleListItem,
   ConsolePullRequestStatus,
+  ConsoleRelatedPullRequest,
 } from '../logic/types';
 import type { ConsoleCaches } from './useConsoleCaches';
 
@@ -137,15 +138,80 @@ export const useConsoleItemDetailData = (
               },
               files: [],
               filesAreLoading: false,
-              filesError: 'PR detail is not stored on this device',
+              filesError: 'Available when online',
               commits: [],
               commitsAreLoading: false,
-              commitsError: 'PR detail is not stored on this device',
+              commitsError: 'Available when online',
             }),
           );
+          if (
+            !stored.isPr &&
+            stored.relatedOpenPullRequestUrls.length > 0 &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false)
+          ) {
+            try {
+              const relatedPullRequests = await _caches.client.fetchRelatedPrs(
+                item.url,
+              );
+              next.relatedPullRequests = await Promise.all(
+                relatedPullRequests.map(
+                  async (
+                    pullRequest: ConsoleRelatedPullRequest,
+                  ): Promise<ConsoleRelatedPullRequestView> => {
+                    const [files, commits] = await Promise.all([
+                      _caches.client.fetchPrFiles(pullRequest.url),
+                      _caches.client.fetchPrCommits(pullRequest.url),
+                    ]);
+                    return {
+                      pullRequest,
+                      files,
+                      filesAreLoading: false,
+                      filesError: null,
+                      commits,
+                      commitsAreLoading: false,
+                      commitsError: null,
+                    };
+                  },
+                ),
+              );
+            } catch (cause: unknown) {
+              const message =
+                cause instanceof Error ? cause.message : String(cause);
+              next.relatedPullRequestsError = message;
+            }
+          }
           if (stored.isPr) {
-            next.filesError = 'PR detail is not stored on this device';
-            next.commitsError = 'PR detail is not stored on this device';
+            if (
+              typeof navigator !== 'undefined' &&
+              navigator.onLine === false
+            ) {
+              next.filesError = 'Available when online';
+              next.commitsError = 'Available when online';
+              next.pullRequestStatusError = 'Available when online';
+            } else {
+              next.filesAreLoading = true;
+              next.commitsAreLoading = true;
+              next.pullRequestStatus = null;
+              next.pullRequestStatusError = null;
+              try {
+                const [files, commits, pullRequestStatus] = await Promise.all([
+                  _caches.client.fetchPrFiles(item.url),
+                  _caches.client.fetchPrCommits(item.url),
+                  _caches.client.fetchPullRequestStatus(item.url),
+                ]);
+                next.files = files;
+                next.commits = commits;
+                next.pullRequestStatus = pullRequestStatus;
+              } catch (cause: unknown) {
+                const message =
+                  cause instanceof Error ? cause.message : String(cause);
+                next.filesError = message;
+                next.commitsError = message;
+                next.pullRequestStatusError = message;
+              }
+              next.filesAreLoading = false;
+              next.commitsAreLoading = false;
+            }
           }
         } else {
           next.bodyError = 'No copy on this device yet';
@@ -161,7 +227,16 @@ export const useConsoleItemDetailData = (
     return () => {
       active = false;
     };
-  }, [item, pjcode, store, syncVersion]);
+  }, [
+    _caches.client.fetchPrFiles,
+    _caches.client.fetchPrCommits,
+    _caches.client.fetchPullRequestStatus,
+    _caches.client.fetchRelatedPrs,
+    item,
+    pjcode,
+    store,
+    syncVersion,
+  ]);
   useEffect(() => {
     if (store === null || store === undefined || pjcode === undefined) return;
     if (typeof store.subscribe === 'function')
