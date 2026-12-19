@@ -75,6 +75,7 @@ const buildUseCase = (input: {
   });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
+    searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,

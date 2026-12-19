@@ -119,6 +119,7 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const state = this.dependencies.processedStateRepository;
@@ -164,6 +165,7 @@ export class ProcessInboundMessagesUseCase {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
         aiItems.push(item.item);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -193,6 +195,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
@@ -207,6 +210,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
+    sentRecordTasks: CandidateTask[];
   }> {
     const terms = candidateSearchTermsOf(message);
     const threadMatched =
@@ -216,11 +220,19 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.conversationId,
           );
+    const sentRecordTasks =
+      terms.conversationId === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksWithSentRecordInConversation(
+            project.taskRepository,
+            terms.conversationId,
+          );
     const match = findSingleThreadMatchedTask(message, threadMatched);
     if (match.kind === 'singleThreadMatch')
       return {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
+        sentRecordTasks,
       };
     const senderAddressMatches =
       terms.senderAddress === null
@@ -268,6 +280,7 @@ export class ProcessInboundMessagesUseCase {
         candidates,
       },
       singleThreadMatchUrl: null,
+      sentRecordTasks,
     };
   }
 
@@ -282,6 +295,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
@@ -383,6 +397,22 @@ export class ProcessInboundMessagesUseCase {
         if (body.outcome !== 'rateLimited')
           await state.markProcessed([messageKey]);
         outcomes.push({ messageKey, ...body });
+        const threadTaskUrl = threadTaskByMessageKey.get(messageKey) ?? null;
+        for (const sentRecordTask of sentRecordTasksByMessageKey.get(
+          messageKey,
+        ) ?? []) {
+          if (sentRecordTask.issueUrl === threadTaskUrl) continue;
+          await this.dependencies.taskRepository.commentOnTask(
+            sentRecordTask.issueUrl,
+            inboundTaskCommentBodyOf(message),
+          );
+          outcomes.push({
+            messageKey,
+            outcome: 'threadMatchedWoken',
+            issueUrl: sentRecordTask.issueUrl,
+            createdTask: false,
+          });
+        }
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({

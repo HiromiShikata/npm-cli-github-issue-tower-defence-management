@@ -9,6 +9,10 @@ export interface InboundTaskRepository {
     taskRepository: string,
     conversationId: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksWithSentRecordInConversation(
+    taskRepository: string,
+    conversationId: string,
+  ): Promise<CandidateTask[]>;
   findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;

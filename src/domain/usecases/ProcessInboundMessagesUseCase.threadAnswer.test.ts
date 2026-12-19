@@ -50,6 +50,7 @@ const run = (args: {
   }));
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: jest.fn(async () => undefined),

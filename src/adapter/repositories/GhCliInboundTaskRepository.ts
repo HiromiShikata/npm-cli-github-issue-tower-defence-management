@@ -7,6 +7,7 @@ import {
   rateLimitResetEpochSecondsOf,
 } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import { redactInboundReason } from '../../domain/services/inboundMessage/inboundServeLogLine';
+import { hasSentRecordOfConversation } from '../../domain/services/inboundMessage/inboundSentRecord';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -114,6 +115,58 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async searchOpenTasksWithSentRecordInConversation(
+    taskRepository: string,
+    conversationId: string,
+  ): Promise<CandidateTask[]> {
+    if (conversationId.trim() === '') return [];
+    const items = await this.searchOpenTasksByTerm(
+      taskRepository,
+      conversationId,
+      100,
+      false,
+    );
+    const matchingItems: SearchItem[] = [];
+    for (const item of items) {
+      if (hasSentRecordOfConversation(item.body ?? '', conversationId)) {
+        matchingItems.push(item);
+        continue;
+      }
+      const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        '--paginate',
+        `repos/${repository}/${number}/comments`,
+      ]);
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh issue comments lookup', result);
+        if (isSearchRateLimitStderr(result.stderr)) {
+          throw new InboundSearchRateLimitError(
+            message,
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+              (await this.rateLimitResetEpochSeconds('core')),
+          );
+        }
+        throw new Error(message);
+      }
+      const comments = jsonValuesOf(result.stdout).flatMap((value) =>
+        isUnknownArray(value) ? value : [value],
+      );
+      if (
+        comments.some(
+          (comment) =>
+            typeof comment === 'object' &&
+            comment !== null &&
+            'body' in comment &&
+            typeof comment.body === 'string' &&
+            hasSentRecordOfConversation(comment.body, conversationId),
+        )
+      )
+        matchingItems.push(item);
+    }
+    return this.mergeCandidateTasks([], matchingItems);
+  }
+
   async findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;
@@ -161,10 +214,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     searchText: string,
     perPage: number,
+    searchInBody = true,
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "${term}" in:body`;
+    const query = `repo:${taskRepository} is:issue is:open "${term}"${
+      searchInBody ? ' in:body' : ''
+    }`;
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',

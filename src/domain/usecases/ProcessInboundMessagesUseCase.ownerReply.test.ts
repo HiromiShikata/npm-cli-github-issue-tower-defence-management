@@ -106,6 +106,7 @@ const buildUseCase = (setup: Setup) => {
   }));
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
+    searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(
       async (_repo: string, text: string) =>
         text === 'thread-m1' && setup.thread ? setup.thread : [],

@@ -97,6 +97,7 @@ const dryTaskRepository = (
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
+  searchOpenTasksWithSentRecordInConversation: async () => [],
   findTaskByExactTitleUpdatedSince: async () => null,
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
   createTask: async (input) => {

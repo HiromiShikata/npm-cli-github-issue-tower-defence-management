@@ -51,6 +51,7 @@ const run = (withOwnerReplyTask: boolean) => {
   const comment = jest.fn(async () => undefined);
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => [ownerHeldTask]),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,

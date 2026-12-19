@@ -3,6 +3,7 @@ describe('DryRunInboundTaskRepository', () => {
   it('delegates search but records writes without calling the reader', async () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
       searchOpenTasksRecordingConversation: jest.fn(async () => []),
       findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
       commentOnTask: jest.fn(),
@@ -58,6 +59,7 @@ describe('DryRunInboundTaskRepository', () => {
     };
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
       searchOpenTasksRecordingConversation: jest.fn(async () => []),
       findTaskByExactTitleUpdatedSince: jest.fn(async () => task),
       commentOnTask: jest.fn(),
