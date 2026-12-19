@@ -49,6 +49,7 @@ import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
 import { ConsolePullRequestDetail } from './ConsolePullRequestDetail';
 import { ConsolePullRequestMergeableChip } from './ConsolePullRequestMergeableChip';
 import { ConsolePullRequestStatusBadges } from './ConsolePullRequestStatusBadges';
+import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 export type ConsoleRelatedPullRequestView = {
   pullRequest: ConsoleRelatedPullRequest;
@@ -75,6 +76,7 @@ export type ConsoleItemDetailProps = {
   bodyIsLoading: boolean;
   bodyIsReadingStoredCopy?: boolean;
   bodyError: string | null;
+  storedCopySyncedAt?: string | null;
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy?: boolean;
@@ -129,6 +131,7 @@ export const ConsoleItemDetail = ({
   bodyIsLoading,
   bodyIsReadingStoredCopy = false,
   bodyError,
+  storedCopySyncedAt = null,
   comments,
   commentsAreLoading,
   commentsAreReadingStoredCopy = false,
@@ -448,7 +451,7 @@ export const ConsoleItemDetail = ({
             />
           )}
           {bodyError !== null ? (
-            <p className="console-detail-body-notloaded">Not loaded.</p>
+            <ConsoleStoredCopyStatus syncedAt={storedCopySyncedAt} nowIso={new Date(now ?? Date.now()).toISOString()} />
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (

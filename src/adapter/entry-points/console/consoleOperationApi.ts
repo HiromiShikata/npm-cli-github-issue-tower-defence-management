@@ -3695,10 +3695,10 @@ export const createConsoleListsRebuilder =
           issues.map(async (issue) => [
             issue.url,
             {
-              comments: await issueRepository.getIssueOrPullRequestComments(
+              comments: (await issueRepository.getIssueOrPullRequestComments(
                 issue.url,
                 { issueUpdatedAt: issue.updatedAt ?? undefined },
-              ),
+              )) ?? [],
               commentCount: issue.commentCount ?? 0,
               lastCommentId: issue.lastCommentId ?? null,
               lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,

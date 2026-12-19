@@ -10,6 +10,7 @@ import {
   type ConsoleAddInlineComment,
   ConsoleFileDiff,
 } from './ConsoleFileDiff';
+import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 export type ConsoleChangedFileListProps = {
   files: ConsoleChangedFile[];
@@ -128,7 +129,7 @@ export const ConsoleChangedFileList = ({
   onAddInlineComment,
 }: ConsoleChangedFileListProps) => {
   if (error !== null) {
-    return <p className="console-files-notloaded">Not loaded.</p>;
+    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} />;
   }
 
   if (isLoading) {

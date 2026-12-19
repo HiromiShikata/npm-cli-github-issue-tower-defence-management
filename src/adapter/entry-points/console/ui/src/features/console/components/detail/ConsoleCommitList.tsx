@@ -1,5 +1,6 @@
 import type { ConsoleCommit } from '../../logic/types';
 import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
+import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 export type ConsoleCommitListProps = {
   commits: ConsoleCommit[];
@@ -19,7 +20,7 @@ export const ConsoleCommitList = ({
   now,
 }: ConsoleCommitListProps) => {
   if (error !== null) {
-    return <p className="console-commits-notloaded">Not loaded.</p>;
+    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} />;
   }
 
   if (isLoading) {

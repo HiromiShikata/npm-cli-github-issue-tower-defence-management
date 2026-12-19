@@ -35,6 +35,7 @@ import { ConsoleMarkdownContent } from '../content/ConsoleMarkdownContent';
 import type { IssueCreateParams } from '../layout/IssueCreateModalDialog';
 import { IssueCreateModalDialog } from '../layout/IssueCreateModalDialog';
 import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
+import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 const formatAsBlockquote = (body: string): string =>
   body
@@ -242,7 +243,7 @@ export const ConsoleCommentList = ({
   }, [commentCreateTaskRestore, comments]);
 
   if (error !== null) {
-    return <p className="console-comment-notloaded">Not loaded.</p>;
+    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} />;
   }
 
   if (isLoading && isReadingStoredCopy) {
