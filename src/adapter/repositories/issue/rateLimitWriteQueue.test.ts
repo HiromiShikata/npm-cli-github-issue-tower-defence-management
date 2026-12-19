@@ -459,6 +459,36 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it('waits when shouldSend is rate limited without incrementing attempts', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'first' }),
+      queuedWrite({ id: 'second' }),
+    ]);
+    const createComment = jest.fn<Promise<void>, unknown[]>();
+    const log: string[] = [];
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ postComment: createComment }),
+      shouldSend: jest.fn<Promise<boolean>, [RateLimitQueuedWrite]>(() =>
+        Promise.reject(
+          new GitHubRateLimitError('guard rate limited', RESET_AT),
+        ),
+      ),
+      now: () => NOW,
+      log: (line) => log.push(line),
+    });
+
+    expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: RESET_AT });
+    expect(queue.list()).toEqual([
+      queuedWrite({ id: 'first', rateLimitResetAt: RESET_AT }),
+      queuedWrite({ id: 'second' }),
+    ]);
+    expect(createComment).not.toHaveBeenCalled();
+    expect(log[0]).toEqual(
+      expect.stringMatching(/first.*failure.*guard rate limited/),
+    );
+  });
+
   it('dead-letters an entry after the maximum consecutive transient failures', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first' }),
