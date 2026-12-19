@@ -59,7 +59,9 @@ const consumedCodeNotice = (
       'consumedCodeNotice.waitMinutes must be a non-negative finite number',
     );
   return {
-    subjectIncludesAny: value.subjectIncludesAny,
+    subjectIncludesAny: value.subjectIncludesAny.filter(
+      (entry): entry is string => typeof entry === 'string',
+    ),
     labelName: value.labelName,
     waitMinutes: value.waitMinutes,
   };

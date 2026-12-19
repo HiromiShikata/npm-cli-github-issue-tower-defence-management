@@ -44,18 +44,17 @@ const config = {
   },
 } satisfies InboundServeConfig;
 
-const consumedCodeConfig = (waitMinutes = 5): InboundServeConfig =>
-  ({
-    ...config,
-    gmail: {
-      ...config.gmail,
-      consumedCodeNotice: {
-        subjectIncludesAny: ['verification code'],
-        labelName: 'consumed-code-label',
-        waitMinutes,
-      },
+const consumedCodeConfig = (waitMinutes = 5): InboundServeConfig => ({
+  ...config,
+  gmail: {
+    ...config.gmail,
+    consumedCodeNotice: {
+      subjectIncludesAny: ['verification code'],
+      labelName: 'consumed-code-label',
+      waitMinutes,
     },
-  }) as InboundServeConfig;
+  },
+});
 
 const consumedCodeMessage = (
   id: string,
@@ -74,11 +73,7 @@ const consumedCodeMessage = (
 });
 
 const consumedCodeHoldsOf = (state: InboundServeState) =>
-  (
-    state as InboundServeState & {
-      consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
-    }
-  ).consumedCodeHolds ?? [];
+  state.consumedCodeHolds ?? [];
 
 const delivery = (data: unknown): InboundPushDelivery => ({
   ackId: 'ack-1',
