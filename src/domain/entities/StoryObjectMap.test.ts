@@ -166,16 +166,38 @@ describe('buildStoryObjectMap', () => {
   );
 
   it.each([
-    ['a general issue with another label', ['bug']],
-    ['a general issue with no labels', []],
-  ])('does not select %s as the story issue', (_name, labels) => {
-    const result = buildStoryObjectMap({
-      project: basicProject,
-      issues: [createBasicIssue({ title: 'Story A', labels })],
-    });
+    {
+      name: 'a general issue with another label',
+      labels: ['bug'],
+      expectStoryIssueSelected: false,
+    },
+    {
+      name: 'a general issue with no labels',
+      labels: [],
+      expectStoryIssueSelected: false,
+    },
+    {
+      name: 'a story issue with the Story label',
+      labels: ['story'],
+      expectStoryIssueSelected: true,
+    },
+  ])(
+    'matches an exact story title only when $name has the Story label',
+    ({ labels, expectStoryIssueSelected }) => {
+      const matchingIssue = createBasicIssue({
+        title: 'Story A: implement feature',
+        labels,
+      });
+      const result = buildStoryObjectMap({
+        project: basicProject,
+        issues: [matchingIssue],
+      });
 
-    expect(result.get('story-1')?.storyIssue).toBeNull();
-  });
+      expect(result.get('story-1')?.storyIssue).toEqual(
+        expectStoryIssueSelected ? matchingIssue : null,
+      );
+    },
+  );
 
   const storyIssuePrefixResolutionCases: {
     name: string;
@@ -186,7 +208,7 @@ describe('buildStoryObjectMap', () => {
     {
       name: 'assigns an open issue equal to a single option title',
       storyOptionNames: ['Expo'],
-      issues: [createBasicIssue({ title: 'Expo' })],
+      issues: [createBasicIssue({ title: 'Expo', labels: ['story'] })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': 'https://github.com/org/repo/issues/1',
       },
@@ -202,7 +224,7 @@ describe('buildStoryObjectMap', () => {
     {
       name: 'assigns an exact option and excludes all of its children',
       storyOptionNames: ['Expo', 'Expo payment', 'Expo panel'],
-      issues: [createBasicIssue({ title: 'Expo' })],
+      issues: [createBasicIssue({ title: 'Expo', labels: ['story'] })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': 'https://github.com/org/repo/issues/1',
         'story-1': null,
