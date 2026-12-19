@@ -1,3 +1,11 @@
+## [2.265.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.5...v2.265.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* **domain:** fix code review findings in inbound, story and dependency logic ([#4119](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4119)) ([96dd023](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/96dd02386df4fe5998a84e66b825f117bd3ec20f))
+* **inbound:** do not count inbound task comments as owner replies ([#4130](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4130)) ([ce4da41](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ce4da41342513683fc411725dc7c3924bf4bec0f))
+
 ## [2.265.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.4...v2.265.5) (2026-12-19)
 
 
