@@ -4,10 +4,7 @@ describe('DryRunInboundTaskRepository', () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
       searchOpenTasksRecordingConversation: jest.fn(async () => []),
-      findTaskByExactTitleUpdatedSince: jest.fn(async () => ({
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
-        title: 'digest',
-      })),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
       commentOnTask: jest.fn(),
       createTask: jest.fn(),
     };
@@ -27,10 +24,7 @@ describe('DryRunInboundTaskRepository', () => {
         title: 'digest',
         updatedSinceIso: '2026-12-13T00:00:00Z',
       }),
-    ).resolves.toEqual({
-      issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
-      title: 'digest',
-    });
+    ).resolves.toBeNull();
     await r.commentOnTask(
       'https://github.com/example-org/example-tasks/issues/1',
       'body',
@@ -55,5 +49,36 @@ describe('DryRunInboundTaskRepository', () => {
     ]);
     expect(created).toEqual({ issueUrl: 'dry-run://new-task', title: 'title' });
     expect(summary).toBe('');
+  });
+
+  it('delegates exact-title search to the reader', async () => {
+    const task = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
+      title: 'digest',
+    };
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => task),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const r = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      r.findTaskByExactTitleUpdatedSince({
+        taskRepository: 'example-org/example-tasks',
+        title: 'digest',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).resolves.toBe(task);
+    expect(reader.findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
+      taskRepository: 'example-org/example-tasks',
+      title: 'digest',
+      updatedSinceIso: '2026-12-13T00:00:00Z',
+    });
   });
 });
