@@ -90,14 +90,11 @@ const listParts = async (outputDirectory: string): Promise<string[]> =>
     .map((fileName) => join(outputDirectory, fileName));
 
 const assertContiguousParts = (partPaths: string[]): void => {
-  const firstPartNumber = Number(
-    PART_FILE_NAME_PATTERN.exec(partPaths[0]?.split('/').pop() ?? '')?.[1],
-  );
   for (const [index, partPath] of partPaths.entries()) {
     const partNumber = Number(
       PART_FILE_NAME_PATTERN.exec(partPath.split('/').pop() ?? '')?.[1],
     );
-    const expectedPartNumber = firstPartNumber + index;
+    const expectedPartNumber = index;
     if (partNumber !== expectedPartNumber)
       throw new Error(`missing video part ${expectedPartNumber}`);
   }

@@ -371,27 +371,33 @@ export class ServeInboundMessagesUseCase {
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
-      const current = this.d.dryRun
-        ? this.dryRunReservations
-        : this.namedState.load().recentNewTaskCreatedAtIso;
-      const result = reserveNewTaskSlot(
-        current,
-        now,
-        this.d.project.maxNewTasksPer10Minutes ?? 5,
-      );
-      if (!result.reserved) return false;
-      reservations.push(now);
       if (this.d.dryRun) {
+        const result = reserveNewTaskSlot(
+          this.dryRunReservations,
+          now,
+          this.d.project.maxNewTasksPer10Minutes ?? 5,
+        );
+        if (!result.reserved) return false;
+        reservations.push(now);
         this.dryRunReservations.splice(
           0,
           this.dryRunReservations.length,
           ...result.reservations,
         );
-      } else {
-        this.namedState.update(() => ({
-          recentNewTaskCreatedAtIso: result.reservations,
-        }));
+        return true;
       }
+      let reserved = false;
+      this.namedState.update((current) => {
+        const result = reserveNewTaskSlot(
+          current.recentNewTaskCreatedAtIso,
+          now,
+          this.d.project.maxNewTasksPer10Minutes ?? 5,
+        );
+        reserved = result.reserved;
+        return { recentNewTaskCreatedAtIso: result.reservations };
+      });
+      if (!reserved) return false;
+      reservations.push(now);
       return true;
     };
     const releaseNewTaskReservation = (): void => {
