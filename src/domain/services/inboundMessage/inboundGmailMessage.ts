@@ -12,7 +12,7 @@ export type GmailMessageResource = {
   };
 };
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
-const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 4000;
+const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
 ): InboundMessage => {
