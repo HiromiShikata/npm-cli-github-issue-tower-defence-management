@@ -72,6 +72,7 @@ export type InboundOutcomeBody =
       resetAtEpochSeconds: number | null;
     }
   | { outcome: 'ignored' }
+  | { outcome: 'consumedByAgent' }
   | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
 

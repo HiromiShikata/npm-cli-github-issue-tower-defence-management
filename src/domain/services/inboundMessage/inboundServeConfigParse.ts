@@ -4,6 +4,11 @@ export type InboundServeConfig = {
   stallThresholdMinutes: number;
   renewalMarginMinutes: number;
   gmail: {
+    consumedCodeNotice?: {
+      subjectIncludesAny: string[];
+      labelName: string;
+      waitMinutes: number;
+    };
     mailboxAddress: string;
     topicName: string;
     subscriptionName: string;
@@ -29,6 +34,36 @@ const str = (r: Record<string, unknown>, k: string, p: string): string => {
     throw new Error(`${p}.${k} must be a non-empty string`);
   return r[k];
 };
+const consumedCodeNotice = (
+  r: Record<string, unknown>,
+): InboundServeConfig['gmail']['consumedCodeNotice'] => {
+  const value = r.consumedCodeNotice;
+  if (value === undefined) return undefined;
+  if (!record(value)) throw new Error('consumedCodeNotice must be an object');
+  if (
+    !Array.isArray(value.subjectIncludesAny) ||
+    value.subjectIncludesAny.length === 0 ||
+    value.subjectIncludesAny.some((entry) => typeof entry !== 'string')
+  )
+    throw new Error(
+      'consumedCodeNotice.subjectIncludesAny must be a non-empty string array',
+    );
+  if (typeof value.labelName !== 'string' || value.labelName.trim() === '')
+    throw new Error('consumedCodeNotice.labelName must be a non-empty string');
+  if (
+    typeof value.waitMinutes !== 'number' ||
+    !Number.isFinite(value.waitMinutes) ||
+    value.waitMinutes < 0
+  )
+    throw new Error(
+      'consumedCodeNotice.waitMinutes must be a non-negative finite number',
+    );
+  return {
+    subjectIncludesAny: value.subjectIncludesAny,
+    labelName: value.labelName,
+    waitMinutes: value.waitMinutes,
+  };
+};
 const pos = (r: Record<string, unknown>, k: string, p: string): number => {
   if (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] <= 0)
     throw new Error(`${p}.${k} must be a positive integer`);
@@ -50,6 +85,9 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
     stallThresholdMinutes: pos(raw, 'stallThresholdMinutes', 'serve'),
     renewalMarginMinutes: pos(raw, 'renewalMarginMinutes', 'serve'),
     gmail: {
+      ...(consumedCodeNotice(gmail) === undefined
+        ? {}
+        : { consumedCodeNotice: consumedCodeNotice(gmail) }),
       mailboxAddress: str(gmail, 'mailboxAddress', 'gmail'),
       topicName: str(gmail, 'topicName', 'gmail'),
       subscriptionName: str(gmail, 'subscriptionName', 'gmail'),

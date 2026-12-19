@@ -10,5 +10,6 @@ export type InboundOutcome =
   | 'threadMatchedNotWoken'
   | 'ownerReplyTaskRouted'
   | 'ignored'
+  | 'consumedByAgent'
   | 'unjudged'
   | 'failed';
