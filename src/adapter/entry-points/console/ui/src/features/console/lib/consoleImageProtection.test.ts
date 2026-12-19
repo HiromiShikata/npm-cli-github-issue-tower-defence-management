@@ -102,18 +102,21 @@ describe('sendConsoleImageProtectionAdditionToServiceWorker', () => {
         ],
       },
     },
-  ])('posts $name using the additive message shape', async ({ groups, expected }) => {
-    const postMessage = jest.fn();
-    Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true,
-      value: { ready: Promise.resolve({ active: { postMessage } }) },
-    });
+  ])(
+    'posts $name using the additive message shape',
+    async ({ groups, expected }) => {
+      const postMessage = jest.fn();
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: { ready: Promise.resolve({ active: { postMessage } }) },
+      });
 
-    await sendConsoleImageProtectionAdditionToServiceWorker(
-      ['/api/img?url=a'],
-      groups,
-    );
+      await sendConsoleImageProtectionAdditionToServiceWorker(
+        ['/api/img?url=a'],
+        groups,
+      );
 
-    expect(postMessage).toHaveBeenCalledWith(expected);
-  });
+      expect(postMessage).toHaveBeenCalledWith(expected);
+    },
+  );
 });
